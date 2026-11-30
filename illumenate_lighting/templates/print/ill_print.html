@@ -294,8 +294,10 @@
 {%- endmacro -%}
 {#--
   Spec and load of a catalog LED tape / neon / sheet line, between the line and its notes:
-  "SPEC 24VDC · 2.74 W/ft · Max run 16.4 ft · Length 72.00 ft · Load 197.3 W". The text is
-  stamped on Quotation and Sales Order rows by api/line_power.py; other rows have none.
+  "SPEC 24VDC · 2.74 W/ft · Max run 16.4 ft · Length 72.00 ft · Load 197.3 W". Configured
+  fixture / tape / neon / sheet / group lines get the same from their build:
+  "SPEC 24VDC · 4.4 W/ft · 8.00 ft each · 35.2 W each · Load 70.4 W". The text is stamped
+  on Quotation and Sales Order rows by api/line_power.py; other rows have none.
 --#}
 {%- macro line_power(item) -%}
 {%- if item.get("ill_lp_summary") %}<div class="ill-specs ill-power"><span class="ill-type-label">Spec</span>{{ item.ill_lp_summary | e }}</div>{% endif -%}
@@ -309,7 +311,7 @@
 {%- set load.any = true -%}
 {%- endif -%}
 {%- endfor -%}
-{%- if load.any %}<div class="ill-label">Connected load (tape / neon / sheet)</div><div>{{ "%.1f" | format(load.watts) | e }} W</div>{% endif -%}
+{%- if load.any %}<div class="ill-label">Connected load (LED)</div><div>{{ "%.1f" | format(load.watts) | e }} W</div>{% endif -%}
 {%- endmacro -%}
 {%- macro line_notes(entry) -%}
 {%- if entry.notes %}<div class="ill-line-note">{{ entry.notes | e }}</div>{% endif -%}

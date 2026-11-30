@@ -664,7 +664,7 @@ class LineLayout(unittest.TestCase):
 				self.assert_order(
 					row, "LED Tape - 2700K", 'class="ill-specs ill-power"', summary, "Power supply for L1"
 				)
-				self.assertIn("Connected load (tape / neon / sheet)", html)
+				self.assertIn("Connected load (LED)", html)
 				self.assertIn("207.3 W", html)  # the alternative line is left out
 
 	def test_documents_without_line_power_print_no_spec_or_load(self):
