@@ -68,6 +68,10 @@ Trainees can create a sales order every way it happens, review and approve a dea
 - Drawings are **not** checked here; they block the work order instead (Module 02, Lesson 2.5).
 - **On approval:** intake APPROVED, an **order acknowledgement PDF** is generated, a note is posted, the dealer is emailed.
 - Submitting needs **ilL Order Approver** (or native SO submit permission). Rejection marks the schedule ISSUE.
+- **Approve on buyer's behalf** (Portal request group; ilL Order Approver or System Manager, shown while the buyer has not acknowledged): for a buyer who accepted outside the portal (email, phone, signed PO). Enter how they accepted; in one step it records their acceptance of the current revision in your name and submits the SO. Every other check above still applies, and if the submit fails nothing is recorded.
+  - The reason is kept in the request's Decisions (action `STAFF_ACKNOWLEDGED`) and on the SO timeline.
+  - The buyer's order conversation says ilLumenate accepted on their behalf (without the reason), then they get the normal approval email and acknowledgement PDF.
+  - If the request is INFORMATION_NEEDED, use Review order request → Start review first.
 
 **SS-04-04** · Draft SO with the Portal request banner and button group
 **URL:** `/app/sales-order/<draft>` · **Role:** ilL Order Approver · **State:** intake UNDER_REVIEW

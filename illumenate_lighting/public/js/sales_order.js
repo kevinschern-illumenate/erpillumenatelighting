@@ -69,6 +69,23 @@ frappe.ui.form.on('Sales Order', {
 				frm.reload_doc();
 			}, __('Review order request'), __('Save review'));
 		});
+		// For a buyer who accepted outside the portal (email, phone, signed PO).
+		const approver = ['System Manager', 'ilL Order Approver'].some(role => frappe.user_roles.includes(role));
+		if (request && approver && !request.acknowledged) {
+			frm.add_custom_button(__("Approve on buyer's behalf"), () => {
+				frappe.prompt({fieldname: 'reason', fieldtype: 'Small Text', label: __('Reason'), reqd: 1,
+					description: __("How the buyer accepted this revision (for example: approved by email from Jane on 30 Nov). Kept on the request and this order's timeline. The buyer is told ilLumenate accepted on their behalf but does not see the reason.")
+				}, values => {
+					frappe.confirm(__('Record the buyer\'s acceptance of the current revision on their behalf and submit this Sales Order?'), async () => {
+						if (frm.is_dirty()) await frm.save();
+						await frappe.call({method: 'illumenate_lighting.illumenate_lighting.portal.order_review.approve_for_buyer',
+							args: {order_name: frm.doc.name, reason: values.reason, expected_modified: frm.doc.modified}, type: 'POST', freeze: true});
+						frappe.show_alert({message: __('Order approved on the buyer\'s behalf'), indicator: 'green'});
+						frm.reload_doc();
+					});
+				}, __("Approve on buyer's behalf"), __('Continue'));
+			}, __('Portal request'));
+		}
 	}
 });
 

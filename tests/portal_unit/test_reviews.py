@@ -253,6 +253,143 @@ class OrderApproval(unittest.TestCase):
 				with self.assertRaisesRegex(ValueError, "BOM"):
 					module.before_submit(order)
 
+	# --- Staff approval on the buyer's behalf -------------------------------------------
+
+	def staff_session(self, frappe, roles=("ilL Order Approver",)):
+		frappe.session.user = "approver@illumenate.test"
+		frappe.get_roles.side_effect = lambda user=None: (
+			list(roles) if user in (None, "approver@illumenate.test") else ["Dealer"]
+		)
+		frappe.db.get_value.side_effect = lambda doctype, name, field=None, *a, **kw: {
+			"user_type": "System User",
+			"enabled": 1,
+		}.get(field)
+
+	def open_draft(self, module, **request_values):
+		order = types.SimpleNamespace(**self.order(), docstatus=0, modified="2026-11-30 10:00:00")
+		order.get = lambda field: getattr(order, field, None)
+		order.add_comment = MagicMock()
+		order.submit = MagicMock()
+		request = self.acknowledged_request(module, order)
+		# Not yet acknowledged by anyone.
+		for field in ("acknowledged_hash", "acknowledged_snapshot", "acknowledged_by", "acknowledged_on"):
+			request[field] = None
+		request.decisions.clear()
+		request.update(name="OI-1", **request_values)
+		request.save = MagicMock()
+		return order, request
+
+	def approve(self, module, frappe, order, request, reason="Approved by email from Jane on 30 Nov", **kw):
+		frappe.get_doc.return_value = order
+		frappe.db.exists.return_value = "OI-1"
+		with (
+			patch.object(module, "_load", return_value=(order, request)),
+			patch.object(module, "_post_decision") as post,
+		):
+			result = module.approve_for_buyer("SO1", reason, kw.get("expected_modified", order.modified))
+		return result, post
+
+	def test_staff_approves_on_buyers_behalf_with_a_reason(self):
+		with load_service(ROOT + ".portal.order_review", self.dependencies()) as (module, frappe):
+			self.staff_session(frappe)
+			order, request = self.open_draft(module)
+			result, post = self.approve(module, frappe, order, request)
+			self.assertEqual(result, {"success": True, "state": "APPROVED", "sales_order": "SO1"})
+			row = request.decisions[-1]
+			self.assertEqual(row["action"], module.STAFF_ACKNOWLEDGED)
+			self.assertEqual(row["actor"], "approver@illumenate.test")
+			self.assertEqual(row["note"], "Approved by email from Jane on 30 Nov")
+			self.assertEqual(request.acknowledged_by, "approver@illumenate.test")
+			self.assertTrue(module._acknowledged(request, order))
+			self.assertIs(module._staff_acknowledgment(request), row)
+			request.save.assert_called_once()
+			post.assert_called_once_with(request, module.STAFF_ACKNOWLEDGED_NOTE)
+			self.assertNotIn("Jane", module.STAFF_ACKNOWLEDGED_NOTE)
+			self.assertIn("Jane on 30 Nov", order.add_comment.call_args.args[1])
+			order.submit.assert_called_once()
+			# The recorded acceptance clears the native approval guard.
+			with patch.object(module, "_staff"), patch.object(module, "_load", return_value=(order, request)):
+				module.before_submit(order)
+
+	def test_reason_and_approver_role_are_required(self):
+		with load_service(ROOT + ".portal.order_review", self.dependencies()) as (module, frappe):
+			self.staff_session(frappe)
+			order, request = self.open_draft(module)
+			for reason in ("", "   ", None, "x" * 4001):
+				with self.assertRaisesRegex(ValueError, "Enter why"):
+					self.approve(module, frappe, order, request, reason=reason)
+			self.staff_session(frappe, roles=(module.REVIEW_ROLE,))
+			with self.assertRaisesRegex(PermissionError, "Staff review access"):
+				self.approve(module, frappe, order, request)
+			frappe.session.user = "buyer@example.com"
+			frappe.get_roles.side_effect = lambda user=None: ["Dealer"]
+			with self.assertRaisesRegex(PermissionError, "Staff review access"):
+				self.approve(module, frappe, order, request)
+			self.assertEqual(request.decisions, [])
+			order.submit.assert_not_called()
+
+	def test_staff_approval_keeps_the_other_approval_preconditions(self):
+		with load_service(ROOT + ".portal.order_review", self.dependencies()) as (module, frappe):
+			self.staff_session(frappe)
+			cases = [
+				({"state": "INFORMATION_NEEDED"}, {}, {}, "waiting on the buyer"),
+				({"state": "WITHDRAWN"}, {}, {}, "no longer editable"),
+				({"intake_json": None}, {}, {}, "intake"),
+				({}, {"ill_confirmed_delivery_date": None}, {}, "Confirm a delivery date"),
+				({}, {}, {"expected_modified": "stale"}, "order changed"),
+			]
+			for request_values, order_values, kw, message in cases:
+				with self.subTest(message=message):
+					order, request = self.open_draft(module, **request_values)
+					for field, value in order_values.items():
+						setattr(order, field, value)
+					with self.assertRaisesRegex(ValueError, message):
+						self.approve(module, frappe, order, request, **kw)
+					self.assertEqual(request.decisions, [])
+					order.submit.assert_not_called()
+
+	def test_buyer_acknowledged_order_is_submitted_normally(self):
+		with load_service(ROOT + ".portal.order_review", self.dependencies()) as (module, frappe):
+			self.staff_session(frappe)
+			order, request = self.open_draft(module)
+			module._record_acknowledgment(request, order, "buyer@example.com", "ACKNOWLEDGED")
+			with self.assertRaisesRegex(ValueError, "already acknowledged"):
+				self.approve(module, frappe, order, request)
+			order.submit.assert_not_called()
+
+	def test_staff_acceptance_needs_a_current_approver_and_a_reason(self):
+		deps = self.dependencies()
+		deps[ROOT + ".portal.access"].get_actor = lambda user=None: Record(
+			user=user,
+			is_dealer=user == "buyer@example.com",
+			is_company_dealer_for=lambda customer: user == "buyer@example.com" and customer == "A",
+		)
+		with load_service(ROOT + ".portal.order_review", deps) as (module, frappe):
+			self.staff_session(frappe)
+			order, request = self.open_draft(module)
+			module._record_acknowledgment(
+				request, order, "approver@illumenate.test", module.STAFF_ACKNOWLEDGED, note="By phone"
+			)
+			with patch.object(module, "_staff"), patch.object(module, "_load", return_value=(order, request)):
+				module.before_submit(order)
+				self.staff_session(frappe, roles=("Sales User",))
+				with self.assertRaisesRegex(ValueError, "no longer has order approval access"):
+					module.before_submit(order)
+				# Without a reason it is not a staff acceptance, and staff are not the company's buyer.
+				self.staff_session(frappe)
+				request.decisions[-1]["note"] = ""
+				with self.assertRaisesRegex(ValueError, "purchasing access"):
+					module.before_submit(order)
+
+	def test_a_later_buyer_acknowledgment_is_not_read_as_staff(self):
+		with load_service(ROOT + ".portal.order_review", self.dependencies()) as (module, _frappe):
+			order, request = self.open_draft(module)
+			module._record_acknowledgment(
+				request, order, "approver@illumenate.test", module.STAFF_ACKNOWLEDGED, note="By phone"
+			)
+			module._record_acknowledgment(request, order, "buyer@example.com", "PO_UPDATED")
+			self.assertIsNone(module._staff_acknowledgment(request))
+
 	def test_cancelled_accepted_quotation_blocks_order_approval(self):
 		with load_service(ROOT + ".portal.order_review", self.dependencies()) as (module, frappe):
 			order = types.SimpleNamespace(**self.order(), ill_quote_offer="OFFER1")
