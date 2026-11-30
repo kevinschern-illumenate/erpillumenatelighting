@@ -2178,7 +2178,10 @@ class TemplateCalculator:
 		)
 		if not rows:
 			return self._get_feed_direction_values(step)
-		return [{"value": row.get("label"), "label": row.get("label"), "code": row.get("code") or ""} for row in rows]
+		return [
+			{"value": row.get("label"), "label": row.get("label"), "code": row.get("code") or ""}
+			for row in rows
+		]
 
 	def _get_tape_neon_allowed_values(self, template, option_type: str) -> list:
 		"""Extract allowed values from tape/neon template's allowed_options child table.
