@@ -35,4 +35,3 @@
 <p>Please check the items, quantities and ship-to address and reply within one business day if anything is wrong. Made-to-order fixtures are built from these details.</p>
 <p>{% if c.pdf.si %}<a href="{{ c.pdf.si }}">Invoice {{ c.name }} (PDF)</a>{% endif %}{% for o in c.sales_orders %}{% if o.pdf %}{% if c.pdf.si or not loop.first %} · {% endif %}<a href="{{ o.pdf }}">Order acknowledgement {{ o.name }} (PDF)</a>{% endif %}{% endfor %}</p>
 {% if so.portal_url %}<p><a href="{{ so.portal_url }}">Track this order in the dealer portal</a></p>{% endif %}
-{{ c.blocks.signature }}

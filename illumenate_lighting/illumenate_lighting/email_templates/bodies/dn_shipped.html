@@ -14,4 +14,3 @@
 <p>{% if c.pdf.packing %}<a href="{{ c.pdf.packing }}">Packing list (PDF)</a>{% endif %}{% for o in c.sales_orders %}{% if o.pdf %}{% if c.pdf.packing or not loop.first %} · {% endif %}<a href="{{ o.pdf }}">Order {{ o.name }} (PDF)</a>{% endif %}{% endfor %}</p>
 {% if not c.shipment.is_return %}<p>Please inspect the cartons on arrival and note any visible damage on the carrier's delivery receipt before signing. Report concealed damage to us within 48 hours, with photos.</p>{% endif %}
 {% if c.portal_url %}<p><a href="{{ c.portal_url }}">Track this order in the dealer portal</a></p>{% endif %}
-{{ c.blocks.signature }}

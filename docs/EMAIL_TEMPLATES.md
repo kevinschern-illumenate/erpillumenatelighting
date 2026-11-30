@@ -66,8 +66,9 @@ Every template starts with one line and then prints `c.*`:
 {% set c = ill_email_context(doctype, name) %}
 <p>Hi {{ c.greeting_name }},</p>
 ...
-{{ c.blocks.signature }}
 ```
+
+Templates end without a sign-off: the person sending adds their own ERPNext email signature (User → Email Signature).
 
 Why a helper instead of `{{ customer_name }}` and `frappe.db.get_value(...)` in the template:
 
@@ -100,11 +101,11 @@ Frappe renders with Jinja's `DebugUndefined`: a variable that isn't there prints
 | `pay_link`, `pay_instructions` | QuickBooks link (https on intuit.com only, and only while a balance is owed); Company `custom_invoice_payment_instructions` |
 | `shipment` | date, carrier, number, url (from `portal/shipment_tracking.py`), is_return, partial, address, packing_slips |
 | `purchase`, `rfq`, `supplier_quote`, `receipt`, `payment`, `customer`, `deal` | Supplier-side, payment, customer and CRM values |
-| `blocks` | Ready HTML: `lines`, `lines_no_prices`, `supplier_lines`, `order_schedule`, `invoice_schedule`, `payments`, `applied`, `rejected`, `tracking`, `pay_button`, `signature`, `shipping_address`, `billing_address`, `ship_to`, `pickup_address` |
+| `blocks` | Ready HTML: `lines`, `lines_no_prices`, `supplier_lines`, `order_schedule`, `invoice_schedule`, `payments`, `applied`, `rejected`, `tracking`, `pay_button`, `shipping_address`, `billing_address`, `ship_to`, `pickup_address` |
 
 ### Rules
 
-- **Point of contact** (signature): Company Contact Person (`company_contact_person`) → first Sales Team member with an email (Sales Person → Employee) → Customer Account Manager / CRM deal or lead owner / document creator, when that is an enabled System User and not an integration user (QuickBooks, publication worker) → ilL-Email-Settings sales or purchasing contact. On the live site this already resolves to the staff member who made each document.
+- **Point of contact** (`c.poc`, used for "call us" lines): Company Contact Person (`company_contact_person`) → first Sales Team member with an email (Sales Person → Employee) → Customer Account Manager / CRM deal or lead owner / document creator, when that is an enabled System User and not an integration user (QuickBooks, publication worker) → ilL-Email-Settings sales or purchasing contact. On the live site this already resolves to the staff member who made each document.
 - **Ship date**: the production board's `ill_estimated_ship_date` → `ill_likely_ship_date` → `delivery_date`, labelled "Estimated ship date". The staff-confirmed `ill_confirmed_delivery_date` is shown separately as "Confirmed delivery date" (see *Differences from the brief*).
 - **Deposit**: with more than one payment schedule row, the first open row is the deposit; with one row due within 3 days of the order date, it is "Payment in advance". Net terms show nothing.
 - **Customer PO**: the order confirmation asks for a PO number when `po_no` is blank and echoes it when set.

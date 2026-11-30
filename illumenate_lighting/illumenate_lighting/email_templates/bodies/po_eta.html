@@ -7,4 +7,3 @@
 {% else %}
 <p>Could you give us an update on purchase order <strong>{{ c.name }}</strong>{% if c.purchase.vendor_order_no %} (your order {{ c.purchase.vendor_order_no }}){% endif %}? Please reply with the expected ship date{% if c.purchase.required_by %} (we need it by {{ c.purchase.required_by }}){% endif %} and, once it ships, the carrier and tracking or BL number.</p>
 {% endif %}
-{{ c.blocks.signature }}

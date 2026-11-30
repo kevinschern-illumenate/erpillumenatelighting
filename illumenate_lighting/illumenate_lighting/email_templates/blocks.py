@@ -1,7 +1,9 @@
 # Copyright (c) 2026, ilLumenate Lighting and contributors
 # For license information, please see license.txt
 
-"""HTML pieces every email reuses: line tables, buttons, the signature. No Frappe imports.
+"""HTML pieces every email reuses: line tables, buttons, addresses. No Frappe imports.
+
+There is no sign-off: the person sending adds their own ERPNext email signature.
 
 Templates keep the wording; these keep the markup. Each returns "" when it has nothing
 to show, so a template can print ``{{ c.blocks.lines }}`` without an ``{% if %}``.
@@ -227,20 +229,6 @@ def tracking(shipment):
 		label = "Tracking numbers" if len(packages) > 1 else "Tracking number"
 		parts.append(f"<strong>{label}:</strong> {shown}")
 	return "<p>" + "<br>".join(parts) + "</p>"
-
-
-def signature(poc, company="ilLumenate Lighting"):
-	"""Sign-off with the point of contact's name, title, email and phone."""
-	name = e(poc.get("name"))
-	lines = [name] if name else []
-	if poc.get("title"):
-		lines.append(e(poc["title"]))
-	lines.append(e(company or "ilLumenate Lighting"))
-	if poc.get("email"):
-		lines.append(link(f"mailto:{poc['email']}", poc["email"]))
-	if poc.get("phone"):
-		lines.append(e(poc["phone"]))
-	return "<p>Thank you,<br>" + "<br>".join(lines) + "</p>"
 
 
 def address(html):

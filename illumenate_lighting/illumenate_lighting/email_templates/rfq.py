@@ -15,7 +15,9 @@ Portal Users. It also offers ``portal_link`` ("Submit your Quotation") and
   the greeting and the reply thread have a name;
 - any ``portal_link`` / ``update_password_link`` in the message, including the copy an
   older RFQ took from its Email Template, renders as nothing;
-- the RFQ no longer has to be listed in Portal Settings to be sent.
+- the RFQ no longer has to be listed in Portal Settings to be sent;
+- the email ends with the sender's ERPNext email signature, as the Desk composer's
+  would; the template has no sign-off of its own.
 
 Subject, message, item table, attachments and the print PDF still come from ERPNext.
 """
@@ -97,3 +99,17 @@ class ILLRequestForQuotation(RequestforQuotation):
 			return super().supplier_rfq_mail(data, "", "", preview)
 		finally:
 			self.set(field, original)
+
+	def send_email(self, data, sender, subject, message, attachments):
+		super().send_email(data, sender, subject, with_signature(message), attachments)
+
+
+def with_signature(message, user=None):
+	"""``message`` followed by the user's ERPNext email signature (User → Email Signature),
+	or by their name when they have none, so the email is never unsigned."""
+	user = user or frappe.session.user
+	signature = (frappe.db.get_value("User", user, "email_signature") or "").strip()
+	if not signature:
+		name = frappe.utils.get_fullname(user) if user not in ("Guest", "Administrator") else ""
+		signature = f"<p>Thank you,<br>{frappe.utils.escape_html(name)}</p>" if name else ""
+	return f"{message}<br>{signature}" if signature else message

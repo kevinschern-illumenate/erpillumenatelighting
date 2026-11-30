@@ -9,4 +9,3 @@
 {{ c.blocks.order_schedule }}
 {% if c.pay_instructions %}<p><strong>How to pay</strong><br>{{ c.pay_instructions }}</p>{% endif %}
 <p>Please reference {{ c.name }}{% if c.po_no %} or your PO {{ c.po_no }}{% endif %} with your payment.{% if c.pdf.so %} <a href="{{ c.pdf.so }}">Order acknowledgement (PDF)</a>{% endif %}</p>
-{{ c.blocks.signature }}

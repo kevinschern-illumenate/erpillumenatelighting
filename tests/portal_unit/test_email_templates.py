@@ -187,11 +187,6 @@ class Blocks(unittest.TestCase):
 		self.assertIn("B&lt;2&gt;", html)
 		self.assertIn("Tracking number:", blocks.tracking({"carrier": "UPS", "packages": [{"number": "1"}]}))
 
-	def test_signature_uses_point_of_contact(self):
-		html = blocks.signature({"name": "Sam", "email": "sam@x.example", "phone": "555", "title": "Sales"})
-		for part in ("Sam", "Sales", "mailto:sam@x.example", "555", "ilLumenate Lighting"):
-			self.assertIn(part, html)
-
 
 class Library(unittest.TestCase):
 	def test_every_template_has_a_body_unique_name_and_short_enough_name(self):
@@ -206,7 +201,9 @@ class Library(unittest.TestCase):
 				# Email Template.subject is a Data field: 140 characters, Jinja included.
 				self.assertLessEqual(len(template.subject), 140)
 				self.assertIn("ill_email_context(doctype, name)", template.body())
-				self.assertIn("c.blocks.signature", template.body())
+				# The sender's ERPNext email signature signs off; a second one would double it.
+				self.assertNotIn("signature", template.body())
+				self.assertNotRegex(template.body(), r"Thank you,<br>|Thanks,<br>")
 
 	def test_doctype_specific_templates_name_their_doctype(self):
 		for template in library.TEMPLATES:
@@ -319,7 +316,6 @@ class Rendering(unittest.TestCase):
 					self.assert_clean(html, template.name)
 					if "c.greeting_name" in template.body():
 						self.assertIn("Jane", html)
-					self.assertIn("sam@illumenate.lighting", html)
 			with self.subTest(template=template.name, variant="missing document"):
 				html = render(
 					template.body(),
@@ -329,9 +325,6 @@ class Rendering(unittest.TestCase):
 				self.assert_clean(html, template.name)
 				if "c.greeting_name" in template.body():
 					self.assertIn("there", html)
-				# With no document, supplier email signs off with the purchasing mailbox.
-				side = "purchasing" if doctype in samples.CONTEXT.PURCHASING_DOCTYPES else "sales"
-				self.assertIn(f"{side}@illumenate.lighting", html)
 
 	def test_subjects_render_from_document_fields(self):
 		for template in library.TEMPLATES:
@@ -435,7 +428,8 @@ class Rendering(unittest.TestCase):
 		self.assertIn("reply to this email with your quotation", full)
 		for asked in ("unit price", "lead time", "MOQ", "payment terms", "PDF"):
 			self.assertIn(asked, full)
-		self.assertIn("Sam Rivera", full)
+		# No sign-off in the template: the RFQ adds the sender's ERPNext signature when it sends.
+		self.assertNotIn("Sam Rivera", full)
 		bare = render(
 			body,
 			lambda *_a: samples.rich("Request for Quotation"),
