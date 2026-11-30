@@ -1,0 +1,1484 @@
+{
+  "name": "QBO 3 · ERPNext Sales Invoice → QuickBooks Invoice",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "erpnext-invoice-to-qbo",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "name": "ERPNext Invoice Webhook",
+      "id": "e7c8428e-654e-4163-8d90-8af0558a5a0c",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "102aaaf1-a3c2-58b3-b8c0-b593b3b2c7c7"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ERPNext Webhook → \"Enable Security\" signs the JSON body:\n// X-Frappe-Webhook-Signature = base64(HMAC-SHA256(body, Webhook Secret)).\n// Until FRAPPE_WEBHOOK_SECRET is set the check is skipped; the workflow re-reads\n// the document from ERPNext by name, so a forged call can only re-sync real data.\nconst crypto = require('crypto');\nlet vars = {};\ntry { vars = $vars || {}; } catch (e) {}\n// Keep this value in n8n Variables. Paste it here only if your plan has no Variables.\nconst FRAPPE_WEBHOOK_SECRET = String(vars.FRAPPE_WEBHOOK_SECRET || '');  // value lives in n8n only; never commit it\nconst item = $input.first();\nlet raw = null;\nif (item.binary && item.binary.data) raw = await this.helpers.getBinaryDataBuffer(0, 'data');\nif (FRAPPE_WEBHOOK_SECRET) {\n  if (!raw) throw new Error('Turn on \"Raw Body\" in the webhook node options');\n  const provided = String((item.json.headers || {})['x-frappe-webhook-signature'] || '');\n  const expected = crypto.createHmac('sha256', FRAPPE_WEBHOOK_SECRET).update(raw).digest('base64');\n  const a = Buffer.from(provided), b = Buffer.from(expected);\n  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) throw new Error('Invalid ERPNext webhook signature');\n}\nlet body = item.json.body || {};\nif (raw) { try { body = JSON.parse(raw.toString('utf8')); } catch (e) { /* form-encoded: keep n8n's parsed body */ } }\nconst name = body.name || (body.doc && body.doc.name);\nif (!name) throw new Error('ERPNext webhook sent no \"name\"; the webhook must include the document name');\nreturn [{json: {name: String(name)}}];"
+      },
+      "name": "Verify ERPNext Webhook",
+      "id": "bd63dce1-9eea-4a2e-ae50-5488af8e0c0b",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours"
+            }
+          ]
+        }
+      },
+      "name": "Hourly Catch-up",
+      "id": "99a29ee5-70cb-4e1a-9a26-f9687dd546d2",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        480,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Settings: n8n Variables win when your plan has them; otherwise edit the defaults here.\nlet vars = {};\ntry { vars = $vars || {}; } catch (e) {}\nconst v = (name, fallback) => (vars[name] !== undefined && vars[name] !== '' ? String(vars[name]) : fallback);\nconst cfg = {\n  erp_base_url: v('ERP_BASE_URL', 'https://illumenatelighting.v.frappe.cloud').replace(/\\/$/, ''),\n  // Sandbox: https://sandbox-quickbooks.api.intuit.com plus the sandbox company id.\n  qbo_api_base: v('QBO_API_BASE', 'https://quickbooks.api.intuit.com').replace(/\\/$/, ''),\n  qbo_realm_id: v('QBO_REALM_ID', '9341456611680859'),\n  // From the live workflow: QuickBooks ids verified against this company.\n  default_item_id: v('QBO_DEFAULT_ITEM_ID', '4'),           // Product Sales, Standard\n  po_field_id: v('QBO_PO_FIELD_ID', '1'),                   // invoice custom field: P.O. Number\n  sales_rep_field_id: v('QBO_SALES_REP_FIELD_ID', '2'),     // invoice custom field: Sales Rep\n  project_field_id: v('QBO_PROJECT_FIELD_ID', '3'),         // invoice custom field: Project\n  wholesale_tax_code_id: v('QBO_WHOLESALE_TAX_CODE_ID', '2'),\n  line_tax_code: v('QBO_LINE_TAX_CODE', 'TAX'),\n  // QuickBooks service item for ERPNext 'Taxes and Charges' (freight, fees). Empty: such invoices stop with an alert.\n  charges_item_id: v('QBO_CHARGES_ITEM_ID', '6'),\n  // Hourly catch-up resends unlinked invoices posted on or after this date (YYYY-MM-DD). Empty: catch-up off.\n  invoices_from_date: v('QBO_INVOICES_FROM_DATE', '2026-11-01'),\n};\nif (!/^https?:\\/\\/[A-Za-z0-9.-]+(:\\d+)?$/.test(cfg.erp_base_url)) throw new Error('ERP_BASE_URL must be an origin like https://illumenatelighting.v.frappe.cloud');\ncfg.qbo = cfg.qbo_api_base + '/v3/company/' + cfg.qbo_realm_id;\nreturn $input.all().map(item => ({json: {...item.json, cfg}}));"
+      },
+      "name": "Catch-up Settings",
+      "id": "8118379a-b9d2-4e1f-81a0-c51a0515ccfe",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Two lists from ERPNext, merged in the next node:\n// 1. submitted invoices still without a QuickBooks id, posted on or after the cutover;\n// 2. unpaid invoices already in QuickBooks that still have no pay-now link (only those whose\n//    contact has an email: QuickBooks gives the link only to an invoice with a BillEmail).\n// Both untouched for 15 minutes, so the webhook gets the first try.\nconst cfg = $json.cfg;\nconst settled = new Date(Date.now() - 15 * 60 * 1000).toISOString().replace('T', ' ').slice(0, 19);\nconst list = (filters, limit) => cfg.erp_base_url + '/api/resource/Sales%20Invoice?fields=' + encodeURIComponent('[\"name\"]') +\n  '&filters=' + encodeURIComponent(JSON.stringify(filters)) + '&order_by=posting_date%20asc&limit_page_length=' + limit;\nconst out = [];\nif (/^\\d{4}-\\d{2}-\\d{2}$/.test(cfg.invoices_from_date)) {\n  out.push({json: {url: list([['docstatus', '=', 1], ['is_return', '=', 0], ['custom_qbo_id', 'is', 'not set'],\n    ['posting_date', '>=', cfg.invoices_from_date], ['modified', '<', settled]], 50)}});\n}\nout.push({json: {url: list([['docstatus', '=', 1], ['is_return', '=', 0], ['custom_qbo_id', 'is', 'set'],\n  ['custom_qbo_payment_link', 'is', 'not set'], ['outstanding_amount', '>', 0], ['contact_email', 'is', 'set'],\n  ['modified', '<', settled]], 20)}});\nreturn out;"
+      },
+      "name": "Catch-up Query",
+      "id": "1e212d3f-2780-40ac-ae1f-bf304db817c3",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.url }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "erpNextApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 45000
+        }
+      },
+      "name": "ERPNext: Unsent Invoices",
+      "id": "8ecba27d-3ca0-4160-9e54-86dfb5628637",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        0
+      ],
+      "credentials": {
+        "erpNextApi": {
+          "id": "q5FbtRYh73x4yYeZ",
+          "name": "Webflow Marketing API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// One item per invoice across both catch-up lists, each invoice once.\nconst seen = new Set();\nconst out = [];\nfor (const item of $input.all()) {\n  for (const row of item.json.data || []) {\n    if (!row.name || seen.has(row.name)) continue;\n    seen.add(row.name);\n    out.push({json: {name: row.name}});\n  }\n}\nreturn out;"
+      },
+      "name": "One Item Per Invoice",
+      "id": "47542aff-a739-4a0f-8fa2-5be75ae11c1c",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "={{ $workflow.id }}",
+          "mode": "id"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      },
+      "name": "Process Each Invoice",
+      "id": "c3e0f001-1552-46b9-96f7-001202685d4b",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        208
+      ]
+    },
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "name": "Invoice Input",
+      "id": "a6bdee10-3206-4daf-a1df-aaf03c6a803d",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        240,
+        208
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Settings: n8n Variables win when your plan has them; otherwise edit the defaults here.\nlet vars = {};\ntry { vars = $vars || {}; } catch (e) {}\nconst v = (name, fallback) => (vars[name] !== undefined && vars[name] !== '' ? String(vars[name]) : fallback);\nconst cfg = {\n  erp_base_url: v('ERP_BASE_URL', 'https://illumenatelighting.v.frappe.cloud').replace(/\\/$/, ''),\n  // Sandbox: https://sandbox-quickbooks.api.intuit.com plus the sandbox company id.\n  qbo_api_base: v('QBO_API_BASE', 'https://quickbooks.api.intuit.com').replace(/\\/$/, ''),\n  qbo_realm_id: v('QBO_REALM_ID', '9341456611680859'),\n  // From the live workflow: QuickBooks ids verified against this company.\n  default_item_id: v('QBO_DEFAULT_ITEM_ID', '4'),           // Product Sales, Standard\n  po_field_id: v('QBO_PO_FIELD_ID', '1'),                   // invoice custom field: P.O. Number\n  sales_rep_field_id: v('QBO_SALES_REP_FIELD_ID', '2'),     // invoice custom field: Sales Rep\n  project_field_id: v('QBO_PROJECT_FIELD_ID', '3'),         // invoice custom field: Project\n  wholesale_tax_code_id: v('QBO_WHOLESALE_TAX_CODE_ID', '2'),\n  line_tax_code: v('QBO_LINE_TAX_CODE', 'TAX'),\n  // QuickBooks service item for ERPNext 'Taxes and Charges' (freight, fees). Empty: such invoices stop with an alert.\n  charges_item_id: v('QBO_CHARGES_ITEM_ID', '6'),\n  // Hourly catch-up resends unlinked invoices posted on or after this date (YYYY-MM-DD). Empty: catch-up off.\n  invoices_from_date: v('QBO_INVOICES_FROM_DATE', '2026-11-01'),\n};\nif (!/^https?:\\/\\/[A-Za-z0-9.-]+(:\\d+)?$/.test(cfg.erp_base_url)) throw new Error('ERP_BASE_URL must be an origin like https://illumenatelighting.v.frappe.cloud');\ncfg.qbo = cfg.qbo_api_base + '/v3/company/' + cfg.qbo_realm_id;\nreturn $input.all().map(item => ({json: {...item.json, cfg}}));"
+      },
+      "name": "Configuration",
+      "id": "f62c702f-d937-4905-a58e-f233529c5dfe",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        208
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Configuration').first().json.cfg.erp_base_url }}/api/resource/Sales%20Invoice/{{ encodeURIComponent($json.name) }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "erpNextApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 45000
+        }
+      },
+      "name": "ERPNext: Get Sales Invoice",
+      "id": "4511b200-fe6b-4847-b22c-0284d4b4ac5f",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        208
+      ],
+      "credentials": {
+        "erpNextApi": {
+          "id": "q5FbtRYh73x4yYeZ",
+          "name": "Webflow Marketing API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const qboString = s => \"'\" + String(s).replace(/\\\\/g, '\\\\\\\\').replace(/'/g, \"\\\\'\") + \"'\";\nconst si = $json.data;\nconst docNumber = String(si.name).slice(-21);  // QuickBooks DocNumber limit, same rule as before\nconst base = {invoice: si.name, doc_number: docNumber,\n  find_query: `select Id, SyncToken, DocNumber, TotalAmt from Invoice where DocNumber = ${qboString(docNumber)}`};\nif (si.docstatus === 2) {\n  const query = si.custom_qbo_id && si.custom_qbo_id !== 'None'\n    ? `select Id, SyncToken, DocNumber, TotalAmt from Invoice where Id = ${qboString(si.custom_qbo_id)}` : base.find_query;\n  return [{json: {...base, action: 'void', void_query: query}}];\n}\nif (si.docstatus !== 1) return [];\nif (si.is_return) throw new Error(`${si.name} is a credit note; enter it in QuickBooks as a Credit Memo by hand`);\n// Linked already. An amended invoice inherits its original's id, so re-check those.\nif (si.custom_qbo_id && si.custom_qbo_id !== 'None' && !si.amended_from) {\n  // Only come back for the pay-now link of an unpaid invoice that has none yet.\n  if (si.custom_qbo_payment_link || !(Number(si.outstanding_amount) > 0)) return [];\n  return [{json: {...base, action: 'link', link_only_id: String(si.custom_qbo_id), customer: si.customer}}];\n}\nreturn [{json: {...base, action: 'push', customer: si.customer}}];"
+      },
+      "name": "Plan Invoice",
+      "id": "9c3cc19d-8d2a-4899-bede-843d3742bf93",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        208
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "5710d2b8-9443-5226-8a64-aeaaa8f29221",
+              "leftValue": "={{ $json.action === 'void' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "name": "Cancelled?",
+      "id": "9bf39962-b683-4728-b425-0d384b1f17f4",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1200,
+        208
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Configuration').first().json.cfg.qbo }}/query?minorversion=75&query={{ encodeURIComponent($json.void_query) }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "quickBooksOAuth2Api",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 45000
+        }
+      },
+      "name": "QBO: Find Invoice To Void",
+      "id": "5f43dbb7-881a-46ec-80f3-d2474091c79f",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1440,
+        208
+      ],
+      "credentials": {
+        "quickBooksOAuth2Api": {
+          "id": "f7I6F4hVgPHI0ITQ",
+          "name": "QuickBooks Online account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const inv = ($json.QueryResponse?.Invoice || [])[0];\nif (!inv || Number(inv.TotalAmt) === 0) return [];  // never reached QuickBooks, or already voided\nreturn [{json: {Id: String(inv.Id), SyncToken: String(inv.SyncToken)}}];"
+      },
+      "name": "Plan Void",
+      "id": "4faea96c-a0cf-4120-a632-7b158169a27a",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        0,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Configuration').first().json.cfg.qbo }}/invoice?operation=void&minorversion=75",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "quickBooksOAuth2Api",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 45000
+        }
+      },
+      "name": "QBO: Void Invoice",
+      "id": "026ff634-b249-48f9-b87b-26f9a0514b6a",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        400
+      ],
+      "credentials": {
+        "quickBooksOAuth2Api": {
+          "id": "f7I6F4hVgPHI0ITQ",
+          "name": "QuickBooks Online account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Configuration').first().json.cfg.erp_base_url }}/api/resource/Customer/{{ encodeURIComponent($json.customer) }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "erpNextApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 45000
+        }
+      },
+      "name": "ERPNext: Get Customer",
+      "id": "7ba9a9cc-93a1-4807-9cf7-a5a8f91c5f8d",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        400
+      ],
+      "credentials": {
+        "erpNextApi": {
+          "id": "q5FbtRYh73x4yYeZ",
+          "name": "Webflow Marketing API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const qboCustomerFields = c => {\n  const name = String(c.customer_name || c.name).trim().slice(0, 500);\n  const out = {DisplayName: name};\n  if (c.customer_type === 'Company') out.CompanyName = name.slice(0, 100);\n  else {\n    const parts = name.split(/\\s+/);\n    out.GivenName = parts[0].slice(0, 100);\n    if (parts.length > 1) out.FamilyName = parts.slice(1).join(' ').slice(0, 100);\n  }\n  if (c.email_id) out.PrimaryEmailAddr = {Address: String(c.email_id).trim()};\n  const phone = c.mobile_no || c.phone;\n  if (phone) out.PrimaryPhone = {FreeFormNumber: String(phone).trim().slice(0, 30)};\n  return out;\n};\nconst requestId = key => require('crypto').createHash('sha1').update(key).digest('hex').slice(0, 32);\nconst blankId = id => !id || String(id) === 'None';\nconst qboString = s => \"'\" + String(s).replace(/\\\\/g, '\\\\\\\\').replace(/'/g, \"\\\\'\") + \"'\";\nconst c = $json.data;\nif (!blankId(c.custom_qbo_id)) return [{json: {customer_qbo_id: String(c.custom_qbo_id)}}];\nconst desired = qboCustomerFields(c);\nreturn [{json: {desired, request_id: requestId('customer:' + c.name),\n  find_query: `select Id from Customer where DisplayName = ${qboString(desired.DisplayName)} and Active in (true, false)`}}];"
+      },
+      "name": "Plan Customer",
+      "id": "22d429ba-285b-4bf2-910e-973b70451a8b",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "52458df1-e296-5cda-bd57-4dd327d28dc6",
+              "leftValue": "={{ !!$json.customer_qbo_id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "name": "Customer Linked?",
+      "id": "f0b4996a-4eea-4466-9692-21ed9d0b4859",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        960,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Configuration').first().json.cfg.qbo }}/query?minorversion=75&query={{ encodeURIComponent($json.find_query) }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "quickBooksOAuth2Api",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 45000
+        }
+      },
+      "name": "QBO: Find Customer",
+      "id": "42c4e2d0-8194-49a3-bd41-474f4f69269b",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        400
+      ],
+      "credentials": {
+        "quickBooksOAuth2Api": {
+          "id": "f7I6F4hVgPHI0ITQ",
+          "name": "QuickBooks Online account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "37bce243-e3c2-5ede-9959-a4e84ab5cd7b",
+              "leftValue": "={{ ($json.QueryResponse?.Customer || []).length > 0 }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "name": "Customer Found?",
+      "id": "e6be2cab-eef2-4c91-9dfd-835c0bd770ae",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1440,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Configuration').first().json.cfg.qbo }}/customer?minorversion=75&requestid={{ $('Plan Customer').first().json.request_id }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "quickBooksOAuth2Api",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Plan Customer').first().json.desired) }}",
+        "options": {
+          "timeout": 45000
+        }
+      },
+      "name": "QBO: Create Customer",
+      "id": "a1f47c5e-3cee-44ad-9ee8-1353557a655f",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        0,
+        608
+      ],
+      "credentials": {
+        "quickBooksOAuth2Api": {
+          "id": "f7I6F4hVgPHI0ITQ",
+          "name": "QuickBooks Online account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const id = $json.customer_qbo_id || ($json.QueryResponse?.Customer || [])[0]?.Id || $json.Customer?.Id;\nif (!id) throw new Error('No QuickBooks customer id');\n// Bill-to email for the QuickBooks invoice. QuickBooks issues the pay-now link (InvoiceLink)\n// only to an invoice that has one. The invoice's contact first, then the customer's own email.\nconst si = $('ERPNext: Get Sales Invoice').first().json.data;\nconst customer = $('ERPNext: Get Customer').first().json.data || {};\nconst valid = s => /^[^\\s@,;<>]+@[^\\s@,;<>]+\\.[A-Za-z]{2,}$/.test(s);\nconst bill_email = [si.contact_email, customer.email_id]\n  .flatMap(v => String(v || '').split(/[,;\\s]+/))\n  .map(s => s.trim()).find(valid) || null;\nreturn [{json: {customer_qbo_id: String(id), bill_email}}];"
+      },
+      "name": "Customer QuickBooks Id",
+      "id": "9d7dc973-0de1-41cf-9fb7-af3199882a4f",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        608
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Configuration').first().json.cfg.qbo }}/query?minorversion=75&query={{ encodeURIComponent($('Plan Invoice').first().json.find_query) }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "quickBooksOAuth2Api",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 45000
+        }
+      },
+      "name": "QBO: Find Invoice",
+      "id": "bb7f8c63-ab18-4e89-92f1-01b2266b60a9",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        608
+      ],
+      "credentials": {
+        "quickBooksOAuth2Api": {
+          "id": "f7I6F4hVgPHI0ITQ",
+          "name": "QuickBooks Online account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $('Configuration').first().json.cfg;\nconst plan = $('Plan Invoice').first().json;\n// Already linked, back only for the pay-now link: never look for or create another invoice.\nif (plan.link_only_id) return [{json: {existing_id: plan.link_only_id}}];\nconst si = $('ERPNext: Get Sales Invoice').first().json.data;\nconst customerId = $('Customer QuickBooks Id').first().json.customer_qbo_id;\nconst billEmail = $('Customer QuickBooks Id').first().json.bill_email;\nconst existing = ($json.QueryResponse?.Invoice || [])[0];\nif (existing) return [{json: {existing_id: String(existing.Id)}}];  // a resend: link only\nif (si.currency && si.company_currency && si.currency !== si.company_currency) {\n  throw new Error(`${si.name} is in ${si.currency}; multi-currency invoices are not synced`);\n}\nconst round2 = n => Math.round(Number(n || 0) * 100) / 100;\nconst text = html => String(html || '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&')\n  .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\\s+/g, ' ').trim();\nconst Line = [];\nfor (const row of si.items || []) {\n  const amount = round2(row.amount);\n  const qty = Number(row.qty) || 1;\n  const rate = Number(row.rate || 0);\n  // QuickBooks rejects a line whose Amount isn't Qty × UnitPrice.\n  const unitPrice = Math.abs(round2(qty * rate) - amount) < 0.005 ? rate : Math.round((amount / qty) * 1e7) / 1e7;\n  const description = [row.item_code, text(row.description || row.item_name)].filter((s, i, all) => s && all.indexOf(s) === i).join(' · ');\n  Line.push({Amount: amount, DetailType: 'SalesItemLineDetail', Description: description.slice(0, 4000),\n    SalesItemLineDetail: {ItemRef: {value: cfg.default_item_id}, Qty: qty, UnitPrice: unitPrice, TaxCodeRef: {value: cfg.line_tax_code}}});\n}\nconst charges = round2(si.total_taxes_and_charges);\nif (charges) {\n  if (!cfg.charges_item_id) throw new Error(`${si.name} has ${charges} in Taxes and Charges. Set QBO_CHARGES_ITEM_ID to the QuickBooks item for them, or enter this invoice by hand.`);\n  Line.push({Amount: charges, DetailType: 'SalesItemLineDetail', Description: 'Taxes and charges (ERPNext)',\n    SalesItemLineDetail: {ItemRef: {value: cfg.charges_item_id}, Qty: 1, UnitPrice: charges, TaxCodeRef: {value: 'NON'}}});\n}\nconst discount = round2(si.discount_amount);\nif (discount) Line.push({Amount: discount, DetailType: 'DiscountLineDetail', DiscountLineDetail: {PercentBased: false}});\nif (!Line.length) throw new Error(`${si.name} has no lines`);\nconst total = round2(Line.reduce((sum, l) => sum + (l.DetailType === 'DiscountLineDetail' ? -l.Amount : l.Amount), 0));\nif (Math.abs(total - round2(si.grand_total)) > 0.01) {\n  throw new Error(`${si.name}: QuickBooks lines add up to ${total} but the ERPNext grand total is ${si.grand_total}`);\n}\n// Project: the invoice's ilL-Project (via its fixture schedule) when it has one,\n// else the 'project' accounting dimension. First match in invoice line order wins.\nlet illProject = '';\nif ($('ERPNext: Get ilL-Project').isExecuted) {\n  const byName = {};\n  for (const r of $('ERPNext: Get ilL-Project').first().json.data || []) byName[r.name] = r.ill_project;\n  illProject = ($('Plan ilL-Project Lookup').first().json.names || []).map(n => byName[n]).find(Boolean) || '';\n}\nconst custom = [];\nconst field = (id, name, value) => { if (value) custom.push({DefinitionId: id, Name: name, Type: 'StringType', StringValue: String(value).slice(0, 31)}); };\nfield(cfg.po_field_id, 'P.O. Number', si.po_no);\nfield(cfg.sales_rep_field_id, 'Sales Rep', si.sales_partner);\nfield(cfg.project_field_id, 'Project', illProject || si.project);\nconst invoice = {\n  CustomerRef: {value: customerId},\n  DocNumber: plan.doc_number,\n  TxnDate: si.posting_date,\n  PrivateNote: `ERPNext: ${si.name}`,\n  Line,\n  TxnTaxDetail: {TxnTaxCodeRef: {value: cfg.wholesale_tax_code_id}},\n  GlobalTaxCalculation: 'TaxExcluded',\n};\nif (si.due_date) invoice.DueDate = si.due_date;\nif (custom.length) invoice.CustomField = custom;\n// Needed for the pay-now link. Setting it sends nothing: EmailStatus stays NotSet.\nif (billEmail) invoice.BillEmail = {Address: billEmail};\nreturn [{json: {invoice, request_id: require('crypto').createHash('sha1').update('invoice:' + si.name).digest('hex').slice(0, 32)}}];"
+      },
+      "name": "Build QBO Invoice",
+      "id": "a7d2d19d-b4e5-4ed3-abde-fdeb0e381981",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        608
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "571b1a74-4277-5cc1-b301-d5fbce37d798",
+              "leftValue": "={{ !!$json.existing_id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "name": "Already In QuickBooks?",
+      "id": "61ddb0ee-6293-453f-9384-a079f082c504",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        960,
+        608
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Configuration').first().json.cfg.qbo }}/invoice?minorversion=75&requestid={{ $json.request_id }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "quickBooksOAuth2Api",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.invoice) }}",
+        "options": {
+          "timeout": 45000
+        }
+      },
+      "name": "QBO: Create Invoice",
+      "id": "75d28695-ebde-4c7f-aea5-a4d654cc10d2",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        608
+      ],
+      "credentials": {
+        "quickBooksOAuth2Api": {
+          "id": "f7I6F4hVgPHI0ITQ",
+          "name": "QuickBooks Online account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const id = $json.existing_id || $json.Invoice?.Id;\nif (!id) throw new Error('QuickBooks did not return an invoice id');\nconst customer = $('Customer QuickBooks Id').first().json;\nreturn [{json: {sales_invoice: $('Plan Invoice').first().json.invoice, qbo_invoice_id: String(id),\n  customer_qbo_id: customer.customer_qbo_id, bill_email: customer.bill_email}}];"
+      },
+      "name": "Link Payload",
+      "id": "5ab49d30-765b-4737-a00e-c8c7461f1e0a",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        608
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Sign the exact string that is sent. ERPNext recomputes\n// HMAC-SHA256(raw body, ilL-QBO-Settings → Webhook Shared Secret) and compares hex digests.\nconst crypto = require('crypto');\nlet vars = {};\ntry { vars = $vars || {}; } catch (e) {}\n// Keep this value in n8n Variables. Paste it here only if your plan has no Variables.\nconst QBO_WEBHOOK_SECRET = String(vars.QBO_WEBHOOK_SECRET || '');  // value lives in n8n only; never commit it\nif (!QBO_WEBHOOK_SECRET) throw new Error('QBO_WEBHOOK_SECRET is not configured (n8n Variables)');\nreturn $input.all().map(item => {\n  const {cfg, ...payload} = item.json;\n  const body = JSON.stringify(payload);\n  const signature = crypto.createHmac('sha256', QBO_WEBHOOK_SECRET).update(body, 'utf8').digest('hex');\n  return {json: {body, signature}};\n});"
+      },
+      "name": "Sign Link",
+      "id": "c9893a38-4733-4b20-83d7-95e15e866427",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        0,
+        800
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Configuration').first().json.cfg.erp_base_url }}/api/method/illumenate_lighting.illumenate_lighting.api.qbo_invoices.receive_invoice_link",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "erpNextApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            },
+            {
+              "name": "X-QBO-Signature",
+              "value": "={{ $json.signature }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {
+          "timeout": 45000
+        }
+      },
+      "name": "ERPNext: Save QuickBooks Ids",
+      "id": "dcc071e1-b00f-4c72-a378-3c6d1b787edd",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        800
+      ],
+      "credentials": {
+        "erpNextApi": {
+          "id": "YXwJzXT13Mw9XMma",
+          "name": "Authorization"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// ERPNext answers {\"message\": {\"success\": ...}}. Anything but success fails this\n// execution so the Google Chat error handler posts it.\nconst msg = $json.message || $json;\nif (msg.success === true) return [{json: msg}];\nif (msg.error === 'sync_disabled') return [{json: msg}];  // switched off in ilL-QBO-Settings, logged there\nlet sent = {};\ntry { sent = JSON.parse($('Sign Link').first().json.body); } catch (e) {}\nconst what = `Sales Invoice ${sent.sales_invoice || ''}`;\nconst reason = msg.error || $json.exc_type || 'no success flag';\nconst detail = msg.message || $json.exception || '';\nthrow new Error(`${what}: ERPNext refused it (${reason}) ${detail}`.trim() + (msg.log ? ` (sync log ${msg.log})` : ''));"
+      },
+      "name": "Check ERPNext Result",
+      "id": "d4b854de-8b56-4760-8b2f-700d35729f40",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        800
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## ERPNext Sales Invoice → QuickBooks\n\n- Re-reads the invoice from ERPNext; makes the customer in QuickBooks if it is missing.\n- Finds an existing QuickBooks invoice by DocNumber before creating, and sends a requestid, so a resend never duplicates.\n- Writes the ids back through the signed ERPNext endpoint `qbo_invoices.receive_invoice_link`.\n- **Pay-now link**: QuickBooks returns `InvoiceLink` only for an invoice with online payment on **and a BillEmail**. BillEmail = the invoice contact's email, else the customer's. Older linked invoices get BillEmail added (sparse update, nothing is emailed) and the link is read again. Stored in Sales Invoice `custom_qbo_payment_link`.\n- Cancel in ERPNext voids the QuickBooks invoice.\n- Hourly catch-up: unlinked invoices from **QBO_INVOICES_FROM_DATE**, and unpaid linked invoices still without a pay-now link.\n- Failures go to **Error Handler - Google Chat**.",
+        "height": 460,
+        "width": 440
+      },
+      "name": "About",
+      "id": "a1fe0ac5-7119-4eec-8d93-3ce7e74931d3",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        720,
+        800
+      ]
+    },
+    {
+      "id": "382bb7f9-0a74-4ad6-b685-95e147136d06",
+      "name": "Read Invoice Link",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1680,
+        800
+      ],
+      "parameters": {
+        "authentication": "predefinedCredentialType",
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "method": "GET",
+        "nodeCredentialType": "quickBooksOAuth2Api",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        },
+        "sendHeaders": true,
+        "url": "={{ $('Configuration').first().json.cfg.qbo }}/invoice/{{ $json.qbo_invoice_id }}?include=invoiceLink&minorversion=75"
+      },
+      "notes": "Reads the Invoice back with include=invoiceLink. QuickBooks returns Invoice.InvoiceLink only when QuickBooks Payments is on, the Invoice allows online card/ACH payment and it has a BillEmail.",
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "quickBooksOAuth2Api": {
+          "id": "f7I6F4hVgPHI0ITQ",
+          "name": "QuickBooks Online account"
+        }
+      }
+    },
+    {
+      "id": "d58fc60d-3566-4edf-b8cf-1cef4c37918d",
+      "name": "Add Payment Link",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2880,
+        800
+      ],
+      "parameters": {
+        "jsCode": "// The receive_invoice_link body, plus qbo_payment_link when QuickBooks returned one.\n// ERPNext accepts only an https link on an intuit.com host (anything else is refused with 400\n// invalid_payment_link and nothing is saved), so anything else is left out here.\n// The host is parsed by hand: the Code node sandbox has no URL class.\nconst p = $('Link Payload').first().json;\nconst body = {sales_invoice: p.sales_invoice, qbo_invoice_id: String(p.qbo_invoice_id)};\nif (p.customer_qbo_id) body.customer_qbo_id = String(p.customer_qbo_id);\nconst link = String(($json.Invoice && $json.Invoice.InvoiceLink) || '').trim();\nconst m = /^https:\\/\\/([A-Za-z0-9.-]+)(?::\\d+)?(?:[\\/?#]|$)/.exec(link);\nconst host = m ? m[1].toLowerCase() : '';\nif (host && (host === 'intuit.com' || host.endsWith('.intuit.com')) && link.length <= 500 && !/\\s/.test(link)) {\n  body.qbo_payment_link = link;\n}\nreturn [{json: body}];"
+      }
+    },
+    {
+      "id": "29438241-d88e-4cf0-81e3-f4339218990f",
+      "name": "Plan ilL-Project Lookup",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        1320
+      ],
+      "parameters": {
+        "jsCode": "// Which ilL-Project the invoice belongs to, in the same order as the invoice print header:\n// the invoice lines' own fixture schedule, else their Sales Order's fixture schedule.\nconst cfg = $('Configuration').first().json.cfg;\nconst si = $('ERPNext: Get Sales Invoice').first().json.data;\nconst uniq = a => a.filter((x, i) => x && a.indexOf(x) === i);\nconst items = si.items || [];\nconst schedules = uniq(items.map(r => r.ill_fixture_schedule));\nconst orders = uniq(items.map(r => r.sales_order));\nlet doctype, names, fields;\nif (schedules.length) {\n  doctype = 'ilL-Project-Fixture-Schedule'; names = schedules; fields = ['name', 'ill_project'];\n} else if (orders.length) {\n  doctype = 'Sales Order'; names = orders; fields = ['name', 'ill_fixture_schedule.ill_project as ill_project'];\n} else {\n  return [{json: {lookup: false, names: []}}];\n}\nconst url = cfg.erp_base_url + '/api/resource/' + encodeURIComponent(doctype) +\n  '?fields=' + encodeURIComponent(JSON.stringify(fields)) +\n  '&filters=' + encodeURIComponent(JSON.stringify([['name', 'in', names]])) + '&limit_page_length=0';\nreturn [{json: {lookup: true, url, names}}];"
+      }
+    },
+    {
+      "id": "a468e67a-5d30-4bc1-a219-4a07ceae563a",
+      "name": "Has Sales Order?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        480,
+        1320
+      ],
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "8c1f6a0e-3b2d-4f7a-9e51-2d6c0b9a7f14",
+              "leftValue": "={{ $json.lookup === true }}",
+              "operator": {
+                "operation": "true",
+                "singleValue": true,
+                "type": "boolean"
+              },
+              "rightValue": ""
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          }
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "c488a4fb-e866-4565-84a0-94ded94d0fcb",
+      "name": "ERPNext: Get ilL-Project",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        1320
+      ],
+      "parameters": {
+        "authentication": "predefinedCredentialType",
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "nodeCredentialType": "erpNextApi",
+        "options": {
+          "timeout": 45000
+        },
+        "sendHeaders": true,
+        "url": "={{ $json.url }}"
+      },
+      "credentials": {
+        "erpNextApi": {
+          "id": "q5FbtRYh73x4yYeZ",
+          "name": "Webflow Marketing API"
+        }
+      }
+    },
+    {
+      "id": "9de674fb-a2d6-48e2-9053-38eb1911e680",
+      "name": "Plan Payment Link",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1920,
+        800
+      ],
+      "parameters": {
+        "jsCode": "// QuickBooks returns InvoiceLink only when online payment is on and the invoice has a BillEmail.\n// An invoice made before BillEmail was sent has none: add it and read the link again.\n// Nothing is emailed; EmailStatus is left as it is.\nconst payload = $('Link Payload').first().json;\nconst inv = $json.Invoice || {};\nconst hasEmail = !!(inv.BillEmail && inv.BillEmail.Address);\nconst needsEmail = !inv.InvoiceLink && !hasEmail && !!payload.bill_email && !!inv.Id && Number(inv.Balance) > 0;\nconst out = {needs_email: needsEmail, Invoice: inv};\nif (needsEmail) {\n  out.update = {Id: String(inv.Id), SyncToken: String(inv.SyncToken), sparse: true, BillEmail: {Address: payload.bill_email}};\n}\nreturn [{json: out}];"
+      }
+    },
+    {
+      "id": "e114bda3-8952-45b0-b732-c02722bc6009",
+      "name": "Needs Bill Email?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2160,
+        800
+      ],
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "6b1e2f40-7d0c-4c4e-9a51-1f3a2b9c8d01",
+              "leftValue": "={{ $json.needs_email === true }}",
+              "operator": {
+                "operation": "true",
+                "singleValue": true,
+                "type": "boolean"
+              },
+              "rightValue": ""
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          }
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "40c43985-3f4e-4ef6-9d27-d84e3fd472df",
+      "name": "QBO: Set Bill Email",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2400,
+        700
+      ],
+      "parameters": {
+        "authentication": "predefinedCredentialType",
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "jsonBody": "={{ JSON.stringify($json.update) }}",
+        "method": "POST",
+        "nodeCredentialType": "quickBooksOAuth2Api",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 45000
+        },
+        "sendBody": true,
+        "sendHeaders": true,
+        "specifyBody": "json",
+        "url": "={{ $('Configuration').first().json.cfg.qbo }}/invoice?minorversion=75"
+      },
+      "notes": "Sparse update: adds only BillEmail. A failure leaves the invoice as it was and the ids are still written back.",
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "quickBooksOAuth2Api": {
+          "id": "f7I6F4hVgPHI0ITQ",
+          "name": "QuickBooks Online account"
+        }
+      }
+    },
+    {
+      "id": "9ca1a15d-0d76-44a5-99db-a7fad7068042",
+      "name": "Read Invoice Link Again",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2640,
+        700
+      ],
+      "parameters": {
+        "authentication": "predefinedCredentialType",
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "method": "GET",
+        "nodeCredentialType": "quickBooksOAuth2Api",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 45000
+        },
+        "sendHeaders": true,
+        "url": "={{ $('Configuration').first().json.cfg.qbo }}/invoice/{{ $('Link Payload').first().json.qbo_invoice_id }}?include=invoiceLink&minorversion=75"
+      },
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "quickBooksOAuth2Api": {
+          "id": "f7I6F4hVgPHI0ITQ",
+          "name": "QuickBooks Online account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "ERPNext Invoice Webhook": {
+      "main": [
+        [
+          {
+            "node": "Verify ERPNext Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify ERPNext Webhook": {
+      "main": [
+        [
+          {
+            "node": "Process Each Invoice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hourly Catch-up": {
+      "main": [
+        [
+          {
+            "node": "Catch-up Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Catch-up Settings": {
+      "main": [
+        [
+          {
+            "node": "Catch-up Query",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Catch-up Query": {
+      "main": [
+        [
+          {
+            "node": "ERPNext: Unsent Invoices",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ERPNext: Unsent Invoices": {
+      "main": [
+        [
+          {
+            "node": "One Item Per Invoice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One Item Per Invoice": {
+      "main": [
+        [
+          {
+            "node": "Process Each Invoice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Invoice Input": {
+      "main": [
+        [
+          {
+            "node": "Configuration",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Configuration": {
+      "main": [
+        [
+          {
+            "node": "ERPNext: Get Sales Invoice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ERPNext: Get Sales Invoice": {
+      "main": [
+        [
+          {
+            "node": "Plan Invoice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Plan Invoice": {
+      "main": [
+        [
+          {
+            "node": "Cancelled?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cancelled?": {
+      "main": [
+        [
+          {
+            "node": "QBO: Find Invoice To Void",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "ERPNext: Get Customer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "QBO: Find Invoice To Void": {
+      "main": [
+        [
+          {
+            "node": "Plan Void",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Plan Void": {
+      "main": [
+        [
+          {
+            "node": "QBO: Void Invoice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ERPNext: Get Customer": {
+      "main": [
+        [
+          {
+            "node": "Plan Customer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Plan Customer": {
+      "main": [
+        [
+          {
+            "node": "Customer Linked?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Customer Linked?": {
+      "main": [
+        [
+          {
+            "node": "Customer QuickBooks Id",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "QBO: Find Customer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "QBO: Find Customer": {
+      "main": [
+        [
+          {
+            "node": "Customer Found?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Customer Found?": {
+      "main": [
+        [
+          {
+            "node": "Customer QuickBooks Id",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "QBO: Create Customer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "QBO: Create Customer": {
+      "main": [
+        [
+          {
+            "node": "Customer QuickBooks Id",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "QBO: Find Invoice": {
+      "main": [
+        [
+          {
+            "node": "Build QBO Invoice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build QBO Invoice": {
+      "main": [
+        [
+          {
+            "node": "Already In QuickBooks?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Already In QuickBooks?": {
+      "main": [
+        [
+          {
+            "node": "Link Payload",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "QBO: Create Invoice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "QBO: Create Invoice": {
+      "main": [
+        [
+          {
+            "node": "Link Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign Link": {
+      "main": [
+        [
+          {
+            "node": "ERPNext: Save QuickBooks Ids",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ERPNext: Save QuickBooks Ids": {
+      "main": [
+        [
+          {
+            "node": "Check ERPNext Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Link Payload": {
+      "main": [
+        [
+          {
+            "node": "Read Invoice Link",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Add Payment Link": {
+      "main": [
+        [
+          {
+            "node": "Sign Link",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Customer QuickBooks Id": {
+      "main": [
+        [
+          {
+            "node": "Plan ilL-Project Lookup",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Plan ilL-Project Lookup": {
+      "main": [
+        [
+          {
+            "node": "Has Sales Order?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Sales Order?": {
+      "main": [
+        [
+          {
+            "node": "ERPNext: Get ilL-Project",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "QBO: Find Invoice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ERPNext: Get ilL-Project": {
+      "main": [
+        [
+          {
+            "node": "QBO: Find Invoice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Invoice Link": {
+      "main": [
+        [
+          {
+            "node": "Plan Payment Link",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Plan Payment Link": {
+      "main": [
+        [
+          {
+            "node": "Needs Bill Email?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Needs Bill Email?": {
+      "main": [
+        [
+          {
+            "node": "QBO: Set Bill Email",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Add Payment Link",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "QBO: Set Bill Email": {
+      "main": [
+        [
+          {
+            "node": "Read Invoice Link Again",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Invoice Link Again": {
+      "main": [
+        [
+          {
+            "node": "Add Payment Link",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "errorWorkflow": "F8xpXukhJCEj3mX5"
+  }
+}

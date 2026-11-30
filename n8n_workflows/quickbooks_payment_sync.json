@@ -1,42 +1,117 @@
 {
-  "name": "QuickBooks Payments and Bill Payments → ERPNext Payment Entry",
+  "name": "QBO 2 · QuickBooks Events → ERPNext (customers, payments, bill payments)",
   "nodes": [
     {
       "parameters": {
         "httpMethod": "POST",
-        "path": "quickbooks-payment-events",
-        "responseMode": "onReceived",
+        "path": "quickbooks-events",
         "options": {
           "rawBody": true
         }
       },
-      "id": "intuit-webhook",
       "name": "Intuit Webhook",
+      "id": "60975be9-6bd2-4b41-bf7b-7b8b220f55eb",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
-      "position": [0, 0],
-      "webhookId": "quickbooks-payment-events",
-      "notes": "Register this node's PRODUCTION URL in the Intuit Developer Dashboard → Webhooks, subscribed to the Payment and BillPayment entities (Intuit allows one webhook URL per app, so both go through this workflow). Intuit requires a 2xx within ~3s, so we respond immediately and process afterwards."
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "299635dd-2f65-5c0d-9446-c9c684b45358"
     },
     {
       "parameters": {
-        "jsCode": "// Intuit signs the raw body with HMAC-SHA256 using the app's Webhooks Verifier Token\n// (Intuit Developer Dashboard → Webhooks). Header: intuit-signature, base64 digest.\nconst crypto = require('crypto');\n\nconst item = $input.first();\nconst verifier = $vars.INTUIT_VERIFIER_TOKEN; // n8n Variables, or replace with a literal\nif (!verifier) throw new Error('INTUIT_VERIFIER_TOKEN is not configured');\n\nconst rawBody = item.binary && item.binary.data\n  ? Buffer.from(item.binary.data.data, 'base64')\n  : Buffer.from(JSON.stringify(item.json.body || {}), 'utf8');\n\nconst headers = item.json.headers || {};\nconst provided = headers['intuit-signature'] || headers['Intuit-Signature'] || '';\nconst expected = crypto.createHmac('sha256', verifier).update(rawBody).digest('base64');\n\nconst a = Buffer.from(String(provided));\nconst b = Buffer.from(expected);\nif (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {\n  throw new Error('Invalid intuit-signature — dropping event');\n}\n\nreturn [{ json: JSON.parse(rawBody.toString('utf8')) }];"
+        "jsCode": "// Intuit signs the raw body with HMAC-SHA256 using the app's Webhooks Verifier Token\n// (Intuit Developer → your app → Webhooks). Header: intuit-signature (base64).\nconst crypto = require('crypto');\nlet vars = {};\ntry { vars = $vars || {}; } catch (e) {}\n// Keep this value in n8n Variables. Paste it here only if your plan has no Variables.\nconst INTUIT_VERIFIER_TOKEN = String(vars.INTUIT_VERIFIER_TOKEN || '');  // value lives in n8n only; never commit it\nif (!INTUIT_VERIFIER_TOKEN) throw new Error('INTUIT_VERIFIER_TOKEN is not configured (n8n Variables)');\nconst item = $input.first();\nif (!(item.binary && item.binary.data)) throw new Error('Turn on \"Raw Body\" in the Intuit Webhook node options');\n// n8n Cloud keeps binary data outside the item; read it through the helper.\nconst raw = await this.helpers.getBinaryDataBuffer(0, 'data');\nconst provided = String((item.json.headers || {})['intuit-signature'] || '');\nconst expected = crypto.createHmac('sha256', INTUIT_VERIFIER_TOKEN).update(raw).digest('base64');\nconst a = Buffer.from(provided), b = Buffer.from(expected);\nif (a.length !== b.length || !crypto.timingSafeEqual(a, b)) throw new Error('Invalid intuit-signature, event dropped');\nreturn [{json: {payload: JSON.parse(raw.toString('utf8'))}}];"
       },
-      "id": "verify-intuit-signature",
       "name": "Verify Intuit Signature",
+      "id": "d75d1e5b-f0a0-4cb8-9d58-a7f658530257",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [250, 0]
+      "position": [
+        240,
+        0
+      ]
     },
     {
       "parameters": {
-        "jsCode": "// Flatten eventNotifications[].dataChangeEvent.entities[] and keep Payment and BillPayment entities.\nconst ENTITIES = ['Payment', 'BillPayment'];\nconst out = [];\nfor (const item of $input.all()) {\n  const notifications = item.json.eventNotifications || [];\n  for (const n of notifications) {\n    const entities = (n.dataChangeEvent && n.dataChangeEvent.entities) || [];\n    for (const e of entities) {\n      if (!ENTITIES.includes(e.name)) continue;\n      out.push({\n        json: {\n          entity: e.name, // Payment -> customer payment, BillPayment -> supplier bill payment\n          realmId: n.realmId,\n          id: String(e.id),\n          operation: e.operation, // Create | Update | Delete | Merge | Void\n          lastUpdated: e.lastUpdated,\n          deletedId: e.deletedId ? String(e.deletedId) : null, // Merge only: the id folded into `id`\n        },\n      });\n    }\n  }\n}\nreturn out;"
+        "jsCode": "// Both Intuit formats:\n//  classic     {eventNotifications: [{realmId, dataChangeEvent: {entities: [{name, id, operation, lastUpdated, deletedId}]}}]}\n//  CloudEvents [{type: 'qbo.payment.created.v1', intuitaccountid, intuitentityid, time, data}]\nconst ENTITIES = {customer: 'Customer', payment: 'Payment', billpayment: 'BillPayment'};\nconst VERBS = {created: 'Create', updated: 'Update', deleted: 'Delete', voided: 'Void', merged: 'Merge'};\nconst out = [];\nconst payload = $json.payload;\nfor (const n of (payload && payload.eventNotifications) || []) {\n  for (const e of (n.dataChangeEvent && n.dataChangeEvent.entities) || []) {\n    const entity = ENTITIES[String(e.name || '').toLowerCase()];\n    if (!entity) continue;\n    out.push({json: {entity, realmId: String(n.realmId), id: String(e.id), operation: e.operation,\n      lastUpdated: e.lastUpdated || null, deletedId: e.deletedId ? String(e.deletedId) : null}});\n  }\n}\nfor (const e of Array.isArray(payload) ? payload : []) {\n  const m = /^qbo\\.(\\w+)\\.(\\w+)\\.v\\d+$/i.exec(e.type || '');\n  if (!m || !ENTITIES[m[1].toLowerCase()]) continue;\n  const data = e.data || {};\n  out.push({json: {entity: ENTITIES[m[1].toLowerCase()], realmId: String(e.intuitaccountid || data.realmId || ''),\n    id: String(e.intuitentityid || data.id || ''), operation: VERBS[m[2].toLowerCase()] || 'Update',\n    lastUpdated: e.time || null, deletedId: data.deletedId ? String(data.deletedId) : null}});\n}\nreturn out;"
       },
-      "id": "split-payment-entities",
-      "name": "Split Payment Entities",
+      "name": "Split Events",
+      "id": "90496c0f-1996-42de-9081-0e48921379a9",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [500, 0]
+      "position": [
+        480,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "={{ $workflow.id }}",
+          "mode": "id"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      },
+      "name": "Process Each Event",
+      "id": "49d55f16-00d4-4a71-81de-ba9e34ad3598",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        720,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "name": "Event Input",
+      "id": "4993dc97-c97e-43e0-95f9-69bbeebb2bb3",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        960,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Settings: n8n Variables win when your plan has them; otherwise edit the defaults here.\nlet vars = {};\ntry { vars = $vars || {}; } catch (e) {}\nconst v = (name, fallback) => (vars[name] !== undefined && vars[name] !== '' ? String(vars[name]) : fallback);\nconst cfg = {\n  erp_base_url: v('ERP_BASE_URL', 'https://illumenatelighting.v.frappe.cloud').replace(/\\/$/, ''),\n  // Sandbox: https://sandbox-quickbooks.api.intuit.com plus the sandbox company id.\n  qbo_api_base: v('QBO_API_BASE', 'https://quickbooks.api.intuit.com').replace(/\\/$/, ''),\n  qbo_realm_id: v('QBO_REALM_ID', '9341456611680859'),\n  // Create ERPNext customers for new QuickBooks customers ('false' to switch off).\n  create_customers: v('QBO_CREATE_ERP_CUSTOMERS', 'true') !== 'false',\n  customer_group: v('ERP_DEFAULT_CUSTOMER_GROUP', ''),\n  territory: v('ERP_DEFAULT_TERRITORY', ''),\n};\nif (!/^https?:\\/\\/[A-Za-z0-9.-]+(:\\d+)?$/.test(cfg.erp_base_url)) throw new Error('ERP_BASE_URL must be an origin like https://illumenatelighting.v.frappe.cloud');\ncfg.qbo = cfg.qbo_api_base + '/v3/company/' + cfg.qbo_realm_id;\nreturn $input.all().map(item => ({json: {...item.json, cfg}}));"
+      },
+      "name": "Configuration",
+      "id": "51daf8c3-e56c-4b40-a15d-750e90dceaf6",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const e = $json;\nif (String(e.realmId) !== String(e.cfg.qbo_realm_id)) return [];  // another QuickBooks company\nif (e.entity === 'Customer') {\n  if (e.operation === 'Merge') {\n    throw new Error(`QuickBooks merged customer ${e.deletedId} into ${e.id}. Change the ERPNext customer linked to ${e.deletedId} (QuickBooks Id field) to ${e.id}.`);\n  }\n  if (e.operation === 'Delete' || e.operation === 'Void') return [];\n}\nreturn [{json: e}];"
+      },
+      "name": "Route Event",
+      "id": "a8232a09-03c2-43cd-a275-3721f2ee986e",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        0
+      ]
     },
     {
       "parameters": {
@@ -44,179 +119,13 @@
           "options": {
             "caseSensitive": true,
             "leftValue": "",
-            "typeValidation": "strict"
+            "typeValidation": "loose",
+            "version": 2
           },
           "conditions": [
             {
-              "id": "is-delete",
-              "leftValue": "={{ $json.operation }}",
-              "rightValue": "Delete",
-              "operator": {
-                "type": "string",
-                "operation": "equals"
-              }
-            },
-            {
-              "id": "is-void",
-              "leftValue": "={{ $json.operation }}",
-              "rightValue": "Void",
-              "operator": {
-                "type": "string",
-                "operation": "equals"
-              }
-            }
-          ],
-          "combinator": "or"
-        },
-        "options": {}
-      },
-      "id": "is-delete",
-      "name": "Is Delete / Void?",
-      "type": "n8n-nodes-base.if",
-      "typeVersion": 2,
-      "position": [750, 0]
-    },
-    {
-      "parameters": {
-        "jsCode": "// Deleted entities can't be fetched from QBO; forward the id only.\nreturn $input.all().map(item => ({\n  json: {\n    entity: item.json.entity,\n    qbo_payment_id: item.json.id,\n    event_type: 'Delete',\n    deleted: true,\n    realm_id: item.json.realmId,\n    last_updated: item.json.lastUpdated,\n  },\n}));"
-      },
-      "id": "build-delete-payload",
-      "name": "Build Delete Payload",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [1000, -150]
-    },
-    {
-      "parameters": {
-        "method": "GET",
-        "url": "=https://quickbooks.api.intuit.com/v3/company/{{ $json.realmId }}/{{ $json.entity === 'BillPayment' ? 'billpayment' : 'payment' }}/{{ $json.id }}?minorversion=70",
-        "authentication": "predefinedCredentialType",
-        "nodeCredentialType": "quickBooksOAuth2Api",
-        "sendHeaders": true,
-        "headerParameters": {
-          "parameters": [
-            {
-              "name": "Accept",
-              "value": "application/json"
-            }
-          ]
-        },
-        "options": {
-          "response": {
-            "response": {
-              "responseFormat": "json"
-            }
-          }
-        }
-      },
-      "id": "fetch-qbo-payment",
-      "name": "Fetch QBO Payment",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "position": [1000, 150],
-      "notes": "Uses the existing QuickBooks OAuth2 credential. For an Intuit SANDBOX company use https://sandbox-quickbooks.api.intuit.com instead."
-    },
-    {
-      "parameters": {
-        "method": "GET",
-        "url": "=https://quickbooks.api.intuit.com/v3/company/{{ $('Split Payment Entities').item.json.realmId }}/query?query={{ encodeURIComponent(\"select Id, Name from PaymentMethod where Id = '\" + (($json.Payment && $json.Payment.PaymentMethodRef && !$json.Payment.PaymentMethodRef.name && /^\\d+$/.test($json.Payment.PaymentMethodRef.value)) ? $json.Payment.PaymentMethodRef.value : '0') + \"'\") }}&minorversion=70",
-        "authentication": "predefinedCredentialType",
-        "nodeCredentialType": "quickBooksOAuth2Api",
-        "sendHeaders": true,
-        "headerParameters": {
-          "parameters": [
-            {
-              "name": "Accept",
-              "value": "application/json"
-            }
-          ]
-        },
-        "options": {
-          "response": {
-            "response": {
-              "neverError": true,
-              "responseFormat": "json"
-            }
-          }
-        }
-      },
-      "id": "look-up-payment-method",
-      "name": "Look Up Payment Method",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "position": [1125, 300],
-      "onError": "continueRegularOutput",
-      "notes": "QuickBooks often returns Payment.PaymentMethodRef as an id only. Resolves its display name for the ERPNext invoice print. Queries Id '0' (no rows) when the name is already present or for bill payments."
-    },
-    {
-      "parameters": {
-        "mode": "runOnceForEachItem",
-        "jsCode": "// Normalize a QBO Payment or BillPayment into the ERPNext payload (runs once per item;\n// paired-item lookup gives us the originating webhook entity).\nconst source = $('Split Payment Entities').item.json;\nconst isBill = source.entity === 'BillPayment';\nconst fetched = $('Fetch QBO Payment').item.json;\nconst payment = (isBill ? fetched.BillPayment : fetched.Payment) || fetched;\n// Name resolved by 'Look Up Payment Method' when the ref carried only an id.\nconst lookedUpMethod = ((($input.item.json.QueryResponse || {}).PaymentMethod || [])[0] || {}).Name || null;\nconst linkedType = isBill ? 'Bill' : 'Invoice';\nconst idKey = isBill ? 'qbo_bill_id' : 'qbo_invoice_id';\n\n// One allocation per payment line that is applied to exactly one invoice (or bill).\n// A line linked to several documents has no per-document amount, so allocations are\n// left out and ERPNext logs the payment for manual review instead of guessing a split.\nconst ids = [];\nlet allocations = [];\nfor (const line of payment.Line || []) {\n  const linked = (line.LinkedTxn || []).filter(lt => lt.TxnType === linkedType && lt.TxnId);\n  for (const lt of linked) ids.push(String(lt.TxnId));\n  if (linked.length === 1 && allocations !== null) {\n    allocations.push({ [idKey]: String(linked[0].TxnId), amount: Number(line.Amount || 0) });\n  } else if (linked.length > 1) {\n    allocations = null;\n  }\n}\n\nlet eventType = source.operation || 'Update';\nif (eventType === 'Void') eventType = 'Delete';\n\nconst body = {\n  entity: source.entity,\n  qbo_payment_id: String(payment.Id),\n  event_type: eventType,\n  amount: Number(payment.TotalAmt || 0),\n  txn_date: payment.TxnDate || null,\n  merged_from_id: source.deletedId || null,\n  deleted: false,\n  realm_id: source.realmId || null,\n  last_updated: source.lastUpdated || (payment.MetaData && payment.MetaData.LastUpdatedTime) || null,\n};\nif (allocations && allocations.length) body.allocations = allocations;\n// Shown in the payment history on the ERPNext invoice print. PaymentMethodRef.name is\n// the method's display name (Check, ACH, Visa...), looked up when QuickBooks sent only\n// the id; BillPayment has PayType instead.\nconst method = isBill\n  ? (payment.PayType === 'CreditCard' ? 'Credit Card' : payment.PayType)\n  : (payment.PaymentMethodRef && (payment.PaymentMethodRef.name || lookedUpMethod));\nbody.payment_method = method || null;\nbody.payment_ref_num = (isBill ? payment.DocNumber : payment.PaymentRefNum) || null;\nif (isBill) {\n  body.qbo_bill_id = ids[0] || null;\n  body.qbo_bill_ids = ids;\n  body.vendor_qbo_id = payment.VendorRef ? String(payment.VendorRef.value) : null;\n} else {\n  body.qbo_invoice_id = ids[0] || null;\n  body.qbo_invoice_ids = ids;\n  body.customer_qbo_id = payment.CustomerRef ? String(payment.CustomerRef.value) : null;\n}\nreturn { json: body };"
-      },
-      "id": "build-payment-payload",
-      "name": "Build Payment Payload",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [1250, 150]
-    },
-    {
-      "parameters": {
-        "jsCode": "// Sign the exact JSON string that will be sent. ERPNext recomputes\n// HMAC-SHA256(raw_body, qbo_webhook_secret) and compares hex digests.\nconst crypto = require('crypto');\nconst secret = $vars.QBO_WEBHOOK_SECRET; // same value as ilL-QBO-Settings.webhook_secret\nif (!secret) throw new Error('QBO_WEBHOOK_SECRET is not configured');\n\nreturn $input.all().map(item => {\n  const body = JSON.stringify(item.json);\n  const signature = crypto.createHmac('sha256', secret).update(body, 'utf8').digest('hex');\n  return {\n    json: {\n      body,\n      signature,\n      entity: item.json.entity,\n      qbo_payment_id: item.json.qbo_payment_id,\n      event_type: item.json.event_type,\n    },\n  };\n});"
-      },
-      "id": "sign-request",
-      "name": "Sign Request (HMAC)",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [1500, 0]
-    },
-    {
-      "parameters": {
-        "method": "POST",
-        "url": "=https://illumenatelighting.v.frappe.cloud/api/method/illumenate_lighting.illumenate_lighting.api.qbo_sync.{{ $json.entity === 'BillPayment' ? 'receive_bill_payment_event' : 'receive_payment_event' }}",
-        "sendHeaders": true,
-        "headerParameters": {
-          "parameters": [
-            {
-              "name": "Content-Type",
-              "value": "application/json"
-            },
-            {
-              "name": "X-QBO-Signature",
-              "value": "={{ $json.signature }}"
-            }
-          ]
-        },
-        "sendBody": true,
-        "specifyBody": "string",
-        "body": "={{ $json.body }}",
-        "options": {
-          "response": {
-            "response": {
-              "neverError": true,
-              "responseFormat": "json"
-            }
-          }
-        }
-      },
-      "id": "post-to-erpnext",
-      "name": "POST to ERPNext",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "position": [1750, 0],
-      "notes": "Guest + HMAC endpoint — no ERPNext API key needed. Body must be sent as the exact signed string (specifyBody=string), not re-serialized JSON."
-    },
-    {
-      "parameters": {
-        "conditions": {
-          "options": {
-            "caseSensitive": true,
-            "leftValue": "",
-            "typeValidation": "loose"
-          },
-          "conditions": [
-            {
-              "id": "sync-ok",
-              "leftValue": "={{ $json.message?.success }}",
+              "id": "2489cd3d-d801-508a-ba87-c465c03d1f80",
+              "leftValue": "={{ $json.entity === 'Customer' }}",
               "rightValue": "",
               "operator": {
                 "type": "boolean",
@@ -227,95 +136,712 @@
           ],
           "combinator": "and"
         },
+        "looseTypeValidation": true,
         "options": {}
       },
-      "id": "sync-ok",
-      "name": "Sync OK?",
+      "name": "Customer?",
+      "id": "e0b59d08-22c0-4c48-9264-d1e241456d72",
       "type": "n8n-nodes-base.if",
-      "typeVersion": 2,
-      "position": [2000, 0]
-    },
-    {
-      "parameters": {},
-      "id": "sync-succeeded",
-      "name": "Sync Succeeded",
-      "type": "n8n-nodes-base.noOp",
-      "typeVersion": 1,
-      "position": [2250, -150]
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        208
+      ]
     },
     {
       "parameters": {
-        "jsCode": "// Shape an alert message. Replace the downstream NoOp with a Slack / Email node.\nreturn $input.all().map(item => {\n  const r = item.json.message || item.json;\n  return {\n    json: {\n      subject: `QBO → ERPNext ${$('Sign Request (HMAC)').item.json.entity || 'Payment'} sync failed: ${r.error || 'unknown'}`,\n      text: [\n        `Error: ${r.error || 'unknown'}`,\n        `Detail: ${r.message || ''}`,\n        `Sync log: ${r.log || 'n/a'} (open ilL-QBO-Sync-Log in ERPNext)`,\n        `Payload: ${$('Sign Request (HMAC)').item.json.body}`,\n      ].join('\\n'),\n      raw: item.json,\n    },\n  };\n});"
+        "url": "={{ $('Configuration').first().json.cfg.qbo }}/customer/{{ $json.id }}?minorversion=75",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "quickBooksOAuth2Api",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 45000
+        }
       },
-      "id": "build-alert",
-      "name": "Build Alert",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [2250, 150]
+      "name": "QBO: Get Customer",
+      "id": "c75c5740-c1f8-4eaf-b1be-9c3c6ad23971",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        208
+      ],
+      "credentials": {
+        "quickBooksOAuth2Api": {
+          "id": "f7I6F4hVgPHI0ITQ",
+          "name": "QuickBooks Online account"
+        }
+      }
     },
     {
-      "parameters": {},
-      "id": "send-alert",
-      "name": "Send Alert (replace with Slack/Email)",
-      "type": "n8n-nodes-base.noOp",
+      "parameters": {
+        "url": "={{ $('Configuration').first().json.cfg.erp_base_url }}/api/resource/Customer?fields={{ encodeURIComponent(JSON.stringify(['name', 'customer_name', 'custom_qbo_id'])) }}&or_filters={{ encodeURIComponent(JSON.stringify([['custom_qbo_id', '=', String($json.Customer.Id)], ['customer_name', '=', $json.Customer.DisplayName]])) }}&limit_page_length=10",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "erpNextApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 45000
+        }
+      },
+      "name": "ERPNext: Find Customer",
+      "id": "cbf69497-c68b-4f02-851e-544e4ad6f8bd",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        208
+      ],
+      "credentials": {
+        "erpNextApi": {
+          "id": "q5FbtRYh73x4yYeZ",
+          "name": "Webflow Marketing API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// QuickBooks → ERPNext customer. Only the name flows this way for existing customers:\n// ERPNext keeps email and phone on its Contact, and pushing them both ways would ping-pong.\nconst cfg = $('Configuration').first().json.cfg;\nconst q = $('QBO: Get Customer').first().json.Customer;\nconst rows = $json.data || [];\nif (q.Job || q.ParentRef) return [];  // sub-customers and projects stay in QuickBooks\nconst id = String(q.Id);\nconst name = String(q.DisplayName || '').trim();\nconst byId = rows.filter(r => String(r.custom_qbo_id || '') === id);\nif (byId.length > 1) throw new Error(`ERPNext customers ${byId.map(r => r.name).join(', ')} all link to QuickBooks customer ${id}`);\nif (byId.length === 1) {\n  if (byId[0].customer_name === name) return [];  // already in step: ends the echo from QBO 1\n  return [{json: {method: 'PUT', name: byId[0].name, body: {customer_name: name}}}];\n}\nconst unlinked = rows.filter(r => r.customer_name === name && (!r.custom_qbo_id || r.custom_qbo_id === 'None'));\nif (unlinked.length > 1) throw new Error(`Several ERPNext customers are named \"${name}\"; link one to QuickBooks customer ${id} by hand`);\nif (unlinked.length === 1) return [{json: {method: 'PUT', name: unlinked[0].name, body: {custom_qbo_id: id}}}];\nconst clash = rows.find(r => r.customer_name === name);\nif (clash) throw new Error(`ERPNext customer ${clash.name} is named \"${name}\" but links to QuickBooks customer ${clash.custom_qbo_id}, not ${id}`);\nif (q.Active === false || !cfg.create_customers) return [];\nconst body = {\n  customer_name: name, customer_type: q.CompanyName ? 'Company' : 'Individual',\n  customer_group: cfg.customer_group, territory: cfg.territory,\n  custom_qbo_id: id, custom_synced_from: 'QuickBooks Online',\n};\nif (q.PrimaryEmailAddr && q.PrimaryEmailAddr.Address) body.email_id = q.PrimaryEmailAddr.Address;\nif (q.PrimaryPhone && q.PrimaryPhone.FreeFormNumber) body.mobile_no = q.PrimaryPhone.FreeFormNumber;\nreturn [{json: {method: 'POST', body}}];"
+      },
+      "name": "Plan ERPNext Customer",
+      "id": "875a69e3-c429-4e91-8a2b-8ffb18a3a349",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        208
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "0c14b714-8fcd-5442-a739-9aa19f14fa13",
+              "leftValue": "={{ $json.method === 'POST' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "name": "New Customer?",
+      "id": "ef58d3fc-e512-4c75-8e8d-13baf9864c86",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        960,
+        208
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Configuration').first().json.cfg.erp_base_url }}/api/resource/Customer",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "erpNextApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}",
+        "options": {
+          "timeout": 45000
+        }
+      },
+      "name": "ERPNext: Create Customer",
+      "id": "ceddf76e-6c1b-4b5b-b501-e4a0e8f78b63",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        208
+      ],
+      "credentials": {
+        "erpNextApi": {
+          "id": "q5FbtRYh73x4yYeZ",
+          "name": "Webflow Marketing API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "PUT",
+        "url": "={{ $('Configuration').first().json.cfg.erp_base_url }}/api/resource/Customer/{{ encodeURIComponent($json.name) }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "erpNextApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}",
+        "options": {
+          "timeout": 45000
+        }
+      },
+      "name": "ERPNext: Update Customer",
+      "id": "d0b6667f-6f07-4c5b-ad14-7ef0b939bfa6",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1440,
+        208
+      ],
+      "credentials": {
+        "erpNextApi": {
+          "id": "q5FbtRYh73x4yYeZ",
+          "name": "Webflow Marketing API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "17de9ef1-f9d8-5145-b82a-5d3f205e508c",
+              "leftValue": "={{ ['Delete', 'Void'].includes($json.operation) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "name": "Delete / Void?",
+      "id": "72fb206e-7cc5-49d7-a513-03e1b9306084",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Deleted or voided payments can't be fetched from QuickBooks; forward the id only.\nconst e = $json;\nreturn [{json: {entity: e.entity, qbo_payment_id: e.id, event_type: 'Delete', deleted: true,\n  realm_id: e.realmId, last_updated: e.lastUpdated}}];"
+      },
+      "name": "Build Delete Payload",
+      "id": "8b4790bf-5840-441f-a0c4-708e59ef958b",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Configuration').first().json.cfg.qbo }}/{{ $json.entity === 'BillPayment' ? 'billpayment' : 'payment' }}/{{ $json.id }}?minorversion=75",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "quickBooksOAuth2Api",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 45000
+        }
+      },
+      "name": "QBO: Get Payment",
+      "id": "63291dca-c63d-44d8-8717-c4960288f781",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        400
+      ],
+      "credentials": {
+        "quickBooksOAuth2Api": {
+          "id": "f7I6F4hVgPHI0ITQ",
+          "name": "QuickBooks Online account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// QuickBooks Payment / BillPayment → the payload qbo_sync.receive_payment_event and\n// receive_bill_payment_event expect. One allocation per payment line applied to exactly\n// one invoice (or bill). A line linked to several documents has no per-document amount,\n// so allocations are left out and ERPNext fails the event for manual review.\nconst source = $('Route Event').first().json;\nconst isBill = source.entity === 'BillPayment';\nconst payment = (isBill ? $json.BillPayment : $json.Payment) || $json;\nconst linkedType = isBill ? 'Bill' : 'Invoice';\nconst idKey = isBill ? 'qbo_bill_id' : 'qbo_invoice_id';\nconst ids = [];\nlet allocations = [];\nfor (const line of payment.Line || []) {\n  const linked = (line.LinkedTxn || []).filter(lt => lt.TxnType === linkedType && lt.TxnId);\n  for (const lt of linked) ids.push(String(lt.TxnId));\n  if (linked.length === 1 && allocations !== null) allocations.push({[idKey]: String(linked[0].TxnId), amount: Number(line.Amount || 0)});\n  else if (linked.length > 1) allocations = null;\n}\nlet eventType = source.operation || 'Update';\nif (eventType === 'Void') eventType = 'Delete';\nconst body = {\n  entity: source.entity, qbo_payment_id: String(payment.Id), event_type: eventType,\n  amount: Number(payment.TotalAmt || 0), txn_date: payment.TxnDate || null,\n  merged_from_id: source.deletedId || null, deleted: false, realm_id: source.realmId || null,\n  last_updated: source.lastUpdated || (payment.MetaData && payment.MetaData.LastUpdatedTime) || null,\n};\nif (allocations && allocations.length) body.allocations = allocations;\nif (isBill) {\n  body.qbo_bill_id = ids[0] || null; body.qbo_bill_ids = ids;\n  body.vendor_qbo_id = payment.VendorRef ? String(payment.VendorRef.value) : null;\n} else {\n  body.qbo_invoice_id = ids[0] || null; body.qbo_invoice_ids = ids;\n  body.customer_qbo_id = payment.CustomerRef ? String(payment.CustomerRef.value) : null;\n}\nreturn [{json: body}];"
+      },
+      "name": "Build Payment Payload",
+      "id": "fa8d5352-9004-439d-9ddc-5a6b339d5449",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Sign the exact string that is sent. ERPNext recomputes\n// HMAC-SHA256(raw body, ilL-QBO-Settings → Webhook Shared Secret) and compares hex digests.\nconst crypto = require('crypto');\nlet vars = {};\ntry { vars = $vars || {}; } catch (e) {}\n// Keep this value in n8n Variables. Paste it here only if your plan has no Variables.\nconst QBO_WEBHOOK_SECRET = String(vars.QBO_WEBHOOK_SECRET || '');  // value lives in n8n only; never commit it\nif (!QBO_WEBHOOK_SECRET) throw new Error('QBO_WEBHOOK_SECRET is not configured (n8n Variables)');\nreturn $input.all().map(item => {\n  const {cfg, ...payload} = item.json;\n  const body = JSON.stringify(payload);\n  const signature = crypto.createHmac('sha256', QBO_WEBHOOK_SECRET).update(body, 'utf8').digest('hex');\n  return {json: {body, signature}};\n});"
+      },
+      "name": "Sign Payment Event",
+      "id": "2a2dbc56-1a76-4ad9-8948-8678a2bcf2d8",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Configuration').first().json.cfg.erp_base_url }}/api/method/illumenate_lighting.illumenate_lighting.api.qbo_sync.{{ $('Route Event').first().json.entity === 'BillPayment' ? 'receive_bill_payment_event' : 'receive_payment_event' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            },
+            {
+              "name": "X-QBO-Signature",
+              "value": "={{ $json.signature }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {
+          "timeout": 45000
+        }
+      },
+      "name": "ERPNext: Record Payment",
+      "id": "6984eca3-89e2-4fb0-819a-007de8750175",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ERPNext answers {\"message\": {\"success\": ...}}. Anything but success fails this\n// execution so the Google Chat error handler posts it.\nconst msg = $json.message || $json;\nif (msg.success === true) return [{json: msg}];\nif (msg.error === 'sync_disabled') return [{json: msg}];  // switched off in ilL-QBO-Settings, logged there\nlet sent = {};\ntry { sent = JSON.parse($('Sign Payment Event').first().json.body); } catch (e) {}\nconst what = `QuickBooks ${sent.entity || 'Payment'} ${sent.qbo_payment_id || ''} (${sent.event_type || ''})`;\nconst reason = msg.error || $json.exc_type || 'no success flag';\nconst detail = msg.message || $json.exception || '';\nthrow new Error(`${what}: ERPNext refused it (${reason}) ${detail}`.trim() + (msg.log ? ` (sync log ${msg.log})` : ''));"
+      },
+      "name": "Check ERPNext Result",
+      "id": "1388f4f8-b5f2-4058-a186-c950dfa8d94c",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## QuickBooks → ERPNext\n\nIntuit sends every entity to the one webhook URL an app has, so one workflow takes them all.\n\n- Checks `intuit-signature`, splits the batch, and runs each event as its own execution (one bad event alerts alone).\n- **Payment / BillPayment** go to `qbo_sync.receive_payment_event` / `receive_bill_payment_event`, signed with `X-QBO-Signature`. ERPNext writes the Payment Entry and logs everything in **ilL-QBO-Sync-Log**.\n- **Bill payments** carry only the bills ERPNext tracks (a Purchase Invoice with that QuickBooks id). A payment of QuickBooks-only bills is skipped; a mixed one sends just the tracked part.\n- **Customer**: links or renames the ERPNext customer; creates one for a new QuickBooks customer.\n- Failures go to **Error Handler - Google Chat**.",
+        "height": 440,
+        "width": 440
+      },
+      "name": "About",
+      "id": "a076e9cf-d3a2-433f-834c-859dbb164fd9",
+      "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
-      "position": [2500, 150],
-      "notes": "Swap this for a Slack or Send Email node using {{ $json.subject }} / {{ $json.text }}. Also attach an Error Workflow to this workflow for transient QBO/ERPNext outages."
+      "position": [
+        0,
+        608
+      ]
+    },
+    {
+      "id": "4d361f22-fed4-436c-8978-b8b93e5214ee",
+      "name": "Bill Payment?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        960,
+        560
+      ],
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "3f0d9a2e-5b7c-4e1a-8c6d-2a9b7e4f1c05",
+              "leftValue": "={{ $json.entity === 'BillPayment' && ($json.qbo_bill_ids || []).length > 0 }}",
+              "operator": {
+                "operation": "true",
+                "singleValue": true,
+                "type": "boolean"
+              },
+              "rightValue": ""
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          }
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "f1cbfa37-fda4-4ddf-9db0-a0b5d50a8f7d",
+      "name": "ERPNext: Tracked Bills",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        560
+      ],
+      "parameters": {
+        "authentication": "predefinedCredentialType",
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "nodeCredentialType": "erpNextApi",
+        "options": {
+          "timeout": 45000
+        },
+        "sendHeaders": true,
+        "url": "={{ $('Configuration').first().json.cfg.erp_base_url }}/api/resource/Purchase%20Invoice?fields={{ encodeURIComponent(JSON.stringify(['name', 'custom_qbo_id'])) }}&filters={{ encodeURIComponent(JSON.stringify([['custom_qbo_id', 'in', $json.qbo_bill_ids]])) }}&limit_page_length=0"
+      },
+      "notes": "Which of the paid QuickBooks bills have a Purchase Invoice in ERPNext. On failure the payload goes on unchanged.",
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "erpNextApi": {
+          "id": "q5FbtRYh73x4yYeZ",
+          "name": "Webflow Marketing API"
+        }
+      }
+    },
+    {
+      "id": "3c7240a6-2d44-4974-8bf3-1115eef381f2",
+      "name": "Keep Tracked Bills",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        560
+      ],
+      "parameters": {
+        "jsCode": "// Bills keyed only in QuickBooks (rent, utilities, anything from before ERPNext) have no\n// Purchase Invoice. Send ERPNext only the part of the payment that pays bills it tracks,\n// and nothing at all when it tracks none of them.\nconst body = $('Build Payment Payload').first().json;\nif (!Array.isArray($json.data)) return [{json: body}];  // lookup failed: let ERPNext decide, as before\nconst tracked = new Set($json.data.map(r => String(r.custom_qbo_id)));\nconst ids = body.qbo_bill_ids || [];\nconst keep = ids.filter(id => tracked.has(id));\nif (!keep.length) return [];\nif (keep.length === ids.length || !body.allocations) return [{json: body}];  // all tracked, or no per-bill amounts (ERPNext flags it)\nconst allocations = body.allocations.filter(a => tracked.has(String(a.qbo_bill_id)));\nconst amount = Math.round(allocations.reduce((sum, a) => sum + Number(a.amount || 0), 0) * 100) / 100;\nreturn [{json: {...body, allocations, qbo_bill_ids: keep, qbo_bill_id: keep[0], amount,\n  qbo_total_amount: body.amount, untracked_bill_ids: ids.filter(id => !tracked.has(id))}}];"
+      }
     }
   ],
   "connections": {
     "Intuit Webhook": {
-      "main": [[{ "node": "Verify Intuit Signature", "type": "main", "index": 0 }]]
+      "main": [
+        [
+          {
+            "node": "Verify Intuit Signature",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     },
     "Verify Intuit Signature": {
-      "main": [[{ "node": "Split Payment Entities", "type": "main", "index": 0 }]]
-    },
-    "Split Payment Entities": {
-      "main": [[{ "node": "Is Delete / Void?", "type": "main", "index": 0 }]]
-    },
-    "Is Delete / Void?": {
       "main": [
-        [{ "node": "Build Delete Payload", "type": "main", "index": 0 }],
-        [{ "node": "Fetch QBO Payment", "type": "main", "index": 0 }]
+        [
+          {
+            "node": "Split Events",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Events": {
+      "main": [
+        [
+          {
+            "node": "Process Each Event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Event Input": {
+      "main": [
+        [
+          {
+            "node": "Configuration",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Configuration": {
+      "main": [
+        [
+          {
+            "node": "Route Event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Event": {
+      "main": [
+        [
+          {
+            "node": "Customer?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Customer?": {
+      "main": [
+        [
+          {
+            "node": "QBO: Get Customer",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Delete / Void?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "QBO: Get Customer": {
+      "main": [
+        [
+          {
+            "node": "ERPNext: Find Customer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ERPNext: Find Customer": {
+      "main": [
+        [
+          {
+            "node": "Plan ERPNext Customer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Plan ERPNext Customer": {
+      "main": [
+        [
+          {
+            "node": "New Customer?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "New Customer?": {
+      "main": [
+        [
+          {
+            "node": "ERPNext: Create Customer",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "ERPNext: Update Customer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delete / Void?": {
+      "main": [
+        [
+          {
+            "node": "Build Delete Payload",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "QBO: Get Payment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "QBO: Get Payment": {
+      "main": [
+        [
+          {
+            "node": "Build Payment Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
       ]
     },
     "Build Delete Payload": {
-      "main": [[{ "node": "Sign Request (HMAC)", "type": "main", "index": 0 }]]
-    },
-    "Fetch QBO Payment": {
-      "main": [[{ "node": "Look Up Payment Method", "type": "main", "index": 0 }]]
-    },
-    "Look Up Payment Method": {
-      "main": [[{ "node": "Build Payment Payload", "type": "main", "index": 0 }]]
-    },
-    "Build Payment Payload": {
-      "main": [[{ "node": "Sign Request (HMAC)", "type": "main", "index": 0 }]]
-    },
-    "Sign Request (HMAC)": {
-      "main": [[{ "node": "POST to ERPNext", "type": "main", "index": 0 }]]
-    },
-    "POST to ERPNext": {
-      "main": [[{ "node": "Sync OK?", "type": "main", "index": 0 }]]
-    },
-    "Sync OK?": {
       "main": [
-        [{ "node": "Sync Succeeded", "type": "main", "index": 0 }],
-        [{ "node": "Build Alert", "type": "main", "index": 0 }]
+        [
+          {
+            "node": "Sign Payment Event",
+            "type": "main",
+            "index": 0
+          }
+        ]
       ]
     },
-    "Build Alert": {
-      "main": [[{ "node": "Send Alert (replace with Slack/Email)", "type": "main", "index": 0 }]]
+    "Sign Payment Event": {
+      "main": [
+        [
+          {
+            "node": "ERPNext: Record Payment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ERPNext: Record Payment": {
+      "main": [
+        [
+          {
+            "node": "Check ERPNext Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Payment Payload": {
+      "main": [
+        [
+          {
+            "node": "Bill Payment?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Bill Payment?": {
+      "main": [
+        [
+          {
+            "node": "ERPNext: Tracked Bills",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Sign Payment Event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ERPNext: Tracked Bills": {
+      "main": [
+        [
+          {
+            "node": "Keep Tracked Bills",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Keep Tracked Bills": {
+      "main": [
+        [
+          {
+            "node": "Sign Payment Event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "settings": {
-    "executionOrder": "v1"
-  },
-  "pinData": {},
-  "meta": {
-    "templateCredsSetupCompleted": false
-  },
-  "tags": [
-    { "name": "quickbooks" },
-    { "name": "erpnext" }
-  ]
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "errorWorkflow": "F8xpXukhJCEj3mX5"
+  }
 }

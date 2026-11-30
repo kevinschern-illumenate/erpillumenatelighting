@@ -1,37 +1,36 @@
 {
-  "name": "ERPNext Purchase Invoice → QuickBooks Bill",
+  "name": "QBO 4 · ERPNext Purchase Invoice → QuickBooks Bill",
   "nodes": [
     {
       "parameters": {
         "httpMethod": "POST",
         "path": "erpnext-purchase-invoice-bills",
-        "responseMode": "onReceived",
         "options": {
           "rawBody": true
         }
       },
-      "id": "erpnext-bill-webhook",
+      "id": "ce76fbbd-53a6-47a9-852a-b36cf7f8883e",
       "name": "ERPNext Bill Webhook",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
       "position": [
         0,
-        0
+        208
       ],
       "webhookId": "erpnext-purchase-invoice-bills",
       "notes": "Put this node's PRODUCTION URL in ilL-QBO-Settings → Bill Webhook URL. ERPNext posts a signed event when a Purchase Invoice is submitted or cancelled, and resends unlinked invoices hourly."
     },
     {
       "parameters": {
-        "jsCode": "// ERPNext signs the raw body: X-QBO-Signature = hex HMAC-SHA256 with the shared secret.\nconst crypto = require('crypto');\nconst secret = $vars.QBO_WEBHOOK_SECRET; // same value as ilL-QBO-Settings.webhook_secret\nif (!secret) throw new Error('QBO_WEBHOOK_SECRET is not configured');\n\nconst item = $input.first();\nconst rawBody = item.binary && item.binary.data\n  ? Buffer.from(item.binary.data.data, 'base64')\n  : Buffer.from(JSON.stringify(item.json.body || {}), 'utf8');\nconst headers = item.json.headers || {};\nconst provided = String(headers['x-qbo-signature'] || headers['X-QBO-Signature'] || '').toLowerCase();\nconst expected = crypto.createHmac('sha256', secret).update(rawBody).digest('hex');\n\nconst a = Buffer.from(provided);\nconst b = Buffer.from(expected);\nif (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {\n  throw new Error('Invalid X-QBO-Signature — dropping event');\n}\nreturn [{ json: JSON.parse(rawBody.toString('utf8')) }];"
+        "jsCode": "// ERPNext signs the raw body: X-QBO-Signature = hex HMAC-SHA256 with the shared secret.\nconst crypto = require('crypto');\nlet vars = {};\ntry { vars = $vars || {}; } catch (e) {}\n// Keep this value in n8n Variables. Paste it here only if your plan has no Variables.\nconst QBO_WEBHOOK_SECRET = String(vars.QBO_WEBHOOK_SECRET || '');  // value lives in n8n only; never commit it\nif (!QBO_WEBHOOK_SECRET) throw new Error('QBO_WEBHOOK_SECRET is not configured (n8n Variables)');\nconst item = $input.first();\nif (!(item.binary && item.binary.data)) throw new Error('Turn on \"Raw Body\" in the webhook node options');\n// n8n Cloud keeps binary data outside the item; read it through the helper.\nconst raw = await this.helpers.getBinaryDataBuffer(0, 'data');\nconst provided = String((item.json.headers || {})['x-qbo-signature'] || '').toLowerCase();\nconst expected = crypto.createHmac('sha256', QBO_WEBHOOK_SECRET).update(raw).digest('hex');\nconst a = Buffer.from(provided), b = Buffer.from(expected);\nif (a.length !== b.length || !crypto.timingSafeEqual(a, b)) throw new Error('Invalid X-QBO-Signature, event dropped');\nreturn [{json: JSON.parse(raw.toString('utf8'))}];"
       },
-      "id": "verify-erpnext-signature",
+      "id": "c6749823-add2-4608-9fa5-708df0a91aa2",
       "name": "Verify ERPNext Signature",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        250,
-        0
+        256,
+        208
       ]
     },
     {
@@ -40,7 +39,8 @@
           "options": {
             "caseSensitive": true,
             "leftValue": "",
-            "typeValidation": "loose"
+            "typeValidation": "loose",
+            "version": 1
           },
           "conditions": [
             {
@@ -57,19 +57,18 @@
         },
         "options": {}
       },
-      "id": "is-cancel",
+      "id": "a6b2f134-647c-496f-9ead-842c1be3b60d",
       "name": "Is Cancel?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2,
       "position": [
-        500,
-        0
+        512,
+        208
       ]
     },
     {
       "parameters": {
-        "method": "GET",
-        "url": "=https://quickbooks.api.intuit.com/v3/company/{{ $vars.QBO_REALM_ID }}/query?query={{ encodeURIComponent(\"select Id, SyncToken from Bill where DocNumber = '\" + String($json.purchase_invoice).replace(/\\\\/g, '\\\\\\\\').replace(/'/g, \"\\\\'\") + \"'\") }}&minorversion=70",
+        "url": "={{ $('Configuration').first().json.cfg.qbo }}/query?query={{ encodeURIComponent($('Configuration').first().json.queries.bill) }}&minorversion=75",
         "authentication": "predefinedCredentialType",
         "nodeCredentialType": "quickBooksOAuth2Api",
         "sendHeaders": true,
@@ -87,22 +86,28 @@
               "responseFormat": "json"
             }
           }
-        }
+        },
+        "notes": "Bills with DocNumber = the Purchase Invoice name (made by n8n) or = the supplier invoice no. (keyed by hand). Plan Bill decides which one, if any, is this invoice's."
       },
-      "id": "find-bill",
+      "id": "1df5dbc1-30f0-4e41-bf25-0d866d9ac2dd",
       "name": "Find Bill",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        750,
-        150
+        752,
+        352
       ],
-      "notes": "The Bill's DocNumber is the Purchase Invoice name, so a resend finds the Bill it already created. Set n8n variable QBO_REALM_ID to the company id. For a sandbox company use https://sandbox-quickbooks.api.intuit.com."
+      "notes": "The Bill's DocNumber is the Purchase Invoice name, so a resend finds the Bill it already created. Set n8n variable QBO_REALM_ID to the company id. For a sandbox company use https://sandbox-quickbooks.api.intuit.com.",
+      "credentials": {
+        "quickBooksOAuth2Api": {
+          "id": "f7I6F4hVgPHI0ITQ",
+          "name": "QuickBooks Online account"
+        }
+      }
     },
     {
       "parameters": {
-        "method": "GET",
-        "url": "=https://quickbooks.api.intuit.com/v3/company/{{ $vars.QBO_REALM_ID }}/query?query={{ encodeURIComponent($('Verify ERPNext Signature').item.json.vendor_qbo_id ? \"select Id from Vendor where Id = '\" + String($('Verify ERPNext Signature').item.json.vendor_qbo_id).replace(/\\\\/g, '\\\\\\\\').replace(/'/g, \"\\\\'\") + \"'\" : \"select Id from Vendor where DisplayName = '\" + String($('Verify ERPNext Signature').item.json.supplier_name).replace(/\\\\/g, '\\\\\\\\').replace(/'/g, \"\\\\'\") + \"'\") }}&minorversion=70",
+        "url": "={{ $('Configuration').first().json.cfg.qbo }}/query?query={{ encodeURIComponent($('Configuration').first().json.queries.vendor) }}&minorversion=75",
         "authentication": "predefinedCredentialType",
         "nodeCredentialType": "quickBooksOAuth2Api",
         "sendHeaders": true,
@@ -122,26 +127,32 @@
           }
         }
       },
-      "id": "find-vendor",
+      "id": "bfc86e0b-b617-4cab-9fdd-ee81f9e78113",
       "name": "Find Vendor",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1000,
-        150
-      ]
+        1008,
+        352
+      ],
+      "credentials": {
+        "quickBooksOAuth2Api": {
+          "id": "f7I6F4hVgPHI0ITQ",
+          "name": "QuickBooks Online account"
+        }
+      }
     },
     {
       "parameters": {
-        "jsCode": "// Decide what still has to happen in QuickBooks for this Purchase Invoice.\nconst pi = $('Verify ERPNext Signature').item.json;\nconst bill = (($('Find Bill').item.json.QueryResponse || {}).Bill || [])[0];\nconst vendor = (($input.item.json.QueryResponse || {}).Vendor || [])[0];\nreturn {\n  json: {\n    ...pi,\n    existing_bill_id: bill ? String(bill.Id) : null,\n    vendor_id: vendor ? String(vendor.Id) : null,\n  },\n};"
+        "jsCode": "// Decide what still has to happen in QuickBooks for this Purchase Invoice.\nconst {cfg, queries, ...pi} = $('Configuration').first().json;\nconst norm = s => String(s || '').trim().toLowerCase().replace(/\\s+/g, ' ');\nconst round2 = n => Math.round(Number(n || 0) * 100) / 100;\nconst label = v => `${v.DisplayName} (#${v.Id})`;\nif (pi.currency && cfg.home_currency && pi.currency !== cfg.home_currency) {\n  throw new Error(`${pi.purchase_invoice} is in ${pi.currency}; only ${cfg.home_currency} bills are synced. Enter it in QuickBooks by hand.`);\n}\n\n// Vendor: the linked id; else the exact display name; else the one vendor whose name starts with the supplier's.\nconst vendors = ($input.first().json.QueryResponse || {}).Vendor || [];\nconst supplier = pi.supplier_name || pi.supplier;\nlet vendor = null;\nif (pi.vendor_qbo_id) {\n  vendor = vendors[0] || null;\n  if (!vendor) throw new Error(`Supplier ${pi.supplier} is linked to QuickBooks vendor ${pi.vendor_qbo_id}, which QuickBooks does not have`);\n} else {\n  const exact = vendors.filter(x => norm(x.DisplayName) === norm(supplier));\n  const candidates = exact.length ? exact : vendors;\n  const active = candidates.filter(x => x.Active !== false);\n  if (active.length > 1) {\n    throw new Error(`Several QuickBooks vendors match supplier \"${supplier}\" (${pi.purchase_invoice}): ${active.map(label).join(', ')}. Make inactive or rename all but one; ERPNext resends hourly.`);\n  }\n  vendor = active[0] || (candidates.length === 1 ? candidates[0] : null);\n}\nif (vendor && vendor.Active === false) {\n  throw new Error(`QuickBooks vendor ${label(vendor)} for supplier \"${supplier}\" is inactive. Make it active in QuickBooks; ERPNext resends hourly.`);\n}\nif (!vendor && !cfg.create_vendors) {\n  throw new Error(`No QuickBooks vendor matches supplier \"${supplier}\" (${pi.purchase_invoice}). Give the QuickBooks vendor a display name that starts with \"${supplier}\" (or create it so); ERPNext resends hourly. Or set QBO_CREATE_VENDORS to 'true' in Configuration.`);\n}\n\n// Bill: the one n8n made (DocNumber = Purchase Invoice name), else one keyed by hand under the\n// supplier invoice no. for the same vendor and total. That one is linked, never duplicated.\nconst bills = ($('Find Bill').first().json.QueryResponse || {}).Bill || [];\nlet existing = bills.find(b => b.DocNumber === String(pi.purchase_invoice).slice(-21)) || null;\nconst billNo = String(pi.bill_no || '').trim();\nif (!existing && vendor && billNo) {\n  const manual = bills.filter(b => b.DocNumber === billNo && String((b.VendorRef || {}).value) === String(vendor.Id));\n  if (manual.length > 1) throw new Error(`QuickBooks has ${manual.length} bills numbered ${billNo} from ${label(vendor)}; delete the extras, then ERPNext resends ${pi.purchase_invoice} hourly.`);\n  if (manual.length === 1) {\n    if (Math.abs(round2(manual[0].TotalAmt) - round2(pi.total)) > 0.01) {\n      throw new Error(`QuickBooks bill ${billNo} from ${label(vendor)} (Bill #${manual[0].Id}) totals ${manual[0].TotalAmt}, but ${pi.purchase_invoice} totals ${pi.total}. Correct one of them; nothing was sent.`);\n    }\n    existing = manual[0];\n  }\n}\nconst requestId = key => require('crypto').createHash('sha1').update(key).digest('hex').slice(0, 32);\nreturn [{json: {\n  ...pi,\n  existing_bill_id: existing ? String(existing.Id) : null,\n  existing_bill_doc_number: existing ? existing.DocNumber : null,\n  vendor_id: vendor ? String(vendor.Id) : null,\n  vendor_request_id: requestId('vendor:' + pi.supplier),\n}}];"
       },
-      "id": "plan-bill",
+      "id": "8b372bd7-6dc8-4edd-85a7-654ac7521919",
       "name": "Plan Bill",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1250,
-        150
+        1264,
+        352
       ]
     },
     {
@@ -150,7 +161,8 @@
           "options": {
             "caseSensitive": true,
             "leftValue": "",
-            "typeValidation": "loose"
+            "typeValidation": "loose",
+            "version": 1
           },
           "conditions": [
             {
@@ -168,19 +180,19 @@
         },
         "options": {}
       },
-      "id": "vendor-found",
+      "id": "ae3e4504-f988-4041-b7c0-5d09a13716ef",
       "name": "Vendor Found?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2,
       "position": [
-        1500,
-        150
+        1504,
+        352
       ]
     },
     {
       "parameters": {
         "method": "POST",
-        "url": "=https://quickbooks.api.intuit.com/v3/company/{{ $vars.QBO_REALM_ID }}/vendor?minorversion=70",
+        "url": "={{ $('Configuration').first().json.cfg.qbo }}/vendor?minorversion=75&requestid={{ $json.vendor_request_id }}",
         "authentication": "predefinedCredentialType",
         "nodeCredentialType": "quickBooksOAuth2Api",
         "sendHeaders": true,
@@ -196,6 +208,9 @@
             }
           ]
         },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ DisplayName: String($json.supplier_name).slice(0, 500), CompanyName: String($json.supplier_name).slice(0, 100) }) }}",
         "options": {
           "response": {
             "response": {
@@ -203,31 +218,35 @@
             }
           }
         },
-        "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ DisplayName: $json.supplier_name, CompanyName: $json.supplier_name }) }}"
+        "notes": "Runs only when Configuration has QBO_CREATE_VENDORS = 'true'. The new vendor's id is written back to the ERPNext Supplier."
       },
-      "id": "create-vendor",
+      "id": "c5696308-71cf-437d-ac79-386c8950e091",
       "name": "Create Vendor",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1750,
-        300
+        1760,
+        512
       ],
-      "notes": "A supplier not yet in QuickBooks becomes a Vendor with the same display name. Its id is written back to the ERPNext Supplier."
+      "notes": "A supplier not yet in QuickBooks becomes a Vendor with the same display name. Its id is written back to the ERPNext Supplier.",
+      "credentials": {
+        "quickBooksOAuth2Api": {
+          "id": "f7I6F4hVgPHI0ITQ",
+          "name": "QuickBooks Online account"
+        }
+      }
     },
     {
       "parameters": {
         "jsCode": "return { json: { ...$('Plan Bill').item.json, vendor_id: String($input.item.json.Vendor.Id) } };"
       },
-      "id": "take-new-vendor",
+      "id": "b73e08f9-2b4a-4466-83e0-b427cd2d6fda",
       "name": "Take New Vendor",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
         2000,
-        300
+        512
       ]
     },
     {
@@ -236,7 +255,8 @@
           "options": {
             "caseSensitive": true,
             "leftValue": "",
-            "typeValidation": "loose"
+            "typeValidation": "loose",
+            "version": 1
           },
           "conditions": [
             {
@@ -254,32 +274,32 @@
         },
         "options": {}
       },
-      "id": "bill-exists",
+      "id": "55db982b-c680-42a2-b1b1-8c4157705537",
       "name": "Bill Exists?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2,
       "position": [
-        2250,
-        150
+        2256,
+        352
       ]
     },
     {
       "parameters": {
-        "jsCode": "// QuickBooks Bill from the ERPNext lines. Expense account ids are n8n variables:\n// QBO_BILL_EXPENSE_ACCOUNT_ID for item lines, QBO_BILL_ADJUSTMENT_ACCOUNT_ID (optional)\n// for taxes, charges and rounding, so the Bill total equals the Purchase Invoice total.\nconst pi = $input.item.json;\nconst expense = $vars.QBO_BILL_EXPENSE_ACCOUNT_ID;\nif (!expense) throw new Error('QBO_BILL_EXPENSE_ACCOUNT_ID is not configured');\nconst adjustmentAccount = $vars.QBO_BILL_ADJUSTMENT_ACCOUNT_ID || expense;\n\nconst line = (amount, description, account) => ({\n  DetailType: 'AccountBasedExpenseLineDetail',\n  Amount: Math.round(amount * 100) / 100,\n  Description: String(description).slice(0, 4000),\n  AccountBasedExpenseLineDetail: { AccountRef: { value: String(account) } },\n});\nconst lines = (pi.lines || [])\n  .filter(l => Number(l.amount) !== 0)\n  .map(l => line(Number(l.amount), `${l.item_code}: ${l.description} × ${l.qty}`, expense));\nif (Number(pi.adjustment) !== 0) lines.push(line(Number(pi.adjustment), 'Taxes, charges and rounding', adjustmentAccount));\nif (!lines.length) throw new Error(`Purchase Invoice ${pi.purchase_invoice} has no amounts to bill`);\nif (lines.some(l => l.Amount < 0)) throw new Error(`Purchase Invoice ${pi.purchase_invoice} has a negative line; enter this bill in QuickBooks by hand`);\n\nconst bill = {\n  VendorRef: { value: pi.vendor_id },\n  TxnDate: pi.posting_date,\n  DocNumber: pi.purchase_invoice,\n  PrivateNote: `ERPNext ${pi.purchase_invoice}${pi.bill_no ? `; supplier invoice ${pi.bill_no}` : ''}`,\n  Line: lines,\n};\nif (pi.due_date) bill.DueDate = pi.due_date;\nreturn { json: { bill, plan: pi } };"
+        "jsCode": "// QuickBooks Bill from the ERPNext lines. Item lines go to QBO_BILL_EXPENSE_ACCOUNT_ID; taxes and\n// charges to QBO_BILL_ADJUSTMENT_ACCOUNT_ID, so the Bill total equals what ERPNext expects to pay.\nconst pi = $input.item.json;\nconst cfg = $('Configuration').first().json.cfg;\nconst expense = cfg.bill_expense_account_id;\nif (!expense) throw new Error('QBO_BILL_EXPENSE_ACCOUNT_ID is not configured');\nconst adjustmentAccount = cfg.bill_adjustment_account_id || expense;\nconst round2 = n => Math.round(Number(n || 0) * 100) / 100;\n\nconst line = (amount, description, account) => ({\n  DetailType: 'AccountBasedExpenseLineDetail',\n  Amount: round2(amount),\n  Description: String(description).slice(0, 4000),\n  AccountBasedExpenseLineDetail: { AccountRef: { value: String(account) } },\n});\nconst lines = (pi.lines || [])\n  .filter(l => round2(l.amount) !== 0)\n  .map(l => line(l.amount, `${l.item_code}: ${l.description} × ${l.qty}`, expense));\nif (!lines.length) throw new Error(`Purchase Invoice ${pi.purchase_invoice} has no amounts to bill`);\nif (lines.some(l => l.Amount < 0)) throw new Error(`Purchase Invoice ${pi.purchase_invoice} has a negative line; enter this bill in QuickBooks by hand`);\n\nconst adjustment = round2(pi.adjustment);\nif (adjustment > 0) {\n  lines.push(line(adjustment, 'Taxes, charges and rounding', adjustmentAccount));\n} else if (adjustment < 0) {\n  // Rounding down or a deducted charge: take it off the largest line so the Bill still totals what ERPNext owes.\n  const largest = lines.reduce((a, b) => (b.Amount > a.Amount ? b : a));\n  if (largest.Amount + adjustment <= 0) throw new Error(`Purchase Invoice ${pi.purchase_invoice}: deductions of ${-adjustment} exceed its largest line; enter this bill in QuickBooks by hand`);\n  largest.Amount = round2(largest.Amount + adjustment);\n  largest.Description = `${largest.Description} (less ${-adjustment} rounding/deductions)`.slice(0, 4000);\n}\nconst total = round2(lines.reduce((sum, l) => sum + l.Amount, 0));\nif (Math.abs(total - round2(pi.total)) > 0.01) {\n  throw new Error(`Purchase Invoice ${pi.purchase_invoice}: bill lines add up to ${total} but ERPNext expects ${pi.total}`);\n}\n\n// Memo: ERPNext invoice and the supplier's invoice no.\nconst note = [`ERPNext ${pi.purchase_invoice}`];\nif (pi.bill_no) note.push(`supplier invoice ${pi.bill_no}`);\nconst bill = {\n  VendorRef: { value: pi.vendor_id },\n  TxnDate: pi.posting_date,\n  DocNumber: String(pi.purchase_invoice).slice(-21),\n  PrivateNote: note.join('; ').slice(0, 4000),\n  Line: lines,\n};\nif (pi.due_date) bill.DueDate = pi.due_date;\nconst request_id = require('crypto').createHash('sha1').update('bill:' + pi.purchase_invoice).digest('hex').slice(0, 32);\nreturn { json: { bill, plan: pi, request_id } };"
       },
-      "id": "build-bill",
+      "id": "dfb2f67c-41f3-46bf-95a3-03850e06e302",
       "name": "Build Bill",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        2500,
-        300
+        2512,
+        512
       ]
     },
     {
       "parameters": {
         "method": "POST",
-        "url": "=https://quickbooks.api.intuit.com/v3/company/{{ $vars.QBO_REALM_ID }}/bill?minorversion=70",
+        "url": "={{ $('Configuration').first().json.cfg.qbo }}/bill?minorversion=75&requestid={{ $json.request_id }}",
         "authentication": "predefinedCredentialType",
         "nodeCredentialType": "quickBooksOAuth2Api",
         "sendHeaders": true,
@@ -295,76 +315,78 @@
             }
           ]
         },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.bill) }}",
         "options": {
           "response": {
             "response": {
               "responseFormat": "json"
             }
           }
-        },
-        "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify($json.bill) }}"
+        }
       },
-      "id": "create-bill",
+      "id": "3668b813-2b4b-41a8-9775-0108f0765c76",
       "name": "Create Bill",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        2750,
-        300
-      ]
+        2752,
+        512
+      ],
+      "credentials": {
+        "quickBooksOAuth2Api": {
+          "id": "f7I6F4hVgPHI0ITQ",
+          "name": "QuickBooks Online account"
+        }
+      }
     },
     {
       "parameters": {
         "jsCode": "const plan = $('Build Bill').item.json.plan;\nreturn {\n  json: { purchase_invoice: plan.purchase_invoice, qbo_bill_id: String($input.item.json.Bill.Id), vendor_qbo_id: plan.vendor_id },\n};"
       },
-      "id": "link-created",
+      "id": "8af34083-6b0b-4c77-b2ff-0ae29dc6f049",
       "name": "Link Created Bill",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        3000,
-        300
+        3008,
+        512
       ]
     },
     {
       "parameters": {
         "jsCode": "const plan = $input.item.json;\nreturn {\n  json: { purchase_invoice: plan.purchase_invoice, qbo_bill_id: plan.existing_bill_id, vendor_qbo_id: plan.vendor_id },\n};"
       },
-      "id": "link-existing",
+      "id": "706fe2a0-5058-4b15-8ec9-3e55cce707a4",
       "name": "Link Existing Bill",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        2500,
-        0
+        2512,
+        208
       ]
     },
     {
       "parameters": {
-        "jsCode": "// Sign the exact JSON string sent to ERPNext.\nconst crypto = require('crypto');\nconst secret = $vars.QBO_WEBHOOK_SECRET;\nif (!secret) throw new Error('QBO_WEBHOOK_SECRET is not configured');\nreturn $input.all().map(item => {\n  const body = JSON.stringify(item.json);\n  const signature = crypto.createHmac('sha256', secret).update(body, 'utf8').digest('hex');\n  return { json: { body, signature, purchase_invoice: item.json.purchase_invoice } };\n});"
+        "jsCode": "// Sign the exact string that is sent. ERPNext recomputes\n// HMAC-SHA256(raw body, ilL-QBO-Settings → Webhook Shared Secret) and compares hex digests.\nconst crypto = require('crypto');\nlet vars = {};\ntry { vars = $vars || {}; } catch (e) {}\n// Keep this value in n8n Variables. Paste it here only if your plan has no Variables.\nconst QBO_WEBHOOK_SECRET = String(vars.QBO_WEBHOOK_SECRET || '');  // value lives in n8n only; never commit it\nif (!QBO_WEBHOOK_SECRET) throw new Error('QBO_WEBHOOK_SECRET is not configured (n8n Variables)');\nreturn $input.all().map(item => {\n  const {cfg, ...payload} = item.json;\n  const body = JSON.stringify(payload);\n  const signature = crypto.createHmac('sha256', QBO_WEBHOOK_SECRET).update(body, 'utf8').digest('hex');\n  return {json: {body, signature}};\n});"
       },
-      "id": "sign-link",
+      "id": "e8941c2a-cc61-46d4-8b03-a89dc9145f1f",
       "name": "Sign Link (HMAC)",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        3250,
-        150
+        3264,
+        352
       ]
     },
     {
       "parameters": {
         "method": "POST",
-        "url": "https://illumenatelighting.v.frappe.cloud/api/method/illumenate_lighting.illumenate_lighting.api.qbo_bills.receive_bill_link",
+        "url": "={{ $('Configuration').first().json.cfg.erp_base_url }}/api/method/illumenate_lighting.illumenate_lighting.api.qbo_bills.receive_bill_link",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
-            {
-              "name": "Content-Type",
-              "value": "application/json"
-            },
             {
               "name": "X-QBO-Signature",
               "value": "={{ $json.signature }}"
@@ -372,24 +394,26 @@
           ]
         },
         "sendBody": true,
-        "specifyBody": "string",
+        "contentType": "raw",
+        "rawContentType": "application/json",
         "body": "={{ $json.body }}",
-        "options": {}
+        "options": {
+          "timeout": 45000
+        }
       },
-      "id": "post-link",
+      "id": "3bc9a53e-2e7c-4ffb-90be-8c1d0c79bafe",
       "name": "Write Ids to ERPNext",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        3500,
-        150
+        3504,
+        352
       ],
       "notes": "Guest + HMAC endpoint; fails on non-2xx, which an n8n error workflow can alert on. Until this succeeds the invoice stays in Portal Operations → Bills not in QuickBooks and ERPNext resends it hourly."
     },
     {
       "parameters": {
-        "method": "GET",
-        "url": "=https://quickbooks.api.intuit.com/v3/company/{{ $vars.QBO_REALM_ID }}/query?query={{ encodeURIComponent($json.qbo_bill_id ? \"select Id, SyncToken from Bill where Id = '\" + String($json.qbo_bill_id).replace(/\\\\/g, '\\\\\\\\').replace(/'/g, \"\\\\'\") + \"'\" : \"select Id, SyncToken from Bill where DocNumber = '\" + String($json.purchase_invoice).replace(/\\\\/g, '\\\\\\\\').replace(/'/g, \"\\\\'\") + \"'\") }}&minorversion=70",
+        "url": "={{ $('Configuration').first().json.cfg.qbo }}/query?query={{ encodeURIComponent($json.qbo_bill_id ? \"select Id, SyncToken from Bill where Id = '\" + String($json.qbo_bill_id).replace(/\\\\/g, '\\\\\\\\').replace(/'/g, \"\\\\'\") + \"'\" : \"select Id, SyncToken from Bill where DocNumber = '\" + String($json.purchase_invoice).slice(-21).replace(/\\\\/g, '\\\\\\\\').replace(/'/g, \"\\\\'\") + \"'\") }}&minorversion=75",
         "authentication": "predefinedCredentialType",
         "nodeCredentialType": "quickBooksOAuth2Api",
         "sendHeaders": true,
@@ -409,33 +433,39 @@
           }
         }
       },
-      "id": "find-bill-to-delete",
+      "id": "0e29c55b-5748-40a9-a6fa-f738758aee71",
       "name": "Find Bill to Delete",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        750,
-        -200
+        752,
+        0
       ],
-      "notes": "QuickBooks refuses to delete a Bill that has payments applied; the failed execution is the signal to sort it out in QuickBooks."
+      "notes": "QuickBooks refuses to delete a Bill that has payments applied; the failed execution is the signal to sort it out in QuickBooks.",
+      "credentials": {
+        "quickBooksOAuth2Api": {
+          "id": "f7I6F4hVgPHI0ITQ",
+          "name": "QuickBooks Online account"
+        }
+      }
     },
     {
       "parameters": {
         "jsCode": "const bill = (($input.item.json.QueryResponse || {}).Bill || [])[0];\nif (!bill) return []; // never reached QuickBooks: nothing to delete\nreturn { json: { Id: String(bill.Id), SyncToken: String(bill.SyncToken) } };"
       },
-      "id": "plan-delete",
+      "id": "333863ed-d041-4575-82aa-ba296346fec1",
       "name": "Plan Delete",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1000,
-        -200
+        1008,
+        0
       ]
     },
     {
       "parameters": {
         "method": "POST",
-        "url": "=https://quickbooks.api.intuit.com/v3/company/{{ $vars.QBO_REALM_ID }}/bill?operation=delete&minorversion=70",
+        "url": "={{ $('Configuration').first().json.cfg.qbo }}/bill?operation=delete&minorversion=75",
         "authentication": "predefinedCredentialType",
         "nodeCredentialType": "quickBooksOAuth2Api",
         "sendHeaders": true,
@@ -451,25 +481,72 @@
             }
           ]
         },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ Id: $json.Id, SyncToken: $json.SyncToken }) }}",
         "options": {
           "response": {
             "response": {
               "responseFormat": "json"
             }
           }
-        },
-        "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ Id: $json.Id, SyncToken: $json.SyncToken }) }}"
+        }
       },
-      "id": "delete-bill",
+      "id": "75a7d02a-ff72-4282-acfa-95b810deebeb",
       "name": "Delete Bill",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1250,
-        -200
+        1264,
+        0
+      ],
+      "credentials": {
+        "quickBooksOAuth2Api": {
+          "id": "f7I6F4hVgPHI0ITQ",
+          "name": "QuickBooks Online account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Settings: n8n Variables win when your plan has them; otherwise edit the defaults here.\nlet vars = {};\ntry { vars = $vars || {}; } catch (e) {}\nconst v = (name, fallback) => (vars[name] !== undefined && vars[name] !== '' ? String(vars[name]) : fallback);\nconst cfg = {\n  erp_base_url: v('ERP_BASE_URL', 'https://illumenatelighting.v.frappe.cloud').replace(/\\/$/, ''),\n  // Sandbox: https://sandbox-quickbooks.api.intuit.com plus the sandbox company id.\n  qbo_api_base: v('QBO_API_BASE', 'https://quickbooks.api.intuit.com').replace(/\\/$/, ''),\n  qbo_realm_id: v('QBO_REALM_ID', '9341456611680859'),\n  bill_expense_account_id: v('QBO_BILL_EXPENSE_ACCOUNT_ID', '122'),        // required: QuickBooks expense account id\n  bill_adjustment_account_id: v('QBO_BILL_ADJUSTMENT_ACCOUNT_ID', '123'),  // optional: taxes, charges, rounding\n  // 'true' lets n8n create a QuickBooks vendor for a supplier no vendor matches. Off: such\n  // invoices stop with an alert, so a differently named vendor is never duplicated.\n  create_vendors: v('QBO_CREATE_VENDORS', 'false') === 'true',\n  home_currency: v('QBO_HOME_CURRENCY', 'USD'),\n};\nif (!/^https?:\\/\\/[A-Za-z0-9.-]+(:\\d+)?$/.test(cfg.erp_base_url)) throw new Error('ERP_BASE_URL must be an origin like https://illumenatelighting.v.frappe.cloud');\ncfg.qbo = cfg.qbo_api_base + '/v3/company/' + cfg.qbo_realm_id;\n\n// QuickBooks queries for this Purchase Invoice.\nconst q = s => \"'\" + String(s).replace(/\\\\/g, '\\\\\\\\').replace(/'/g, \"\\\\'\") + \"'\";\nreturn $input.all().map(item => {\n  const pi = item.json;\n  // Bills n8n made carry the Purchase Invoice name; a bill keyed by hand usually carries the supplier's invoice no.\n  const docs = [String(pi.purchase_invoice || '').slice(-21)];\n  const billNo = String(pi.bill_no || '').trim();\n  if (billNo && billNo.length <= 21 && !docs.includes(billNo)) docs.push(billNo);\n  const name = String(pi.supplier_name || pi.supplier || '').trim();\n  const queries = {\n    bill: `select * from Bill where DocNumber in (${docs.map(q).join(', ')})`,\n    vendor: pi.vendor_qbo_id\n      ? `select * from Vendor where Id = ${q(pi.vendor_qbo_id)} and Active in (true, false)`\n      : `select * from Vendor where DisplayName like ${q(name + '%')} and Active in (true, false)`,\n  };\n  return {json: {...pi, cfg, queries}};\n});"
+      },
+      "name": "Configuration",
+      "id": "d29b7c19-f6ac-4acd-b98a-46e30a331015",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        384,
+        368
       ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ERPNext answers {\"message\": {\"success\": ...}}. Anything but success fails this\n// execution so the Google Chat error handler posts it.\nconst msg = $json.message || $json;\nif (msg.success === true) return [{json: msg}];\nif (msg.error === 'sync_disabled') return [{json: msg}];  // switched off in ilL-QBO-Settings, logged there\nlet sent = {};\ntry { sent = JSON.parse($('Sign Link (HMAC)').first().json.body); } catch (e) {}\nconst what = `Purchase Invoice ${sent.purchase_invoice || ''}`;\nconst reason = msg.error || $json.exc_type || 'no success flag';\nconst detail = msg.message || $json.exception || '';\nthrow new Error(`${what}: ERPNext refused it (${reason}) ${detail}`.trim() + (msg.log ? ` (sync log ${msg.log})` : ''));"
+      },
+      "name": "Check ERPNext Result",
+      "id": "f7113029-8d86-4c41-b2c2-d5aaa94e9cbd",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3744,
+        352
+      ]
+    },
+    {
+      "id": "9561d5f7-915b-4d37-9cb9-ac9b6c68e296",
+      "name": "About",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        560
+      ],
+      "parameters": {
+        "content": "## ERPNext Purchase Invoice → QuickBooks Bill\n\nERPNext (`qbo_bills.py`) posts a signed event when a Purchase Invoice is submitted or cancelled, and resends unlinked ones hourly.\n\n- **Bill**: reuses the bill n8n made (DocNumber = invoice name) or one **keyed by hand** under the supplier invoice no. for the same vendor and total. Otherwise creates it (requestid, so a retry never duplicates).\n- **Vendor**: the Supplier's linked id, else exact name, else the one vendor whose name *starts with* the supplier name. No match: stops with an alert unless `QBO_CREATE_VENDORS` = 'true'.\n- Writes the Bill and Vendor ids back via `qbo_bills.receive_bill_link`; QBO 2 then matches bill payments to the invoice.\n- Cancel deletes the bill (QuickBooks refuses if it is paid).\n\n**Switch on (ERPNext → ilL-QBO-Settings)**: Bill Webhook URL = this webhook's production URL; Send Bills Posted On or After = the cutover date; Paid From Account = the bank account bill payments leave from.\n\nFailures go to **Error Handler - Google Chat**.",
+        "height": 520,
+        "width": 560
+      }
     }
   ],
   "connections": {
@@ -488,7 +565,7 @@
       "main": [
         [
           {
-            "node": "Is Cancel?",
+            "node": "Configuration",
             "type": "main",
             "index": 0
           }
@@ -680,21 +757,33 @@
           }
         ]
       ]
+    },
+    "Configuration": {
+      "main": [
+        [
+          {
+            "node": "Is Cancel?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write Ids to ERPNext": {
+      "main": [
+        [
+          {
+            "node": "Check ERPNext Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "settings": {
-    "executionOrder": "v1"
-  },
-  "pinData": {},
-  "meta": {
-    "templateCredsSetupCompleted": false
-  },
-  "tags": [
-    {
-      "name": "quickbooks"
-    },
-    {
-      "name": "erpnext"
-    }
-  ]
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "errorWorkflow": "F8xpXukhJCEj3mX5"
+  }
 }
