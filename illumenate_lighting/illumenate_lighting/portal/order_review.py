@@ -163,26 +163,61 @@ def _changed_since_acknowledgment(request, order):
 	return changed
 
 
-def _record_acknowledgment(request, order, user, action):
+def _record_acknowledgment(request, order, user, action, note=None):
 	current = revision(order)
 	request.acknowledged_hash = fingerprint(current)
 	request.acknowledged_snapshot = canonical_json(current)
 	request.acknowledged_by, request.acknowledged_on = user, now()
-	request.append(
-		"decisions",
-		{"action": action, "actor": user, "recorded_on": now(), "revision_hash": request.acknowledged_hash},
+	row = {"action": action, "actor": user, "recorded_on": now(), "revision_hash": request.acknowledged_hash}
+	if note:
+		row["note"] = note
+	request.append("decisions", row)
+
+
+# Staff recorded the buyer's acceptance (given outside the portal) on the buyer's behalf.
+STAFF_ACKNOWLEDGED = "STAFF_ACKNOWLEDGED"
+ACKNOWLEDGMENT_ACTIONS = ("ACKNOWLEDGED", "PO_UPDATED", STAFF_ACKNOWLEDGED)
+
+
+def _staff_acknowledgment(request):
+	"""The decision row when the request's current acknowledgment was recorded by staff, else None.
+
+	Decisions are append-only, so the latest acknowledgment row is the one that
+	set ``acknowledged_by`` and ``acknowledged_hash``.
+	"""
+	latest = next(
+		(
+			row
+			for row in reversed(request.get("decisions") or [])
+			if row.get("action") in ACKNOWLEDGMENT_ACTIONS
+		),
+		None,
+	)
+	if (
+		latest
+		and latest.get("action") == STAFF_ACKNOWLEDGED
+		and latest.get("actor") == request.get("acknowledged_by")
+		and latest.get("revision_hash") == request.get("acknowledged_hash")
+		and (latest.get("note") or "").strip()
+	):
+		return latest
+	return None
+
+
+def _is_staff(user, *, approve=False):
+	if user == "Administrator":
+		return True
+	roles = set(frappe.get_roles(user))
+	allowed = {"System Manager", APPROVER_ROLE} if approve else {"System Manager", APPROVER_ROLE, REVIEW_ROLE}
+	return bool(
+		roles.intersection(allowed)
+		and frappe.db.get_value("User", user, "user_type") == "System User"
+		and frappe.db.get_value("User", user, "enabled")
 	)
 
 
 def _staff(order, *, approve=False):
-	user = frappe.session.user
-	roles = set(frappe.get_roles(user))
-	allowed = {"System Manager", APPROVER_ROLE} if approve else {"System Manager", APPROVER_ROLE, REVIEW_ROLE}
-	if user != "Administrator" and (
-		not roles.intersection(allowed)
-		or frappe.db.get_value("User", user, "user_type") != "System User"
-		or not frappe.db.get_value("User", user, "enabled")
-	):
+	if not _is_staff(frappe.session.user, approve=approve):
 		frappe.throw("Staff review access required", frappe.PermissionError)
 	if not frappe.has_permission("Sales Order", "submit" if approve else "write", doc=order):
 		frappe.throw("ERP Sales Order permission required", frappe.PermissionError)
@@ -311,12 +346,21 @@ def before_submit(order, method=None):
 		frappe.throw(
 			"The buyer must acknowledge the current order revision before approval"
 			+ (f". Changed since the buyer acknowledged: {'; '.join(changed)}" if changed else "")
+			+ ". If the buyer accepted it outside the portal, use Portal request > "
+			"Approve on buyer's behalf."
 		)
-	if not request.acknowledged_by or not get_actor(request.acknowledged_by).is_company_dealer_for(
+	if _staff_acknowledgment(request):
+		if not _is_staff(request.acknowledged_by, approve=True):
+			frappe.throw(
+				"The staff member who accepted this order on the buyer's behalf no longer has order "
+				"approval access; record the buyer's acceptance again"
+			)
+	elif not request.acknowledged_by or not get_actor(request.acknowledged_by).is_company_dealer_for(
 		order.customer
 	):
 		frappe.throw(
-			"The acknowledging buyer no longer has purchasing access; obtain a current buyer acknowledgment"
+			"The acknowledging buyer no longer has purchasing access; obtain a current buyer "
+			"acknowledgment, or use Portal request > Approve on buyer's behalf"
 		)
 	original_offer = json.loads(request.request_snapshot).get("ill_quote_offer")
 	if original_offer and original_offer != order.get("ill_quote_offer"):
@@ -434,6 +478,59 @@ def review(order_name, action, note=None, expected_modified=None):
 
 	notify_order_review(order, request)
 	return {"success": True, "state": request.state, "sales_order": order.name}
+
+
+REASON_MAX_LENGTH = 4000
+STAFF_ACKNOWLEDGED_NOTE = "ilLumenate recorded your acceptance of this order revision on your behalf."
+
+
+@frappe.whitelist(methods=["POST"])
+@atomic_build
+def approve_for_buyer(order_name, reason, expected_modified=None):
+	"""Accept the current revision on the buyer's behalf and approve the order, in one step.
+
+	For a buyer who accepted outside the portal (email, phone, a signed PO) or
+	cannot acknowledge there. Only order approvers may do it. The reason is kept
+	in the request's append-only decisions and on the Sales Order timeline; the
+	buyer is told in their order conversation that staff accepted for them.
+	Every other approval check in ``before_submit`` still applies, and a failed
+	submit rolls the recorded acceptance back with it.
+	"""
+	order = frappe.get_doc("Sales Order", order_name)
+	_staff(order, approve=True)
+	reason = reason.strip() if isinstance(reason, str) else ""
+	if not reason or len(reason) > REASON_MAX_LENGTH:
+		frappe.throw("Enter why the buyer's acceptance is being recorded for them, up to 4,000 characters")
+	if not order.get("ill_fixture_schedule") or not frappe.db.exists(DOCTYPE, {"sales_order": order_name}):
+		frappe.throw("This order has no portal order request. Submit it normally.")
+	order, request = _load(order_name)
+	if order.docstatus == 1 and request.state == "APPROVED":
+		return {"success": True, "state": "APPROVED", "sales_order": order.name, "already_existed": True}
+	if order.docstatus or request.state in ("REJECTED", "WITHDRAWN", "APPROVED"):
+		frappe.throw("This request is no longer editable")
+	if request.state == "INFORMATION_NEEDED":
+		frappe.throw(
+			"This request is waiting on the buyer for information. Once you have it, use Review order "
+			"request > Start review, then approve on the buyer's behalf."
+		)
+	if not expected_modified or str(order.modified) != str(expected_modified):
+		frappe.throw("The order changed. Reload and review the current revision before deciding.")
+	if not request.get("intake_json"):
+		frappe.throw("Complete the buyer's PO, address and receiving intake before approval")
+	if not order.get("ill_confirmed_delivery_date"):
+		frappe.throw("Confirm a delivery date first (Portal request > Confirm delivery date)")
+	if _acknowledged(request, order) and not _staff_acknowledgment(request):
+		frappe.throw("The buyer already acknowledged this revision. Submit the order normally.")
+	_record_acknowledgment(request, order, frappe.session.user, STAFF_ACKNOWLEDGED, note=reason)
+	request.save(ignore_permissions=True)
+	_post_decision(request, STAFF_ACKNOWLEDGED_NOTE)
+	order.add_comment(
+		"Info",
+		f"Approved on the buyer's behalf without their portal acknowledgment ({request.name}). "
+		f"Reason: {frappe.utils.escape_html(reason)}",
+	)
+	order.submit()
+	return {"success": True, "state": "APPROVED", "sales_order": order.name}
 
 
 def _post_decision(request, note):
