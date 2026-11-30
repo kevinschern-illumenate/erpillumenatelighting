@@ -238,9 +238,59 @@ SHEET_SPECS = [
 ]
 
 
+# Configured builds as they sit live: a 96" fixture on a 4.4 W/ft offering, a 10 ft
+# tape/neon build, a 2 x 3 ft sheet and a two-run group.
+FIXTURES = [
+	Record(
+		name="ILL-CF-1",
+		total_watts=35.2,
+		tape_offering="OFF-1",
+		manufacturable_overall_length_mm=2438,
+		max_run_ft_effective=20,
+		override_max_run_ft_enabled=0,
+		override_max_run_ft=None,
+	),
+]
+TAPE_NEONS = [
+	Record(
+		name="ILL-CTN-1",
+		total_watts=27.4,
+		watts_per_foot=2.74,
+		tape_spec="NON-COW-SW-67-27K-150",
+		tape_offering=None,
+		manufacturable_length_mm=3048,
+		override_max_run_ft_enabled=1,
+		override_max_run_ft=12,
+	),
+]
+LED_SHEETS = [
+	Record(
+		name="ILL-CLS-1",
+		total_system_watts=30,
+		total_coverage_sqft=6,
+		sheet_spec="LED-SNF-SW-O-27K-10W-3M-WH",
+	)
+]
+GROUPS = [
+	Record(name="GRP-1", build_snapshot_json=json.dumps({"voltage": "24VDC", "total_watts": 88.5})),
+	Record(name="GRP-BAD", build_snapshot_json="not json"),
+]
+OFFERINGS = [Record(name="OFF-1", tape_spec="COB-TEMPLATE", watts_per_ft_override=4.4)]
+SOURCES = {
+	"Item": ITEMS,
+	"ilL-Spec-LED Tape": TAPE_SPECS,
+	"ilL-Spec-LED-Sheet": SHEET_SPECS,
+	"ilL-Configured-Fixture": FIXTURES,
+	"ilL-Configured-Tape-Neon": TAPE_NEONS,
+	"ilL-Configured-LED-Sheet": LED_SHEETS,
+	"ilL-Configured-Group": GROUPS,
+	"ilL-Rel-Tape Offering": OFFERINGS,
+}
+
+
 def catalog(frappe):
 	def get_all(doctype, filters=None, **kwargs):
-		source = {"Item": ITEMS, "ilL-Spec-LED Tape": TAPE_SPECS, "ilL-Spec-LED-Sheet": SHEET_SPECS}[doctype]
+		source = SOURCES[doctype]
 		rows = list(source)
 		for field, value in (filters or {}).items():
 			if isinstance(value, list) and value and value[0] == "in":
@@ -324,17 +374,100 @@ class StampRows(unittest.TestCase):
 		rows = self.stamp([row("NON-COW-SW-67-27K-150", 2, "16.4ft Reel", 196.8, stock_uom=None)])
 		self.assertEqual(rows[0]["ill_lp_length_ft"], 32.8)
 
-	def test_configured_and_supply_rows_are_left_alone(self):
+	def test_supply_rows_are_left_alone(self):
 		rows = self.stamp(
 			[
-				row("NON-COW-SW-67-27K-150", ill_configured_tape_neon="ILL-CTN-1", ill_total_watts=40),
-				row("NON-COW-SW-67-27K-150", ill_configured_group="GRP-1"),
 				row("NON-COW-SW-67-27K-150", ill_is_power_supply_line=1),
+				row("PS-1", ill_is_power_supply_line=1, ill_configured_fixture="ILL-CF-1"),
 			]
 		)
 		for each in rows:
 			self.assertIsNone(each.get("ill_lp_watts"))
-		self.assertEqual(rows[0]["ill_total_watts"], 40)
+
+	def test_configured_rows_carry_their_builds_power(self):
+		rows = self.stamp(
+			[
+				row(
+					"ILL-CF-1-ITEM", 2, "Nos", 1, "Nos", ill_configured_fixture="ILL-CF-1", ill_total_watts=1
+				),
+				row("ILL-CTN-1-ITEM", 3, "Nos", 1, "Nos", ill_configured_tape_neon="ILL-CTN-1"),
+				row("ILL-CLS-1-ITEM", 1, "Nos", 1, "Nos", ill_configured_led_sheet="ILL-CLS-1"),
+				row(
+					"GRP-1-ITEM", 2, "Nos", 1, "Nos", ill_configured_group="GRP-1", ill_configured_fixture="X"
+				),
+			]
+		)
+		fixture, tape, sheet, group = rows
+		# Fixture: voltage from its offering's tape spec, W/ft from the offering override.
+		self.assertEqual(fixture["ill_lp_watts"], 70.4)
+		self.assertEqual(fixture["ill_lp_input_voltage"], "24VDC")
+		self.assertEqual(fixture["ill_lp_watts_per_ft"], 4.4)
+		self.assertEqual(fixture["ill_lp_max_run_ft"], 20)
+		self.assertEqual(fixture["ill_lp_length_ft"], 16.0)
+		self.assertEqual(
+			(fixture["ill_lp_spec_doctype"], fixture["ill_lp_spec"]), ("ilL-Configured-Fixture", "ILL-CF-1")
+		)
+		self.assertIsNone(fixture.get("ill_lp_family"))
+		self.assertEqual(
+			fixture["ill_lp_summary"],
+			"24VDC · 4.4 W/ft · Max run 20 ft · 8.00 ft each · 35.2 W each · Load 70.4 W",
+		)
+		# Tape/neon: its override max run wins over the spec's 16.4 ft.
+		self.assertEqual(tape["ill_lp_watts"], 82.2)
+		self.assertEqual(tape["ill_lp_max_run_ft"], 12)
+		self.assertEqual(tape["ill_lp_length_ft"], 30.0)
+		# Sheet: area and W/sq ft from its sheet spec.
+		self.assertEqual(sheet["ill_lp_watts"], 30.0)
+		self.assertEqual(sheet["ill_lp_area_sqft"], 6.0)
+		self.assertEqual(sheet["ill_lp_watts_per_sqft"], 5.0)
+		self.assertIn("6.00 sq ft each", sheet["ill_lp_summary"])
+		# Group: the group link wins over a member link; values from its snapshot.
+		self.assertEqual(group["ill_lp_watts"], 177.0)
+		self.assertEqual(group["ill_lp_input_voltage"], "24VDC")
+		self.assertEqual(group["ill_lp_spec"], "GRP-1")
+		for each in rows:
+			self.assertIsNone(each.get("ill_lp_note"))
+
+	def test_missing_build_falls_back_to_the_rows_watts(self):
+		rows = self.stamp(
+			[
+				row("OLD", 4, "Nos", 1, "Nos", ill_configured_fixture="GONE", ill_total_watts=10),
+				row("BAD", 1, "Nos", 1, "Nos", ill_configured_group="GRP-BAD"),
+			]
+		)
+		self.assertEqual(rows[0]["ill_lp_watts"], 40.0)
+		self.assertEqual(rows[0]["ill_lp_summary"], "10 W each · Load 40.0 W")
+		self.assertIsNone(rows[1].get("ill_lp_watts"))
+		self.assertEqual(rows[1]["ill_lp_note"], lpm.NO_BUILD_WATTS_NOTE)
+
+	def test_generic_product_link_resolves_by_doctype(self):
+		rows = self.stamp(
+			[
+				row(
+					"ILL-CTN-1-ITEM",
+					1,
+					"Nos",
+					1,
+					"Nos",
+					ill_configured_product="ILL-CTN-1",
+					ill_configured_product_doctype="ilL-Configured-Tape-Neon",
+				)
+			]
+		)
+		self.assertEqual(rows[0]["ill_lp_watts"], 27.4)
+
+	def test_builds_resolve_in_one_query_per_doctype(self):
+		rows = [row(f"CF-{i}", 1, "Nos", 1, "Nos", ill_configured_fixture="ILL-CF-1") for i in range(20)] + [
+			row(f"CTN-{i}", 1, "Nos", 1, "Nos", ill_configured_tape_neon="ILL-CTN-1") for i in range(20)
+		]
+		with service() as (module, frappe):
+			get_all = catalog(frappe)
+			builds = module.resolve_builds(rows)
+		# Fixture, tape/neon, offering, tape spec: no N+1.
+		self.assertEqual(get_all.call_count, 4)
+		self.assertEqual(
+			set(builds), {("ilL-Configured-Fixture", "ILL-CF-1"), ("ilL-Configured-Tape-Neon", "ILL-CTN-1")}
+		)
 
 	def test_stale_values_clear_when_the_item_changes(self):
 		rows = self.stamp([row("DRIVER", 1, "Ea", 1, "Ea", ill_lp_watts=197.3, ill_lp_summary="old")])
@@ -474,9 +607,29 @@ def backfill_catalog(frappe, rows):
 		return [each.get(pluck) for each in found] if pluck else found
 
 	frappe.get_all = MagicMock(side_effect=get_all)
-	frappe.get_meta = MagicMock(return_value=Meta(row_fields()))
+	row_meta = Meta(
+		[
+			*row_fields(),
+			*({"fieldname": field, "fieldtype": "Link"} for field in BUILD_ROW_LINKS),
+			{"fieldname": "ill_total_watts", "fieldtype": "Float"},
+		]
+	)
+	build_meta = types.SimpleNamespace(has_field=lambda fieldname: True)
+	frappe.get_meta = MagicMock(
+		side_effect=lambda doctype: (
+			row_meta if doctype in ("Quotation Item", "Sales Order Item") else build_meta
+		)
+	)
 	frappe.db.set_value = MagicMock()
 	return frappe.db.set_value
+
+
+BUILD_ROW_LINKS = (
+	"ill_configured_fixture",
+	"ill_configured_tape_neon",
+	"ill_configured_led_sheet",
+	"ill_configured_group",
+)
 
 
 def child(name, parent, item_code, qty, uom="Inch", stock_uom="Inch", **values):
@@ -525,6 +678,25 @@ class Backfill(unittest.TestCase):
 		self.assertEqual(written["qi-nospec"]["ill_lp_watts"], 0)
 		self.assertEqual(written["qi-nospec"]["ill_lp_note"], lpm.NO_SPEC_NOTE)
 		self.assertIsNone(written["qi-nospec"]["ill_lp_summary"])  # Text fields still clear.
+
+	def test_configured_rows_are_stamped_once(self):
+		rows = {
+			"Sales Order Item": [
+				child("soi-cf", "SO-1", "ILL-CF-1-ITEM", 2, "Nos", "Nos", ill_configured_fixture="ILL-CF-1"),
+				child("soi-tape", "SO-1", "NON-COW-SW-67-27K-150", 864),
+			],
+		}
+		with service() as (module, frappe):
+			set_value = backfill_catalog(frappe, rows)
+			counts = module.backfill()
+			frappe.log_error.assert_not_called()
+		# The mock returns every row for each query (catalog Items + four build links).
+		self.assertEqual(counts["Sales Order Item"], {"stamped": 2, "failed": 0})
+		written = {call.args[1]: call.args[2] for call in set_value.call_args_list}
+		self.assertEqual(written["soi-cf"]["ill_lp_watts"], 70.4)
+		self.assertEqual(written["soi-cf"]["ill_lp_input_voltage"], "24VDC")
+		self.assertEqual(written["soi-cf"]["ill_lp_watts_per_sqft"], 0)
+		self.assertEqual(written["soi-tape"]["ill_lp_watts"], 197.3)
 
 	def test_failures_are_counted_and_logged_once(self):
 		rows = {
@@ -639,6 +811,8 @@ class Wiring(unittest.TestCase):
 			lines.index("illumenate_lighting.patches.add_line_power_fields"),
 			lines.index("illumenate_lighting.patches.backfill_line_power"),
 		)
+		# Re-run for configured rows (2026-11-30).
+		self.assertIn("illumenate_lighting.patches.backfill_line_power #2026-11-30 configured rows", lines)
 		# Re-run once rows can be written (the first run hit NOT NULL on every row).
 		self.assertGreater(
 			lines.index("illumenate_lighting.patches.backfill_line_power #2026-11-19 rerun after None fix"),

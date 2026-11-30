@@ -1,7 +1,7 @@
 # Copyright (c) 2026, ilLumenate Lighting and contributors
 # For license information, please see license.txt
 
-"""Spec and load under catalog LED Tape / COB / Neon / Sheet rows (Quotation, Sales Order).
+"""Spec and load under LED Tape / COB / Neon / Sheet and configured rows (Quotation, Sales Order).
 
 A row ordering a catalog tape, neon or sheet Item (not a configured build) carries its
 spec's input voltage, W/ft (or W/sq ft) and max run, the row's length (or area) worked
@@ -14,6 +14,11 @@ Specs are found by Item: ``ilL-Spec-LED Tape`` is named by its Item, and
 template covers outputs from 0.8 to 14.4 W/ft, so its values would misstate the load.
 The Item's *current* group decides whether a missing spec is worth a note; the group
 copied onto old rows is not trusted (sheets once sat in "LED Tape").
+
+A row ordering a configured build (fixture, tape/neon, LED sheet or group) carries the
+build's input voltage, W/ft or W/sq ft, max run and length, and a load of qty x the
+build's watts, read from the build and its tape or sheet spec (``resolve_builds``). The
+spec link points at the build.
 
 These are derived values: schedule sync, build links and commercial lineage ignore
 them, and ``ill_total_watts`` (configured builds) is left alone.
@@ -31,6 +36,8 @@ from illumenate_lighting.illumenate_lighting.api.line_power_math import (
 	FAMILY_SHEET,
 	FAMILY_TAPE,
 	LP_FIELDS,
+	MM_PER_FT,
+	compute_configured,
 	compute_row,
 	document_total_watts,
 )
@@ -48,6 +55,43 @@ CONFIGURED_FIELDS = (
 	"ill_configured_product",
 )
 ROW_INPUTS = ("item_code", "qty", "uom", "conversion_factor", "stock_uom", "is_alternative")
+FIXTURE = "ilL-Configured-Fixture"
+TAPE_NEON = "ilL-Configured-Tape-Neon"
+LED_SHEET = "ilL-Configured-LED-Sheet"
+GROUP = "ilL-Configured-Group"
+TAPE_OFFERING = "ilL-Rel-Tape Offering"
+# Row link → build doctype, most specific first: a group row may also name a member.
+BUILD_LINKS = (
+	("ill_configured_group", GROUP),
+	("ill_configured_led_sheet", LED_SHEET),
+	("ill_configured_tape_neon", TAPE_NEON),
+	("ill_configured_fixture", FIXTURE),
+)
+# Build fields read, when the doctype has them (older sites may lack some).
+BUILD_FIELDS = {
+	FIXTURE: (
+		"name",
+		"total_watts",
+		"tape_offering",
+		"manufacturable_overall_length_mm",
+		"max_run_ft_effective",
+		"override_max_run_ft_enabled",
+		"override_max_run_ft",
+	),
+	TAPE_NEON: (
+		"name",
+		"total_watts",
+		"watts_per_foot",
+		"tape_spec",
+		"tape_offering",
+		"manufacturable_length_mm",
+		"override_max_run_ft_enabled",
+		"override_max_run_ft",
+	),
+	LED_SHEET: ("name", "total_system_watts", "total_coverage_sqft", "sheet_spec"),
+	GROUP: ("name", "build_snapshot_json"),
+}
+CONFIGURED_ROW_INPUTS = ("ill_total_watts", "ill_configured_product_doctype")
 TAPE_FIELDS = (
 	"name",
 	"input_voltage",
@@ -150,6 +194,124 @@ def resolve_specs(item_codes) -> dict[str, dict]:
 
 
 # ═══════════════════════════════════════════════════════════════════════
+# CONFIGURED BUILDS
+# ═══════════════════════════════════════════════════════════════════════
+
+
+def build_link(row) -> tuple[str, str] | None:
+	"""``(doctype, name)`` of the configured build a (non-supply) row orders, or ``None``."""
+	if not row.get("item_code") or cint(row.get("ill_is_power_supply_line")):
+		return None
+	for field, doctype in BUILD_LINKS:
+		if row.get(field):
+			return doctype, row.get(field)
+	doctype = row.get("ill_configured_product_doctype")
+	if row.get("ill_configured_product") and doctype in BUILD_FIELDS:
+		return doctype, row.get("ill_configured_product")
+	return None
+
+
+def _fields(doctype, wanted) -> list[str]:
+	try:
+		meta = frappe.get_meta(doctype)
+		return [field for field in wanted if field == "name" or meta.has_field(field)]
+	except Exception:
+		return ["name"]
+
+
+def _by_name(doctype, names, wanted) -> dict:
+	names = sorted({name for name in names if name})
+	if not names:
+		return {}
+	return {
+		row.get("name"): row
+		for row in frappe.get_all(doctype, filters={"name": ["in", names]}, fields=_fields(doctype, wanted))
+	}
+
+
+def _max_run(build, spec_max_run=None):
+	if cint(build.get("override_max_run_ft_enabled")) and build.get("override_max_run_ft"):
+		return build.get("override_max_run_ft")
+	return build.get("max_run_ft_effective") or spec_max_run
+
+
+def _group_build(record) -> dict:
+	try:
+		snapshot = json.loads(record.get("build_snapshot_json") or "{}")
+	except (TypeError, ValueError):
+		snapshot = {}
+	if not isinstance(snapshot, dict):
+		snapshot = {}
+	return {"input_voltage": snapshot.get("voltage"), "watts_each": snapshot.get("total_watts")}
+
+
+def resolve_builds(rows) -> dict[tuple[str, str], dict]:
+	"""``{(doctype, name): build}`` for the configured builds ``rows`` order.
+
+	A build is what :func:`line_power_math.compute_configured` takes. One query per build
+	doctype present, plus the tape offerings and tape / sheet specs they name.
+	"""
+	wanted: dict[str, set] = {}
+	for row in rows or []:
+		link = build_link(row)
+		if link:
+			wanted.setdefault(link[0], set()).add(link[1])
+	if not wanted:
+		return {}
+	records = {doctype: _by_name(doctype, names, BUILD_FIELDS[doctype]) for doctype, names in wanted.items()}
+
+	offerings = _by_name(
+		TAPE_OFFERING,
+		[
+			r.get("tape_offering")
+			for doctype in (FIXTURE, TAPE_NEON)
+			for r in records.get(doctype, {}).values()
+		],
+		("name", "tape_spec", "watts_per_ft_override"),
+	)
+	tape_names = [r.get("tape_spec") for r in records.get(TAPE_NEON, {}).values()]
+	tape_names += [r.get("tape_spec") for r in offerings.values()]
+	tapes = {name: _tape_spec(r) for name, r in _by_name(TAPE_SPEC, tape_names, TAPE_FIELDS).items()}
+	sheets = _by_name(
+		SHEET_SPEC,
+		[r.get("sheet_spec") for r in records.get(LED_SHEET, {}).values()],
+		("name", "input_voltage", "watts_per_sqft"),
+	)
+
+	builds = {}
+	for doctype, by_name in records.items():
+		for name, record in by_name.items():
+			if doctype == GROUP:
+				build = _group_build(record)
+			elif doctype == LED_SHEET:
+				spec = sheets.get(record.get("sheet_spec")) or {}
+				build = {
+					"input_voltage": spec.get("input_voltage"),
+					"watts_per_sqft": spec.get("watts_per_sqft"),
+					"area_sqft_each": record.get("total_coverage_sqft"),
+					"watts_each": record.get("total_system_watts"),
+				}
+			else:
+				offering = offerings.get(record.get("tape_offering")) or {}
+				spec = tapes.get(record.get("tape_spec") or offering.get("tape_spec")) or {}
+				length_mm = record.get("manufacturable_overall_length_mm") or record.get(
+					"manufacturable_length_mm"
+				)
+				build = {
+					"input_voltage": spec.get("input_voltage"),
+					"watts_per_ft": record.get("watts_per_foot")
+					or offering.get("watts_per_ft_override")
+					or spec.get("watts_per_foot"),
+					"max_run_ft": _max_run(record, spec.get("max_run_ft")),
+					"length_ft_each": (float(length_mm) / MM_PER_FT) if length_mm else None,
+					"watts_each": record.get("total_watts"),
+				}
+			build.update({"doctype": doctype, "name": name})
+			builds[(doctype, name)] = build
+	return builds
+
+
+# ═══════════════════════════════════════════════════════════════════════
 # ROW STAMPING
 # ═══════════════════════════════════════════════════════════════════════
 
@@ -170,8 +332,17 @@ def _row_input(row, info) -> dict:
 	}
 
 
-def values_for(row, resolved) -> dict:
+def values_for(row, resolved, builds=None) -> dict:
 	"""Every ``ill_lp_*`` value ``row`` should carry (all ``None`` for other rows)."""
+	link = build_link(row)
+	if link:
+		build = (builds or {}).get(link)
+		if build is None:
+			# Build not found: the row's own copy of its watts still gives a load.
+			build = {"doctype": link[0], "name": link[1]}
+		if not build.get("watts_each") and row.get("ill_total_watts"):
+			build = {**build, "watts_each": row.get("ill_total_watts")}
+		return compute_configured(row, build)
 	info = resolved.get(row.get("item_code")) if eligible(row) else None
 	if not info:
 		return compute_row({}, None)
@@ -189,9 +360,10 @@ def stamp_rows(rows) -> int:
 	"""Set (or clear) every row's ``ill_lp_*`` fields; returns how many rows changed."""
 	rows = list(rows or [])
 	resolved = resolve_specs([row.get("item_code") for row in rows if eligible(row)])
+	builds = resolve_builds(rows)
 	changed = 0
 	for row in rows:
-		values = values_for(row, resolved)
+		values = values_for(row, resolved, builds)
 		dirty = False
 		for field, value in values.items():
 			if (row.get(field) or None) == (value or None) or not _has_field(row, field):
@@ -233,7 +405,7 @@ def preview(rows):
 	"""Values for unsaved rows, so the form shows them before saving. Writes nothing.
 
 	``rows``: ``[{key, item_code, qty, uom, conversion_factor, stock_uom, is_alternative,
-	ill_is_power_supply_line, ill_configured_*}]``. Returns ``{"rows": {key: values},
+	ill_is_power_supply_line, ill_configured_*, ill_total_watts}]``. Returns ``{"rows": {key: values},
 	"total_watts": float}``.
 	"""
 	if not (frappe.has_permission("Quotation", "read") or frappe.has_permission("Sales Order", "read")):
@@ -244,9 +416,10 @@ def preview(rows):
 	if len(rows) > MAX_PREVIEW_ROWS:
 		frappe.throw(_("Too many rows to preview at once ({0}).").format(len(rows)))
 	resolved = resolve_specs([row.get("item_code") for row in rows if eligible(row)])
+	builds = resolve_builds(rows)
 	result, combined = {}, []
 	for row in rows:
-		values = values_for(row, resolved)
+		values = values_for(row, resolved, builds)
 		if row.get("key"):
 			result[str(row["key"])] = values
 		combined.append({**row, **values})
@@ -311,6 +484,18 @@ def _log_failures(failed: list[str], counts: dict, traceback: str | None) -> Non
 	frappe.log_error(title="Line power backfill: rows failed", message="\n".join(lines))
 
 
+def _backfill_rows(child, parent, codes, fields, meta) -> list:
+	"""Open rows ordering a catalog LED Item or a configured build, each once."""
+	base = {"parenttype": parent, "docstatus": ["<", 2]}
+	filters = [{**base, "item_code": ["in", codes]}] if codes else []
+	filters += [{**base, field: ["is", "set"]} for field, _doctype in BUILD_LINKS if meta.has_field(field)]
+	rows: dict = {}
+	for each in filters:
+		for row in frappe.get_all(child, filters=each, fields=fields, limit_page_length=0):
+			rows.setdefault(row.get("name"), row)
+	return list(rows.values())
+
+
 def backfill() -> dict:
 	"""Stamp existing draft and submitted rows in place (``update_modified=False``).
 
@@ -319,8 +504,6 @@ def backfill() -> dict:
 	"""
 	codes = _candidate_items()
 	counts = {}
-	if not codes:
-		return counts
 	resolved = resolve_specs(codes)
 	failed_parents: dict[str, None] = {}
 	first_traceback = None
@@ -330,22 +513,25 @@ def backfill() -> dict:
 			counts[child] = "fields missing"
 			continue
 		numeric = _numeric_fields(meta)
-		fields = ["name", "parent", "ill_is_power_supply_line", *ROW_INPUTS, *CONFIGURED_FIELDS]
+		fields = [
+			"name",
+			"parent",
+			"ill_is_power_supply_line",
+			*ROW_INPUTS,
+			*CONFIGURED_FIELDS,
+			*CONFIGURED_ROW_INPUTS,
+		]
 		fields = [
 			field for field in dict.fromkeys(fields) if field in ("name", "parent") or meta.has_field(field)
 		]
-		rows = frappe.get_all(
-			child,
-			filters={"parenttype": parent, "item_code": ["in", codes], "docstatus": ["<", 2]},
-			fields=fields,
-			limit_page_length=0,
-		)
+		rows = _backfill_rows(child, parent, codes, fields, meta)
+		builds = resolve_builds(rows)
 		stamped = failed = 0
 		for row in rows:
 			try:
 				values = {
 					field: value
-					for field, value in values_for(row, resolved).items()
+					for field, value in values_for(row, resolved, builds).items()
 					if meta.has_field(field)
 				}
 				if not any(value is not None for value in values.values()):

@@ -1,7 +1,7 @@
 # Copyright (c) 2026, ilLumenate Lighting and contributors
 # For license information, please see license.txt
 
-"""Stamp spec and load on existing catalog LED Tape / Neon / Sheet rows.
+"""Stamp spec and load on existing catalog LED Tape / Neon / Sheet and configured rows.
 
 Drafts and submitted Quotations / Sales Orders are written in place, so their printed
 documents show the spec line straight away. A failure is logged and does not stop the
