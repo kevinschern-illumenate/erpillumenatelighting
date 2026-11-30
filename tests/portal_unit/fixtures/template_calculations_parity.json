@@ -23,19 +23,19 @@
     {
      "allowed_values_json": "[\n {\n  \"code\": \"04\",\n  \"is_default\": 0,\n  \"label\": \"400 lm/ft\",\n  \"value\": \"TAPE-400\"\n },\n {\n  \"code\": \"\",\n  \"is_default\": 0,\n  \"label\": \"99 lm/ft\",\n  \"value\": \"NOSKU\"\n }\n]",
      "depends_on_step": 2,
-     "is_required": 0,
+     "is_required": 1,
      "option_description": null,
      "option_label": "Output",
-     "option_step": 4,
+     "option_step": 3,
      "option_type": "Output Level"
     },
     {
      "allowed_values_json": "[\n {\n  \"code\": \"S\",\n  \"is_default\": 0,\n  \"label\": \"Surface\",\n  \"value\": \"Surface\"\n }\n]",
      "depends_on_step": 0,
-     "is_required": 1,
+     "is_required": 0,
      "option_description": null,
      "option_label": "Mounting",
-     "option_step": 5,
+     "option_step": 4,
      "option_type": "Mounting Method"
     },
     {
@@ -44,7 +44,7 @@
      "is_required": 1,
      "option_description": null,
      "option_label": "Finish",
-     "option_step": 6,
+     "option_step": 5,
      "option_type": "Finish"
     },
     {
@@ -53,7 +53,7 @@
      "is_required": 1,
      "option_description": null,
      "option_label": "Length",
-     "option_step": 7,
+     "option_step": 6,
      "option_type": "Length"
     },
     {
@@ -62,16 +62,16 @@
      "is_required": 1,
      "option_description": null,
      "option_label": "Start Feed Direction",
-     "option_step": 8,
+     "option_step": 7,
      "option_type": "Feed Direction"
     },
     {
-     "allowed_values_json": "[\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
-     "depends_on_step": 8,
+     "allowed_values_json": "[\n {\n  \"code\": \"24\",\n  \"label\": \"24 in\",\n  \"value\": \"24 in\"\n }\n]",
+     "depends_on_step": 7,
      "is_required": 1,
      "option_description": null,
      "option_label": "Start Feed Length",
-     "option_step": 9,
+     "option_step": 8,
      "option_type": "Feed Direction"
     },
     {
@@ -80,16 +80,16 @@
      "is_required": 1,
      "option_description": null,
      "option_label": "End Feed Direction",
-     "option_step": 10,
+     "option_step": 9,
      "option_type": "Feed Direction"
     },
     {
      "allowed_values_json": "[\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
-     "depends_on_step": 10,
+     "depends_on_step": 9,
      "is_required": 1,
      "option_description": null,
      "option_label": "End Feed Length",
-     "option_step": 11,
+     "option_step": 10,
      "option_type": "Feed Direction"
     }
    ],
@@ -1596,25 +1596,25 @@
      "is_required": 1,
      "option_description": null,
      "option_label": "Output",
-     "option_step": 4,
+     "option_step": 3,
      "option_type": "Output Level"
     },
     {
      "allowed_values_json": "[\n {\n  \"code\": \"S\",\n  \"is_default\": 0,\n  \"label\": \"Surface\",\n  \"value\": \"Surface\"\n }\n]",
      "depends_on_step": 0,
-     "is_required": 0,
+     "is_required": 1,
      "option_description": null,
      "option_label": "Mounting",
-     "option_step": 5,
+     "option_step": 4,
      "option_type": "Mounting Method"
     },
     {
      "allowed_values_json": "[\n {\n  \"code\": \"SV\",\n  \"is_default\": 0,\n  \"label\": \"Silver\",\n  \"value\": \"Silver\"\n }\n]",
      "depends_on_step": 0,
-     "is_required": 1,
+     "is_required": 0,
      "option_description": null,
      "option_label": "Finish",
-     "option_step": 6,
+     "option_step": 5,
      "option_type": "Finish"
     },
     {
@@ -1623,7 +1623,7 @@
      "is_required": 1,
      "option_description": null,
      "option_label": "Length",
-     "option_step": 7,
+     "option_step": 6,
      "option_type": "Length"
     },
     {
@@ -1632,16 +1632,16 @@
      "is_required": 1,
      "option_description": null,
      "option_label": "Start Feed Direction",
-     "option_step": 8,
+     "option_step": 7,
      "option_type": "Feed Direction"
     },
     {
-     "allowed_values_json": "[\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
-     "depends_on_step": 8,
+     "allowed_values_json": "[\n {\n  \"code\": \"24\",\n  \"label\": \"24 in\",\n  \"value\": \"24 in\"\n }\n]",
+     "depends_on_step": 7,
      "is_required": 1,
      "option_description": null,
      "option_label": "Start Feed Length",
-     "option_step": 9,
+     "option_step": 8,
      "option_type": "Feed Direction"
     },
     {
@@ -1650,16 +1650,16 @@
      "is_required": 1,
      "option_description": null,
      "option_label": "End Feed Direction",
-     "option_step": 10,
+     "option_step": 9,
      "option_type": "Feed Direction"
     },
     {
      "allowed_values_json": "[\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
-     "depends_on_step": 10,
+     "depends_on_step": 9,
      "is_required": 1,
      "option_description": null,
      "option_label": "End Feed Length",
-     "option_step": 11,
+     "option_step": 10,
      "option_type": "Feed Direction"
     }
    ],
@@ -1841,19 +1841,19 @@
     {
      "allowed_values_json": "[\n {\n  \"code\": \"04\",\n  \"is_default\": 0,\n  \"label\": \"400 lm/ft\",\n  \"value\": \"TAPE-400\"\n },\n {\n  \"code\": \"\",\n  \"is_default\": 0,\n  \"label\": \"99 lm/ft\",\n  \"value\": \"NOSKU\"\n }\n]",
      "depends_on_step": 2,
-     "is_required": 0,
+     "is_required": 1,
      "option_description": null,
      "option_label": "Output",
-     "option_step": 4,
+     "option_step": 3,
      "option_type": "Output Level"
     },
     {
      "allowed_values_json": "[\n {\n  \"code\": \"S\",\n  \"is_default\": 0,\n  \"label\": \"Surface\",\n  \"value\": \"Surface\"\n }\n]",
      "depends_on_step": 0,
-     "is_required": 1,
+     "is_required": 0,
      "option_description": null,
      "option_label": "Mounting",
-     "option_step": 5,
+     "option_step": 4,
      "option_type": "Mounting Method"
     },
     {
@@ -1862,7 +1862,7 @@
      "is_required": 1,
      "option_description": null,
      "option_label": "Finish",
-     "option_step": 6,
+     "option_step": 5,
      "option_type": "Finish"
     },
     {
@@ -1871,7 +1871,7 @@
      "is_required": 1,
      "option_description": null,
      "option_label": "Length",
-     "option_step": 7,
+     "option_step": 6,
      "option_type": "Length"
     },
     {
@@ -1880,16 +1880,16 @@
      "is_required": 1,
      "option_description": null,
      "option_label": "Start Feed Direction",
-     "option_step": 8,
+     "option_step": 7,
      "option_type": "Feed Direction"
     },
     {
-     "allowed_values_json": "[\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
-     "depends_on_step": 8,
+     "allowed_values_json": "[\n {\n  \"code\": \"24\",\n  \"label\": \"24 in\",\n  \"value\": \"24 in\"\n }\n]",
+     "depends_on_step": 7,
      "is_required": 1,
      "option_description": null,
      "option_label": "Start Feed Length",
-     "option_step": 9,
+     "option_step": 8,
      "option_type": "Feed Direction"
     },
     {
@@ -1898,16 +1898,16 @@
      "is_required": 1,
      "option_description": null,
      "option_label": "End Feed Direction",
-     "option_step": 10,
+     "option_step": 9,
      "option_type": "Feed Direction"
     },
     {
      "allowed_values_json": "[\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
-     "depends_on_step": 10,
+     "depends_on_step": 9,
      "is_required": 1,
      "option_description": null,
      "option_label": "End Feed Length",
-     "option_step": 11,
+     "option_step": 10,
      "option_type": "Feed Direction"
     }
    ],
@@ -2097,19 +2097,19 @@
     {
      "allowed_values_json": "[\n {\n  \"code\": \"04\",\n  \"is_default\": 0,\n  \"label\": \"400 lm/ft\",\n  \"value\": \"TAPE-400\"\n },\n {\n  \"code\": \"\",\n  \"is_default\": 0,\n  \"label\": \"99 lm/ft\",\n  \"value\": \"NOSKU\"\n }\n]",
      "depends_on_step": 2,
-     "is_required": 0,
+     "is_required": 1,
      "option_description": null,
      "option_label": "Output",
-     "option_step": 4,
+     "option_step": 3,
      "option_type": "Output Level"
     },
     {
      "allowed_values_json": "[\n {\n  \"code\": \"S\",\n  \"is_default\": 0,\n  \"label\": \"Surface\",\n  \"value\": \"Surface\"\n }\n]",
      "depends_on_step": 0,
-     "is_required": 1,
+     "is_required": 0,
      "option_description": null,
      "option_label": "Mounting",
-     "option_step": 5,
+     "option_step": 4,
      "option_type": "Mounting Method"
     },
     {
@@ -2118,7 +2118,7 @@
      "is_required": 1,
      "option_description": null,
      "option_label": "Finish",
-     "option_step": 6,
+     "option_step": 5,
      "option_type": "Finish"
     },
     {
@@ -2127,7 +2127,7 @@
      "is_required": 1,
      "option_description": null,
      "option_label": "Length",
-     "option_step": 7,
+     "option_step": 6,
      "option_type": "Length"
     },
     {
@@ -2136,16 +2136,16 @@
      "is_required": 1,
      "option_description": null,
      "option_label": "Start Feed Direction",
-     "option_step": 8,
+     "option_step": 7,
      "option_type": "Feed Direction"
     },
     {
-     "allowed_values_json": "[\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
-     "depends_on_step": 8,
+     "allowed_values_json": "[\n {\n  \"code\": \"24\",\n  \"label\": \"24 in\",\n  \"value\": \"24 in\"\n }\n]",
+     "depends_on_step": 7,
      "is_required": 1,
      "option_description": null,
      "option_label": "Start Feed Length",
-     "option_step": 9,
+     "option_step": 8,
      "option_type": "Feed Direction"
     },
     {
@@ -2154,16 +2154,16 @@
      "is_required": 1,
      "option_description": null,
      "option_label": "End Feed Direction",
-     "option_step": 10,
+     "option_step": 9,
      "option_type": "Feed Direction"
     },
     {
      "allowed_values_json": "[\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
-     "depends_on_step": 10,
+     "depends_on_step": 9,
      "is_required": 1,
      "option_description": null,
      "option_label": "End Feed Length",
-     "option_step": 11,
+     "option_step": 10,
      "option_type": "Feed Direction"
     }
    ],
@@ -2353,19 +2353,19 @@
     {
      "allowed_values_json": "[\n {\n  \"code\": \"04\",\n  \"is_default\": 0,\n  \"label\": \"400 lm/ft\",\n  \"value\": \"TAPE-400\"\n },\n {\n  \"code\": \"\",\n  \"is_default\": 0,\n  \"label\": \"99 lm/ft\",\n  \"value\": \"NOSKU\"\n }\n]",
      "depends_on_step": 2,
-     "is_required": 0,
+     "is_required": 1,
      "option_description": null,
      "option_label": "Output",
-     "option_step": 4,
+     "option_step": 3,
      "option_type": "Output Level"
     },
     {
      "allowed_values_json": "[\n {\n  \"code\": \"S\",\n  \"is_default\": 0,\n  \"label\": \"Surface\",\n  \"value\": \"Surface\"\n }\n]",
      "depends_on_step": 0,
-     "is_required": 1,
+     "is_required": 0,
      "option_description": null,
      "option_label": "Mounting",
-     "option_step": 5,
+     "option_step": 4,
      "option_type": "Mounting Method"
     },
     {
@@ -2374,7 +2374,7 @@
      "is_required": 1,
      "option_description": null,
      "option_label": "Finish",
-     "option_step": 6,
+     "option_step": 5,
      "option_type": "Finish"
     },
     {
@@ -2383,7 +2383,7 @@
      "is_required": 1,
      "option_description": null,
      "option_label": "Length",
-     "option_step": 7,
+     "option_step": 6,
      "option_type": "Length"
     },
     {
@@ -2392,16 +2392,16 @@
      "is_required": 1,
      "option_description": null,
      "option_label": "Start Feed Direction",
-     "option_step": 8,
+     "option_step": 7,
      "option_type": "Feed Direction"
     },
     {
-     "allowed_values_json": "[\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
-     "depends_on_step": 8,
+     "allowed_values_json": "[\n {\n  \"code\": \"24\",\n  \"label\": \"24 in\",\n  \"value\": \"24 in\"\n }\n]",
+     "depends_on_step": 7,
      "is_required": 1,
      "option_description": null,
      "option_label": "Start Feed Length",
-     "option_step": 9,
+     "option_step": 8,
      "option_type": "Feed Direction"
     },
     {
@@ -2410,16 +2410,16 @@
      "is_required": 1,
      "option_description": null,
      "option_label": "End Feed Direction",
-     "option_step": 10,
+     "option_step": 9,
      "option_type": "Feed Direction"
     },
     {
      "allowed_values_json": "[\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
-     "depends_on_step": 10,
+     "depends_on_step": 9,
      "is_required": 1,
      "option_description": null,
      "option_label": "End Feed Length",
-     "option_step": 11,
+     "option_step": 10,
      "option_type": "Feed Direction"
     }
    ],
@@ -4227,7 +4227,7 @@
       "idx": 3,
       "is_required": 1,
       "option_label": "Output",
-      "option_step": 4,
+      "option_step": 3,
       "option_type": "Output Level"
      },
      {
@@ -4236,7 +4236,7 @@
       "idx": 4,
       "is_required": 1,
       "option_label": "Mounting",
-      "option_step": 5,
+      "option_step": 4,
       "option_type": "Mounting Method"
      },
      {
@@ -4245,7 +4245,7 @@
       "idx": 5,
       "is_required": 1,
       "option_label": "Finish",
-      "option_step": 6,
+      "option_step": 5,
       "option_type": "Finish"
      },
      {
@@ -4254,7 +4254,7 @@
       "idx": 6,
       "is_required": 1,
       "option_label": "Length",
-      "option_step": 7,
+      "option_step": 6,
       "option_type": "Length"
      },
      {
@@ -4263,16 +4263,16 @@
       "idx": 7,
       "is_required": 1,
       "option_label": "Start Feed Direction",
-      "option_step": 8,
+      "option_step": 7,
       "option_type": "Feed Direction"
      },
      {
-      "allowed_values_json": "[\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
-      "depends_on_step": 8,
+      "allowed_values_json": "[\n {\n  \"code\": \"24\",\n  \"label\": \"24 in\",\n  \"value\": \"24 in\"\n }\n]",
+      "depends_on_step": 7,
       "idx": 8,
       "is_required": 1,
       "option_label": "Start Feed Length",
-      "option_step": 9,
+      "option_step": 8,
       "option_type": "Feed Direction"
      },
      {
@@ -4281,16 +4281,16 @@
       "idx": 9,
       "is_required": 1,
       "option_label": "End Feed Direction",
-      "option_step": 10,
+      "option_step": 9,
       "option_type": "Feed Direction"
      },
      {
       "allowed_values_json": "[\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
-      "depends_on_step": 10,
+      "depends_on_step": 9,
       "idx": 10,
       "is_required": 1,
       "option_label": "End Feed Length",
-      "option_step": 11,
+      "option_step": 10,
       "option_type": "Feed Direction"
      }
     ],
@@ -4792,7 +4792,7 @@
       "idx": 3,
       "is_required": 1,
       "option_label": "Output",
-      "option_step": 4,
+      "option_step": 3,
       "option_type": "Output Level"
      },
      {
@@ -4801,7 +4801,7 @@
       "idx": 4,
       "is_required": 1,
       "option_label": "Mounting",
-      "option_step": 5,
+      "option_step": 4,
       "option_type": "Mounting Method"
      },
      {
@@ -4810,7 +4810,7 @@
       "idx": 5,
       "is_required": 1,
       "option_label": "Finish",
-      "option_step": 6,
+      "option_step": 5,
       "option_type": "Finish"
      },
      {
@@ -4819,7 +4819,7 @@
       "idx": 6,
       "is_required": 1,
       "option_label": "Length",
-      "option_step": 7,
+      "option_step": 6,
       "option_type": "Length"
      },
      {
@@ -4828,16 +4828,16 @@
       "idx": 7,
       "is_required": 1,
       "option_label": "Start Feed Direction",
-      "option_step": 8,
+      "option_step": 7,
       "option_type": "Feed Direction"
      },
      {
-      "allowed_values_json": "[\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
-      "depends_on_step": 8,
+      "allowed_values_json": "[\n {\n  \"code\": \"24\",\n  \"label\": \"24 in\",\n  \"value\": \"24 in\"\n }\n]",
+      "depends_on_step": 7,
       "idx": 8,
       "is_required": 1,
       "option_label": "Start Feed Length",
-      "option_step": 9,
+      "option_step": 8,
       "option_type": "Feed Direction"
      },
      {
@@ -4846,16 +4846,16 @@
       "idx": 9,
       "is_required": 1,
       "option_label": "End Feed Direction",
-      "option_step": 10,
+      "option_step": 9,
       "option_type": "Feed Direction"
      },
      {
       "allowed_values_json": "[\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
-      "depends_on_step": 10,
+      "depends_on_step": 9,
       "idx": 10,
       "is_required": 1,
       "option_label": "End Feed Length",
-      "option_step": 11,
+      "option_step": 10,
       "option_type": "Feed Direction"
      }
     ],

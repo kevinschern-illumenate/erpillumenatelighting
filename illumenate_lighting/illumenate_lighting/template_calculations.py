@@ -2115,11 +2115,11 @@ class TemplateCalculator:
 	def populate_tape_neon_configurator_options(self):
 		"""Populate configurator options from tape/neon template's allowed options.
 
-		The fixture template's steps (owner, 2026-11-30), without its Lens step and its Endcap
-		Color and Fixture Output Level lookups: IP Rating takes Environment's step 1, Output depends
-		on CCT, Feed Direction (steps 8-11) replaces Power Feed Type, and PCB Mounting / PCB Finish
-		take the Mounting / Finish steps when the template has them. A step with no allowed values
-		is left out.
+		The fixture template's steps in its order (owner, 2026-11-30), without its Lens step and
+		its Endcap Color and Fixture Output Level lookups, numbered 1-10: IP Rating takes Environment's
+		place, Output follows CCT, Feed Direction (steps 7-10) replaces Power Feed Type, and PCB
+		Mounting / PCB Finish take the Mounting / Finish steps when the template has them. A step
+		with no allowed values is left out.
 
 		User-overridden is_required values are preserved across saves so that, for
 		example, Feed Direction can be marked as optional by unchecking the checkbox.
@@ -2128,14 +2128,14 @@ class TemplateCalculator:
 		option_flow = [
 			(1, ("IP Rating",), "IP Rating", 0),
 			(2, ("CCT",), "CCT", 1),
-			(4, ("Output Level",), "Output", 2),
-			(5, ("PCB Mounting", "Mounting Method"), "Mounting", 0),
-			(6, ("PCB Finish", "Finish"), "Finish", 0),
-			(7, ("Length",), "Length", 0),
-			(8, ("Feed Direction",), "Start Feed Direction", 0),
-			(9, ("Feed Direction",), "Start Feed Length", 8),
-			(10, ("Feed Direction",), "End Feed Direction", 0),
-			(11, ("Feed Direction",), "End Feed Length", 10),
+			(3, ("Output Level",), "Output", 2),
+			(4, ("PCB Mounting", "Mounting Method"), "Mounting", 0),
+			(5, ("PCB Finish", "Finish"), "Finish", 0),
+			(6, ("Length",), "Length", 0),
+			(7, ("Feed Direction",), "Start Feed Direction", 0),
+			(8, ("Feed Direction",), "Start Feed Length", 7),
+			(9, ("Feed Direction",), "End Feed Direction", 0),
+			(10, ("Feed Direction",), "End Feed Length", 9),
 		]
 
 		# Preserve any user-modified is_required values from the database
@@ -2168,8 +2168,8 @@ class TemplateCalculator:
 				)
 
 	def _get_tape_neon_feed_lengths(self, template, step: int) -> list:
-		"""A feed length step's values: the template's Feed Lengths for that step, else the fixture's
-		standard leader lengths. Only offered when the template has an active Feed Direction."""
+		"""A feed length step's values: the template's Feed Lengths for that step (8 or 10), else the
+		fixture's standard leader lengths. Only offered when the template has an active Feed Direction."""
 		if not self._get_tape_neon_allowed_values(template, "Feed Direction"):
 			return []
 		rows = sorted(
@@ -2177,7 +2177,7 @@ class TemplateCalculator:
 			key=lambda row: (row.get("display_order") or 0, row.get("idx") or 0),
 		)
 		if not rows:
-			return self._get_feed_direction_values(step)
+			return self._get_feed_direction_values(9)  # the fixture's leader lengths
 		return [
 			{"value": row.get("label"), "label": row.get("label"), "code": row.get("code") or ""}
 			for row in rows
