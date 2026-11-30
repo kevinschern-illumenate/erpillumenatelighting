@@ -481,6 +481,8 @@ doc_events = {
 	},
 	# A blank Purchasing Email takes the primary contact's email.
 	"Supplier": {"validate": "illumenate_lighting.illumenate_lighting.email_templates.recipients.fill_supplier_purchasing_email"},
+	# Tables that Quill would break (email_templates/blocks.py rules) get a warning on save.
+	"Email Template": {"validate": "illumenate_lighting.illumenate_lighting.email_templates.editor_check.warn_if_not_editor_safe"},
 	"Material Request": {"before_insert": "illumenate_lighting.illumenate_lighting.api.material_planning.validate_material_request"},
 	"Quotation": {
 		# Configured rows follow their Item's build, then a draft linked to a Fixture

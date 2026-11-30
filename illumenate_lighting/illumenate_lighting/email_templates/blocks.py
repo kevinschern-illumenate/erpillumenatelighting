@@ -18,6 +18,7 @@ sent. Quill has no header cells and makes a new cell at every line break, so:
 - templates never put one table straight after another: Quill joins them into one table.
 """
 
+import re
 from html import escape
 
 TABLE = 'style="border-collapse:collapse;width:100%;max-width:640px;margin:8px 0 16px;font-size:14px"'
@@ -36,6 +37,33 @@ BUTTON = (
 
 def e(value):
 	return escape(str(value)) if value not in (None, "") else ""
+
+
+_JINJA_TAG = re.compile(r"\{%.*?%\}|\{#.*?#\}", re.S)
+_CELL = re.compile(r"<td\b[^>]*>(.*?)</td>", re.I)
+_MULTI_LINE = re.compile(r"<(br|div|p|table)[\s/>]", re.I)
+
+
+def editor_problems(html):
+	"""Where ``html`` breaks the rules above, as short messages; [] when Quill keeps it whole.
+
+	Works on rendered HTML and on a template's source: Jinja tags and comments are skipped,
+	so a ``{% endif %}`` between two tables still counts as one straight after the other.
+	"""
+	flat = re.sub(r"\s+", " ", _JINJA_TAG.sub("", html or ""))
+	problems = []
+	if re.search(r"<th[\s>]", flat, re.I):
+		problems.append("a header row uses <th> cells: Quill runs them together into one cell")
+	for cell in _CELL.findall(flat):
+		if _MULTI_LINE.search(cell):
+			text = re.sub(r"<[^>]+>", " ", cell)
+			problems.append(
+				"a cell holds more than one line (<br>, <p> or <div>), so Quill splits it into extra cells: "
+				+ " ".join(text.split())[:80]
+			)
+	if re.search(r"</table>\s*<table", flat, re.I):
+		problems.append("one table comes straight after another: Quill joins them into one table")
+	return problems
 
 
 def button(url, label):

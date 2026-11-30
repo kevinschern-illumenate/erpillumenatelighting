@@ -290,13 +290,7 @@ class Rendering(unittest.TestCase):
 	def assert_editor_safe(self, html, label):
 		"""The rules in blocks.py: the Desk composer's rich-text editor (Quill) runs <th> cells
 		together, splits a cell at every line break and joins back-to-back tables."""
-		flat = re.sub(r"\s+", " ", html)
-		self.assertNotRegex(flat, r"<th[\s>]", f"{label}: header cells must be <td><strong>")
-		for cell in re.findall(r"<td[^>]*>(.*?)</td>", flat):
-			self.assertNotRegex(cell, r"<(br|div|p|table)[\s/>]", f"{label}: a cell holds one line: {cell[:120]}")
-		self.assertNotRegex(
-			flat, r"</table>\s*<table", f"{label}: a table straight after another becomes one table"
-		)
+		self.assertEqual(blocks.editor_problems(html), [], label)
 
 	def test_every_template_survives_the_rich_text_editor(self):
 		for template in library.TEMPLATES:
@@ -925,6 +919,43 @@ class HelpdeskSubjectLinks(unittest.TestCase):
 			self.assertIsNone(ticket.get("ill_sales_order"))
 
 
+class EditorCheck(unittest.TestCase):
+	"""blocks.editor_problems and the Email Template save warning built on it."""
+
+	HEADER = "<table><tr><th>Payment</th><th>Due</th></tr><tr><td>Deposit</td><td>Nov 30</td></tr></table>"
+
+	def test_each_rule_is_reported(self):
+		self.assertIn("<th>", blocks.editor_problems(self.HEADER)[0])
+		cell = blocks.editor_problems("<table><tr><td>SO-1<br><span>To Deliver</span></td></tr></table>")
+		self.assertEqual(len(cell), 1)
+		self.assertIn("SO-1 To Deliver", cell[0])
+		self.assertIn(
+			"straight after", blocks.editor_problems("<table></table>\n{% endif %}\n<table></table>")[0]
+		)
+
+	def test_safe_markup_and_jinja_comments_pass(self):
+		self.assertEqual(blocks.editor_problems(blocks.schedule_table([{"label": "Deposit"}])), [])
+		self.assertEqual(blocks.editor_problems("{# never <th>, no <br> in a <td> #}<p>Hi</p>"), [])
+		self.assertEqual(blocks.editor_problems(None), [])
+		self.assertEqual(blocks.editor_problems("<p>a<br>b</p><table></table><p>x</p><table></table>"), [])
+
+	def test_save_warns_only_about_the_body_that_is_sent(self):
+		with load_service("illumenate_lighting.illumenate_lighting.email_templates.editor_check") as (
+			module,
+			frappe,
+		):
+			module.warn_if_not_editor_safe(Record(use_html=1, response_html=self.HEADER, response=""))
+			self.assertEqual(frappe.msgprint.call_count, 1)
+			self.assertIn("&lt;th&gt;", frappe.msgprint.call_args.args[0])
+			module.warn_if_not_editor_safe(
+				Record(use_html=0, response_html=self.HEADER, response="<p>Hi</p>")
+			)
+			module.warn_if_not_editor_safe(
+				Record(use_html=1, response_html=blocks.payments_table([{"date": "x"}]))
+			)
+			self.assertEqual(frappe.msgprint.call_count, 1)
+
+
 class Hooks(unittest.TestCase):
 	def test_jinja_methods_and_doc_events_are_registered(self):
 		hooks = open("illumenate_lighting/hooks.py", encoding="utf-8").read()
@@ -935,13 +966,16 @@ class Hooks(unittest.TestCase):
 			"auto_send.on_delivery_note_submit",
 			"recipients.fill_purchase_order_email",
 			"recipients.fill_rfq_supplier_emails",
+			"editor_check.warn_if_not_editor_safe",
 		):
 			self.assertIn(handler, hooks)
 		self.assertIn(
 			'"Request for Quotation": "illumenate_lighting.illumenate_lighting.email_templates.rfq.ILLRequestForQuotation"',
 			hooks,
 		)
-		self.assertIn("illumenate_lighting.patches.rfq_reply_by_email", open("illumenate_lighting/patches.txt").read())
+		self.assertIn(
+			"illumenate_lighting.patches.rfq_reply_by_email", open("illumenate_lighting/patches.txt").read()
+		)
 		self.assertIn(
 			"illumenate_lighting.patches.seed_email_templates", open("illumenate_lighting/patches.txt").read()
 		)
