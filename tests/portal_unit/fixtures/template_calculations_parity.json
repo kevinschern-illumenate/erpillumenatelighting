@@ -22,7 +22,7 @@
     },
     {
      "allowed_values_json": "[\n {\n  \"code\": \"04\",\n  \"is_default\": 0,\n  \"label\": \"400 lm/ft\",\n  \"value\": \"TAPE-400\"\n },\n {\n  \"code\": \"\",\n  \"is_default\": 0,\n  \"label\": \"99 lm/ft\",\n  \"value\": \"NOSKU\"\n }\n]",
-     "depends_on_step": 3,
+     "depends_on_step": 2,
      "is_required": 0,
      "option_description": null,
      "option_label": "Output",
@@ -1592,7 +1592,7 @@
     },
     {
      "allowed_values_json": "[\n {\n  \"code\": \"04\",\n  \"is_default\": 0,\n  \"label\": \"400 lm/ft\",\n  \"value\": \"TAPE-400\"\n },\n {\n  \"code\": \"\",\n  \"is_default\": 0,\n  \"label\": \"99 lm/ft\",\n  \"value\": \"NOSKU\"\n }\n]",
-     "depends_on_step": 3,
+     "depends_on_step": 2,
      "is_required": 1,
      "option_description": null,
      "option_label": "Output",
@@ -1840,7 +1840,7 @@
     },
     {
      "allowed_values_json": "[\n {\n  \"code\": \"04\",\n  \"is_default\": 0,\n  \"label\": \"400 lm/ft\",\n  \"value\": \"TAPE-400\"\n },\n {\n  \"code\": \"\",\n  \"is_default\": 0,\n  \"label\": \"99 lm/ft\",\n  \"value\": \"NOSKU\"\n }\n]",
-     "depends_on_step": 3,
+     "depends_on_step": 2,
      "is_required": 0,
      "option_description": null,
      "option_label": "Output",
@@ -2096,7 +2096,7 @@
     },
     {
      "allowed_values_json": "[\n {\n  \"code\": \"04\",\n  \"is_default\": 0,\n  \"label\": \"400 lm/ft\",\n  \"value\": \"TAPE-400\"\n },\n {\n  \"code\": \"\",\n  \"is_default\": 0,\n  \"label\": \"99 lm/ft\",\n  \"value\": \"NOSKU\"\n }\n]",
-     "depends_on_step": 3,
+     "depends_on_step": 2,
      "is_required": 0,
      "option_description": null,
      "option_label": "Output",
@@ -2352,7 +2352,7 @@
     },
     {
      "allowed_values_json": "[\n {\n  \"code\": \"04\",\n  \"is_default\": 0,\n  \"label\": \"400 lm/ft\",\n  \"value\": \"TAPE-400\"\n },\n {\n  \"code\": \"\",\n  \"is_default\": 0,\n  \"label\": \"99 lm/ft\",\n  \"value\": \"NOSKU\"\n }\n]",
-     "depends_on_step": 3,
+     "depends_on_step": 2,
      "is_required": 0,
      "option_description": null,
      "option_label": "Output",
@@ -4223,7 +4223,7 @@
      },
      {
       "allowed_values_json": "[\n {\n  \"code\": \"04\",\n  \"is_default\": 0,\n  \"label\": \"400 lm/ft\",\n  \"value\": \"TAPE-400\"\n },\n {\n  \"code\": \"\",\n  \"is_default\": 0,\n  \"label\": \"99 lm/ft\",\n  \"value\": \"NOSKU\"\n }\n]",
-      "depends_on_step": 3,
+      "depends_on_step": 2,
       "idx": 3,
       "is_required": 1,
       "option_label": "Output",
@@ -4788,7 +4788,7 @@
      },
      {
       "allowed_values_json": "[\n {\n  \"code\": \"04\",\n  \"is_default\": 0,\n  \"label\": \"400 lm/ft\",\n  \"value\": \"TAPE-400\"\n },\n {\n  \"code\": \"\",\n  \"is_default\": 0,\n  \"label\": \"99 lm/ft\",\n  \"value\": \"NOSKU\"\n }\n]",
-      "depends_on_step": 3,
+      "depends_on_step": 2,
       "idx": 3,
       "is_required": 1,
       "option_label": "Output",

@@ -2115,10 +2115,11 @@ class TemplateCalculator:
 	def populate_tape_neon_configurator_options(self):
 		"""Populate configurator options from tape/neon template's allowed options.
 
-		The fixture template's steps (owner, 2026-11-30), without its Endcap Color and Fixture Output
-		Level lookups: IP Rating takes Environment's step 1, Feed Direction (steps 8-11) replaces
-		Power Feed Type, and PCB Mounting / PCB Finish take the Mounting / Finish steps when the
-		template has them. A step with no allowed values is left out.
+		The fixture template's steps (owner, 2026-11-30), without its Lens step and its Endcap
+		Color and Fixture Output Level lookups: IP Rating takes Environment's step 1, Output depends
+		on CCT, Feed Direction (steps 8-11) replaces Power Feed Type, and PCB Mounting / PCB Finish
+		take the Mounting / Finish steps when the template has them. A step with no allowed values
+		is left out.
 
 		User-overridden is_required values are preserved across saves so that, for
 		example, Feed Direction can be marked as optional by unchecking the checkbox.
@@ -2127,8 +2128,7 @@ class TemplateCalculator:
 		option_flow = [
 			(1, ("IP Rating",), "IP Rating", 0),
 			(2, ("CCT",), "CCT", 1),
-			(3, ("Lens Appearance",), "Lens", 0),
-			(4, ("Output Level",), "Output", 3),
+			(4, ("Output Level",), "Output", 2),
 			(5, ("PCB Mounting", "Mounting Method"), "Mounting", 0),
 			(6, ("PCB Finish", "Finish"), "Finish", 0),
 			(7, ("Length",), "Length", 0),
@@ -2198,7 +2198,6 @@ class TemplateCalculator:
 		option_field_map = {
 			"CCT": ("cct", "ilL-Attribute-CCT"),
 			"Output Level": ("output_level", "ilL-Attribute-Output Level"),
-			"Lens Appearance": ("lens_appearance", "ilL-Attribute-Lens Appearance"),
 			"Environment Rating": ("environment_rating", "ilL-Attribute-Environment Rating"),
 			"IP Rating": ("ip_rating", "ilL-Attribute-IP Rating"),
 			"Feed Direction": ("feed_direction", "ilL-Attribute-Feed-Direction"),
