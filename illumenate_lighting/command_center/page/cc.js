@@ -2046,8 +2046,19 @@
   const slaBadge = r => { if (!r.sla_deadline || !DR_OPEN.includes(r.status)) return ''; const d = String(r.sla_deadline).slice(0, 10);
     return d < TODAY ? badge('SLA ' + fmtd(d), 'bad') : `<span class="small">SLA ${fmtd(d)}</span>`; };
   const tkCountPill = list => { const o = (list || []).filter(t => !DONE_TK.includes(t.status)); return (list || []).length ? `<span class="pill">✉ ${list.length} ticket${list.length > 1 ? 's' : ''}${o.length ? ' · ' + o.length + ' open' : ''}</span>` : ''; };
-  const plCol = (title, sub, cards, k) => `<div class="bcol"><div class="lane-h"><span><span class="dot ${k}"></span> ${title}</span><span class="ct">${cards.length}</span></div>${sub ? `<div class="small" style="margin:-4px 0 10px">${sub}</div>` : ''}${cards.join('') || '<div class="drop-hint">Nothing here</div>'}</div>`;
-  const plBoard = (cols, n) => `<div class="board" style="grid-template-columns:repeat(${n || cols.length},minmax(230px,1fr))">${cols.join('')}</div>`;
+  // pipeline boards are a fixed height: each column scrolls on its own and has its own search box.
+  // The search text is kept per view + column (PLQ) so it survives re-renders.
+  const PLQ = {};
+  const plCol = (title, sub, cards, k) => { const key = String(S.view).split('/')[0] + '|' + title;
+    return `<div class="bcol"><div class="lane-h"><span><span class="dot ${k}"></span> ${title}</span><span class="ct" data-n="${cards.length}">${cards.length}</span></div>${sub ? `<div class="small" style="margin:-4px 0 8px">${sub}</div>` : ''}${cards.length ? `<input type="search" class="bcol-q" placeholder="Search ${cards.length} card${cards.length > 1 ? 's' : ''}…" aria-label="Search ${esc(title)}" data-plq="${esc(key)}" value="${esc(PLQ[key] || '')}">` : ''}<div class="bcol-list">${cards.join('') || '<div class="drop-hint">Nothing here</div>'}${cards.length ? '<div class="drop-hint bcol-none" hidden>No matches</div>' : ''}</div></div>`; };
+  const plBoard = (cols, n) => `<div class="board pl" style="grid-template-columns:repeat(${n || cols.length},minmax(230px,1fr))">${cols.join('')}</div>`;
+  // every word typed must appear somewhere on the card (case-insensitive)
+  function plFilter(inp) {
+    const col = inp.closest('.bcol'), words = inp.value.toLowerCase().split(/\s+/).filter(Boolean), cards = [...col.querySelectorAll('.bcol-list > .tcard')];
+    let shown = 0; cards.forEach(c => { const hit = words.every(w => c.textContent.toLowerCase().includes(w)); c.hidden = !hit; if (hit) shown++; });
+    const ct = col.querySelector('.lane-h .ct'); ct.textContent = words.length ? `${shown}/${ct.dataset.n}` : ct.dataset.n;
+    col.querySelector('.bcol-none').hidden = shown > 0;
+  }
   const plNote = () => PL.busy && !PL.data ? '<div class="card empty"><span class="cc-spin"></span> Loading portal requests from ERPNext…</div>'
     : PL.err ? `<div class="callout"><div>Portal requests couldn't load from the Command Center gateway (${esc(PL.err)}). Showing what the older data feed has.</div></div>` : '';
   const sec = (title, sub, right = '') => `<div class="card-h" style="margin:28px 0 12px"><div><h2 style="font-size:17px">${title}</h2>${sub ? `<div class="sub">${sub}</div>` : ''}</div>${right}</div>`;
@@ -2099,6 +2110,10 @@
     root.querySelectorAll('[data-pldetail]').forEach(b => b.onclick = e => { e.preventDefault(); const [dt, n] = b.dataset.pldetail.split('|'); plDetail(dt, n); });
     root.querySelectorAll('[data-pltodo]').forEach(b => b.onclick = e => { e.preventDefault(); const [dt, n] = b.dataset.pltodo.split('|'); refTodo(dt, n); });
     root.querySelectorAll('[data-tksheet]').forEach(b => b.onclick = e => { e.preventDefault(); tkSheet(b.dataset.tksheet); });
+    root.querySelectorAll('[data-plq]').forEach(el => { el.oninput = () => { PLQ[el.dataset.plq] = el.value; plFilter(el); };
+      el.onfocus = () => { PLQ._f = el.dataset.plq; }; el.onblur = () => { if (PLQ._f === el.dataset.plq) PLQ._f = null; };
+      if (el.value) plFilter(el);
+      if (PLQ._f === el.dataset.plq) { el.focus(); const n = el.value.length; el.setSelectionRange(n, n); } });  // keep typing through a background refresh
     root.querySelectorAll('[data-ibf]').forEach(el => el.onchange = () => { IB[el.dataset.ibf] = el.value; render(); });
     root.querySelectorAll('[data-ibmode]').forEach(b => b.onclick = () => { IB.mode = b.dataset.ibmode; render(); });
     root.querySelectorAll('[data-ibroute]').forEach(f => f.onsubmit = e => { e.preventDefault(); ibRoute(f); });

@@ -422,6 +422,18 @@ const closeAll = () => { const x = w.document.querySelector('#ccsheet2 [data-clo
   const colOf = n => [...w.document.querySelectorAll('.bcol')].find(c => c.textContent.includes(n));
   check('design: schedule with an open drawing request sits in "Drawing in progress"', /Drawing in progress/.test(colOf('Guest floors').querySelector('.lane-h').textContent));
   check('design: quoted / order-requested schedules are not on Design', !/Ballroom/.test([...w.document.querySelectorAll('.bcol')].map(c => c.textContent).join('')) && !/Spa\b/.test([...w.document.querySelectorAll('.bcol')].map(c => c.textContent).join('')));
+  { const dc = colOf('Lobby rev A'), q = dc.querySelector('input[data-plq]'), vis = () => [...dc.querySelectorAll('.bcol-list > .tcard')].filter(c => !c.hidden).map(c => c.textContent);
+    check('design: board is fixed-height with a scrolling list and a search per column', !!w.document.querySelector('.board.pl') && !!dc.querySelector('.bcol-list') && !!q);
+    q.value = 'LOBBY  rev'; q.dispatchEvent(new w.Event('input')); await sleep(20);
+    check('design: column search matches every word, any case', vis().length === 1 && /Lobby rev A/.test(vis()[0]) && dc.querySelector('.lane-h .ct').textContent === '1/1');
+    q.value = 'zzzz'; q.dispatchEvent(new w.Event('input')); await sleep(20);
+    check('design: no matches hint, other columns untouched', vis().length === 0 && !dc.querySelector('.bcol-none').hidden && dc.querySelector('.lane-h .ct').textContent === '0/1'
+      && [...colOf('Lobby rev B').querySelectorAll('.tcard')].every(c => !c.hidden));
+    await go('pipeline'); await go('design'); await sleep(150);
+    const q2 = colOf('Drafting').querySelector('input[data-plq]');
+    check('design: column search survives a re-render', q2.value === 'zzzz' && !colOf('Drafting').querySelector('.bcol-none').hidden);
+    q2.value = ''; q2.dispatchEvent(new w.Event('input')); await sleep(20);
+    check('design: clearing search shows every card again', /Lobby rev A/.test(colOf('Drafting').textContent) && [...colOf('Drafting').querySelectorAll('.bcol-list > .tcard')].every(c => !c.hidden)); }
   check('design: card shows project, parties, lines, lock', /Hotel lobby/.test(txt()) && /Architect: Arch Co/.test(txt()) && /5 lines/.test(txt()) && /locked/.test(txt()));
   check('design: general drawing request listed with SLA, SO-linked one is not', /ILL-REQ-1/.test(txt()) && /SLA Nov 12/.test(txt()) && !/ILL-REQ-2/.test(txt()));
   check('design: design tickets board moved here', /Design tickets/.test(txt()));
