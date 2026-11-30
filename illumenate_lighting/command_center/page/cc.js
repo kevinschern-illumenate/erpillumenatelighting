@@ -1535,14 +1535,46 @@
       ${done.length ? `<div class="card flush" style="margin-top:20px"><details class="more"><summary>Recently completed (${done.length})</summary><div class="chipwrap">${done.map(p => `<a class="pchip" href="#p-${esc(p.name)}">✓ ${esc(p.project_name)}</a>`).join('')}</div></details></div>` : ''}`;
   };
 
+  /* Task sort for a project's Board and List. Empty values always go last, whichever direction.
+     Remembered per user in this browser. */
+  const PSORT = [['', 'ERPNext order'], ['name', 'Name (A–Z)'], ['owner', 'Owner'], ['status', 'Status'], ['start', 'Start date'], ['due', 'Due date'], ['priority', 'Priority']];
+  const P_STAT = ['Overdue', 'Open', 'Working', 'Pending Review', 'Completed', 'Cancelled'], P_PRI = ['Urgent', 'High', 'Medium', 'Low'];
+  S.psort = { k: '', dir: 1 };
+  try { const x = JSON.parse(localStorage.getItem('cc.proj.sort.' + USER) || 'null'); if (x && PSORT.some(o => o[0] === x.k)) S.psort = { k: x.k, dir: x.dir === -1 ? -1 : 1 }; } catch (e) { }
+  const pSortKey = (t, k) => {
+    if (k === 'name') return String(t.subject || '').toLowerCase();
+    if (k === 'owner') return t.owners.length ? t.owners.map(u => String(SHORT[u] || u).toLowerCase()).sort()[0] : null;
+    if (k === 'status') { const i = P_STAT.indexOf(tOver(t) ? 'Overdue' : t.status); return i < 0 ? P_STAT.length : i; }
+    if (k === 'start') return t.start;
+    if (k === 'due') return t.end;
+    if (k === 'priority') { const i = P_PRI.indexOf(t.priority); return i < 0 ? null : i; }
+    return null;
+  };
+  const pCmp = (a, b) => a == null ? (b == null ? 0 : 1) : b == null ? -1 : typeof a === 'number' ? a - b : String(a).localeCompare(String(b));
+  function sortTasks(tasks) {
+    const { k, dir } = S.psort; if (!k) return tasks;
+    return tasks.map((t, i) => ({ t, i, v: pSortKey(t, k) })).sort((x, y) => {
+      if (x.v == null || y.v == null) { const c = pCmp(x.v, y.v); if (c) return c; } else { const c = pCmp(x.v, y.v) * dir; if (c) return c; }
+      return pCmp(x.t.end, y.t.end) || String(x.t.subject || '').localeCompare(String(y.t.subject || '')) || x.i - y.i;
+    }).map(x => x.t);
+  }
+  function setPSort(k, toggle) {
+    S.psort = toggle && S.psort.k === k ? { k, dir: -S.psort.dir } : { k, dir: S.psort.k === k ? S.psort.dir : 1 };
+    try { localStorage.setItem('cc.proj.sort.' + USER, JSON.stringify(S.psort)); } catch (e) { }
+    render();
+  }
+  const pSortCtl = () => `<div class="psort"><label class="small" for="psortk">Sort</label><select id="psortk" data-psortk>${PSORT.map(([k, n]) => `<option value="${k}" ${S.psort.k === k ? 'selected' : ''}>${n}</option>`).join('')}</select>${S.psort.k ? `<button class="cc-btn soft" data-psortdir title="Reverse the order" aria-label="${S.psort.dir === 1 ? 'Ascending, click for descending' : 'Descending, click for ascending'}">${S.psort.dir === 1 ? '↑' : '↓'}</button>` : ''}</div>`;
+  const pSortTh = (k, label) => `<button class="psort-h ${S.psort.k === k ? 'on' : ''}" data-psorth="${k}" title="Sort by ${label.toLowerCase()}">${label}${S.psort.k === k ? (S.psort.dir === 1 ? ' ↑' : ' ↓') : ''}</button>`;
+
   V.project = (m, id) => {
     const p = D.projects.find(x => x.name === id);
     if (!p) return header('Project not found', `${esc(id)} isn't an open or recently completed project.`) + '<a href="#projects">← All projects</a>';
-    let tasks = p.tasks.filter(t => (!S.pperson || t.owners.includes(S.pperson)) && rowOK(t));
     const mode = S.pmode || 'board';
+    let tasks = p.tasks.filter(t => (!S.pperson || t.owners.includes(S.pperson)) && rowOK(t));
+    if (mode !== 'timeline') tasks = sortTasks(tasks);
     const tools = `<div class="toolbar"><div class="seg">${['board', 'timeline', 'list'].map(k => `<button data-pmode="${k}" class="${mode === k ? 'on' : ''}">${k[0].toUpperCase() + k.slice(1)}</button>`).join('')}</div>
       ${pBtn('+ Add task', `data-newtask="${esc(p.name)}"`, true)}<a class="cc-btn soft" target="_blank" rel="noopener" href="/app/project/${encodeURIComponent(p.name)}" style="text-decoration:none">Open in ERPNext</a></div>`;
-    const people = `<div class="pfilter"><span class="small">Filter:</span><button data-pp="" class="${!S.pperson ? 'on' : ''}">Everyone</button>${p.team.map(u => `<button data-pp="${esc(u)}" class="${S.pperson === u ? 'on' : ''}">${avatar(u)}${esc(SHORT[u] || u)}</button>`).join('')}</div>`;
+    const people = `<div class="pfilter"><span class="small">Filter:</span><button data-pp="" class="${!S.pperson ? 'on' : ''}">Everyone</button>${p.team.map(u => `<button data-pp="${esc(u)}" class="${S.pperson === u ? 'on' : ''}">${avatar(u)}${esc(SHORT[u] || u)}</button>`).join('')}${mode !== 'timeline' ? pSortCtl() : ''}</div>`;
     let body = '';
     if (mode === 'board') {
       const cols = COLS.concat(tasks.some(t => t.status === 'Overdue') ? [] : []);
@@ -1565,7 +1597,7 @@
           <div class="gt"><i style="left:${X(s)}%;width:max(10px, ${X(addDays(e, 1)) - X(s)}%);background:${col}" title="${esc(t.subject)} · ${fmtd(s)} → ${fmtd(e)} · ${esc(t.status)}"></i></div></div>`; }).join('') || '<div class="empty">No tasks with dates</div>'}</div>
         ${tasks.length > dated.length ? `<p class="calc">${tasks.length - dated.length} task(s) without dates aren't shown.</p>` : ''}</div>`;
     } else {
-      body = tableCard('Tasks', '', ['Task', 'Owners', 'Status', 'Start', 'Due', 'Priority'], tasks.map(t => `<tr data-task="${esc(t.name)}" style="cursor:pointer"><td><b style="font-weight:500">${esc(t.subject)}</b>${t.deps.length ? `<div class="m">Waits on ${t.deps.join(', ')}</div>` : ''}</td><td>${avs(t.owners)}</td>
+      body = tableCard('Tasks', '', [pSortTh('name', 'Task'), pSortTh('owner', 'Owners'), pSortTh('status', 'Status'), pSortTh('start', 'Start'), pSortTh('due', 'Due'), pSortTh('priority', 'Priority')], tasks.map(t => `<tr data-task="${esc(t.name)}" style="cursor:pointer"><td><b style="font-weight:500">${esc(t.subject)}</b>${t.deps.length ? `<div class="m">Waits on ${t.deps.join(', ')}</div>` : ''}</td><td>${avs(t.owners)}</td>
         <td>${sdot(tOver(t) ? 'Overdue' : t.status, tOver(t) ? 'bad' : t.status === 'Completed' ? 'good' : t.status === 'Working' ? 'info' : 'mute')}</td><td>${fmtd(t.start)}</td><td>${tOver(t) ? badge(fmtd(t.end), 'bad') : fmtd(t.end)}</td><td>${esc(t.priority || '')}</td></tr>`), '', 's12');
     }
     return `<a href="#work" class="small" style="display:inline-block;margin-bottom:10px">← All projects</a>` + header(esc(p.project_name), `${esc(p.name)}${p.customer ? ' · ' + cust(p.customer) : ''} · ${p.start ? fmtd(p.start) : '—'} → ${p.end ? fmtd(p.end) : 'no end date'} · ${badge(p.status, p.status === 'Completed' ? 'good' : 'info')}`, tools) + `
@@ -1668,6 +1700,9 @@
     root.querySelectorAll('[data-newtask]').forEach(b => b.onclick = () => newTask(b.dataset.newtask));
     root.querySelectorAll('[data-pmode]').forEach(b => b.onclick = () => { S.pmode = b.dataset.pmode; render(); });
     root.querySelectorAll('[data-pp]').forEach(b => b.onclick = () => { S.pperson = b.dataset.pp; render(); });
+    root.querySelectorAll('[data-psortk]').forEach(x => x.onchange = () => setPSort(x.value));
+    root.querySelectorAll('[data-psortdir]').forEach(b => b.onclick = () => setPSort(S.psort.k, true));
+    root.querySelectorAll('[data-psorth]').forEach(b => b.onclick = () => setPSort(b.dataset.psorth, true));
     root.querySelectorAll('[data-task]').forEach(c => { c.onclick = () => editTask(c.dataset.task); c.ondragstart = e => { e.dataTransfer.setData('text/plain', c.dataset.task); c.classList.add('drag'); }; c.ondragend = () => c.classList.remove('drag'); });
     root.querySelectorAll('.bcol').forEach(col => { col.ondragover = e => { if (LOGGED) { e.preventDefault(); col.classList.add('over'); } }; col.ondragleave = () => col.classList.remove('over');
       col.ondrop = e => { e.preventDefault(); col.classList.remove('over'); moveTask(e.dataTransfer.getData('text/plain'), col.dataset.col); }; });
