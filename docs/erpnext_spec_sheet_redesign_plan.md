@@ -563,7 +563,7 @@ Fields read from the staging site's Products collection (34, 2026-11-04). "Not s
 | 2 | `slug` (required) | Plain text | product `product_slug` | product `product_slug`, never changed once the item exists | keep |
 | 3 | `hidden-from-public` | Switch | from Webflow Status | the Phase 5 Webflow state | keep |
 | 4 | `fully-launched` | Switch | not sent | not sent (managed in Webflow) | keep |
-| 5 | `product-type` | Option | product type, as an option ID | **not sent** (owner: not needed; remove the Webflow field in cleanup) | drop |
+| 5 | `product-type` | Option | product type, as an option ID | sent (owner, 2026-12-01; was not sent); COB Tape goes as LED Tape | product |
 | 6 | `category` | Reference | category's Webflow item ID | same, from the category's sync row for the brand | keep |
 | 7 | `short-description` | Plain text | product `short_description` | product `short_description` | keep |
 | 8 | `featured-image` | Image | product `featured_image` | product `featured_image` (owner: the Hero Image is for spec sheets only) | change |
@@ -1875,7 +1875,7 @@ This is the one list of open work and cleanup notes recorded during Phases 0 to 
 - `is_configurable`: move it to the template, and move its readers (dealer portal Configure button, catalog and product page; configurator pages; the product's step calculation; catalog repair; the Catalog Configurability report). The product's own check is freed for the owner's other purpose; the Webflow `is-configurable-3` flag is decided then.
 - `portal_item`: may be revisited.
 - **Unused Webflow Products fields (owner, 2026-11-06):** check which fields in the Products collection of each Webflow site are empty on every item or never sent by the sync (the 4.16 table lists what the sync sends), and remove them. A read-only n8n check can count the filled values per field.
-- **Webflow Products fields to remove (owner, 2026-11-04):** `product-type` and `feed-lengths-json` are no longer sent; remove them from the Webflow collection in cleanup.
+- **Webflow Products fields to remove (owner, 2026-11-04):** `feed-lengths-json` is no longer sent; remove it from the Webflow collection in cleanup. (`product-type` is sent again, owner 2026-12-01.)
 
 ---
 
