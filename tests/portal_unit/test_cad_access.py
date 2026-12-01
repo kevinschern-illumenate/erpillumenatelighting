@@ -100,4 +100,6 @@ class CadRunIdCopy(unittest.TestCase):
 		exclude = next(node for node in tree.body if isinstance(node, ast.Assign) and node.targets[0].id == "EXCLUDE")
 		names = {item.value for item in exclude.value.args[0].elts}
 		self.assertIn("cad_run_id", names)
+		self.assertIn("cad_type_code", names)
+		self.assertIn("cad_count_detail", names)
 		self.assertNotIn("line_key", names)

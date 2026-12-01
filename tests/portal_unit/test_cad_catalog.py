@@ -195,6 +195,28 @@ class CadCatalog(unittest.TestCase):
 		data["tapes"][0]["watts_per_foot"] = 4.5
 		self.assertNotEqual(self.module.build_payload(data)["hash"], self.payload["hash"])
 
+	def test_library_types_are_listed_per_user_outside_the_hash(self):
+		self.assertNotIn("library_types", self.payload)
+		data = records()
+		kind = {
+			"id": "FT-0002",
+			"version": 3,
+			"code": "P1",
+			"description": "Pendant",
+			"size_rule": "real",
+			"symbol": {"entities": [{"kind": "circle", "c": [0, 0], "r": 2}]},
+			"spec_sheet_url": "https://portal.test/api/method/x?name=FT-0002",
+			"manufacturer_name": "Visual Comfort",
+			"fixture_model_number": "KW 5021",
+			"third_party_drive": "CC",
+			"third_party_ma": 700,
+		}
+		data["library_types"] = [kind, {**kind, "id": "FT-0001", "code": "D1"}]
+		payload = self.module.build_payload(data)
+		self.assertEqual([row["code"] for row in payload["library_types"]], ["D1", "P1"])
+		self.assertEqual(payload["hash"], self.payload["hash"])
+		self.assertEqual(self.module.forbidden_keys(payload), set())
+
 	def test_settings_are_the_designer_ones_only(self):
 		self.assertNotIn("terms_text", self.payload["settings"])
 		self.assertEqual(self.payload["settings"]["plan_route_slack_pct"], 15.0)
