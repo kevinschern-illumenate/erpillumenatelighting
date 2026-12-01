@@ -13,7 +13,7 @@ from test_services import ROOT, Record, load_service
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 
-from illumenate_lighting.illumenate_lighting.system_design import cad_readiness  # noqa: E402
+from illumenate_lighting.illumenate_lighting.system_design import cad_readiness
 
 FIXTURES = REPO / "tools/system_designer/fixtures/cad"
 RECORDS = json.loads((FIXTURES / "catalog-records.json").read_text(encoding="utf-8"))
