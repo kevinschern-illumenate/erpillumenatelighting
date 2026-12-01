@@ -579,7 +579,7 @@ Fields read from the staging site's Products collection (34, 2026-11-04). "Not s
 | 18 | `configurator-options-json` | Plain text | product configurator (aliased to the template's) | template Part No. Configurator, only `option_step`, `option_label`, `is_required`, `depends_on_step`, `allowed_values_json` (empty when the brand gets none) | change |
 | 19 | `documents-json` | Plain text | product Documents | product Documents; the spec sheet row is `spec_sheet_public_url` | keep |
 | 20 | `features-json` | Plain text | product Features | product Features | keep |
-| 21 | `feed-lengths-json` | Plain text | not sent | **not sent** (owner: not needed; remove the Webflow field in cleanup) | drop |
+| 21 | `feed-lengths-json` | Plain text | not sent | **sent empty** (owner, 2026-12-01: clears old rows that overrode the configurator; remove the Webflow field in cleanup) | clear |
 | 22 | `kit-components-json` | Plain text | product Kit Components | template Kit Components, only `component_type`, `component_image`, `component_description`, grouped by component type in the node exactly as Get Product Info does (`[{hero_image}, {code, label}, ...]` per group) | change |
 | 23 | `specifications-json` | Plain text | product Specifications | template Specifications, only `spec_label`, `spec_value` and `order` (the row's position in the table, not `display_order`) | change |
 | 24 | `spec-sheet` | File | not sent | **not sent**; the spec sheet is only in `documents-json` as `spec_sheet_public_url` | drop |
@@ -1875,7 +1875,7 @@ This is the one list of open work and cleanup notes recorded during Phases 0 to 
 - `is_configurable`: move it to the template, and move its readers (dealer portal Configure button, catalog and product page; configurator pages; the product's step calculation; catalog repair; the Catalog Configurability report). The product's own check is freed for the owner's other purpose; the Webflow `is-configurable-3` flag is decided then.
 - `portal_item`: may be revisited.
 - **Unused Webflow Products fields (owner, 2026-11-06):** check which fields in the Products collection of each Webflow site are empty on every item or never sent by the sync (the 4.16 table lists what the sync sends), and remove them. A read-only n8n check can count the filled values per field.
-- **Webflow Products fields to remove (owner, 2026-11-04):** `feed-lengths-json` is no longer sent; remove it from the Webflow collection in cleanup. (`product-type` is sent again, owner 2026-12-01.)
+- **Webflow Products fields to remove (owner, 2026-11-04):** `feed-lengths-json` is sent empty to clear old rows (owner, 2026-12-01); remove it from the Webflow collection in cleanup. (`product-type` is sent again, owner 2026-12-01.)
 
 ---
 
