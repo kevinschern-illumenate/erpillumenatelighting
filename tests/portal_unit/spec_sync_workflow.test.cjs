@@ -299,6 +299,8 @@ function test_transform_product_type_and_draft() {
   const draft = run({ product_type: "LED Neon" });
   assert.equal(draft.isDraft, false);
   assert.equal(draft.fieldData["hidden-from-public"], true);
+  // Old feed-length rows on the item are cleared, so they can't override the configurator.
+  assert.equal(draft.fieldData["feed-lengths-json"], "");
 }
 
 function test_template_fetch_reads_main_site() {

@@ -98,6 +98,9 @@ const fieldData = {
   'configurator-options-json': json(tpl ? tpl.configurator : []),
   'kit-components-json': json(kitGroups(tpl ? tpl.kit_components : [])),
   'specifications-json': json(tpl ? tpl.specifications : []),
+  // Not synced any more; sent empty so old rows on the item can't override the configurator
+  // options' lengths and Required flags on the product page (owner, 2026-12-01).
+  'feed-lengths-json': '',
 };
 // 25: template Price per Foot (MSRP), else Base Price (MSRP)
 if (tpl && tpl.price_per_foot_msrp != null) fieldData['price-per-foot-msrp'] = tpl.price_per_foot_msrp;
