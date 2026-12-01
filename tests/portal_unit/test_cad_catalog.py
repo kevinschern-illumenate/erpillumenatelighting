@@ -150,6 +150,147 @@ class CadCatalog(unittest.TestCase):
 		self.assertEqual(self.payload["kit_templates"][0]["profile"], "CH-AZ01-SV")
 		self.assertEqual(self.payload["fixture_templates"][0]["max_assembled_in"], 98.4252)
 
+	# --- Extrusion kits: the kit configurator's choices, offline (CAD catalog plan WP1, WP2) -------------
+
+	def kit(self, code="KIT-AZ01"):
+		return next(row for row in self.payload["kit_templates"] if row["code"] == code)
+
+	def test_kit_offers_only_what_the_kit_configurator_resolves(self):
+		kit = self.kit()["kit"]
+		# White has a profile map but its endcap colour has no Feed-Through endcap: left out.
+		self.assertEqual(
+			[(row["value"], row["profile"], row["endcap_color"]) for row in kit["finishes"]],
+			[("Anodized Silver", "CH-AZ01-SV", "SV"), ("Black", "CH-AZ01-BK", "BK")],
+		)
+		# Frosted has no lens map; White's 56 is a percentage.
+		self.assertEqual(kit["lenses"], [{"value": "White", "label": "White", "transmission_pct": 56.0, "lens_spec": "LNS-AZ-WH"}])
+		# Drywall needs no accessory and no map; Magnet Mount's option row is inactive.
+		self.assertEqual(
+			[(row["value"], row["no_accessory"]) for row in kit["mountings"]],
+			[("Drywall Mud-In", True), ("Mounting Clip", False)],
+		)
+		self.assertEqual(kit["defaults"], {"finish": "Black", "lens_appearance": "White", "mounting_method": "Mounting Clip"})
+		self.assertEqual(kit["per_kit"], {"profiles": 1, "lenses": 1, "solid_endcaps": 2, "feed_endcaps": 2, "mounting_accessories": 6})
+
+	def test_kit_lists_its_compatible_tapes_default_first_and_never_neon(self):
+		kit = self.kit()["kit"]
+		self.assertEqual(kit["tapes"], [{"family": "LED Tape", "template": "led-hd-sw", "default": True}, {"family": "COB Tape", "template": "cob-fc-sw"}])
+		self.assertTrue(kit["tapes_verified"])
+
+	def test_kit_without_a_compatibility_list_is_unverified(self):
+		data = records()
+		data["kits"]["tapes"] = {}
+		kit = next(row for row in self.module.build_payload(data)["kit_templates"] if row["code"] == "KIT-AZ01")["kit"]
+		self.assertNotIn("tapes", kit)
+		self.assertFalse(kit["tapes_verified"])
+
+	def test_a_compatible_tape_this_user_is_not_offered_is_left_out(self):
+		data = records()
+		data["tape_templates"] = [row for row in data["tape_templates"] if row["name"] != "cob-fc-sw"]
+		kit = next(row for row in self.module.build_payload(data)["kit_templates"] if row["code"] == "KIT-AZ01")["kit"]
+		self.assertEqual([row["template"] for row in kit["tapes"]], ["led-hd-sw"])
+
+	def test_kit_without_a_complete_choice_is_listed_without_options(self):
+		kit = self.kit("KIT-NO01")
+		self.assertNotIn("kit", kit)  # no lens map, no mounting
+		self.assertEqual(kit["stock_length_in"], 78.7402)
+		self.assertIn(("Extrusion Kit", "KIT-NO01"), self.module.template_index(self.payload))
+
+	def test_kit_without_a_profile_family_or_codes_cannot_build_a_part_number(self):
+		data = records()
+		data["kit_templates"][0]["default_profile_family"] = " "
+		self.assertIsNone(self.module.kit_options(data["kit_templates"][0], data["kits"]))
+		data = records()
+		data["kits"]["codes"]["mounting_method"]["Mounting Clip"] = ""
+		kit = self.module.kit_options(data["kit_templates"][0], data["kits"])
+		self.assertEqual([row["value"] for row in kit["mountings"]], ["Drywall Mud-In"])
+
+	def test_kit_with_no_options_listed_offers_every_mapped_attribute(self):
+		data = records()
+		data["kits"]["options"]["KIT-AZ01"] = []
+		kit = self.module.kit_options(data["kit_templates"][0], data["kits"])
+		self.assertEqual([row["value"] for row in kit["finishes"]], ["Anodized Silver", "Black"])
+		self.assertEqual([row["value"] for row in kit["mountings"]], ["Drywall Mud-In", "Mounting Clip"])
+		self.assertNotIn("defaults", kit)
+
+	def test_kit_choices_match_the_kit_configurator_rules(self):
+		"""Every (finish, lens, mounting) the catalog offers resolves the way ``validate_kit_configuration``
+		resolves it (allowed values, profile map, endcap colour with Solid and Feed-Through, lens map,
+		mounting map unless no accessory, attribute codes), and every other candidate does not."""
+		data = records()
+		kits = data["kits"]
+		template = data["kit_templates"][0]
+
+		def configurator_accepts(finish, lens, mounting):
+			allowed = {}
+			for row in kits["options"]["KIT-AZ01"]:
+				if row.get("is_active"):
+					key = {"Finish": "finish", "Lens Appearance": "lens_appearance", "Mounting Method": "mounting_method"}.get(row["option_type"])
+					if key and row.get(key):
+						allowed.setdefault(key, []).append(row[key])
+			for key, value in (("finish", finish), ("lens_appearance", lens), ("mounting_method", mounting)):
+				if allowed.get(key) and value not in allowed[key]:
+					return False
+				if not kits["codes"][key].get(value):
+					return False
+			if not any(row["finish"] == finish for row in kits["profile_maps"]["KIT-AZ01"]):
+				return False
+			if not any(row["lens_appearance"] == lens for row in kits["lens_maps"]["KIT-AZ01"]):
+				return False
+			color = kits["endcap_colors"].get(finish)
+			types = {row["endcap_type"] for row in kits["endcap_maps"]["KIT-AZ01"] if row["endcap_color"] == color}
+			if not color or not {"Solid", "Feed-Through"} <= types:
+				return False
+			if mounting not in kits["no_accessory"] and not any(
+				row["mounting_method"] == mounting for row in kits["mounting_maps"]["KIT-AZ01"]
+			):
+				return False
+			return True
+
+		kit = self.module.kit_options(template, kits)
+		offered = {
+			(f["value"], lens["value"], m["value"]) for f in kit["finishes"] for lens in kit["lenses"] for m in kit["mountings"]
+		}
+		every = {
+			(f, lens, m)
+			for f in kits["attributes"]["finish"]
+			for lens in kits["attributes"]["lens_appearance"]
+			for m in kits["attributes"]["mounting_method"]
+		}
+		self.assertEqual(offered, {combo for combo in every if configurator_accepts(*combo)})
+
+	def test_no_kit_option_adder_reaches_the_catalog(self):
+		self.assertIn("msrp_adder", json.dumps(RECORDS["kits"]))
+		self.assertEqual(self.module.forbidden_keys(self.payload), set())
+
+	# --- Template metadata (WP6) ---------------------------------------------------------------------
+
+	def test_tape_template_meta(self):
+		hd = self.templates["led-hd-sw"]
+		self.assertEqual(hd["feed_lengths"], [{"label": "2ft", "code": "2", "ft": 2.0}, {"label": "10ft", "code": "10", "ft": 10.0}])
+		self.assertEqual(hd["compatible_psus"], ["PS-24V-96W", "PS-24V-60W"])
+		self.assertEqual((hd["series"], hd["updated_on"], hd["min_length_in"]), ("HD", "2026-11-25", 1.9685))
+		self.assertEqual(hd["top_bend_radius_in"], 0.3937)
+		self.assertNotIn("max_length_in", hd)  # 0 means unset
+		self.assertEqual(hd["spec_sheet_url"], "https://example.test/spec-sheets/led-hd-sw.pdf")
+
+	def test_linear_and_kit_template_meta(self):
+		linear = self.payload["fixture_templates"][0]
+		self.assertEqual(linear["feed_lengths"], [{"label": "Custom", "code": "CUSTOM"}])
+		self.assertEqual((linear["leader_allowance_in"], linear["max_length_in"]), (5.9055, 236.2205))
+		kit = self.kit()
+		self.assertEqual((kit["series"], kit["profile_family"], kit["lens_stock_length_in"]), ("Azurite", "AZ01", 78.7402))
+
+	def test_profiles_carry_their_thermal_limit_and_environments(self):
+		profiles = {row["code"]: row for row in self.payload["profiles"]}
+		self.assertEqual(profiles["CH-AZ01-BK"]["max_w_per_ft"], 4)
+		self.assertEqual(profiles["CH-AZ01-BK"]["environments"], ["Dry", "Damp"])
+		self.assertNotIn("environments", profiles["CH-RA01-BK"])
+
+	def test_features_are_listed_and_hashed(self):
+		self.assertEqual(self.payload["features"], ["ip_rating", "kit_options", "kit_tapes", "styles_scope", "template_meta"])
+		self.assertNotIn("features", self.module.PER_USER_KEYS)
+
 	def test_design_items_drop_ranks_and_keep_tags(self):
 		driver = self.payload["drivers"][0]
 		self.assertEqual(driver["code"], "PS-96-24")
@@ -320,6 +461,97 @@ def write():
 	with load_service(MODULE) as (module, _frappe):
 		payload = module.build_payload(records())
 	(FIXTURES / "catalog.sample.json").write_text(json.dumps(payload, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+
+
+class KitLoader(unittest.TestCase):
+	"""``load_kits`` reads active maps with enabled Items, one query per map doctype."""
+
+	def test_loader_rows_build_the_same_kit(self):
+		kits = records()["kits"]
+		disabled = {"EC-AZ-SV-F"}
+		availability = types.SimpleNamespace(
+			enabled_rows=lambda rows, field="item": [row for row in rows if row.get(field) not in disabled]
+		)
+		mounting = types.SimpleNamespace(methods_without_accessory=lambda methods=None: {"Drywall Mud-In"})
+		extras = {ROOT + ".api.item_availability": availability, ROOT + ".api.mounting_accessory": mounting}
+		maps = {
+			"ilL-Rel-Kit-Profile-Map": "profile_maps",
+			"ilL-Rel-Kit-Lens-Map": "lens_maps",
+			"ilL-Rel-Kit-Mounting-Map": "mounting_maps",
+			"ilL-Rel-Kit-Endcap-Map": "endcap_maps",
+		}
+		attributes = {
+			"ilL-Attribute-Finish": "finish",
+			"ilL-Attribute-Lens Appearance": "lens_appearance",
+			"ilL-Attribute-Mounting Method": "mounting_method",
+		}
+		with load_service(MODULE, extras) as (module, frappe):
+
+			def get_all(doctype, filters=None, fields=None, **kwargs):
+				if doctype == "ilL-Child-Kit-Allowed-Option":
+					return [Record({**row, "parent": "KIT-AZ01"}) for row in kits["options"]["KIT-AZ01"]]
+				if doctype in maps:
+					self.assertEqual((filters["is_active"], filters["kit_template"][1]), (1, ["KIT-AZ01"]))
+					return [Record(row) for row in kits[maps[doctype]].get("KIT-AZ01", [])]
+				if doctype == "ilL-Rel-Finish Endcap Color":
+					return [Record(finish=finish, endcap_color=color) for finish, color in kits["endcap_colors"].items()]
+				if doctype == "ilL-Attribute-Lens Appearance" and fields == ["name", "transmission"]:
+					return [Record(name=name, transmission=value) for name, value in kits["transmissions"].items()]
+				if doctype in attributes:
+					key = attributes[doctype]
+					return [Record(name=name, code=kits["codes"][key].get(name)) for name in kits["attributes"][key]]
+				if doctype == "ilL-Child-Kit-Compatible-Tape":
+					return [Record({**row, "parent": "KIT-AZ01"}) for row in kits["tapes"]["KIT-AZ01"]]
+				raise AssertionError(doctype)
+
+			frappe.get_all.side_effect = get_all
+			frappe.db.has_column.return_value = True
+			frappe.db.exists.return_value = True
+			loaded = module.load_kits(["KIT-AZ01"])
+			template = records()["kit_templates"][0]
+			kit = module.kit_options(template, loaded, {"led-hd-sw": ("LED Tape", "led-hd-sw")})
+		# Silver's feed-through endcap Item is disabled, so Silver drops out.
+		self.assertEqual([row["value"] for row in kit["finishes"]], ["Black"])
+		self.assertEqual([row["value"] for row in kit["mountings"]], ["Drywall Mud-In", "Mounting Clip"])
+		self.assertEqual(kit["tapes"], [{"family": "LED Tape", "template": "led-hd-sw", "default": True}])
+		self.assertEqual(loaded["no_accessory"], ["Drywall Mud-In"])
+
+	def test_no_kits_reads_nothing(self):
+		with load_service(MODULE) as (module, frappe):
+			self.assertEqual(module.load_kits([]), {})
+			frappe.get_all.assert_not_called()
+
+
+class CadFilters(unittest.TestCase):
+	"""Templates marked Exclude from CAD catalog stay out of every user's download (O3)."""
+
+	def test_exclude_from_cad_filters_when_the_column_exists(self):
+		listing = types.SimpleNamespace(template_filters=lambda staff=None, **filters: {**filters, "product_status": ["in", ["Active"]]})
+		with load_service(MODULE, {ROOT + ".portal_listing": listing}) as (module, frappe):
+			frappe.db.has_column.return_value = True
+			filters = module.cad_filters(module.KIT_TEMPLATE, False)
+			self.assertEqual(filters["exclude_from_cad"], ["!=", 1])
+			self.assertEqual(filters["is_active"], 1)
+			frappe.db.has_column.return_value = False
+			self.assertNotIn("exclude_from_cad", module.cad_filters(module.KIT_TEMPLATE, False))
+
+	def test_every_template_doctype_has_the_field(self):
+		root = Path(__file__).resolve().parents[2] / "illumenate_lighting/illumenate_lighting/doctype"
+		for name in ("ill_tape_neon_template", "ill_fixture_template", "ill_extrusion_kit_template"):
+			doc = json.loads((root / name / f"{name}.json").read_text(encoding="utf-8"))
+			field = next(item for item in doc["fields"] if item["fieldname"] == "exclude_from_cad")
+			self.assertEqual((field["fieldtype"], field["default"]), ("Check", "0"))
+			self.assertIn("exclude_from_cad", doc["field_order"])
+
+
+class TemplateMeta(unittest.TestCase):
+	def test_feed_lengths_keep_order_and_read_feet(self):
+		with load_service(MODULE) as (module, _frappe):
+			rows = [{"label": "Custom", "code": "X", "display_order": 3}, {"label": "5ft", "code": "5", "display_order": 1}, {"code": "0"}]
+			self.assertEqual(
+				module.feed_lengths(rows),
+				[{"label": "0", "code": "0"}, {"label": "5ft", "code": "5", "ft": 5.0}, {"label": "Custom", "code": "X"}],
+			)
 
 
 class LinearLoader(unittest.TestCase):
