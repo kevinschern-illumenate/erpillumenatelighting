@@ -5,6 +5,9 @@
 // removed only when the dealer ticks the box, and a locked or quoted schedule imports into a new version.
 // The server plans again on import and saves everything in one transaction; afterwards the dialog offers
 // the quote request. Every value from the package is shown as text only.
+// Fixture types (other manufacturers' fixtures drawn as blocks) become one specification-only OTHER line
+// each, quantity counted from the drawing; per type the dealer may keep the portal's values, save the type
+// to the company library or upload a missing spec sheet. Those answers travel as options.type_options.
 var DrawingImport = (function () {
 	var BASE = 'illumenate_lighting.illumenate_lighting.portal.drawing_import.';
 	var PRESETS = 'illumenate_lighting.illumenate_lighting.portal.presets.list_presets';
@@ -25,9 +28,22 @@ var DrawingImport = (function () {
 		declared: function () { return scheduleText("Units only, not calibrated"); },
 		unverified: function () { return scheduleText("Not verified"); },
 	};
+	var TYPE_STATUS = {
+		ok: STATUS.ok,
+		warning: { label: function () { return scheduleText("Warning"); }, badge: 'badge-warning' },
+		error: STATUS.error,
+	};
+	var SPEC_SHEET = {
+		line: function () { return scheduleText("On the line"); },
+		library: function () { return scheduleText("From the library"); },
+		missing: function () { return scheduleText("Missing"); },
+	};
 	var state = { filename: null, content: null, preview: null };
 	var plan = null;
 	var presets = null;
+	// Spec sheets uploaded for fixture types in this preview: {type code: {file_id, file_name}}.
+	var uploads = {};
+	var uploading = 0;
 
 	function format(text) {
 		var values = Array.prototype.slice.call(arguments, 1);
@@ -46,9 +62,10 @@ var DrawingImport = (function () {
 
 	function reset() {
 		state = { filename: null, content: null, preview: null };
-		$('#importDrawingPreview, #importDrawingRemoveWrap, #importDrawingVersionWrap, #importDrawingWarnings, #importDrawingRefresh, #importDrawingSource, #importDrawingSheets, #importDrawingLayers, #importDrawingCustom, #importDrawingGroups, #importDrawingDone').prop('hidden', true);
-		$('#importDrawingRows, #importDrawingWarnings, #importDrawingSheetRows, #importDrawingLayerRows, #importDrawingCustomRows, #importDrawingGroupList, #importDrawingBlockers').empty();
-		$('#importDrawingCounts, #importDrawingSource').text('');
+		uploads = {};
+		$('#importDrawingPreview, #importDrawingRemoveWrap, #importDrawingVersionWrap, #importDrawingWarnings, #importDrawingRefresh, #importDrawingSource, #importDrawingSheets, #importDrawingLayers, #importDrawingCustom, #importDrawingGroups, #importDrawingTypes, #importDrawingDone').prop('hidden', true);
+		$('#importDrawingRows, #importDrawingWarnings, #importDrawingSheetRows, #importDrawingLayerRows, #importDrawingCustomRows, #importDrawingGroupList, #importDrawingTypeRows, #importDrawingBlockers').empty();
+		$('#importDrawingCounts, #importDrawingSource, #importDrawingTypeCounts').text('');
 		$('#importDrawingRemove, #importDrawingVersion').prop('checked', false);
 		fail('');
 		updateConfirm();
@@ -93,7 +110,30 @@ var DrawingImport = (function () {
 			if (value) { options.types[this.getAttribute('data-layer-type')] = value; any = true; }
 		});
 		if (!Object.keys(options.style_map).length) delete options.style_map;
+		var types = typeOptions();
+		if (Object.keys(types).length) { options.type_options = types; any = true; }
 		return any ? options : null;
+	}
+
+	// Fixture types: {code: {keep_portal_values, save_to_library, spec_sheet_file_id, replace_spec_sheet}},
+	// only for types with an answer, like style_map.
+	function typeOptions() {
+		var options = {};
+		$('#importDrawingTypeRows tr[data-type-code]').each(function () {
+			var code = this.getAttribute('data-type-code');
+			var keep = !!$(this).find('input[data-type-keep]').prop('checked');
+			var save = !!$(this).find('input[data-type-save]').prop('checked');
+			var upload = uploads[code] || null;
+			var replace = !!(upload && $(this).find('input[data-type-replace]').prop('checked'));
+			if (!keep && !save && !upload) return;
+			options[code] = {
+				keep_portal_values: keep,
+				save_to_library: save,
+				spec_sheet_file_id: upload ? upload.file_id : null,
+				replace_spec_sheet: replace,
+			};
+		});
+		return options;
 	}
 
 	function cell(row, text) {
@@ -310,6 +350,178 @@ var DrawingImport = (function () {
 		$('#importDrawingSheets').prop('hidden', !sheets.length);
 	}
 
+	function note(td, text, className) {
+		var small = document.createElement('small');
+		small.className = className || 'd-block text-muted';
+		small.textContent = text;
+		td.appendChild(small);
+		return small;
+	}
+
+	function check(td, id, attribute, code, label, checked) {
+		var wrap = document.createElement('div');
+		wrap.className = 'form-check mt-1';
+		var input = document.createElement('input');
+		input.type = 'checkbox';
+		input.className = 'form-check-input';
+		input.id = id;
+		input.setAttribute(attribute, code);
+		input.checked = !!checked;
+		var text = document.createElement('label');
+		text.className = 'form-check-label small';
+		text.htmlFor = id;
+		text.textContent = label;
+		wrap.appendChild(input);
+		wrap.appendChild(text);
+		td.appendChild(wrap);
+		return input;
+	}
+
+	// Count, with the rooms on hover and in a disclosure.
+	function typeCount(td, type) {
+		var rooms = (type.rooms || []).filter(function (room) { return room && room.count; });
+		if (!rooms.length) { td.textContent = String(type.count === undefined || type.count === null ? '' : type.count); return; }
+		var lines = rooms.map(function (room) { return format(scheduleText("{0}: {1}"), room.room || scheduleText("No room"), room.count); });
+		var details = document.createElement('details');
+		details.title = lines.join(' · ');
+		var summary = document.createElement('summary');
+		summary.textContent = String(type.count);
+		details.appendChild(summary);
+		var list = document.createElement('ul');
+		list.className = 'list-unstyled small mb-0';
+		lines.forEach(function (text) {
+			var item = document.createElement('li');
+			item.textContent = text;
+			list.appendChild(item);
+		});
+		details.appendChild(list);
+		td.appendChild(details);
+	}
+
+	function typeChanges(td, type, index, before) {
+		var changes = type.changes || [];
+		if (changes.length) {
+			var list = document.createElement('ul');
+			list.className = 'small mb-1 pl-3';
+			changes.forEach(function (change) {
+				var item = document.createElement('li');
+				item.textContent = format(scheduleText("{0}: portal “{1}”, drawing “{2}”"), change.label || change.field,
+					change.line === undefined || change.line === null ? '' : change.line,
+					change.drawing === undefined || change.drawing === null ? '' : change.drawing);
+				list.appendChild(item);
+			});
+			td.appendChild(list);
+		}
+		check(td, 'importDrawingTypeKeep-' + index, 'data-type-keep', type.code, scheduleText("Keep portal values"), before.keep_portal_values);
+	}
+
+	function typeSpecSheet(td, type, index, before) {
+		var sheet = type.spec_sheet || {};
+		var label = (SPEC_SHEET[sheet.state] || SPEC_SHEET.missing)();
+		var status = document.createElement('span');
+		status.className = sheet.state === 'missing' ? 'badge badge-warning' : 'badge badge-secondary';
+		status.textContent = label;
+		td.appendChild(status);
+		if (sheet.file_name) note(td, sheet.file_name);
+		if (sheet.state === 'library') return;
+		var upload = uploads[type.code];
+		var input = document.createElement('input');
+		input.type = 'file';
+		input.hidden = true;
+		input.accept = '.pdf,.jpg,.jpeg,.png,.heic,.heif';
+		input.setAttribute('data-type-upload', type.code);
+		input.setAttribute('aria-label', format(scheduleText("Spec sheet for {0}"), type.code));
+		var button = document.createElement('button');
+		button.type = 'button';
+		button.className = 'btn btn-sm btn-outline-secondary d-block mt-1';
+		button.setAttribute('data-type-upload-button', type.code);
+		button.textContent = upload ? scheduleText("Upload another") : scheduleText("Upload");
+		button.disabled = uploading > 0;
+		td.appendChild(input);
+		td.appendChild(button);
+		if (!upload) return;
+		note(td, format(scheduleText("Uploaded {0}"), upload.file_name), 'd-block text-success');
+		if (upload.had_line) {
+			check(td, 'importDrawingTypeReplace-' + index, 'data-type-replace', type.code, scheduleText("Replace the line's spec sheet"), before.replace_spec_sheet);
+		}
+	}
+
+	function typeLibrary(td, type, index, before) {
+		var library = type.library;
+		if (library) {
+			td.appendChild(document.createTextNode(format(scheduleText("From library v{0}"), library.version)));
+			if (library.code && library.code !== type.code) note(td, library.code);
+			if (Number(library.latest_version) > Number(library.version)) {
+				note(td, format(scheduleText("newer v{0} available"), library.latest_version), 'd-block text-warning');
+			}
+			return;
+		}
+		check(td, 'importDrawingTypeSave-' + index, 'data-type-save', type.code, scheduleText("Save to my library"), before.save_to_library);
+	}
+
+	// Other manufacturers' fixtures drawn as blocks: one OTHER line per type, quantity counted.
+	function renderTypes(message, previous) {
+		var body = document.getElementById('importDrawingTypeRows');
+		if (!body) return;
+		body.textContent = '';
+		previous = previous || {};
+		var types = (message.fixture_types || []).filter(function (type) { return type && type.code; });
+		var fixtures = 0;
+		types.forEach(function (type, index) {
+			var before = previous[type.code] || {};
+			fixtures += Number(type.count) || 0;
+			var tr = document.createElement('tr');
+			tr.setAttribute('data-type-code', type.code);
+			tr.setAttribute('data-drawing-status', type.status || '');
+			tr.setAttribute('data-drawing-action', type.action || '');
+			var name = cell(tr, type.code);
+			if (type.base) note(name, format(scheduleText("variant of {0}"), type.base));
+			if (type.location) note(name, type.location);
+			var product = cell(tr, type.summary || '');
+			if (type.description) note(product, type.description);
+			typeCount(cell(tr, ''), type);
+			var action = cell(tr, type.action && ACTIONS[type.action] ? ACTIONS[type.action]() : '');
+			if (type.action === 'update') typeChanges(action, type, index, before);
+			var status = cell(tr, '');
+			badge(status, TYPE_STATUS[type.status] || STATUS.error);
+			(type.messages || []).filter(Boolean).forEach(function (text) { note(status, text); });
+			typeSpecSheet(cell(tr, ''), type, index, before);
+			typeLibrary(cell(tr, ''), type, index, before);
+			body.appendChild(tr);
+		});
+		$('#importDrawingTypeCounts').text(types.length ? format(scheduleText("{0} fixture type(s), {1} fixture(s) counted. Each type becomes one specification-only line."), types.length, fixtures) : '');
+		$('#importDrawingTypes').prop('hidden', !types.length);
+	}
+
+	// A spec sheet for a fixture type goes through the portal's upload pipeline; its id is sent with
+	// the next preview and the import.
+	function uploadSpecSheet(code, file) {
+		if (!code || !file) return Promise.resolve(null);
+		uploading += 1;
+		fail('');
+		$('#importDrawingTypeRows [data-type-upload-button]').prop('disabled', true);
+		updateConfirm();
+		var previous = typeOptions();
+		// Replace is offered only when the line had its own spec sheet before this upload.
+		var type = ((state.preview || {}).fixture_types || []).filter(function (row) { return row && row.code === code; })[0] || {};
+		var hadLine = !!(uploads[code] && uploads[code].had_line) || (type.action !== 'add' && (type.spec_sheet || {}).state === 'line');
+		return Promise.resolve().then(function () {
+			return PortalUploads.upload(file, 'ilL-Project-Fixture-Schedule', schedule_name);
+		}).then(function (receipt) {
+			if (!receipt || !receipt.file_id) throw new Error(scheduleText("The spec sheet could not be uploaded."));
+			uploads[code] = { file_id: receipt.file_id, file_name: file.name, had_line: hadLine };
+			return receipt.file_id;
+		}).catch(function (error) {
+			fail((error && error.message) || scheduleText("The spec sheet could not be uploaded."));
+			return null;
+		}).then(function (id) {
+			uploading -= 1;
+			if (state.preview) renderTypes(state.preview, $.extend(previous, typeOptions()));
+			updateConfirm();
+			return id;
+		});
+	}
+
 	function groupValues() {
 		var values = {};
 		$('#importDrawingGroupList [data-group-key]').each(function () { if (this.value) values[this.id] = this.value; });
@@ -375,16 +587,18 @@ var DrawingImport = (function () {
 		renderGroups(message, previousGroups);
 		renderLayers(message, previousLayers);
 		renderCustom(message, previousLayers);
-		$('#importDrawingRefresh').prop('hidden', !counts.needs_choice && !(message.layers || []).length && !(message.custom_styles || []).length);
+		renderTypes(message, previousLayers.type_options);
+		$('#importDrawingRefresh').prop('hidden', !counts.needs_choice && !(message.layers || []).length && !(message.custom_styles || []).length && !(message.fixture_types || []).length);
 		$('#importDrawingPreview').prop('hidden', false);
 		updateConfirm();
 	}
 
 	function importable() {
 		var message = state.preview;
-		if (!message || !state.content) return false;
+		if (!message || !state.content || uploading) return false;
 		var counts = message.counts || {};
 		if (counts.error || counts.needs_choice || (message.blocking || []).length) return false;
+		if ((message.fixture_types || []).some(function (type) { return type && type.status === 'error'; })) return false;
 		if ((message.removals || []).length && !$('#importDrawingRemove').prop('checked')) return false;
 		if (message.new_version_required && !$('#importDrawingVersion').prop('checked')) return false;
 		return true;
@@ -488,7 +702,10 @@ var DrawingImport = (function () {
 					DrawingImport.done(message);
 					return;
 				}
-				if (message.rows) renderRows($.extend({}, state.preview, { rows: message.rows, counts: message.counts }));
+				if (message.rows) {
+					state.preview = $.extend({}, state.preview, { rows: message.rows, counts: message.counts }, message.fixture_types ? { fixture_types: message.fixture_types } : {});
+					renderRows(state.preview);
+				}
 				fail(message.error || scheduleText("Could not import the drawing."));
 			},
 			error: function () { fail(scheduleText("Could not import the drawing.")); },
@@ -548,7 +765,7 @@ var DrawingImport = (function () {
 			else window.location.reload();
 			return;
 		}
-		$('#importDrawingPreview, #importDrawingRemoveWrap, #importDrawingVersionWrap, #importDrawingLayers, #importDrawingGroups, #importDrawingRefresh').prop('hidden', true);
+		$('#importDrawingPreview, #importDrawingRemoveWrap, #importDrawingVersionWrap, #importDrawingLayers, #importDrawingGroups, #importDrawingTypes, #importDrawingRefresh').prop('hidden', true);
 		$('#importDrawingConfirm').prop('disabled', true);
 		$('#importDrawingDoneText').text(target
 			? format(scheduleText("Imported into the new schedule version {0}."), message.schedule)
@@ -583,6 +800,12 @@ var DrawingImport = (function () {
 		$(document).on('change', '#importDrawingRemove, #importDrawingVersion', updateConfirm);
 		$(document).on('click', '#importDrawingConfirm', commit);
 		$(document).on('click', '#importDrawingReceipt', receipt);
+		$(document).on('click', '#importDrawingTypeRows [data-type-upload-button]', function () {
+			$(this).siblings('input[data-type-upload]').trigger('click');
+		});
+		$(document).on('change', '#importDrawingTypeRows input[data-type-upload]', function () {
+			uploadSpecSheet(this.getAttribute('data-type-upload'), this.files && this.files[0]);
+		});
 		$(document).on('show.bs.modal', '#importDrawingModal', function () {
 			$('#importDrawingFile, #importDrawingPlan').val('');
 			plan = null;
@@ -600,6 +823,8 @@ var DrawingImport = (function () {
 		choosePlan: choosePlan,
 		choices: choices,
 		layerOptions: layerOptions,
+		typeOptions: typeOptions,
+		uploadSpecSheet: uploadSpecSheet,
 		history: history,
 		done: finished,
 		save: function (blob, name) {

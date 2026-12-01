@@ -58,6 +58,21 @@ Publicly available specification sheets from Webflow products
 	</section>
 	{% endif %}
 
+	{% if fixture_type_library | default(false) %}
+	<section class="mb-4" id="fixtureTypeLibrary" aria-labelledby="fixtureTypeLibraryTitle">
+		<h2 id="fixtureTypeLibraryTitle" class="h4">{{ _("Project tools") }}</h2>
+		<div class="resource-grid">
+			<a href="/portal/fixture-types" class="resource-card">
+				<div class="resource-icon"><i class="fa fa-lightbulb-o" aria-hidden="true"></i></div>
+				<div class="resource-info">
+					<div class="resource-title">{{ _("Fixture type library") }}</div>
+					<div class="resource-desc">{{ _("Your company's other-manufacturer fixture types: start schedule lines from them and draw them with the AutoCAD toolkit.") }}</div>
+				</div>
+			</a>
+		</div>
+	</section>
+	{% endif %}
+
 	{% if spec_sheets %}
 	<!-- Search Box -->
 	<div class="search-box">

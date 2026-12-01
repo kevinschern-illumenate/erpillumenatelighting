@@ -310,6 +310,13 @@ def get_context(context):
 			"third_party_ma": line.get("third_party_ma"),
 			"third_party_dimming": line.get("third_party_dimming"),
 			"design_line_role": line.get("design_line_role"),
+			# Drawing import: a line drawn from a CAD fixture type ("OTHER.<code>") with its counted
+			# instances, and the library type it came from (shown as "Drawn" on the page).
+			"cad_run_id": line.get("cad_run_id"),
+			"cad_type_code": line.get("cad_type_code"),
+			"cad_count_detail": line.get("cad_count_detail"),
+			"fixture_type_ref": line.get("fixture_type_ref"),
+			"fixture_type_version": line.get("fixture_type_version"),
 			"cf_details": {},
 			# Included power supplies are their own lines under the fixture line.
 			"power_supply_for_line": line.get("power_supply_for_line"),

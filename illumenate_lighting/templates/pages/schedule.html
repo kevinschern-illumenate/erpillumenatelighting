@@ -1010,6 +1010,11 @@ Also handles new schedule creation when is_new is True
 												</a>
 											{% endif %}
 											<button type="button" class="btn btn-sm btn-outline-secondary line-documents" data-schedule="{{ schedule.name | e }}" data-line="{{ (line.get('line_key') or line.get('name')) | e }}">{{ _('Specifications') }}</button>
+											{% if line.get('manufacturer_type') == 'OTHER' %}
+											<button class="btn btn-sm btn-outline-secondary" type="button" data-fixture-type-action="save" data-line-key="{{ (line.get('line_key') or line.get('name')) | e }}" title="{{ _('Save this fixture to your company fixture type library') }}">
+												<i class="fa fa-bookmark-o" aria-hidden="true"></i> {{ _('Save as library type') }}
+											</button>
+											{% endif %}
 <button class="btn btn-sm btn-secondary" type="button" data-line-action="editLine" data-line-index="{{ loop.index0 | e }}" title="{{ _('Edit Line Details') }}">
 												<i class="fa fa-pencil" aria-hidden="true"></i> {{ _('Edit') }}
 											</button>
@@ -1510,6 +1515,17 @@ Also handles new schedule creation when is_new is True
 					<div class="other-fields" style="display: none;">
 						<hr>
 						<h6 class="text-muted mb-3">{{ _("Other Manufacturer Details") }}</h6>
+						<div class="form-group" id="addLineLibrary">
+							<label for="addLineLibrarySearch">{{ _("From library") }}</label>
+							<input id="addLineLibrarySearch" type="search" class="form-control form-control-sm" autocomplete="off" placeholder="{{ _('Search your fixture types by code, maker or model') }}" aria-describedby="addLineLibraryHelp" aria-controls="addLineLibraryResults">
+							<div id="addLineLibraryResults" class="list-group mt-1" aria-live="polite"></div>
+							<div id="addLineLibraryChosen" class="alert alert-info small py-1 px-2 mt-2 mb-0" role="status" hidden>
+								<span id="addLineLibraryChosenText"></span>
+								<button type="button" class="btn btn-link btn-sm p-0 ml-1 align-baseline" id="addLineLibraryClear">{{ _("Unlink") }}</button>
+							</div>
+							<input type="hidden" name="fixture_type_ref" id="add_fixture_type_ref" value="">
+							<small class="form-text text-muted" id="addLineLibraryHelp">{{ _("Choose a saved type to fill the fields below.") }} <a href="/portal/fixture-types" target="_blank" rel="noopener">{{ _("Manage the fixture type library") }}</a></small>
+						</div>
 						<div class="row">
 							<div class="col-md-6">
 								<div class="form-group">
@@ -2101,6 +2117,17 @@ Also handles new schedule creation when is_new is True
 						<tbody id="importDrawingRows"></tbody>
 					</table>
 				</div>
+				<div id="importDrawingTypes" hidden>
+					<h6>{{ _("Fixture types") }}</h6>
+					<p class="small text-muted mb-1">{{ _("Other manufacturers' fixtures drawn as blocks. Each type becomes one specification-only line (never priced) whose quantity is counted from the drawing.") }}</p>
+					<p id="importDrawingTypeCounts" class="small mb-2"></p>
+					<div class="table-responsive">
+						<table class="table table-sm">
+							<thead><tr><th>{{ _("Type") }}</th><th>{{ _("Product") }}</th><th>{{ _("Count") }}</th><th>{{ _("Change") }}</th><th>{{ _("Status") }}</th><th>{{ _("Spec sheet") }}</th><th>{{ _("Library") }}</th></tr></thead>
+							<tbody id="importDrawingTypeRows"></tbody>
+						</table>
+					</div>
+				</div>
 				<div class="form-check" id="importDrawingRemoveWrap" hidden>
 					<input type="checkbox" class="form-check-input" id="importDrawingRemove">
 					<label class="form-check-label" for="importDrawingRemove" id="importDrawingRemoveLabel">{{ _("Remove the lines whose runs are no longer in the drawing") }}</label>
@@ -2353,9 +2380,41 @@ Also handles new schedule creation when is_new is True
 		"Build custom style {0} as": _("Build custom style {0} as"),
 		"No drawing has been imported into this schedule yet.": _("No drawing has been imported into this schedule yet."),
 		"Upload the plan as a PDF under 20 MB.": _("Upload the plan as a PDF under 20 MB."),
+		"Warning": _("Warning"),
+		"{0}: {1}": _("{0}: {1}"),
+		"No room": _("No room"),
+		"variant of {0}": _("variant of {0}"),
+		"{0}: portal “{1}”, drawing “{2}”": _("{0}: portal “{1}”, drawing “{2}”"),
+		"Keep portal values": _("Keep portal values"),
+		"On the line": _("On the line"),
+		"From the library": _("From the library"),
+		"Missing": _("Missing"),
+		"Spec sheet for {0}": _("Spec sheet for {0}"),
+		"Upload": _("Upload"),
+		"Upload another": _("Upload another"),
+		"Uploaded {0}": _("Uploaded {0}"),
+		"Replace the line's spec sheet": _("Replace the line's spec sheet"),
+		"From library v{0}": _("From library v{0}"),
+		"newer v{0} available": _("newer v{0} available"),
+		"Save to my library": _("Save to my library"),
+		"{0} fixture type(s), {1} fixture(s) counted. Each type becomes one specification-only line.": _("{0} fixture type(s), {1} fixture(s) counted. Each type becomes one specification-only line."),
+		"The spec sheet could not be uploaded.": _("The spec sheet could not be uploaded."),
+		"from drawing": _("from drawing"),
+		"Drawn: {0}": _("Drawn: {0}"),
+		"Counted from the drawing as type {0}": _("Counted from the drawing as type {0}"),
+		"Count by sheet and room": _("Count by sheet and room"),
+		"Could not save this line to your library.": _("Could not save this line to your library."),
+		"Saved to your library as {0}.": _("Saved to your library as {0}."),
+		"No fixture types match.": _("No fixture types match."),
+		"ilLumenate": _("ilLumenate"),
+		"Your company": _("Your company"),
+		"Searching the library…": _("Searching the library…"),
+		"Could not load your fixture type library.": _("Could not load your fixture type library."),
+		"From library: {0}. The spec sheet comes from the library unless you upload another.": _("From library: {0}. The spec sheet comes from the library unless you upload another."),
+		"From library: {0}. This type has no spec sheet; you can upload one.": _("From library: {0}. This type has no spec sheet; you can upload one."),
 	},
 } | tojson }}</script>
-{% for part in ["context", "lines", "uploads", "actions", "packets", "exports", "drawing_import", "reorder", "compare", "versions", "copy", "bulk", "part_number", "line_import", "presets", "recent", "stale", "conflict", "undo", "activity", "keyboard"] %}
+{% for part in ["context", "lines", "uploads", "actions", "packets", "exports", "drawing_import", "reorder", "compare", "versions", "copy", "bulk", "part_number", "line_import", "presets", "recent", "stale", "conflict", "undo", "activity", "keyboard", "fixture_types"] %}
 <script src="{{ schedule_js | e }}{{ part | e }}.js?v={{ schedule_js_version | e }}"></script>
 {% endfor %}
 {% if show_dealer_pricing %}

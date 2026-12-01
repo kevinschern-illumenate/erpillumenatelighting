@@ -6,7 +6,12 @@ exactly as for a toolkit package:
 - ``ILM-TAPE-<template_code>``: an LED tape, COB tape or neon run of that template;
 - ``ILM-LINEAR-<fixture template>``: a linear fixture run (needs a preset for its options);
 - ``ILM-ROOM-<room name>``: a closed polyline per room; runs take the room their first point is in;
-- ``ILM-CAB``: cabinet blocks (attribute ``TAG``, optional ``RATING``) and PSU locations.
+- ``ILM-CAB``: cabinet blocks (attribute ``TAG``, optional ``RATING``) and PSU locations;
+- ``ILM-FIX-<CODE>``: block references (INSERT) counted as fixtures of fixture type ``CODE`` (another
+  manufacturer's fixture, specification only). Its fields come from the user's fixture type library
+  (their company's type with that code first, then a Global one); a code the library does not have is
+  skipped with a layer warning. Optional attributes ``LABEL``, ``MOUNT``, ``AIM``, ``CIRCUIT``,
+  ``ZONE`` and ``NOTE`` become the placement. Fixtures take the room their insertion point is in.
 
 Runs are LWPOLYLINE (with bulges), POLYLINE, LINE or ARC entities. ``$INSUNITS`` must be set (inches,
 feet, millimetres, centimetres or metres), so a length is never guessed. Options come from a preset
@@ -33,6 +38,17 @@ STYLE_PREFIX = "ILM-STYLE-"
 SHEET_ID = "S1"
 ROOM_PREFIX = "ILM-ROOM-"
 CABINET_LAYER = "ILM-CAB"
+FIXTURE_PREFIX = "ILM-FIX-"
+FIXTURE_CODE = re.compile(r"^[A-Z0-9][A-Z0-9-]{0,19}$")
+# Block attribute -> placement key and its ilq length limit.
+FIXTURE_ATTRIBUTES = {
+	"LABEL": ("label", 60),
+	"MOUNT": ("mount", 60),
+	"AIM": ("aim", 60),
+	"CIRCUIT": ("circuit", 60),
+	"ZONE": ("zone", 60),
+	"NOTE": ("note", 250),
+}
 RUN_TYPES = ("LWPOLYLINE", "POLYLINE", "LINE", "ARC")
 
 
@@ -216,7 +232,7 @@ def read_drawing(text):
 			).format(units if units is not None else _("not set"))
 		)
 	scale = UNIT_INCHES[units]
-	rooms, cabinets, runs, handles = [], [], [], set()
+	rooms, cabinets, runs, fixtures, handles = [], [], [], [], set()
 	for index, entity in enumerate(entities(parsed.get("ENTITIES", []))):
 		layer = entity["layer"].upper()
 		handle = (entity["handle"] or format(0x1000 + index, "X")).upper()
@@ -238,6 +254,25 @@ def read_drawing(text):
 					if values.get("RATING", "Dry").title() in ("Dry", "Damp", "Wet")
 					else "Dry",
 					"point": [_float(codes.get(10, 0)), _float(codes.get(20, 0))],
+				}
+			)
+		elif layer.startswith(FIXTURE_PREFIX) and entity["type"] == "INSERT":
+			codes = dict(entity["codes"])
+			values = attributes(entity)
+			point = [_float(codes.get(10, 0)), _float(codes.get(20, 0))]
+			fixtures.append(
+				{
+					"layer": entity["layer"],
+					"code": layer[len(FIXTURE_PREFIX) :].strip(),
+					"handle": handle[-16:],
+					"point": point,
+					"at": [round(point[0] * scale, 4), round(point[1] * scale, 4)],
+					"rotation": _float(codes.get(50, 0)),
+					"placement": {
+						key: str(values[name]).strip()[:limit]
+						for name, (key, limit) in FIXTURE_ATTRIBUTES.items()
+						if str(values.get(name) or "").strip()
+					},
 				}
 			)
 		elif (
@@ -264,21 +299,39 @@ def read_drawing(text):
 					"start": vertices[0],
 				}
 			)
-	return {"units": UNIT_NAMES[units], "rooms": rooms, "cabinets": cabinets, "runs": runs}
+	return {
+		"units": UNIT_NAMES[units],
+		"rooms": rooms,
+		"cabinets": cabinets,
+		"runs": runs,
+		"fixtures": fixtures,
+	}
 
 
 def _room_of(point, rooms):
 	return next((room for room in rooms if point_in_polygon(point, room["vertices"])), None)
 
 
-def package_from_drawing(drawing, styles, types, filename, digest, snapshot_hash):
-	"""The ``ilq/2`` package. ``styles`` maps a layer to its style; ``types`` a layer to its Type."""
-	if not drawing["runs"]:
+def package_from_drawing(drawing, styles, types, filename, digest, snapshot_hash, fixture_types=None):
+	"""The ``ilq/2`` package. ``styles`` maps a layer to its style; ``types`` a layer to its Type;
+	``fixture_types`` a fixture code to its ilq fixture type (codes without one are left out)."""
+	fixture_types = fixture_types or {}
+	placed = [fixture for fixture in drawing.get("fixtures") or [] if fixture["code"] in fixture_types]
+	if not drawing["runs"] and not placed:
 		raise DxfError(
-			_("No runs found: draw runs on layers named ILM-TAPE-<template code> or ILM-LINEAR-<template>")
+			_(
+				"No runs found: draw runs on layers named ILM-TAPE-<template code> or ILM-LINEAR-<template>, "
+				"or fixtures on ILM-FIX-<type code> for a type in your fixture type library"
+			)
 		)
 	layers = sorted({run["layer"] for run in drawing["runs"]})
-	type_for = {layer: types.get(layer) or f"D{index}" for index, layer in enumerate(layers, start=1)}
+	reserved = {fixture["code"] for fixture in placed}
+	type_for, number = {}, 0
+	for layer in layers:
+		number += 1
+		while f"D{number}" in reserved:  # a run's default Type never takes a fixture type's code
+			number += 1
+		type_for[layer] = types.get(layer) or f"D{number}"
 	counters, runs = {}, []
 	for run in sorted(drawing["runs"], key=lambda item: (item["layer"], item["handle"])):
 		fixture_type = type_for[run["layer"]]
@@ -333,7 +386,62 @@ def package_from_drawing(drawing, styles, types, filename, digest, snapshot_hash
 		],
 		"runs": runs,
 		"check": {"errors": 0, "warnings": 0},
+		**package_fixtures(placed, fixture_types, drawing["rooms"]),
 	}
+
+
+def package_fixtures(placed, fixture_types, rooms):
+	"""``fixture_types`` (those drawn) and ``fixtures`` of the package, rooms by point in polygon."""
+	fixtures = []
+	for index, fixture in enumerate(sorted(placed, key=lambda item: (item["code"], item["handle"])), start=1):
+		entry = {
+			"id": f"FX-{index:04d}",
+			"type": fixture["code"],
+			"handle": fixture["handle"],
+			"sheet": SHEET_ID,
+			"at": fixture["at"],
+			"rotation": fixture["rotation"],
+			**fixture["placement"],
+		}
+		room = _room_of(fixture["point"], rooms)
+		if room:
+			entry["room"] = room["id"]
+		fixtures.append(entry)
+	drawn = sorted({fixture["type"] for fixture in fixtures})
+	if not drawn:
+		return {}
+	return {"fixture_types": [fixture_types[code] for code in drawn], "fixtures": fixtures}
+
+
+def library_fixture_type(row):
+	"""The ilq ``fixture_types`` entry a library type (``ilL-Fixture-Type`` row) draws as."""
+	from illumenate_lighting.illumenate_lighting.portal import fixture_types as library
+
+	kind = {
+		"code": row["code"],
+		"library": {"id": row["name"], "version": int(row.get("version") or 1)},
+		"size_rule": row.get("size_rule") if row.get("size_rule") in ("symbol", "real") else "symbol",
+		"manufacturer_name": str(row.get("manufacturer_name") or row["code"])[:140],
+	}
+	if row.get("description"):
+		kind["description"] = str(row["description"])[:140]
+	for field in library.TEXT_FIELDS:
+		if field != "manufacturer_name" and str(row.get(field) or "").strip():
+			kind[field] = str(row[field]).strip()[:140]
+	if str(row.get("notes") or "").strip():
+		kind["notes"] = str(row["notes"]).strip()[:1000]
+	for field, high in (("watts_each", None), ("input_voltage_v", None), ("third_party_ma", 10000)):
+		value = row.get(field)
+		if isinstance(value, (int, float)) and value > 0 and (high is None or value <= high):
+			kind[field] = value
+	if row.get("voltage_class") not in ("Low Voltage", "Line Voltage"):
+		kind.pop("voltage_class", None)
+	if row.get("third_party_drive") not in ("CV", "CC", "Integral Driver"):
+		kind.pop("third_party_drive", None)
+	symbol = library.parse_symbol(row.get("symbol_json"))
+	if symbol and not library.symbol_problems(symbol):
+		kind["symbol"] = symbol
+	return kind
 
 
 # --- Resolving styles (database) -----------------------------------------------------------------
@@ -400,6 +508,7 @@ def package_from_dxf(data, filename, options=None, report=None):
 	for run in drawing["runs"]:
 		if run["layer"] not in styles:
 			styles[run["layer"]] = layer_style(run, presets.get(run["layer"]))
+	library = fixture_library(drawing)
 	package = package_from_drawing(
 		drawing,
 		styles,
@@ -407,10 +516,58 @@ def package_from_dxf(data, filename, options=None, report=None):
 		filename,
 		hashlib.sha256(data).hexdigest(),
 		catalog.current_snapshot_hash(),
+		library,
 	)
 	if isinstance(report, dict):
-		report["layers"] = layer_report(drawing, styles, package)
+		report["layers"] = layer_report(drawing, styles, package) + fixture_layer_report(drawing, library)
 	return package
+
+
+def fixture_library(drawing):
+	"""``{code: ilq fixture type}`` for the ILM-FIX codes the user's library has (company, then Global)."""
+	from illumenate_lighting.illumenate_lighting.portal import fixture_types
+
+	found = {}
+	for code in sorted({fixture["code"].upper() for fixture in drawing.get("fixtures") or []}):
+		if not FIXTURE_CODE.match(code):
+			continue
+		row = fixture_types.find_by_code(code)
+		if row:
+			found[code] = library_fixture_type(row)
+	return found
+
+
+def fixture_layer_report(drawing, library):
+	"""Per ILM-FIX layer: fixtures counted, its type and library entry, or why it was skipped."""
+	result = []
+	for layer in sorted({fixture["layer"] for fixture in drawing.get("fixtures") or []}):
+		fixtures = [fixture for fixture in drawing["fixtures"] if fixture["layer"] == layer]
+		code = fixtures[0]["code"]
+		kind = library.get(code)
+		warning = None
+		if kind is None:
+			warning = (
+				_(
+					"No fixture type {0} in your library: add it on the Fixture types page, or use the AutoCAD toolkit"
+				).format(code)
+				if FIXTURE_CODE.match(code)
+				else _("{0} is not a fixture type code (A-Z, 0-9 and dashes, at most 20)").format(code)
+			)
+		result.append(
+			{
+				"layer": layer,
+				"runs": 0,
+				"fixtures": len(fixtures) if kind else 0,
+				"family": "TYPE",
+				"template": None,
+				"preset": None,
+				"needs_preset": False,
+				"fixture_type": code,
+				"library": kind["library"] if kind else None,
+				"warning": warning,
+			}
+		)
+	return result
 
 
 def layer_report(drawing, styles, package):

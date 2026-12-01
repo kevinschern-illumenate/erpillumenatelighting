@@ -17,6 +17,9 @@ A projection of the same spec doctypes and the same Design Catalog snapshot the 
 - ``styles``: the user's own and company-shared configuration presets (run styles, plan 3.5), each
   with its short drawing ``code`` when it has one (``ILM-STYLE-<code>`` layers); presets switched off
   for CAD (``cad_enabled`` 0) are left out.
+- ``library_types``: the active fixture type library entries the user may draw (their company's and the
+  Global ones; staff get the Global ones and their own company's), each with its version, symbol, spec
+  sheet link and other-manufacturer fields, for ILTYPE (``portal.fixture_types.catalog_rows``).
 
 D6: no cost, price, MSRP, adder or supply rank. :func:`forbidden_keys` walks every payload.
 Dealers see Active templates; staff also see Internal Only ones (``portal_listing``).
@@ -552,9 +555,14 @@ def style_row(preset, request):
 	)
 
 
+# Who downloaded it and when, and what only that user sees: left out of the catalog hash, so one snapshot
+# hashes the same for every user (the toolkit's staleness check compares hashes).
+PER_USER_KEYS = ("hash", "generated_at", "styles", "library_types")
+
+
 def body_hash(payload):
 	"""Hash of the catalog content (everything but who downloaded it and when)."""
-	body = {key: value for key, value in payload.items() if key not in ("hash", "generated_at", "styles")}
+	body = {key: value for key, value in payload.items() if key not in PER_USER_KEYS}
 	return hashlib.sha256(catalog.payload_json(body).encode("utf-8")).hexdigest()
 
 
@@ -605,6 +613,13 @@ def build_payload(data):
 		"wires": sorted(wires, key=lambda row: row["id"]),
 		"styles": sorted(data.get("styles") or [], key=lambda row: (row.get("label") or "").lower()),
 	}
+	if "dimming_protocols" in data:
+		# The portal's dimming protocol names: ILTYPE offers them for a fixture type's dimming.
+		payload["dimming_protocols"] = sorted({str(name) for name in data.get("dimming_protocols") or [] if name})
+	if "library_types" in data:
+		payload["library_types"] = sorted(
+			data.get("library_types") or [], key=lambda row: (row.get("code") or "", row.get("id") or "")
+		)
 	payload["hash"] = body_hash(payload)
 	found = forbidden_keys(payload)
 	if found:
@@ -701,6 +716,13 @@ def load_styles(user=None):
 		if request is not None:
 			styles.append(style_row(row, request))
 	return styles
+
+
+def load_library_types(user=None):
+	"""The user's drawable fixture type library entries (``portal.fixture_types.catalog_rows``)."""
+	from illumenate_lighting.illumenate_lighting.portal import fixture_types
+
+	return fixture_types.catalog_rows(user)
 
 
 def _attribute_rows(doctype, fields, order_by="name asc"):
@@ -936,6 +958,8 @@ def load_data(staff, user=None):
 		"kit_templates": kit_templates,
 		"profiles": profiles,
 		"styles": load_styles(user),
+		"library_types": load_library_types(user),
+		"dimming_protocols": frappe.get_all("ilL-Attribute-Dimming Protocol", pluck="name"),
 	}
 
 

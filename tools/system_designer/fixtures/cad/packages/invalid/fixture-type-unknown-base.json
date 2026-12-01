@@ -1,0 +1,263 @@
+{
+ "schema": "ilq/2",
+ "toolkit": {
+  "version": "0.9.0",
+  "platform": "AutoCAD 2025"
+ },
+ "catalog": {
+  "snapshot_hash": "0000000000000000000000000000000000000000000000000000000000000001",
+  "generated_at": "2026-11-20 09:00:00"
+ },
+ "target": {},
+ "drawing": {
+  "file": "fixture-types.dwg",
+  "rev": 0,
+  "hash": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "units": "in",
+  "scale_verified": false
+ },
+ "runs": [
+  {
+   "id": "T1-01",
+   "handle": "1A",
+   "fixture_type": "T1",
+   "style": {
+    "family": "LED Tape",
+    "template": "led-hd-sw",
+    "selections": {
+     "environment_rating": "Dry",
+     "cct": "2700K",
+     "output_level": "300 lm/ft",
+     "feed_type": "Soldered-End"
+    }
+   },
+   "segments": [
+    {
+     "path_length_in": 24
+    }
+   ]
+  }
+ ],
+ "check": {
+  "errors": 0,
+  "warnings": 0
+ },
+ "sheets": [],
+ "rooms": [
+  {
+   "id": "RM-1",
+   "name": "Kitchen"
+  },
+  {
+   "id": "RM-2",
+   "name": "Dining"
+  }
+ ],
+ "fixture_types": [
+  {
+   "code": "D1",
+   "description": "4 in recessed downlight",
+   "size_rule": "symbol",
+   "manufacturer_name": "DMF",
+   "fixture_model_number": "DRD2M10D1027",
+   "trim_info": "Round open, white",
+   "housing_model_number": "DRD2H",
+   "driver_model_number": "Integral 0-10V",
+   "lamp_info": "LED 2700K 90 CRI 1000 lm",
+   "other_finish": "White",
+   "dimming_protocol": "0-10V",
+   "input_voltage": "120",
+   "input_voltage_v": 120,
+   "voltage_class": "Line Voltage",
+   "watts_each": 10.5,
+   "third_party_drive": "Integral Driver",
+   "spec_sheet_url": "https://example.com/dmf-drd2.pdf",
+   "notes": "IC rated",
+   "symbol": {
+    "entities": [
+     {
+      "kind": "circle",
+      "c": [
+       0,
+       0
+      ],
+      "r": 2
+     },
+     {
+      "kind": "line",
+      "a": [
+       -2,
+       0
+      ],
+      "b": [
+       2,
+       0
+      ]
+     },
+     {
+      "kind": "line",
+      "a": [
+       0,
+       -2
+      ],
+      "b": [
+       0,
+       2
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "code": "D1-EM",
+   "base": "D9",
+   "description": "4 in downlight, emergency battery",
+   "manufacturer_name": "DMF",
+   "fixture_model_number": "DRD2M10D1027-EM",
+   "watts_each": 12,
+   "input_voltage_v": 120,
+   "voltage_class": "Line Voltage",
+   "notes": "90 minute battery"
+  },
+  {
+   "code": "P1",
+   "size_rule": "real",
+   "manufacturer_name": "Visual Comfort",
+   "fixture_model_number": "KW 5021",
+   "library": {
+    "id": "FT-0001",
+    "version": 2
+   },
+   "third_party_drive": "CC",
+   "third_party_ma": 700,
+   "symbol": {
+    "entities": [
+     {
+      "kind": "pline",
+      "points": [
+       [
+        -24,
+        -2
+       ],
+       [
+        24,
+        -2
+       ],
+       [
+        24,
+        2
+       ],
+       [
+        -24,
+        2
+       ]
+      ],
+      "closed": true
+     },
+     {
+      "kind": "text",
+      "at": [
+       0,
+       4
+      ],
+      "height": 3,
+      "text": "P1"
+     }
+    ]
+   }
+  }
+ ],
+ "fixtures": [
+  {
+   "id": "FX-0001",
+   "type": "D1",
+   "handle": "101",
+   "room": "RM-1",
+   "at": [
+    12.0,
+    24.0
+   ],
+   "rotation": 0,
+   "mount": "9 ft AFF"
+  },
+  {
+   "id": "FX-0002",
+   "type": "D1",
+   "handle": "102",
+   "room": "RM-1",
+   "at": [
+    24.0,
+    24.0
+   ],
+   "rotation": 0,
+   "mount": "9 ft AFF"
+  },
+  {
+   "id": "FX-0003",
+   "type": "D1",
+   "handle": "103",
+   "room": "RM-1",
+   "at": [
+    36.0,
+    24.0
+   ],
+   "rotation": 0,
+   "mount": "9 ft AFF"
+  },
+  {
+   "id": "FX-0004",
+   "type": "D1",
+   "handle": "104",
+   "room": "RM-2",
+   "at": [
+    48.0,
+    24.0
+   ],
+   "rotation": 0
+  },
+  {
+   "id": "FX-0005",
+   "type": "D1",
+   "handle": "105",
+   "room": "RM-2",
+   "at": [
+    60.0,
+    24.0
+   ],
+   "rotation": 0
+  },
+  {
+   "id": "FX-0006",
+   "type": "D1-EM",
+   "handle": "106",
+   "room": "RM-1",
+   "at": [
+    72.0,
+    24.0
+   ],
+   "rotation": 0
+  },
+  {
+   "id": "FX-0007",
+   "type": "P1",
+   "handle": "107",
+   "room": "RM-2",
+   "at": [
+    84.0,
+    24.0
+   ],
+   "rotation": 0,
+   "label": "Over island"
+  }
+ ],
+ "other_lines": [
+  {
+   "fixture_type": "X1",
+   "qty": 2,
+   "manufacturer_name": "Lutron",
+   "fixture_model_number": "HQR-3LD",
+   "trim_info": null,
+   "notes": "Remote dimmer, not drawn"
+  }
+ ]
+}

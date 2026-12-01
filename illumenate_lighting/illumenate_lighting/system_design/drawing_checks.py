@@ -72,6 +72,16 @@ Where the package differs from the LISP model:
 - Ids: a valid package has unique, non-empty run and control ids, so the LISP's ``RUN_MISSING_ID`` /
   ``RUN_DUPLICATE_ID`` paths (issues on a handle or a repeated id) do not arise.
 
+- Fixture types (another manufacturer's fixture drawn as a block, ``fixture_types`` and their placed
+  ``fixtures``; model only, no catalog): ``TYPE_MISSING_FIELDS`` (error, ref the type code: no
+  manufacturer, or no model number, so the schedule line could not be ordered from),
+  ``TYPE_DEALER_DATA`` (error: the portal's dealer-data rules of ``system_design/dealer_data.py``,
+  :func:`dealer_data_problems`: watts above 0 and at most 2000, input volts 12, 24, 48, 120, 208, 240
+  or 277, 48 V or less is Low Voltage, CC needs its mA), ``TYPE_NO_LOAD_DATA`` (info: no watts or no
+  input volts, so the System Designer cannot load it) and ``FIXTURE_NO_ROOM`` (info, ref the fixture
+  id: a placed fixture in no room, only when the drawing has rooms). The drawing import plans fixture
+  types itself (:data:`FIXTURE_CODES` are row errors there), so its server checks leave them out.
+
 Not ported (geometry-only or drawing-housekeeping hints the import decides itself): ``CATALOG_STALE``,
 ``SCALE_UNVERIFIED``, ``RUN_MISSING_ID``, ``RUN_DUPLICATE_ID``, ``RUN_MISSING_TYPE``, ``RUN_NO_ROOM``,
 ``JUMPER_SPAN_AT_END``, ``RUN_NO_STYLE``, ``CUT_SNAP``, ``TAPE_RUN_TOO_LONG``, ``RUN_UNCONNECTED``,
@@ -101,21 +111,28 @@ GROUP_CODES = frozenset(
 	}
 )
 
-PORTED_CODES = GROUP_CODES | frozenset(
-	{
-		"CATALOG_MISSING",
-		"RUN_NO_TAPE",
-		"CUSTOM_STYLE",
-		"TEMPLATE_DISCONTINUED",
-		"BEND_RADIUS",
-		"PROFILE_NOT_CURVE_CAPABLE",
-		"TAPE_WIDER_THAN_PROFILE",
-		"PSU_OVERLOAD",
-		"CONTROL_UNKNOWN",
-		"DMX_UNIVERSE_FULL",
-		"DMX_ADDRESS_OVERLAP",
-		"PROTOCOL_MISMATCH",
-	}
+# Fixture type rules: model only, so the drawing import runs them itself for each type row.
+FIXTURE_CODES = frozenset({"TYPE_MISSING_FIELDS", "TYPE_DEALER_DATA", "TYPE_NO_LOAD_DATA", "FIXTURE_NO_ROOM"})
+
+PORTED_CODES = (
+	GROUP_CODES
+	| FIXTURE_CODES
+	| frozenset(
+		{
+			"CATALOG_MISSING",
+			"RUN_NO_TAPE",
+			"CUSTOM_STYLE",
+			"TEMPLATE_DISCONTINUED",
+			"BEND_RADIUS",
+			"PROFILE_NOT_CURVE_CAPABLE",
+			"TAPE_WIDER_THAN_PROFILE",
+			"PSU_OVERLOAD",
+			"CONTROL_UNKNOWN",
+			"DMX_UNIVERSE_FULL",
+			"DMX_ADDRESS_OVERLAP",
+			"PROTOCOL_MISMATCH",
+		}
+	)
 )
 
 TAPE_FAMILIES = ("LED Tape", "COB Tape", "LED Neon")
@@ -130,6 +147,34 @@ CUSTOM_NUMBERS = {
 }
 MM_PER_IN = 25.4
 DMX_CHANNELS = 512
+
+# The other-manufacturer fields of a schedule line, shared by ``fixture_types`` and ``other_lines``
+# (ilq.ts ``OtherFixtureFields``), in the order the portal shows them.
+OTHER_FIXTURE_FIELDS = (
+	"manufacturer_name",
+	"fixture_model_number",
+	"trim_info",
+	"housing_model_number",
+	"driver_model_number",
+	"lamp_info",
+	"other_finish",
+	"dimming_protocol",
+	"input_voltage",
+	"watts_each",
+	"input_voltage_v",
+	"voltage_class",
+	"third_party_drive",
+	"third_party_ma",
+	"third_party_dimming",
+	"notes",
+)
+# The dealer design data rules (``system_design/dealer_data.py``), pure for the checks and the preview.
+DEALER_MAX_WATTS = 2000
+DEALER_VOLTAGES = (12, 24, 48, 120, 208, 240, 277)
+DEALER_LOW_VOLTAGE_MAX = 48
+DEALER_VOLTAGE_CLASSES = ("Low Voltage", "Line Voltage")
+DEALER_DRIVES = ("CV", "CC", "Integral Driver")
+DEALER_MAX_MA = 10000
 
 # Zone method -> the protocol a control port must send (*il-zone-protocols*; "none" wants none).
 ZONE_PROTOCOLS = {
@@ -699,13 +744,115 @@ def group_issues(package):
 	return issues
 
 
+# --- Fixture types (another manufacturer's fixtures, counted) ----------------------------------
+
+
+def _blank(value):
+	return value is None or (isinstance(value, str) and not value.strip())
+
+
+def _dealer_number(value, label, problems):
+	if _blank(value):
+		return None
+	try:
+		number = float(value)
+	except (TypeError, ValueError):
+		number = float("nan")
+	if number != number or number in (float("inf"), float("-inf")) or isinstance(value, bool):
+		problems.append(f"{label} must be a number")
+		return None
+	return number
+
+
+def dealer_data_problems(values):
+	"""Every way ``values`` breaks the dealer-data rules (``dealer_data.clean``), as texts; [] when fine.
+
+	The same rules and texts as ``dealer_data.clean``, which stops at the first; the dimming protocol's
+	existence is a database check the caller makes.
+	"""
+	problems = []
+	watts = _dealer_number(values.get("watts_each"), "Watts each", problems)
+	if watts is not None and not 0 < watts <= DEALER_MAX_WATTS:
+		problems.append(f"Watts each must be more than 0 and at most {DEALER_MAX_WATTS}")
+	volts = _dealer_number(values.get("input_voltage_v"), "Input voltage", problems)
+	if volts is not None and volts not in DEALER_VOLTAGES:
+		problems.append(f"Input voltage must be one of {', '.join(str(v) for v in DEALER_VOLTAGES)} V")
+		volts = None
+	voltage_class = values.get("voltage_class")
+	if _blank(voltage_class):
+		voltage_class = None
+	elif str(voltage_class).strip() not in DEALER_VOLTAGE_CLASSES:
+		problems.append(f"Voltage class must be one of: {', '.join(DEALER_VOLTAGE_CLASSES)}")
+		voltage_class = None
+	if voltage_class and volts is not None:
+		expected = "Low Voltage" if volts <= DEALER_LOW_VOLTAGE_MAX else "Line Voltage"
+		if str(voltage_class).strip() != expected:
+			problems.append(f"{int(volts)} V is {expected}, not {str(voltage_class).strip()}")
+	drive = values.get("third_party_drive")
+	drive = None if _blank(drive) else str(drive).strip()
+	if drive is not None and drive not in DEALER_DRIVES:
+		problems.append(f"Drive must be one of: {', '.join(DEALER_DRIVES)}")
+	milliamps = _dealer_number(values.get("third_party_ma"), "Drive current", problems)
+	if drive == "CC" and (milliamps is None or not 0 < milliamps <= DEALER_MAX_MA):
+		problems.append("Constant-current fixtures need a drive current in mA")
+	return problems
+
+
+def type_issues(code, values):
+	"""The fixture type rules for one type (``values``: its other-manufacturer fields), in order."""
+	issues = []
+	if _blank(values.get("manufacturer_name")):
+		issues.append(
+			_issue("TYPE_MISSING_FIELDS", code, "error", f"Fixture type {code} has no manufacturer")
+		)
+	if _blank(values.get("fixture_model_number")):
+		issues.append(
+			_issue("TYPE_MISSING_FIELDS", code, "error", f"Fixture type {code} has no model number")
+		)
+	problems = dealer_data_problems(values)
+	if problems:
+		issues.append(
+			_issue("TYPE_DEALER_DATA", code, "error", f"Fixture type {code}: {'; '.join(problems)}")
+		)
+	missing = [
+		label
+		for key, label in (("watts_each", "watts"), ("input_voltage_v", "input voltage"))
+		if values.get(key) is None
+	]
+	if missing:
+		issues.append(
+			_issue(
+				"TYPE_NO_LOAD_DATA",
+				code,
+				"info",
+				f"Fixture type {code} has no {' or '.join(missing)}; the System Designer leaves it out of loads",
+			)
+		)
+	return issues
+
+
+def fixture_issues(package):
+	"""Fixture type rules (ref: the type code), then placed fixtures in no room (ref: the fixture id)."""
+	issues = []
+	for kind in _items(package.get("fixture_types")):
+		if isinstance(kind, dict):
+			issues.extend(type_issues(_il_str(kind.get("code")), kind))
+	if _items(package.get("rooms")):
+		for fixture in _items(package.get("fixtures")):
+			if isinstance(fixture, dict) and not fixture.get("room"):
+				text = f"Fixture {_il_str(fixture.get('id'))} ({_il_str(fixture.get('type'))}) is in no room"
+				issues.append(_issue("FIXTURE_NO_ROOM", fixture.get("id"), "info", text))
+	return issues
+
+
 # --- Public API -------------------------------------------------------------------------------
 
 
 def check_package(package: dict, catalog: dict | None) -> list[dict]:
 	"""Every ported ILCHECK issue in PACKAGE (``ilq/2``, defaults filled) against CATALOG (``cad-catalog/1``).
 
-	Issues are ``{"code", "ref", "severity", "text"}`` in the LISP's order: runs, PSUs, controls, groups.
+	Issues are ``{"code", "ref", "severity", "text"}`` in the LISP's order: runs, PSUs, controls, groups,
+	then fixture types and placed fixtures.
 	Overrides are not applied; see :func:`apply_overrides`.
 	"""
 	issues = []
@@ -718,6 +865,7 @@ def check_package(package: dict, catalog: dict | None) -> list[dict]:
 	issues.extend(_psu_issues(package, catalog))
 	issues.extend(_control_issues(package, catalog))
 	issues.extend(group_issues(package))
+	issues.extend(fixture_issues(package))
 	return issues
 
 

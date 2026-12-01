@@ -44,7 +44,9 @@ class Schedule(Record):
 		return row
 
 
-class DrawingImport(unittest.TestCase):
+class ImportHarness(unittest.TestCase):
+	"""The Frappe boundary doubles every drawing import test runs against."""
+
 	def setUp(self):
 		self.enabled = True
 		self.schedule = Schedule(name="S1", status="DRAFT", is_locked=0, modified="m-0", version=1, lines=[])
@@ -331,6 +333,9 @@ class DrawingImport(unittest.TestCase):
 			kwargs.setdefault("expected_modified", (self.versions[-1] if self.versions else self.schedule).modified)
 			return module.commit_drawing_import("S1", "job.ilq.json", encode(value or package()), **kwargs)
 
+
+
+class DrawingImport(ImportHarness):
 	# --- Preview -----------------------------------------------------------------------------
 
 	def test_preview_plans_every_run_and_strips_prices(self):
@@ -1102,6 +1107,355 @@ class PureHelpers(unittest.TestCase):
 		self.assertEqual(
 			[(label, member_id) for _run, _copy, label, member_id in members],
 			[("Shelf 1", "T1-01#1"), ("Shelf 2", "T1-01#2"), ("T1-02", "T1-02#1"), ("T1-03", "T1-03#1")],
+		)
+
+
+class FixtureTypes(ImportHarness):
+	"""ILTYPE fixture types: one OTHER line per type, counted from the placed fixtures (never priced)."""
+
+	def setUp(self):
+		super().setUp()
+		self.library_rows = {
+			"FT-0001": Record(
+				name="FT-0001",
+				code="P1",
+				version=3,
+				spec_sheet="/private/files/kw.pdf",
+				spec_sheet_file="F-KW",
+				spec_sheet_name="kw.pdf",
+				spec_sheet_sha256="ab" * 32,
+			)
+		}
+		self.attached = []
+		self.library_saved = []
+		self.finalized = []
+
+		def library_file(row):
+			if not row or not row.get("spec_sheet_file"):
+				return None
+			return {"name": row["spec_sheet_file"], "file_name": row["spec_sheet_name"], "file_url": row["spec_sheet"], "sha256": row["spec_sheet_sha256"]}
+
+		def attach_primary(schedule_name, line, file, replace=True):
+			if line.get("spec_sheet") and not replace:
+				return False
+			self.attached.append((schedule_name, line["line_key"], file["name"], replace))
+			line.spec_sheet = file["file_url"]
+			return True
+
+		def save_from_drawing(kind, company, spec_file=None):
+			self.library_saved.append((kind["code"], company, spec_file, kind.get("symbol")))
+			return "FT-0100", 1
+
+		def finalize_schedule_upload(file_id, schedule_name, source_schedule=None):
+			self.finalized.append((file_id, schedule_name, source_schedule))
+			return {"name": file_id, "file_name": "upload.pdf", "file_url": "/private/files/upload.pdf", "sha256": "cd" * 32}
+
+		self.extras[ROOT + ".portal.fixture_types"] = types.SimpleNamespace(
+			library_summary=lambda name, user=None: self.library_rows.get(name),
+			library_file=library_file,
+			attach_primary=attach_primary,
+			line_spec_file=lambda schedule, line: {"name": "F-LINE", "file_name": "line.pdf", "file_url": line.get("spec_sheet"), "sha256": "ef" * 32},
+			save_from_drawing=save_from_drawing,
+			finalize_schedule_upload=finalize_schedule_upload,
+		)
+
+	def types_package(self):
+		return package("fixture-types.json")
+
+	def line(self, key):
+		return next((line for line in self.schedule.lines if line.get("cad_run_id") == key), None)
+
+	def options(self, **type_options):
+		return json.dumps({"type_options": type_options})
+
+	# --- Preview -----------------------------------------------------------------------------
+
+	def test_preview_lists_one_row_per_type_counted_by_room(self):
+		result = self.preview(self.types_package())
+		rows = {row["code"]: row for row in result["fixture_types"]}
+		self.assertEqual(list(rows), ["D1", "D1-EM", "P1"])
+		d1 = rows["D1"]
+		self.assertEqual((d1["id"], d1["family"], d1["count"], d1["action"]), ("OTHER.D1", "TYPE", 5, "add"))
+		self.assertEqual(d1["rooms"], [{"room": "Kitchen", "count": 3}, {"room": "Dining", "count": 2}])
+		self.assertEqual(d1["location"], "Kitchen (3), Dining (2)")
+		self.assertEqual(d1["summary"], "DMF DRD2M10D1027")
+		self.assertEqual(d1["spec_sheet"], {"state": "missing", "file_name": None})
+		self.assertIsNone(d1["library"])
+		self.assertEqual(rows["D1-EM"]["base"], "D1")
+		self.assertEqual(rows["P1"]["library"], {"id": "FT-0001", "version": 2, "latest_version": 3, "code": "P1"})
+		self.assertEqual(rows["P1"]["status"], "warning")
+		self.assertEqual(rows["P1"]["spec_sheet"], {"state": "library", "file_name": "kw.pdf"})
+		# 1 run, 1 other line and 3 types; warnings still import.
+		self.assertEqual((result["counts"]["add"], result["counts"]["warning"], result["counts"]["error"]), (5, 1, 0))
+		self.assertNotIn("price", json.dumps(result["fixture_types"]).lower())
+
+	def test_dealer_data_and_length_problems_are_preview_errors_not_commit_failures(self):
+		value = self.types_package()
+		value["fixture_types"][0]["watts_each"] = 0
+		value["fixture_types"][1]["input_voltage_v"] = 24  # 24 V is Low Voltage, not Line Voltage
+		value["other_lines"][0].update(third_party_drive="CC")  # constant current without its mA
+		result = self.preview(value)
+		rows = {row["code"]: row for row in result["fixture_types"]}
+		self.assertEqual(rows["D1"]["status"], "error")
+		self.assertIn("Watts each must be more than 0 and at most 2000", rows["D1"]["messages"])
+		self.assertIn("24 V is Low Voltage, not Line Voltage", rows["D1-EM"]["messages"])
+		other = result["other_lines"][0]
+		self.assertEqual(other["status"], "error")
+		self.assertIn("Constant-current fixtures need a drive current in mA", other["messages"])
+		self.assertEqual(result["counts"]["error"], 3)
+		commit = self.commit(value)
+		self.assertFalse(commit["success"])
+		self.assertEqual(len(commit["fixture_types"]), 3)
+		self.schedule.save.assert_not_called()
+
+	def test_missing_model_is_an_error(self):
+		value = self.types_package()
+		del value["fixture_types"][1]["fixture_model_number"]
+		row = self.preview(value)["fixture_types"][1]
+		self.assertEqual(row["status"], "error")
+		self.assertIn("Fixture type D1-EM has no model number", row["messages"])
+
+	# --- Commit ------------------------------------------------------------------------------
+
+	def test_commit_adds_one_other_line_per_type_with_its_count_and_receipt(self):
+		result = self.commit(self.types_package())
+		self.assertTrue(result["success"], result)
+		d1 = self.line("OTHER.D1")
+		self.assertEqual((d1["manufacturer_type"], d1["line_id"], d1["qty"]), ("OTHER", "D1", 5))
+		self.assertEqual(d1["location"], "Kitchen (3), Dining (2)")
+		self.assertEqual(d1["cad_type_code"], "D1")
+		self.assertEqual((d1["trim_info"], d1["watts_each"]), ("Round open, white", 10.5))
+		self.assertEqual(d1["notes"], "4 in recessed downlight\nIC rated\nSpec sheet: https://example.com/dmf-drd2.pdf")
+		self.assertEqual(d1["cad_count_detail"], "Rooms: Kitchen 3, Dining 2\nMount 9 ft AFF: 3")
+		variant = self.line("OTHER.D1-EM")
+		self.assertTrue(variant["notes"].startswith("Variant of D1: Model DRD2M10D1027-EM, Watts each 12\n"))
+		self.assertTrue(variant["notes"].endswith("90 minute battery"))
+		p1 = self.line("OTHER.P1")
+		self.assertEqual((p1["fixture_type_ref"], p1["fixture_type_version"]), ("FT-0001", 2))
+		self.assertEqual(p1["cad_count_detail"], "Rooms: Dining 1\nLabels Over island: 1")
+		self.assertEqual(self.attached, [("S1", p1["line_key"], "F-KW", False)])
+		self.assertEqual(p1["spec_sheet"], "/private/files/kw.pdf")
+		self.assertNotIn("Spec sheet:", p1.get("notes") or "")
+		receipt = result["receipt"]
+		self.assertEqual(receipt["fixture_types"], {"D1": d1["line_key"], "D1-EM": variant["line_key"], "P1": p1["line_key"]})
+		self.assertEqual(receipt["fixture_counts"], {"D1": 5, "D1-EM": 1, "P1": 1})
+		self.assertEqual(receipt["fixture_type_library"], {"P1": {"id": "FT-0001", "version": 2}})
+		record = self.records[-1]
+		self.assertEqual(json.loads(record["fixture_counts_json"]), {"D1": 5, "D1-EM": 1, "P1": 1})
+		self.assertEqual(record["runs_added"], 5)
+		details = self.extras[ROOT + ".system_design.telemetry"].record.call_args.kwargs["details"]
+		self.assertEqual((details["fixture_types"], details["fixtures"], details["types_added"]), (3, 7, 3))
+
+	def test_unchanged_drawing_reimport_writes_no_line(self):
+		self.assertTrue(self.commit(self.types_package())["success"])
+		saves = self.schedule.save.call_count
+		self.attached.clear()
+		result = self.preview(self.types_package())
+		self.assertEqual({row["action"] for row in result["fixture_types"]}, {"unchanged"})
+		self.assertEqual(result["other_lines"][0]["action"], "unchanged")
+		self.assertTrue(self.commit(self.types_package())["success"])
+		self.assertEqual(self.schedule.save.call_count, saves)
+		self.assertEqual(self.attached, [])
+
+	def test_present_fields_overwrite_absent_fields_stay_and_null_clears(self):
+		self.commit(self.types_package())
+		d1 = self.line("OTHER.D1")
+		key = d1["line_key"]
+		d1["lamp_info"] = "Portal lamp"
+		value = self.types_package()
+		kind = value["fixture_types"][0]
+		kind["fixture_model_number"] = "DRD2M10D1030"
+		del kind["lamp_info"]
+		kind["trim_info"] = None
+		value["fixtures"] = value["fixtures"][1:]  # one fewer: an update, not a removal
+		row = next(item for item in self.preview(value)["fixture_types"] if item["code"] == "D1")
+		self.assertEqual(row["action"], "update")
+		changes = {change["field"]: change for change in row["changes"]}
+		self.assertEqual((changes["fixture_model_number"]["line"], changes["fixture_model_number"]["drawing"]), ("DRD2M10D1027", "DRD2M10D1030"))
+		self.assertEqual(changes["fixture_model_number"]["label"], "Model")
+		self.assertIn("trim_info", changes)
+		self.assertNotIn("lamp_info", changes)
+		self.assertEqual(changes["qty"]["drawing"], 4)
+		self.assertTrue(self.commit(value)["success"])
+		d1 = self.line("OTHER.D1")
+		self.assertEqual((d1["line_key"], d1["qty"], d1["fixture_model_number"]), (key, 4, "DRD2M10D1030"))
+		self.assertIsNone(d1["trim_info"])
+		self.assertEqual(d1["lamp_info"], "Portal lamp")
+		self.assertEqual(d1["location"], "Dining (2), Kitchen (2)")
+
+	def test_keep_portal_values_takes_only_the_count_rooms_and_detail(self):
+		self.commit(self.types_package())
+		value = self.types_package()
+		value["fixture_types"][0]["fixture_model_number"] = "DRD2M10D1030"
+		value["fixtures"].append({"id": "FX-0099", "type": "D1", "handle": "199", "room": "RM-2", "at": [1, 1]})
+		options = self.options(D1={"keep_portal_values": True})
+		row = next(item for item in self.preview(value, options=options)["fixture_types"] if item["code"] == "D1")
+		self.assertTrue(row["keep_portal_values"])
+		self.assertIn("fixture_model_number", {change["field"] for change in row["changes"]})
+		self.assertTrue(self.commit(value, options=options)["success"])
+		d1 = self.line("OTHER.D1")
+		self.assertEqual((d1["fixture_model_number"], d1["qty"]), ("DRD2M10D1027", 6))
+		self.assertEqual(d1["location"], "Dining (3), Kitchen (3)")  # a tie goes by name
+
+	def test_a_renamed_type_finds_its_line_by_line_key(self):
+		result = self.commit(self.types_package())
+		key = result["receipt"]["fixture_types"]["D1"]
+		value = self.types_package()
+		value["fixture_types"][0].update(code="D9", line_key=key)
+		value["fixture_types"][1]["base"] = "D9"
+		for fixture in value["fixtures"]:
+			if fixture["type"] == "D1":
+				fixture["type"] = "D9"
+		preview = self.preview(value)
+		self.assertEqual(preview["removals"], [])
+		row = next(item for item in preview["fixture_types"] if item["code"] == "D9")
+		self.assertEqual((row["action"], row["line_key"]), ("update", key))
+		self.assertTrue(any("Renamed from D1" in text for text in row["messages"]))
+		result = self.commit(value)
+		self.assertTrue(result["success"], result)
+		line = next(line for line in self.schedule.lines if line.get("line_key") == key)
+		self.assertEqual((line["line_id"], line["cad_run_id"], line["cad_type_code"]), ("D9", "OTHER.D9", "D9"))
+		self.assertIsNone(self.line("OTHER.D1"))
+		self.assertEqual(result["receipt"]["fixture_types"]["D9"], key)
+
+	def test_an_other_line_later_drawn_as_a_type_keeps_its_line(self):
+		value = package()
+		self.commit(value)
+		key = self.line("OTHER.X1")["line_key"]
+		drawn = self.types_package()
+		drawn["fixture_types"].append({"code": "X1", "manufacturer_name": "Acme Lighting", "fixture_model_number": "DL-4"})
+		drawn["fixtures"].append({"id": "FX-0100", "type": "X1", "handle": "1FF", "room": "RM-1", "at": [0, 0]})
+		drawn["other_lines"] = []
+		self.assertTrue(self.commit(drawn, confirm_removals="1")["success"])
+		line = self.line("OTHER.X1")
+		self.assertEqual((line["line_key"], line["qty"], line["cad_type_code"]), (key, 1, "X1"))
+
+	def test_a_type_gone_from_the_drawing_is_a_confirmed_removal(self):
+		self.commit(self.types_package())
+		value = self.types_package()
+		value["fixture_types"] = value["fixture_types"][:2]
+		value["fixtures"] = [fixture for fixture in value["fixtures"] if fixture["type"] != "P1"]
+		result = self.commit(value)
+		self.assertTrue(result["confirm_removals_required"])
+		self.assertEqual([row["id"] for row in result["removals"]], ["OTHER.P1"])
+		self.assertIn("Fixture type P1 is no longer in the drawing", result["removals"][0]["messages"])
+		self.assertTrue(self.commit(value, confirm_removals="1")["success"])
+		self.assertIsNone(self.line("OTHER.P1"))
+
+	def test_uploaded_spec_sheet_is_attached_and_replaces_only_when_asked(self):
+		options = self.options(D1={"spec_sheet_file_id": "FILE-UP"})
+		row = next(item for item in self.preview(self.types_package(), options=options)["fixture_types"] if item["code"] == "D1")
+		self.assertEqual(row["spec_sheet"]["state"], "line")
+		self.assertTrue(self.commit(self.types_package(), options=options)["success"])
+		d1 = self.line("OTHER.D1")
+		self.assertEqual(self.finalized, [("FILE-UP", "S1", "S1")])
+		self.assertIn(("S1", d1["line_key"], "FILE-UP", True), self.attached)
+		self.assertNotIn("Spec sheet:", d1["notes"])
+		options = self.options(D1={"spec_sheet_file_id": "FILE-2"})
+		row = next(item for item in self.preview(self.types_package(), options=options)["fixture_types"] if item["code"] == "D1")
+		self.assertTrue(any("choose replace" in text for text in row["messages"]))
+		self.assertEqual(row["action"], "unchanged")
+		options = self.options(D1={"spec_sheet_file_id": "FILE-2", "replace_spec_sheet": True})
+		self.assertTrue(self.commit(self.types_package(), options=options)["success"])
+		self.assertIn(("S1", d1["line_key"], "FILE-2", True), self.attached)
+
+	def test_an_upload_made_on_a_quoted_schedule_goes_to_its_new_version(self):
+		self.schedule.status = "QUOTED"
+		options = self.options(D1={"spec_sheet_file_id": "FILE-UP"})
+		result = self.commit(self.types_package(), options=options, new_version="1")
+		self.assertTrue(result["success"], result)
+		self.assertEqual(result["schedule"], "S1-v2")
+		self.assertEqual(self.finalized, [("FILE-UP", "S1-v2", "S1")])
+
+	def test_a_type_listed_again_as_an_other_line_is_no_longer_drawn(self):
+		self.commit(self.types_package())
+		value = self.types_package()
+		value["fixture_types"] = value["fixture_types"][1:]
+		value["fixtures"] = [fixture for fixture in value["fixtures"] if fixture["type"] != "D1"]
+		value["fixture_types"][0].pop("base")
+		value["other_lines"].append({"fixture_type": "D1", "qty": 5, "manufacturer_name": "DMF"})
+		self.assertTrue(self.commit(value)["success"])
+		line = self.line("OTHER.D1")
+		self.assertEqual((line["qty"], line["cad_type_code"], line["cad_count_detail"]), (5, None, None))
+		self.assertEqual(line["fixture_model_number"], "DRD2M10D1027")
+
+	def test_save_to_library_keeps_the_type_and_links_the_line(self):
+		options = self.options(D1={"save_to_library": True})
+		row = next(item for item in self.preview(self.types_package(), options=options)["fixture_types"] if item["code"] == "D1")
+		self.assertTrue(row["save_to_library"])
+		result = self.commit(self.types_package(), options=options)
+		self.assertTrue(result["success"], result)
+		code, company, _spec, symbol = self.library_saved[0]
+		self.assertEqual((code, company), ("D1", "Dealer Co"))
+		self.assertEqual(symbol["entities"][0]["kind"], "circle")
+		d1 = self.line("OTHER.D1")
+		self.assertEqual((d1["fixture_type_ref"], d1["fixture_type_version"]), ("FT-0100", 1))
+		self.assertEqual(result["receipt"]["fixture_type_library"]["D1"], {"id": "FT-0100", "version": 1})
+		self.actor = types.SimpleNamespace(is_internal=True, customer=None)
+		row = next(item for item in self.preview(self.types_package(), options=options)["fixture_types"] if item["code"] == "D1")
+		self.assertEqual(row["status"], "error")
+
+	def test_unknown_library_type_is_a_warning_and_not_linked(self):
+		self.library_rows.clear()
+		result = self.preview(self.types_package())
+		row = next(item for item in result["fixture_types"] if item["code"] == "P1")
+		self.assertEqual(row["status"], "warning")
+		self.assertEqual(row["spec_sheet"]["state"], "missing")
+		self.assertTrue(self.commit(self.types_package())["success"])
+		self.assertIsNone(self.line("OTHER.P1").get("fixture_type_ref"))
+
+	# --- Other lines: absent leaves, null clears ------------------------------------------------
+
+	def test_other_line_reimport_leaves_absent_fields_and_clears_nulls(self):
+		self.commit(package())
+		line = self.line("OTHER.X1")
+		line.update(notes="Dealer note", trim_info="Portal trim")
+		value = package()
+		del value["other_lines"][0]["location"]
+		value["other_lines"][0]["fixture_model_number"] = None
+		self.commit(value)
+		line = self.line("OTHER.X1")
+		self.assertEqual((line["notes"], line["trim_info"], line["location"]), ("Dealer note", "Portal trim", "Hall"))
+		self.assertIsNone(line["fixture_model_number"])
+
+	# --- Pure helpers ------------------------------------------------------------------------
+
+	def test_location_is_cut_to_140_characters_with_more(self):
+		with self.module() as module:
+			counted = [(f"Room number {index:02d}", 30 - index) for index in range(20)]
+			text = module.type_location(counted)
+			self.assertLessEqual(len(text), 140)
+			self.assertTrue(text.startswith("Room number 00 (30), Room number 01 (29)"))
+			self.assertRegex(text, r", \+\d+ more$")
+			self.assertIsNone(module.type_location([]))
+
+	def test_count_detail_breaks_down_sheets_rooms_and_placements(self):
+		fixtures = [
+			{"id": "1", "type": "D1", "room": "R1", "sheet": "S1", "mount": "9 ft AFF", "circuit": "A-1"},
+			{"id": "2", "type": "D1", "room": "R1", "sheet": "S1", "mount": "9 ft AFF"},
+			{"id": "3", "type": "D1", "room": "R2", "sheet": "S2", "mount": "12 ft"},
+			{"id": "4", "type": "D1", "sheet": "S2", "aim": "Art"},
+		]
+		with self.module() as module:
+			text = module.count_detail(fixtures, {"R1": "Kitchen", "R2": "Dining"}, {"S1": "A1.01", "S2": "A1.02"})
+		self.assertEqual(
+			text.split("\n"),
+			[
+				"Rooms: Kitchen 2, Dining 1, no room 1",
+				"Sheet A1.01: 2 (Kitchen 2)",
+				"Sheet A1.02: 2 (Dining 1, no room 1)",
+				"Mount 9 ft AFF: 2, 12 ft: 1",
+				"Aim Art: 1",
+				"Circuit A-1: 1",
+			],
+		)
+
+	def test_diff_receipts_lists_fixture_type_counts(self):
+		with self.module() as module:
+			diff = module.diff_receipts({"fixture_counts": {"D1": 5, "P1": 1}}, {"fixture_counts": {"D1": 4, "D2": 2}})
+		self.assertEqual(
+			diff["fixture_types"],
+			{"added": [{"code": "D2", "count": 2}], "removed": [{"code": "P1", "count": 1}], "changed": [{"code": "D1", "from": 5, "to": 4}]},
 		)
 
 

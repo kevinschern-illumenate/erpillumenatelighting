@@ -12,7 +12,7 @@
 ;; --- Command wrapper ----------------------------------------------------------------------------
 
 (defun il-begin (/ saved)
-  (setq *il-json-cache* nil *il-layout* nil *il-tag-index* nil)
+  (setq *il-json-cache* nil *il-layout* nil *il-tag-index* nil *il-types-cache* nil *il-fixture-ids* nil)
   (setq *il-saved-vars* (mapcar '(lambda (name) (cons name (getvar name))) *il-sysvars*))
   (setq *il-old-error* *error*)
   (setq *error* il-error)

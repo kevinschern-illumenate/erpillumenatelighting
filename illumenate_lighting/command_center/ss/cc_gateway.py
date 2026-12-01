@@ -154,7 +154,7 @@ def main():
             "ilL-Kit-Submittal-Mapping", "ilL-LED-Sheet-Submittal-Mapping", "ilL-Neon-Submittal-Mapping"]],
         ["ill_configured", "Configured products", "", [
             "ilL-Configured-Fixture", "ilL-Configured-Group", "ilL-Configured-LED-Sheet", "ilL-Configured-Tape-Neon",
-            "ilL-Configuration-Preset"]],
+            "ilL-Configuration-Preset", "ilL-Fixture-Type"]],
         ["ill_projects", "Projects & design", "", [
             "ilL-Project", "ilL-Project-Fixture-Schedule", "ilL-Project-Party", "ilL-Document-Request",
             "ilL-Drawing-Review", "ilL-Line-Document", "ilL-Request-Type", "ilL-System-Design"]],

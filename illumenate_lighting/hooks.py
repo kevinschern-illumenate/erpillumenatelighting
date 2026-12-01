@@ -196,6 +196,7 @@ website_route_rules = [
 
 	# Resources
 	{"from_route": "/portal/resources", "to_route": "resources"},
+	{"from_route": "/portal/fixture-types", "to_route": "fixture_types"},
 
 	# Support
 	{"from_route": "/portal/support", "to_route": "ill_support"},

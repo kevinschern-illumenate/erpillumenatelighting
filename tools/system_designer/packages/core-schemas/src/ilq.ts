@@ -265,6 +265,110 @@ export const IlqZoneSchema = z
   .strict();
 export type IlqZone = z.infer<typeof IlqZoneSchema>;
 
+/** A fixture type's code: its schedule Type, upper case (`D1`, `F12-EM-2700`). */
+export const FIXTURE_TYPE_CODE = /^[A-Z0-9][A-Z0-9-]{0,19}$/;
+export const ILQ_MAX_FIXTURE_TYPES = 500;
+export const ILQ_MAX_FIXTURES = 10_000;
+export const THIRD_PARTY_DRIVES = ['CV', 'CC', 'Integral Driver'] as const;
+
+/**
+ * The other-manufacturer fields of a schedule line, shared by `fixture_types` and `other_lines`.
+ * On import a field that is absent leaves the line's value alone; `null` clears it (ILTYPE `-`).
+ * The portal's dealer-data rules (watts, voltages, drive) are checked by the import preview, so a
+ * bad value is a row error there rather than a refused package.
+ */
+const OtherFixtureFields = {
+  manufacturer_name: z.string().trim().min(1).max(140),
+  fixture_model_number: Text(140).nullish(),
+  trim_info: Text(140).nullish(),
+  housing_model_number: Text(140).nullish(),
+  driver_model_number: Text(140).nullish(),
+  lamp_info: Text(140).nullish(),
+  other_finish: Text(140).nullish(),
+  dimming_protocol: Text(140).nullish(),
+  input_voltage: Text(140).nullish(),
+  watts_each: z.number().finite().nonnegative().nullish(),
+  input_voltage_v: z.number().finite().positive().nullish(),
+  voltage_class: z.enum(['Low Voltage', 'Line Voltage']).nullish(),
+  third_party_drive: z.enum(THIRD_PARTY_DRIVES).nullish(),
+  third_party_ma: z.number().finite().positive().max(10_000).nullish(),
+  third_party_dimming: Text(140).nullish(),
+  notes: Text(1000).nullish(),
+};
+
+const Point = z.tuple([z.number().finite(), z.number().finite()]);
+/**
+ * Plain symbol geometry, relative to the insertion point: what the library keeps and redraws. Units
+ * follow the type's size rule: `symbol` types are in paper inches (the size on a sheet plotted at
+ * symbol scale 1, like the toolkit's own symbols; AutoCAD multiplies by the drawing's symbol scale),
+ * `real` types in true drawing inches.
+ */
+export const IlqSymbolEntitySchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('line'), a: Point, b: Point }).strict(),
+  z.object({ kind: z.literal('circle'), c: Point, r: z.number().finite().positive() }).strict(),
+  z
+    .object({
+      kind: z.literal('arc'),
+      c: Point,
+      r: z.number().finite().positive(),
+      start: z.number().finite(),
+      end: z.number().finite(),
+    })
+    .strict(),
+  z.object({ kind: z.literal('pline'), points: z.array(Point).min(2).max(500), closed: z.boolean().default(false) }).strict(),
+  z
+    .object({
+      kind: z.literal('text'),
+      at: Point,
+      height: z.number().finite().positive(),
+      text: z.string().min(1).max(250),
+      rotation: z.number().finite().default(0),
+    })
+    .strict(),
+]);
+export type IlqSymbolEntity = z.infer<typeof IlqSymbolEntitySchema>;
+export const IlqSymbolSchema = z.object({ entities: z.array(IlqSymbolEntitySchema).min(1).max(500) }).strict();
+
+/** Another manufacturer's fixture drawn as a block (ILTYPE): one schedule line, its count drawn. */
+export const IlqFixtureTypeSchema = z
+  .object({
+    code: z.string().regex(FIXTURE_TYPE_CODE),
+    description: Text(140).nullish(),
+    /** A variant names the type it was made from (D1-EM from D1). */
+    base: z.string().regex(FIXTURE_TYPE_CODE).nullish(),
+    /** The portal library type it came from, and the version placed. */
+    library: z.object({ id: z.string().trim().min(1).max(140), version: z.number().int().positive() }).strict().nullish(),
+    /** `symbol`: scales with the drawing's symbol scale; `real`: drawn at true size. */
+    size_rule: z.enum(['symbol', 'real']).default('symbol'),
+    /** Stamped by ILRECEIPT: a renamed type finds its schedule line by it. */
+    line_key: Text(140).nullish(),
+    spec_sheet_url: z.string().url().max(500).nullish(),
+    ...OtherFixtureFields,
+    symbol: IlqSymbolSchema.nullish(),
+  })
+  .strict();
+export type IlqFixtureType = z.infer<typeof IlqFixtureTypeSchema>;
+
+/** One placed instance of a fixture type: counted, never priced. */
+export const IlqFixtureSchema = z
+  .object({
+    id: CadIdSchema,
+    type: z.string().regex(FIXTURE_TYPE_CODE),
+    handle: HandleSchema,
+    sheet: CadIdSchema.nullish(),
+    room: CadIdSchema.nullish(),
+    at: Point,
+    rotation: z.number().finite().default(0),
+    label: Text(60).nullish(),
+    mount: Text(60).nullish(),
+    aim: Text(60).nullish(),
+    circuit: Text(60).nullish(),
+    zone: Text(60).nullish(),
+    note: Text(250).nullish(),
+  })
+  .strict();
+export type IlqFixture = z.infer<typeof IlqFixtureSchema>;
+
 export const IlqPackageSchema = z
   .object({
     schema: z.literal(ILQ_SCHEMA),
@@ -366,17 +470,14 @@ export const IlqPackageSchema = z
             fixture_type: z.string().trim().min(1).max(140),
             qty: z.number().int().min(1).max(1_000_000),
             location: Text(140).nullish(),
-            manufacturer_name: z.string().trim().min(1).max(140),
-            fixture_model_number: Text(140).nullish(),
-            watts_each: z.number().finite().nonnegative().nullish(),
-            input_voltage_v: z.number().finite().positive().nullish(),
-            voltage_class: z.enum(['Low Voltage', 'Line Voltage']).nullish(),
-            notes: Text(1000).nullish(),
+            ...OtherFixtureFields,
           })
           .strict(),
       )
       .max(500)
       .default([]),
+    fixture_types: z.array(IlqFixtureTypeSchema).max(ILQ_MAX_FIXTURE_TYPES).default([]),
+    fixtures: z.array(IlqFixtureSchema).max(ILQ_MAX_FIXTURES).default([]),
   })
   .strict()
   .superRefine((pkg, ctx) => {
@@ -511,6 +612,57 @@ export const IlqPackageSchema = z
             message: `Drawing says its scale is verified but sheet ${sheet.id} is ${sheet.scale.status}`,
           });
       });
+    // Fixture types: one code space with other lines, runs and groups (a schedule Type each).
+    const codes = new Map<string, string>();
+    const claim = (code: string, owner: string, path: (string | number)[]) => {
+      const key = code.trim().toUpperCase();
+      const holder = codes.get(key);
+      if (holder && holder !== owner)
+        ctx.addIssue({ code: 'custom', path, message: `Type ${code} is used by ${holder} and ${owner}` });
+      if (!holder) codes.set(key, owner);
+    };
+    pkg.runs.forEach((run) => claim(run.fixture_type, 'a run', ['runs']));
+    pkg.groups.forEach((group) => claim(group.fixture_type, 'a run', ['groups']));
+    const otherCodes = new Set<string>();
+    pkg.other_lines.forEach((line, index) => {
+      const key = line.fixture_type.trim().toUpperCase();
+      if (otherCodes.has(key))
+        ctx.addIssue({ code: 'custom', path: ['other_lines', index, 'fixture_type'], message: `Duplicate other line: ${line.fixture_type}` });
+      otherCodes.add(key);
+      claim(line.fixture_type, 'an other line', ['other_lines', index, 'fixture_type']);
+    });
+    const types = new Set<string>();
+    pkg.fixture_types.forEach((type, index) => {
+      if (types.has(type.code))
+        ctx.addIssue({ code: 'custom', path: ['fixture_types', index, 'code'], message: `Duplicate fixture type: ${type.code}` });
+      types.add(type.code);
+      claim(type.code, 'a fixture type', ['fixture_types', index, 'code']);
+    });
+    pkg.fixture_types.forEach((type, index) => {
+      if (type.base && (type.base === type.code || !types.has(type.base)))
+        ctx.addIssue({ code: 'custom', path: ['fixture_types', index, 'base'], message: `Unknown base type: ${type.base}` });
+    });
+    const counted = new Set<string>();
+    const fixtureIds = new Set<string>();
+    pkg.fixtures.forEach((fixture, index) => {
+      if (fixtureIds.has(fixture.id))
+        ctx.addIssue({ code: 'custom', path: ['fixtures', index, 'id'], message: `Duplicate id: ${fixture.id}` });
+      fixtureIds.add(fixture.id);
+      if (!types.has(fixture.type))
+        ctx.addIssue({ code: 'custom', path: ['fixtures', index, 'type'], message: `Unknown fixture type: ${fixture.type}` });
+      counted.add(fixture.type);
+      knownSheet(fixture.sheet, ['fixtures', index, 'sheet']);
+      if (fixture.room && !rooms.has(fixture.room))
+        ctx.addIssue({ code: 'custom', path: ['fixtures', index, 'room'], message: `Unknown room: ${fixture.room}` });
+      const handle = fixture.handle.toUpperCase();
+      if (handles.has(handle))
+        ctx.addIssue({ code: 'custom', path: ['fixtures', index, 'handle'], message: `Duplicate handle: ${fixture.handle}` });
+      handles.add(handle);
+    });
+    pkg.fixture_types.forEach((type, index) => {
+      if (!counted.has(type.code))
+        ctx.addIssue({ code: 'custom', path: ['fixture_types', index, 'code'], message: `Fixture type ${type.code} has no fixtures` });
+    });
     const ends = new Set([...runs, ...psus, ...cabinets, ...controls, ...groups]);
     pkg.wire_paths.forEach((wire, index) => {
       for (const end of ['from', 'to'] as const)
