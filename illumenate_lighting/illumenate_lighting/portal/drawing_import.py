@@ -323,12 +323,14 @@ def requests_for(run):
 		return [
 			(
 				"tape",
-				{
-					"family": tape["family"],
-					"template": tape["template"],
-					"selections": tape_selections,
-					"segments": tape_segments(run, {}),
-				},
+				fill_neon_ip_rating(
+					{
+						"family": tape["family"],
+						"template": tape["template"],
+						"selections": tape_selections,
+						"segments": tape_segments(run, {}),
+					}
+				),
 			),
 			("kit", {"family": KIT, "template": style["template"], "selections": kit}),
 		]
@@ -361,6 +363,30 @@ def requests_for(run):
 			),
 		)
 	]
+
+
+# What a kit needs chosen (the kit configurator's required keys besides the template). In the import
+# dialog's choices they are namespaced ``kit.<key>`` so they never mix with the tape's own options.
+KIT_CHOICE_KEYS = ("finish", "lens_appearance", "mounting_method")
+KIT_CHOICE_PREFIX = "kit."
+
+
+def kit_missing(selections):
+	"""The kit choices a kit request still lacks, as dialog keys (``kit.finish`` ...)."""
+	return [KIT_CHOICE_PREFIX + key for key in KIT_CHOICE_KEYS if not selections.get(key)]
+
+
+def style_text(style):
+	"""How the preview names a run's style: the preset, or the template; a kit adds its choices and tape."""
+	text = style.get("preset") or style.get("template")
+	if style.get("family") == KIT and not style.get("preset"):
+		selections = style.get("selections") or {}
+		chosen = [str(selections[key]) for key in KIT_CHOICE_KEYS if selections.get(key)]
+		tape = (style.get("tape") or {}).get("template")
+		text = f"{text} ({', '.join(chosen)})" if chosen else text
+		if tape:
+			text = f"{text} + {tape}"
+	return text
 
 
 def cad_id(run_id, part):
@@ -640,14 +666,22 @@ class Planner:
 
 		return validate_kit_configuration(dict(selections))
 
-	def apply_choices(self, run, request):
+	def apply_choices(self, run, request, kit=False):
+		"""The run's answered choices merged into REQUEST's selections. Kit choices are ``kit.<key>`` in
+		the dialog: they go to the kit request only (``kit``), the rest to the build or tape request."""
 		chosen = self.choices.get(run["id"]) or {}
 		if isinstance(chosen, dict):
 			clean, _dropped = clean_selections(chosen)
-			request["selections"] = {
-				**request["selections"],
-				**{k: v for k, v in clean.items() if v not in (None, "")},
-			}
+			picked = {}
+			for key, value in clean.items():
+				if value in (None, ""):
+					continue
+				if str(key).startswith(KIT_CHOICE_PREFIX):
+					if kit:
+						picked[str(key)[len(KIT_CHOICE_PREFIX) :]] = value
+				elif not kit:
+					picked[key] = value
+			request["selections"] = {**request["selections"], **picked}
 		return request
 
 	def plan_run(self, run):
@@ -658,7 +692,7 @@ class Planner:
 			"room": run.get("room"),
 			"family": run["style"]["family"],
 			"template": run["style"]["template"],
-			"style": run["style"].get("preset") or run["style"]["template"],
+			"style": style_text(run["style"]),
 			"drawn_length_in": drawn_length_in(run),
 			"status": "ok",
 			"messages": [],
@@ -669,7 +703,7 @@ class Planner:
 			row["messages"].append(_("Ignored price fields in the style: {0}").format(", ".join(dropped)))
 		saves = []
 		for part, request in requests_for(run):
-			request = self.apply_choices(run, request) if part != "kit" else request
+			request = self.apply_choices(run, request, kit=part == "kit")
 			fill_neon_ip_rating(request)
 			problem = self.template_problem(request["family"], request["template"])
 			line = self.match(run, part)
@@ -690,7 +724,14 @@ class Planner:
 				row["messages"].append(problem)
 				row["parts"].append(entry)
 				continue
-			if part == "kit":
+			if part == "kit" and kit_missing(request["selections"]):
+				# Asked for, not refused: a style that leaves a kit option open (an older kit preset).
+				missing = kit_missing(request["selections"])
+				if row["status"] != "error":
+					row["status"] = "needs_choice"
+				entry["missing"] = missing
+				row["messages"].append(_("Choose {0} for this kit").format(", ".join(missing)))
+			elif part == "kit":
 				result = self.validate_kit(request["selections"])
 				qty = kit_quantity(row["drawn_length_in"], self.kit_stock_length(request["template"]))
 				if not result.get("is_valid"):
@@ -2189,14 +2230,37 @@ def choice_groups(rows, option_values=None):
 
 
 def option_values(rows):
-	"""``{(family, template): {key: [values]}}`` for the tape and neon templates of rows needing a choice."""
-	from illumenate_lighting.illumenate_lighting.system_design import cad_catalog
+	"""``{(family, template): {key: [values]}}`` for the rows needing a choice.
 
+	Tape and neon rows get their template's options. A kit row gets its kit's choices (``kit.finish``,
+	``kit.lens_appearance``, ``kit.mounting_method``, as the CAD catalog lists them) and its tape's options.
+	"""
 	wanted = {
 		(row.get("family"), row.get("template"))
 		for row in rows
 		if row.get("status") == "needs_choice" and row.get("family") in TAPE_FAMILIES
 	}
+	kits = {}
+	for row in rows:
+		if row.get("status") == "needs_choice" and row.get("family") == KIT:
+			tape = next((part for part in row.get("parts") or [] if part.get("part") == "tape"), {})
+			kits.setdefault(row.get("template"), (tape.get("family"), tape.get("template")))
+	tape_codes = {(family, code) for family, code in wanted} | {
+		tape for tape in kits.values() if tape[0] in TAPE_FAMILIES
+	}
+	tapes = _tape_option_values(tape_codes)
+	result = {key: tapes[key] for key in wanted if key in tapes}
+	if kits:
+		choices = _kit_option_values(sorted(kit for kit in kits if kit))
+		for kit, tape in kits.items():
+			result[(KIT, kit)] = {**(tapes.get(tape) or {}), **(choices.get(kit) or {})}
+	return result
+
+
+def _tape_option_values(wanted):
+	"""``{(family, code): {key: [values]}}``: each tape or neon template's options (code or name)."""
+	from illumenate_lighting.illumenate_lighting.system_design import cad_catalog
+
 	if not wanted:
 		return {}
 	codes = sorted({template for _family, template in wanted if template})
@@ -2238,6 +2302,34 @@ def option_values(rows):
 		if family == NEON and not values.get("ip_rating"):
 			# The template lists no IP ratings: offer every one the neon configurator knows.
 			values["ip_rating"] = ip_rating_names()
+	return result
+
+
+def _kit_option_values(names):
+	"""``{kit template: {"kit.finish": [...], ...}}``: the kit configurator's choices, as the CAD catalog
+	precomputes them (``cad_catalog.kit_options``)."""
+	from illumenate_lighting.illumenate_lighting.system_design import cad_catalog
+
+	if not names:
+		return {}
+	templates = frappe.get_all(
+		"ilL-Extrusion-Kit-Template",
+		filters={"name": ["in", names]},
+		fields=["name", "default_profile_family"],
+		ignore_permissions=True,
+	)
+	kits = cad_catalog.load_kits([row["name"] for row in templates])
+	result = {}
+	for template in templates:
+		options = cad_catalog.kit_options(template, kits) or {}
+		result[template["name"]] = {
+			KIT_CHOICE_PREFIX + key: [entry["value"] for entry in options.get(list_key) or []]
+			for key, list_key in (
+				("finish", "finishes"),
+				("lens_appearance", "lenses"),
+				("mounting_method", "mountings"),
+			)
+		}
 	return result
 
 

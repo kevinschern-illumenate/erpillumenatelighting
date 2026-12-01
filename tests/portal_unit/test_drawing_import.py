@@ -229,6 +229,12 @@ class ImportHarness(unittest.TestCase):
 				cad_catalog=lambda user=None: self.catalog,
 				TAPE_OPTIONS={"Finish": ("finish", "finish", "Finish")},
 				template_options=lambda rows: [{"key": "finish", "values": [row["finish"] for row in rows]}],
+				load_kits=lambda names: {"names": names},
+				kit_options=lambda template, kits: {
+					"finishes": [{"value": "Black"}, {"value": "Anodized Silver"}],
+					"lenses": [{"value": "White"}],
+					"mountings": [{"value": "Mounting Clip"}],
+				},
 			),
 		}
 		self.catalog = None
@@ -738,6 +744,66 @@ class DrawingImport(ImportHarness):
 			run["style"]["selections"]["ip_rating"] = "IP67"
 			(_part, request), = module.requests_for(run)
 		self.assertNotIn("ip_rating", request["segments"][0])
+
+	# --- Extrusion kits: open kit options are choices, kept apart from the tape's (CAD catalog WP4) ------
+
+	def kit_package(self, selections):
+		value = package()
+		for run in value["runs"]:
+			if run["style"]["family"] == "Extrusion Kit":
+				run["style"]["selections"] = dict(selections)
+		return value
+
+	def test_a_kit_style_with_open_options_needs_kit_choices(self):
+		def get_all(doctype, **kwargs):
+			if doctype == "ilL-Extrusion-Kit-Template":
+				return [Record(name="KIT-AZ01", default_profile_family="AZ01")]
+			return self._get_all(doctype, **kwargs)
+
+		with self.module() as module:
+			self.frappe.get_all.side_effect = get_all
+			result = module.preview_drawing_import("S1", "job.ilq.json", encode(self.kit_package({"finish": "Black"})))
+		row = next(item for item in result["rows"] if item["id"] == "L5-01")
+		self.assertEqual(row["status"], "needs_choice")
+		kit = next(part for part in row["parts"] if part["part"] == "kit")
+		self.assertEqual(kit["missing"], ["kit.lens_appearance", "kit.mounting_method"])
+		group = next(item for item in result["choice_groups"] if item["family"] == "Extrusion Kit")
+		self.assertEqual(
+			group["keys"],
+			[{"key": "kit.lens_appearance", "values": ["White"]}, {"key": "kit.mounting_method", "values": ["Mounting Clip"]}],
+		)
+		self.assertEqual(sorted(group["runs"]), ["L5-01", "L5-02"])
+
+	def test_kit_choices_go_to_the_kit_and_tape_choices_to_the_tape(self):
+		validated = []
+		self.extras[ROOT + ".api.extrusion_kit_configurator"] = types.SimpleNamespace(
+			validate_kit_configuration=lambda selections: validated.append(dict(selections))
+			or {"is_valid": True, "part_number": "KIT-" + selections["kit_template"]}
+		)
+		choice = {"kit.lens_appearance": "White", "kit.mounting_method": "Mounting Clip", "finish": "Gold"}
+		result = self.preview(
+			self.kit_package({"finish": "Black"}), choices=json.dumps({"L5-01": choice, "L5-02": choice})
+		)
+		row = next(item for item in result["rows"] if item["id"] == "L5-01")
+		self.assertEqual(row["status"], "ok", row["messages"])
+		self.assertEqual(
+			validated[-1],
+			{"kit_template": "KIT-AZ01", "finish": "Black", "lens_appearance": "White", "mounting_method": "Mounting Clip"},
+		)
+		tape = [call for call in self.calls if call["segments"] and call["segments"][0]["tape_length_value"] == 78.75][-1]
+		self.assertEqual(tape["selections"]["finish"], "Gold")
+		self.assertFalse(any(key.startswith("kit.") for key in tape["selections"]))
+
+	def test_a_kit_row_names_its_choices_and_tape(self):
+		row = next(item for item in self.preview()["rows"] if item["id"] == "L5-01")
+		self.assertEqual(row["style"], "KIT-AZ01 (Silver, Frosted, Surface) + led-hd-sw")
+
+	def test_a_neon_tape_in_a_kit_carries_its_ip_rating(self):
+		with self.module() as module:
+			run = copy.deepcopy(next(item for item in package()["runs"] if item["id"] == "L5-01"))
+			run["style"]["tape"] = {"family": "LED Neon", "template": "non-pnc-sw", "selections": {"ip_rating": "IP68"}}
+			parts = dict(module.requests_for(run))
+		self.assertEqual(parts["tape"]["segments"][0]["ip_rating"], "IP68")
 
 	def test_choice_groups_collect_runs_waiting_on_the_same_keys(self):
 		self.missing["led-hd-sw"] = ["finish"]

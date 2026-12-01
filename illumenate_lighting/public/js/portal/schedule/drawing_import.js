@@ -52,6 +52,18 @@ var DrawingImport = (function () {
 		});
 	}
 
+	// What a choice key reads as: kit options are namespaced "kit.<key>" so they never mix with the tape's.
+	var CHOICE_LABELS = {
+		'kit.finish': function () { return scheduleText("Kit finish"); },
+		'kit.lens_appearance': function () { return scheduleText("Kit lens"); },
+		'kit.mounting_method': function () { return scheduleText("Kit mounting"); },
+		ip_rating: function () { return scheduleText("IP rating"); },
+	};
+
+	function choiceLabel(key) {
+		return CHOICE_LABELS[key] ? CHOICE_LABELS[key]() : key;
+	}
+
 	function modified() {
 		return typeof scheduleModified !== 'undefined' ? scheduleModified : scheduleContext.schedule_modified;
 	}
@@ -157,12 +169,12 @@ var DrawingImport = (function () {
 				var label = document.createElement('label');
 				label.className = 'sr-only';
 				label.htmlFor = id;
-				label.textContent = format(scheduleText("Choose {0}"), key);
+				label.textContent = format(scheduleText("Choose {0}"), choiceLabel(key));
 				var input = document.createElement('input');
 				input.type = 'text';
 				input.className = 'form-control form-control-sm mt-1';
 				input.id = id;
-				input.placeholder = format(scheduleText("Choose {0}"), key);
+				input.placeholder = format(scheduleText("Choose {0}"), choiceLabel(key));
 				input.setAttribute('data-choice-run', entry.id);
 				input.setAttribute('data-choice-key', key);
 				input.value = ((previous[entry.id] || {})[key]) || ((remembered[entry.id] || {})[key]) || '';
@@ -191,13 +203,13 @@ var DrawingImport = (function () {
 				var label = document.createElement('label');
 				label.htmlFor = id;
 				label.className = 'small mb-0';
-				label.textContent = item.key;
+				label.textContent = choiceLabel(item.key);
 				var field;
 				if ((item.values || []).length) {
 					field = document.createElement('select');
 					var blank = document.createElement('option');
 					blank.value = '';
-					blank.textContent = format(scheduleText("Choose {0}"), item.key);
+					blank.textContent = format(scheduleText("Choose {0}"), choiceLabel(item.key));
 					field.appendChild(blank);
 					item.values.forEach(function (value) {
 						var option = document.createElement('option');
@@ -208,7 +220,7 @@ var DrawingImport = (function () {
 				} else {
 					field = document.createElement('input');
 					field.type = 'text';
-					field.placeholder = format(scheduleText("Choose {0}"), item.key);
+					field.placeholder = format(scheduleText("Choose {0}"), choiceLabel(item.key));
 				}
 				field.className = 'form-control form-control-sm';
 				field.id = id;

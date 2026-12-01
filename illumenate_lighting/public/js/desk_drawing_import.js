@@ -20,11 +20,23 @@
 		return frappe.utils.escape_html(value === undefined || value === null ? '' : String(value));
 	}
 
+	// What a choice key reads as: kit options are namespaced "kit.<key>" so they never mix with the tape's.
+	var CHOICE_LABELS = {
+		'kit.finish': function () { return __('Kit finish'); },
+		'kit.lens_appearance': function () { return __('Kit lens'); },
+		'kit.mounting_method': function () { return __('Kit mounting'); },
+		ip_rating: function () { return __('IP rating'); },
+	};
+
+	function choiceLabel(key) {
+		return CHOICE_LABELS[key] ? CHOICE_LABELS[key]() : key;
+	}
+
 	function choiceInputs(row) {
 		return (row.parts || []).map(function (part) {
 			return (part.missing || []).map(function (key) {
 				return '<input type="text" class="form-control input-xs mt-1" data-choice-run="' + esc(row.id) + '" data-choice-key="' +
-					esc(key) + '" placeholder="' + esc(__('Choose {0}', [key])) + '">';
+					esc(key) + '" placeholder="' + esc(__('Choose {0}', [choiceLabel(key)])) + '">';
 			}).join('');
 		}).join('');
 	}
@@ -36,12 +48,12 @@
 					var runs = esc(JSON.stringify(group.runs));
 					if ((item.values || []).length) {
 						return '<select class="form-control input-xs mr-2" data-group-key="' + esc(item.key) + '" data-group-runs="' + runs + '"><option value="">' +
-							esc(__('Choose {0}', [item.key])) + '</option>' + item.values.map(function (value) {
+							esc(__('Choose {0}', [choiceLabel(item.key)])) + '</option>' + item.values.map(function (value) {
 								return '<option value="' + esc(value) + '">' + esc(value) + '</option>';
 							}).join('') + '</select>';
 					}
 					return '<input type="text" class="form-control input-xs mr-2" data-group-key="' + esc(item.key) + '" data-group-runs="' + runs +
-						'" placeholder="' + esc(__('Choose {0}', [item.key])) + '">';
+						'" placeholder="' + esc(__('Choose {0}', [choiceLabel(item.key)])) + '">';
 				}).join('') + '</div>';
 		}).join('');
 	}
