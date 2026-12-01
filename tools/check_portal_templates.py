@@ -154,7 +154,12 @@ def _escaped(expr, macros):
 		name = expr.node.name
 		if name in macros or name == "super":
 			return True
-		return name in ("_", "__") and all(isinstance(arg, nodes.Const) for arg in expr.args)
+		# Frappe renders web pages without autoescape, so a literal "<" in a translated string reaches
+		# the browser as markup: "ILM-TAPE-<template>" opened a <template> that swallowed every script
+		# after it on the schedule page. Such a string needs `| e`.
+		return name in ("_", "__") and all(
+			isinstance(arg, nodes.Const) and "<" not in str(arg.value) for arg in expr.args
+		)
 	return False
 
 
@@ -185,6 +190,10 @@ assert not unescaped_outputs(
 	"x", '{% from "templates/includes/portal_chrome.html" import pager, breadcrumbs as crumbs %}{{ pager(1) }}{{ crumbs([]) }}'
 )
 assert unescaped_outputs("x", '{% from "elsewhere.html" import pager %}{{ pager(1) }}') == ["x:1: {{ pager(1) }}"]
+assert unescaped_outputs("x", '{{ _("Draw on ILM-TAPE-<template> layers") }}') == [
+	'x:1: {{ _("Draw on ILM-TAPE-<template> layers") }}'
+]
+assert not unescaped_outputs("x", '{{ _("Draw on ILM-TAPE-<template> layers") | e }}')
 assert unescaped_outputs("x", "{{ doc.notes | safe }}{{ a or b | e }}") == [
 	"x:1: {{ doc.notes | safe }}",
 	"x:1: {{ a or b | e }}",
