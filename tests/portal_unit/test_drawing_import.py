@@ -63,6 +63,7 @@ class ImportHarness(unittest.TestCase):
 		self.group_error = None
 		self.groups_enabled = True
 		self.template_names = {}
+		self.saved_presets = []
 
 		def schedule_context(name, write=False, lock=False):
 			return self.versions[-1] if self.versions and name == self.versions[-1].name else self.schedule
@@ -204,6 +205,11 @@ class ImportHarness(unittest.TestCase):
 				template_problem=template_problem,
 				load=lambda name: self.presets.get(name) or {"request": None, "problems": ["not found"]},
 				_template_name=lambda family, template: self.template_names.get(template, template),
+				DOCTYPE="ilL-Configuration-Preset",
+				GLOBAL="is_global",
+				global_supported=lambda: True,
+				save=self._save_preset,
+				global_code_warnings=lambda doc: list(doc.get("warnings") or []),
 			),
 			ROOT + ".system_design.cad_access": types.SimpleNamespace(enabled_for=lambda user=None: self.enabled),
 			ROOT + ".portal.staff": types.SimpleNamespace(allowed=lambda role: False),
@@ -245,9 +251,17 @@ class ImportHarness(unittest.TestCase):
 				"problems": [],
 			}
 		}
-		self.actor = types.SimpleNamespace(is_internal=False, customer="Dealer Co")
+		self.actor = types.SimpleNamespace(is_internal=False, customer="Dealer Co", user="dealer@example.com")
 		self.min_versions = {}
 		self.record_doc = record_doc
+
+	def _save_preset(self, actor, label, request, shared_with_company=None, preset=None, cad_code=None, cad_enabled=None, is_global=None):
+		if cad_code == "TAKEN":
+			raise ValueError("Drawing code TAKEN is already used by another preset")
+		self.saved_presets.append(
+			{"label": label, "request": request, "shared": shared_with_company, "cad_code": cad_code, "global": is_global}
+		)
+		return Record(name=f"PRE-{len(self.saved_presets)}", label=label, cad_code=cad_code or None)
 
 	def _group_preview(self, family, template, request):
 		"""Shaped like ``fixture_group_configurator.preview``: members in the dealer's order, a power plan."""
@@ -805,6 +819,72 @@ class DrawingImport(ImportHarness):
 			parts = dict(module.requests_for(run))
 		self.assertEqual(parts["tape"]["segments"][0]["ip_rating"], "IP68")
 
+	# --- Styles drawn in CAD, saved as presets on import (CAD catalog plan WP5) ------------------------
+
+	def test_preview_lists_the_styles_drawn_without_a_preset(self):
+		result = self.preview()
+		styles = {item["template"]: item for item in result["drawing_styles"]}
+		kit = styles["KIT-AZ01"]
+		self.assertEqual(kit["family"], "Extrusion Kit")
+		self.assertEqual(kit["runs"], ["L5-01", "L5-02"])
+		self.assertEqual(kit["label"], "KIT-AZ01 Silver Frosted + led-hd-sw 2700K 300 lm/ft")
+		self.assertEqual(kit["cad_code"], "KIT-AZ01-SILVER-FROSTED")
+		self.assertIsNone(kit["saved_as"])
+		self.assertNotIn("request", kit)
+		self.assertNotIn("RA01 27K Frosted Surface", [item["style"] for item in result["drawing_styles"]], "presets are not offered")
+		self.assertEqual(len({item["cad_code"] for item in result["drawing_styles"]}), len(result["drawing_styles"]))
+
+	def test_a_style_already_saved_as_a_preset_says_so(self):
+		value = package()
+		kit_style = next(run["style"] for run in value["runs"] if run["id"] == "L5-01")
+		with self.module() as module:
+			request = module.style_request(kit_style)
+
+			def get_all(doctype, **kwargs):
+				if doctype == "ilL-Configuration-Preset":
+					return [Record(name="P9", label="Our kit", request_json=json.dumps({**request, "segments": [{"x": 1}]}))]
+				return self._get_all(doctype, **kwargs)
+
+			self.frappe.get_all.side_effect = get_all
+			result = module.preview_drawing_import("S1", "job.ilq.json", encode(value))
+		kit = next(item for item in result["drawing_styles"] if item["template"] == "KIT-AZ01")
+		self.assertEqual(kit["saved_as"], "Our kit")
+
+	def test_commit_saves_the_ticked_styles_and_the_receipt_names_them(self):
+		key = next(item["key"] for item in self.preview()["drawing_styles"] if item["template"] == "KIT-AZ01")
+		options = {
+			"save_styles": [
+				{"key": key, "label": "Cove kit", "cad_code": "COVE", "shared": 1},
+				{"key": key, "label": "Taken", "cad_code": "TAKEN"},
+				{"key": "gone", "label": "Gone"},
+			]
+		}
+		result = self.commit(options=json.dumps(options))
+		self.assertTrue(result["success"], result)
+		[saved] = self.saved_presets
+		self.assertEqual((saved["label"], saved["cad_code"], saved["shared"]), ("Cove kit", "COVE", "1"))
+		self.assertEqual(saved["request"]["tape"]["template"], "led-hd-sw")
+		self.assertEqual(saved["request"]["selections"]["finish"], "Silver")
+		self.assertEqual(
+			result["saved_styles"],
+			[{"runs": ["L5-01", "L5-02"], "preset": "PRE-1", "label": "Cove kit", "cad_code": "COVE", "scope": "company"}],
+		)
+		self.assertEqual(result["receipt"]["styles"], result["saved_styles"])
+		self.assertEqual(len(result["style_warnings"]), 2)
+		self.assertIn("Taken was not saved", result["style_warnings"][0])
+		self.frappe.db.rollback.assert_called_with(save_point="cad_style_1")
+
+	def test_style_codes_and_labels(self):
+		with self.module() as module:
+			self.assertEqual(module.suggested_code("Cove 24V 4.4 W/ft"), "COVE-24V-4-4-W-FT")
+			self.assertEqual(module.suggested_code("Cove", {"COVE", "COVE-2"}), "COVE-3")
+			self.assertEqual(module.suggested_code("!!"), "STYLE")
+			self.assertEqual(len(module.suggested_code("x" * 60, {"X" * 24})), 24)
+			linear = {"family": "Linear Fixture", "template": "ILL-RA01-SW", "selections": {"cct_code": "2700K", "delivered_output_value": 350, "lens_appearance_code": "White"}}
+			self.assertEqual(module.suggested_label(linear), "ILL-RA01-SW 2700K 350lm White")
+			with self.assertRaises(ValueError):
+				module._save_style_options({"save_styles": [{"label": "no key"}]})
+
 	def test_choice_groups_collect_runs_waiting_on_the_same_keys(self):
 		self.missing["led-hd-sw"] = ["finish"]
 
@@ -825,7 +905,7 @@ class DrawingImport(ImportHarness):
 		self.assertGreater(len(group["runs"]), 1)
 
 	def test_commit_records_source_scale_choices_and_on_behalf(self):
-		self.actor = types.SimpleNamespace(is_internal=True, customer=None)
+		self.actor = types.SimpleNamespace(is_internal=True, customer=None, user="staff@example.com")
 		self.schedule.customer = "Dealer Co"
 		self.missing["led-hd-sw"] = ["cct"]
 		choices = {row: {"cct": "2700K"} for row in ("L1-01",)}
@@ -1516,7 +1596,7 @@ class FixtureTypes(ImportHarness):
 		d1 = self.line("OTHER.D1")
 		self.assertEqual((d1["fixture_type_ref"], d1["fixture_type_version"]), ("FT-0100", 1))
 		self.assertEqual(result["receipt"]["fixture_type_library"]["D1"], {"id": "FT-0100", "version": 1})
-		self.actor = types.SimpleNamespace(is_internal=True, customer=None)
+		self.actor = types.SimpleNamespace(is_internal=True, customer=None, user="staff@example.com")
 		row = next(item for item in self.preview(self.types_package(), options=options)["fixture_types"] if item["code"] == "D1")
 		self.assertEqual(row["status"], "error")
 

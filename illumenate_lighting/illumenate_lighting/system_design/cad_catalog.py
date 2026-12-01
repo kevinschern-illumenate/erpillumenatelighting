@@ -769,7 +769,15 @@ def style_row(preset, request):
 			"template": request.get("template") or preset.get("template"),
 			"selections": request.get("selections") or {},
 			"segments": request.get("segments"),
+			"tape": request.get("tape")
+			if (request.get("family") or preset.get("family")) == "Extrusion Kit"
+			else None,
 			"shared": bool(preset.get("shared_with_company")),
+			"scope": "global"
+			if preset.get("is_global")
+			else "company"
+			if preset.get("shared_with_company")
+			else "mine",
 		}
 	)
 
@@ -911,7 +919,11 @@ def _children(doctype, parenttype, parents, fields):
 
 def load_styles(user=None):
 	"""The user's usable presets as run styles; unusable presets and presets switched off for CAD
-	(``cad_enabled`` 0; missing means on, for sites not migrated yet) are left out."""
+	(``cad_enabled`` 0; missing means on, for sites not migrated yet) are left out.
+
+	Their own presets, their company's shared ones, then the global ones (staff-made, for everyone). A
+	global preset whose drawing code their own or their company's presets already use is listed without
+	its code: the company's own code wins for its users (O4)."""
 	from illumenate_lighting.illumenate_lighting.portal import presets, site_flags
 	from illumenate_lighting.illumenate_lighting.portal.access import get_actor
 
@@ -927,7 +939,7 @@ def load_styles(user=None):
 		"family",
 		"template",
 		"request_json",
-		*_present(PRESET, ["cad_code", "cad_enabled"]),
+		*_present(PRESET, ["cad_code", "cad_enabled", "is_global"]),
 	]
 	rows = {row.name: row for row in frappe.get_all(PRESET, filters={"user": actor.user}, fields=fields)}
 	if actor.customer and not actor.is_internal:
@@ -935,6 +947,14 @@ def load_styles(user=None):
 			PRESET, filters={"customer": actor.customer, "shared_with_company": 1}, fields=fields
 		):
 			rows.setdefault(row.name, row)
+	if "is_global" in fields:
+		taken = {row.get("cad_code") for row in rows.values() if row.get("cad_code")}
+		for row in frappe.get_all(PRESET, filters={"is_global": 1}, fields=fields) or []:
+			if row.name in rows:
+				continue
+			if row.get("cad_code") in taken:
+				row = type(row)({**row, "cad_code": None})
+			rows[row["name"]] = row
 	styles = []
 	for row in rows.values():
 		if not presets.is_cad_enabled(row.get("cad_enabled")):

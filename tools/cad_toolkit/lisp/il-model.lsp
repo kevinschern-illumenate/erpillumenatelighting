@@ -462,7 +462,7 @@
     (setq style (il-obj (list (cons "family" "Custom") (cons "template" (il-j style "template"))
                               (cons "custom" (il-package-custom style)))))
   )
-  (if (il-starts-with (il-str (il-j style "id")) "preset:")
+  (if (or (il-starts-with (il-str (il-j style "id")) "preset:") (il-j style "preset_name"))
     (setq pairs (list (cons "preset" (il-style-label style))))
   )
   (setq pairs (append pairs (list (cons "family" (il-j style "family")) (cons "template" (il-j style "template"))
@@ -651,6 +651,28 @@
   (if (= (il-j receipt "schema") "ilq-receipt/1")
     (mapcar '(lambda (pair) (cons (car pair) (cdr pair))) (cdr (il-j receipt "controls")))
   )
+)
+
+;; ((run-id . saved-style-object) ...): the drawn styles the import saved as presets, by each run drawn in
+;; them (the receipt's "styles": runs, preset, label, cad_code).
+(defun il-receipt-styles (receipt / result)
+  (if (= (il-j receipt "schema") "ilq-receipt/1")
+    (foreach entry (il-items (il-j receipt "styles"))
+      (foreach run-id (il-items (il-j entry "runs"))
+        (setq result (cons (cons run-id entry) result))
+      )
+    )
+  )
+  (reverse result)
+)
+
+;; STYLE marked with the preset the import saved it as: its name, label and drawing code. The style
+;; keeps its id (the runs keep pointing at it); the package then names the preset.
+(defun il-style-with-preset (style entry)
+  (setq style (il-jset style "preset_name" (il-j entry "preset")))
+  (if (il-j entry "label") (setq style (il-jset style "label" (il-j entry "label"))))
+  (if (il-j entry "cad_code") (setq style (il-jset style "code" (il-j entry "cad_code"))))
+  style
 )
 
 ;; ((group-id . receipt-group-object) ...) from a receipt (multi-run groups).

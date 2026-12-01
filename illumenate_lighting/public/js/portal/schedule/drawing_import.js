@@ -75,8 +75,8 @@ var DrawingImport = (function () {
 	function reset() {
 		state = { filename: null, content: null, preview: null };
 		uploads = {};
-		$('#importDrawingPreview, #importDrawingRemoveWrap, #importDrawingVersionWrap, #importDrawingWarnings, #importDrawingRefresh, #importDrawingSource, #importDrawingSheets, #importDrawingLayers, #importDrawingCustom, #importDrawingGroups, #importDrawingTypes, #importDrawingDone').prop('hidden', true);
-		$('#importDrawingRows, #importDrawingWarnings, #importDrawingSheetRows, #importDrawingLayerRows, #importDrawingCustomRows, #importDrawingGroupList, #importDrawingTypeRows, #importDrawingBlockers').empty();
+		$('#importDrawingPreview, #importDrawingRemoveWrap, #importDrawingVersionWrap, #importDrawingWarnings, #importDrawingRefresh, #importDrawingSource, #importDrawingSheets, #importDrawingLayers, #importDrawingCustom, #importDrawingStyles, #importDrawingGroups, #importDrawingTypes, #importDrawingDone').prop('hidden', true);
+		$('#importDrawingRows, #importDrawingWarnings, #importDrawingSheetRows, #importDrawingLayerRows, #importDrawingCustomRows, #importDrawingStyleRows, #importDrawingGroupList, #importDrawingTypeRows, #importDrawingBlockers').empty();
 		$('#importDrawingCounts, #importDrawingSource, #importDrawingTypeCounts').text('');
 		$('#importDrawingRemove, #importDrawingVersion').prop('checked', false);
 		fail('');
@@ -122,9 +122,29 @@ var DrawingImport = (function () {
 			if (value) { options.types[this.getAttribute('data-layer-type')] = value; any = true; }
 		});
 		if (!Object.keys(options.style_map).length) delete options.style_map;
+		var styles = styleOptions();
+		if (styles.length) { options.save_styles = styles; any = true; }
 		var types = typeOptions();
 		if (Object.keys(types).length) { options.type_options = types; any = true; }
 		return any ? options : null;
+	}
+
+	// Styles drawn in CAD the dealer keeps as presets: [{key, label, cad_code, shared, global}].
+	function styleOptions() {
+		var styles = [];
+		$('#importDrawingStyleRows tr[data-style-key]').each(function () {
+			var $row = $(this);
+			if (!$row.find('input[data-style-save]').prop('checked')) return;
+			var scope = String($row.find('select[data-style-scope]').val() || 'mine');
+			styles.push({
+				key: this.getAttribute('data-style-key'),
+				label: String($row.find('input[data-style-label]').val() || '').trim(),
+				cad_code: String($row.find('input[data-style-code]').val() || '').trim(),
+				shared: scope === 'company',
+				global: scope === 'global',
+			});
+		});
+		return styles;
 	}
 
 	// Fixture types: {code: {keep_portal_values, save_to_library, spec_sheet_file_id, replace_spec_sheet}},
@@ -341,6 +361,68 @@ var DrawingImport = (function () {
 		});
 		$('#importDrawingCustom').prop('hidden', !styles.length);
 		if (styles.length && presets === null) loadPresets(message, previous);
+	}
+
+	// Styles built in AutoCAD without a preset: tick one to save it as a preset (CAD catalog plan WP5).
+	function renderStyles(message, previous) {
+		var body = document.getElementById('importDrawingStyleRows');
+		if (!body) return;
+		body.textContent = '';
+		var before = {};
+		(previous || []).forEach(function (item) { before[item.key] = item; });
+		var styles = message.drawing_styles || [];
+		styles.forEach(function (style, index) {
+			var kept = before[style.key] || {};
+			var tr = document.createElement('tr');
+			tr.setAttribute('data-style-key', style.key);
+			var tick = cell(tr, '');
+			var name = cell(tr, style.style || style.template);
+			cell(tr, (style.runs || []).length);
+			if (style.saved_as) {
+				note(name, format(scheduleText("Already saved as {0}"), style.saved_as));
+				body.appendChild(tr);
+				return;
+			}
+			var box = document.createElement('input');
+			box.type = 'checkbox';
+			box.id = 'importDrawingStyle-' + index;
+			box.setAttribute('data-style-save', style.key);
+			box.setAttribute('aria-label', format(scheduleText("Save {0} as a preset"), style.label));
+			box.checked = !!before[style.key];
+			tick.appendChild(box);
+			var label = document.createElement('input');
+			label.type = 'text';
+			label.className = 'form-control form-control-sm';
+			label.maxLength = 140;
+			label.setAttribute('data-style-label', style.key);
+			label.setAttribute('aria-label', scheduleText("Preset name"));
+			label.value = kept.label || style.label || '';
+			cell(tr, '').appendChild(label);
+			var code = document.createElement('input');
+			code.type = 'text';
+			code.className = 'form-control form-control-sm';
+			code.maxLength = 24;
+			code.setAttribute('data-style-code', style.key);
+			code.setAttribute('aria-label', scheduleText("Drawing code"));
+			code.value = kept.cad_code !== undefined ? kept.cad_code : (style.cad_code || '');
+			cell(tr, '').appendChild(code);
+			var scope = document.createElement('select');
+			scope.className = 'form-control form-control-sm';
+			scope.setAttribute('data-style-scope', style.key);
+			scope.setAttribute('aria-label', scheduleText("Who sees it"));
+			[['mine', scheduleText("Only me")], ['company', scheduleText("My company")]]
+				.concat(message.can_save_global ? [['global', scheduleText("Everyone (global)")]] : [])
+				.forEach(function (pair) {
+					var option = document.createElement('option');
+					option.value = pair[0];
+					option.textContent = pair[1];
+					scope.appendChild(option);
+				});
+			scope.value = kept.global ? 'global' : kept.shared ? 'company' : 'mine';
+			cell(tr, '').appendChild(scope);
+			body.appendChild(tr);
+		});
+		$('#importDrawingStyles').prop('hidden', !styles.length);
 	}
 
 	function renderSheets(message) {
@@ -563,6 +645,7 @@ var DrawingImport = (function () {
 		var remembered = message.previous_choices || {};
 		var previousGroups = groupValues();
 		var previousLayers = layerOptions() || {};
+		var previousStyles = styleOptions();
 		var body = document.getElementById('importDrawingRows');
 		body.textContent = '';
 		var rows = (message.rows || []).concat(message.other_lines || [], message.removals || []);
@@ -599,6 +682,7 @@ var DrawingImport = (function () {
 		renderGroups(message, previousGroups);
 		renderLayers(message, previousLayers);
 		renderCustom(message, previousLayers);
+		renderStyles(message, previousStyles);
 		renderTypes(message, previousLayers.type_options);
 		$('#importDrawingRefresh').prop('hidden', !counts.needs_choice && !(message.layers || []).length && !(message.custom_styles || []).length && !(message.fixture_types || []).length);
 		$('#importDrawingPreview').prop('hidden', false);
@@ -777,11 +861,16 @@ var DrawingImport = (function () {
 			else window.location.reload();
 			return;
 		}
-		$('#importDrawingPreview, #importDrawingRemoveWrap, #importDrawingVersionWrap, #importDrawingLayers, #importDrawingGroups, #importDrawingTypes, #importDrawingRefresh').prop('hidden', true);
+		$('#importDrawingPreview, #importDrawingRemoveWrap, #importDrawingVersionWrap, #importDrawingLayers, #importDrawingStyles, #importDrawingGroups, #importDrawingTypes, #importDrawingRefresh').prop('hidden', true);
 		$('#importDrawingConfirm').prop('disabled', true);
-		$('#importDrawingDoneText').text(target
+		var saved = (message.saved_styles || []).length;
+		$('#importDrawingDoneText').text((target
 			? format(scheduleText("Imported into the new schedule version {0}."), message.schedule)
-			: format(scheduleText("Imported as {0}. The receipt was downloaded for ILRECEIPT."), message.import || ''));
+			: format(scheduleText("Imported as {0}. The receipt was downloaded for ILRECEIPT."), message.import || '')) +
+			(saved ? ' ' + format(scheduleText("{0} style(s) saved as presets; download the CAD catalog again to use them in other drawings."), saved) : ''));
+		var styleWarnings = message.style_warnings || [];
+		var $styleWarnings = $('#importDrawingWarnings').empty().prop('hidden', !styleWarnings.length);
+		styleWarnings.forEach(function (text) { $styleWarnings.append($('<div>').text(text)); });
 		$('#importDrawingDone').prop('hidden', false);
 		$('#importDrawingFinish').off('click').on('click', function () {
 			if (target) window.location.assign(target);

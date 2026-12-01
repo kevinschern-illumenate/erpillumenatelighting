@@ -1889,6 +1889,236 @@ def custom_styles(package, style_map=None):
 	return sorted(found.values(), key=lambda item: item["code"])
 
 
+# --- Styles drawn in CAD, saved back as presets (CAD catalog plan WP5) ---------------------------
+
+MAX_SAVED_STYLES = 50
+
+
+def style_request(style):
+	"""The configurator request a drawn style stands for: what a preset of it keeps (price-free)."""
+	selections, _dropped = clean_selections(style.get("selections"))
+	request = {"family": style["family"], "template": style["template"], "selections": selections}
+	if style.get("segments"):
+		request["segments"] = style["segments"]
+	tape = style.get("tape")
+	if style["family"] == KIT and isinstance(tape, dict):
+		tape_selections, _dropped = clean_selections(tape.get("selections"))
+		request["tape"] = {
+			"family": tape["family"],
+			"template": tape["template"],
+			"selections": tape_selections,
+		}
+	return request
+
+
+def _comparable(request):
+	"""A request as compared with saved presets: what it builds, not its feed defaults or version."""
+	from illumenate_lighting.illumenate_lighting.api.configuration_contract import canonical_json
+
+	return canonical_json(
+		{key: request.get(key) for key in ("family", "template", "selections", "tape") if request.get(key)}
+	)
+
+
+def style_key(style):
+	"""A short stable id for a drawn style (the same style in two runs has one key)."""
+	return hashlib.sha1(_comparable(style_request(style)).encode("utf-8")).hexdigest()[:16]
+
+
+def suggested_label(style):
+	"""A preset name for a drawn style, like the toolkit's own default style names."""
+	selections = style.get("selections") or {}
+	if style["family"] == KIT:
+		tape = style.get("tape") or {}
+		tape_selections = tape.get("selections") or {}
+		parts = [
+			style["template"],
+			selections.get("finish"),
+			selections.get("lens_appearance"),
+			"+",
+			tape.get("template"),
+			tape_selections.get("cct"),
+			tape_selections.get("output_level"),
+		]
+	elif style["family"] == LINEAR:
+		output = selections.get("delivered_output_value")
+		parts = [
+			style["template"],
+			selections.get("cct_code"),
+			f"{output}lm" if output not in (None, "") else None,
+			selections.get("lens_appearance_code"),
+		]
+	else:
+		parts = [
+			style["template"],
+			*(value for value in selections.values() if isinstance(value, (str, int, float))),
+		]
+	return " ".join(str(part) for part in parts if part not in (None, ""))[:140]
+
+
+def suggested_code(label, taken=()):
+	"""A drawing code from LABEL: upper-case letters, digits and dashes, at most 24, unique among TAKEN."""
+	slug = re.sub(r"[^A-Z0-9]+", "-", str(label or "").upper()).strip("-")[:24].strip("-") or "STYLE"
+	code, number = slug, 1
+	while code in taken:
+		number += 1
+		suffix = f"-{number}"
+		code = slug[: 24 - len(suffix)].strip("-") + suffix
+	return code
+
+
+def drawing_styles(package):
+	"""``{key: entry}`` for every style drawn without a preset (tape, linear, kit + tape): what the user may
+	save as presets. Custom styles are left out (they map to a preset instead). Each entry has the style's
+	family, template, a suggested label and drawing code, its runs and its preset ``request``."""
+	found = {}
+	codes = set()
+	for run in package["runs"]:
+		style = run["style"]
+		if style.get("preset") or style["family"] == CUSTOM:
+			continue
+		key = style_key(style)
+		entry = found.get(key)
+		if entry is None:
+			label = suggested_label(style)
+			entry = found[key] = {
+				"key": key,
+				"family": style["family"],
+				"template": style["template"],
+				"style": style_text(style),
+				"label": label,
+				"cad_code": suggested_code(label, codes),
+				"runs": [],
+				"request": style_request(style),
+			}
+			codes.add(entry["cad_code"])
+		entry["runs"].append(run["id"])
+	return found
+
+
+def saved_preset_names(requests, user=None):
+	"""``{comparable request: preset label}`` among the presets the user sees (own, company, global)."""
+	from illumenate_lighting.illumenate_lighting.portal import presets
+	from illumenate_lighting.illumenate_lighting.portal.access import get_actor
+
+	wanted = {_comparable(request) for request in requests}
+	if not wanted or not frappe.db.exists("DocType", presets.DOCTYPE):
+		return {}
+	actor = get_actor(user)
+	scopes = [{"user": actor.user}]
+	if actor.customer and not actor.is_internal:
+		scopes.append({"customer": actor.customer, "shared_with_company": 1})
+	if presets.global_supported():
+		scopes.append({presets.GLOBAL: 1})
+	families = sorted({request["family"] for request in requests})
+	found = {}
+	for scope in scopes:
+		for row in frappe.get_all(
+			presets.DOCTYPE,
+			filters={**scope, "family": ["in", families]},
+			fields=["name", "label", "request_json"],
+		):
+			try:
+				stored = json.loads(row.get("request_json") or "{}")
+			except ValueError:
+				continue
+			if isinstance(stored, dict):
+				comparable = _comparable(stored)
+				if comparable in wanted:
+					found.setdefault(comparable, row.get("label") or row.get("name"))
+	return found
+
+
+def preview_styles(package):
+	"""The drawn styles the preview offers to save, each marked with a preset already holding it."""
+	styles = drawing_styles(package)
+	saved = saved_preset_names([entry["request"] for entry in styles.values()])
+	return [
+		{
+			**{key: value for key, value in entry.items() if key != "request"},
+			"saved_as": saved.get(_comparable(entry["request"])),
+		}
+		for entry in sorted(styles.values(), key=lambda item: (item["family"], item["label"]))
+	]
+
+
+def _can_save_global():
+	"""Staff may save a drawn style as a global preset (everyone's CAD catalog)."""
+	from illumenate_lighting.illumenate_lighting.portal.access import get_actor
+
+	return bool(getattr(get_actor(), "is_internal", False))
+
+
+def _save_style_options(options):
+	"""The dialog's ``save_styles``: ``[{key, label, cad_code, shared, global}]``."""
+	value = _options(options).get("save_styles") or []
+	if not isinstance(value, list) or len(value) > MAX_SAVED_STYLES:
+		frappe.throw(_("Invalid styles to save"))
+	result = []
+	for item in value:
+		if not isinstance(item, dict) or not item.get("key"):
+			frappe.throw(_("Invalid styles to save"))
+		result.append(
+			{
+				"key": str(item["key"])[:40],
+				"label": str(item.get("label") or "")[:140],
+				"cad_code": str(item.get("cad_code") or "").strip()[:40] or None,
+				"shared": _truthy(item.get("shared")),
+				"global": _truthy(item.get("global")),
+			}
+		)
+	return result
+
+
+def save_drawing_styles(package, wanted):
+	"""Save the drawn styles the user ticked as presets: ``(saved, warnings)``.
+
+	``saved`` is ``[{runs, preset, label, cad_code, scope}]`` for the receipt (ILRECEIPT marks the drawing's
+	style with its preset). One style that cannot be saved (a taken code, too many presets) is a warning,
+	not a failed import (O5); each save runs in its own savepoint.
+	"""
+	from illumenate_lighting.illumenate_lighting.portal import presets
+	from illumenate_lighting.illumenate_lighting.portal.access import get_actor
+
+	if not wanted:
+		return [], []
+	styles = drawing_styles(package)
+	actor = get_actor()
+	saved, warnings = [], []
+	for index, item in enumerate(wanted):
+		entry = styles.get(item["key"])
+		if entry is None:
+			warnings.append(_("A style to save is no longer in the drawing"))
+			continue
+		label = item["label"] or entry["label"]
+		savepoint = f"cad_style_{index}"
+		frappe.db.savepoint(savepoint)
+		try:
+			doc = presets.save(
+				actor,
+				label,
+				entry["request"],
+				shared_with_company="1" if item["shared"] else "0",
+				cad_code=item["cad_code"] or "",
+				is_global="1" if item["global"] else None,
+			)
+		except Exception as error:
+			frappe.db.rollback(save_point=savepoint)
+			warnings.append(_("Style {0} was not saved as a preset: {1}").format(label, error))
+			continue
+		warnings.extend(presets.global_code_warnings(doc))
+		saved.append(
+			{
+				"runs": entry["runs"],
+				"preset": doc.get("name"),
+				"label": doc.get("label") or label,
+				"cad_code": doc.get("cad_code") or None,
+				"scope": "global" if item["global"] else "company" if item["shared"] else "mine",
+			}
+		)
+	return saved, warnings
+
+
 # --- Site (rooms, cabinets, measured home runs) ---------------------------------------------
 
 
@@ -2590,6 +2820,8 @@ def preview_drawing_import(schedule, filename, content, choices=None, options=No
 			"previous_choices": previous_choices(doc.name),
 			"custom_styles": listed,
 			"previous_style_map": previous_style_map(doc.name),
+			"drawing_styles": preview_styles(package),
+			"can_save_global": _can_save_global(),
 			"layers": report.get("layers") or [],
 			"warnings": warnings,
 			"blocking": blocking,
@@ -2857,6 +3089,7 @@ def commit_drawing_import(
 	choices = _choices(choices)
 	style_map = _style_map(options)
 	type_options = _type_options(options)
+	style_saves = _save_style_options(options)
 	package, mapped = map_custom_styles(package, style_map)
 	rows, other_rows, type_rows, removals, saves, others = _plan(doc, package, choices, type_options)
 	note_mapped(rows, mapped)
@@ -2954,6 +3187,7 @@ def commit_drawing_import(
 		changed = True
 	if changed:
 		doc.save(ignore_permissions=True)
+	saved_styles, style_warnings = save_drawing_styles(package, style_saves)
 	record = _store(
 		doc,
 		package,
@@ -2966,6 +3200,7 @@ def commit_drawing_import(
 		choices=choices,
 		style_map=style_map,
 		type_rows=type_rows,
+		styles=saved_styles,
 	)
 	if plan is not None:
 		store_plan_pdf(record, doc, plan)
@@ -2997,13 +3232,18 @@ def commit_drawing_import(
 			"library_saved": len(library["saved"]),
 		},
 	)
-	return {
+	result = {
 		"success": True,
 		"schedule": doc.name,
 		"modified": str(doc.modified),
 		"receipt": receipt,
 		"import": record.name,
 	}
+	if saved_styles:
+		result["saved_styles"] = saved_styles
+	if style_warnings:
+		result["style_warnings"] = style_warnings
+	return result
 
 
 # --- Receipt and record ------------------------------------------------------------------------
@@ -3160,6 +3400,7 @@ def _store(
 	choices=None,
 	style_map=None,
 	type_rows=(),
+	styles=(),
 ):
 	from frappe.utils import now_datetime
 
@@ -3210,6 +3451,9 @@ def _store(
 	record.flags.cad_import_service_write = True
 	record.insert(ignore_permissions=True)
 	receipt = receipt_for(doc, package, rows, removals, line_keys, record.name)
+	if styles:
+		# Styles saved as presets in this import: ILRECEIPT marks the drawing's styles with them.
+		receipt["styles"] = list(styles)
 	record.receipt_json = canonical_json(receipt)
 	controls = {
 		data["cad_run_id"]: {**data["control"], "lineKey": line_keys.get(data["cad_run_id"])}

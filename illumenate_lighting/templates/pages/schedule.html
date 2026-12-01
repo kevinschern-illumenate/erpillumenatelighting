@@ -2107,6 +2107,16 @@ Also handles new schedule creation when is_new is True
 						</table>
 					</div>
 				</div>
+				<div id="importDrawingStyles" hidden>
+					<h6>{{ _("Save styles from this drawing") }}</h6>
+					<p class="small text-muted">{{ _("Styles built in AutoCAD from catalog templates (tape, linear fixtures, extrusion kits with their tape). Tick a style to keep it as a saved preset: it comes with every CAD catalog you download from now on, and the configurator offers it too.") }}</p>
+					<div class="table-responsive">
+						<table class="table table-sm">
+							<thead><tr><th>{{ _("Save") }}</th><th>{{ _("Style") }}</th><th>{{ _("Runs") }}</th><th>{{ _("Preset name") }}</th><th>{{ _("Drawing code") }}</th><th>{{ _("Who sees it") }}</th></tr></thead>
+							<tbody id="importDrawingStyleRows"></tbody>
+						</table>
+					</div>
+				</div>
 				<div id="importDrawingGroups" hidden>
 					<h6>{{ _("Choices for several runs") }}</h6>
 					<div id="importDrawingGroupList"></div>

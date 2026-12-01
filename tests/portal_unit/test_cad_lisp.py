@@ -2643,6 +2643,32 @@ class KitStyles(unittest.TestCase):
 		self.assertIsNone(self.lisp.call("il-style-kits", self.catalog, tape, 240.0))
 
 
+class SavedStyles(unittest.TestCase):
+	"""A drawn style the import saved as a preset: ILRECEIPT marks it, and the package names the preset."""
+
+	@classmethod
+	def setUpClass(cls):
+		cls.lisp = interpreter()
+
+	def test_receipt_styles_by_run_and_the_marked_style(self):
+		receipt = from_python_json(
+			{
+				"schema": "ilq-receipt/1",
+				"styles": [{"runs": ["K1-01", "K1-02"], "preset": "PRE-9", "label": "Cove kit", "cad_code": "COVE", "scope": "company"}],
+			}
+		)
+		pairs = self.lisp.call("il-receipt-styles", receipt)
+		self.assertEqual([pair.car if hasattr(pair, "car") else pair[0] for pair in pairs], ["K1-01", "K1-02"])
+		self.assertIsNone(self.lisp.call("il-receipt-styles", from_python_json({"schema": "other", "styles": []})))
+		style = from_python_json({"id": "kit:KIT-AZ01 Black", "label": "KIT-AZ01 Black", "family": "Extrusion Kit", "template": "KIT-AZ01", "selections": {}})
+		entry = from_python_json({"preset": "PRE-9", "label": "Cove kit", "cad_code": "COVE"})
+		marked = to_python_json(self.lisp.call("il-style-with-preset", style, entry))
+		self.assertEqual((marked["id"], marked["preset_name"], marked["label"], marked["code"]), ("kit:KIT-AZ01 Black", "PRE-9", "Cove kit", "COVE"))
+		written = to_python_json(self.lisp.call("il-package-style", self.lisp.call("il-style-with-preset", style, entry)))
+		self.assertEqual(written["preset"], "Cove kit")
+		self.assertNotIn("preset", to_python_json(self.lisp.call("il-package-style", style)))
+
+
 class KitStyleCommand(unittest.TestCase):
 	"""ILSTYLE's extrusion kit flow, run through the toolkit's own prompts with scripted answers."""
 

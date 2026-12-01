@@ -436,7 +436,7 @@ class Styles(unittest.TestCase):
 				self.preset("GONE", template="gone"),
 			]
 			shared = [self.preset("SHARED", shared_with_company=1, cad_enabled=1), self.preset("ON", cad_enabled=1)]
-			frappe.get_all.side_effect = [own, shared]
+			frappe.get_all.side_effect = [own, shared, []]
 			styles = {row["id"]: row for row in module.load_styles("buyer@example.com")}
 			self.assertEqual(set(styles), {"preset:ON", "preset:LEGACY", "preset:SHARED"})
 			self.assertEqual(styles["preset:ON"]["code"], "HD27")
@@ -446,6 +446,32 @@ class Styles(unittest.TestCase):
 			self.assertIn("cad_code", fields)
 			self.assertIn("cad_enabled", fields)
 			self.assertEqual(module.forbidden_keys(list(styles.values())), set())
+
+	def test_global_presets_reach_everyone_and_a_company_code_wins(self):
+		with load_service(MODULE, self.extras) as (module, frappe):
+			frappe.db.exists.return_value = True
+			frappe.db.has_column.return_value = True
+			own = [self.preset("ON", cad_code="COVE", cad_enabled=1)]
+			everyone = [
+				self.preset("G1", cad_code="COVE", cad_enabled=1, is_global=1),
+				self.preset("G2", cad_code="LOBBY", cad_enabled=1, is_global=1),
+				self.preset("ON", cad_code="COVE", cad_enabled=1, is_global=1),
+			]
+			frappe.get_all.side_effect = [own, [], everyone]
+			styles = {row["id"]: row for row in module.load_styles("buyer@example.com")}
+			self.assertEqual(frappe.get_all.call_args_list[2].kwargs["filters"], {"is_global": 1})
+			self.assertEqual((styles["preset:G2"]["code"], styles["preset:G2"]["scope"]), ("LOBBY", "global"))
+			self.assertNotIn("code", styles["preset:G1"], "their own COVE wins")
+			self.assertEqual((styles["preset:ON"]["code"], styles["preset:ON"]["scope"]), ("COVE", "mine"))
+
+	def test_a_kit_preset_style_carries_its_tape(self):
+		with load_service(MODULE) as (module, _frappe):
+			tape = {"family": "LED Tape", "template": "led-hd-sw", "selections": {"cct": "3000K"}}
+			kit = {"family": "Extrusion Kit", "template": "KIT-AZ01", "selections": {"finish": "Black"}, "tape": tape}
+			row = module.style_row(Record(name="P1", label="Cove kit", shared_with_company=1), kit)
+			self.assertEqual((row["tape"], row["scope"]), (tape, "company"))
+			plain = {"family": "LED Tape", "template": "led-hd-sw", "selections": {}, "tape": tape}
+			self.assertNotIn("tape", module.style_row(Record(name="P2", label="Tape"), plain))
 
 	def test_load_styles_before_the_migration_reads_no_cad_fields(self):
 		with load_service(MODULE, self.extras) as (module, frappe):
