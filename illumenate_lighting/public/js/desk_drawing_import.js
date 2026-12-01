@@ -3,8 +3,18 @@
 // path as the portal: a dry run with open choices, DXF layer styles and Types answered here, then an
 // all-or-nothing import. An import into a dealer's schedule is recorded as made on the dealer's behalf.
 // The server refuses users the CAD rollout does not include; values from the package are escaped.
+// Fixture types (other manufacturers' fixtures drawn as blocks) are listed after the runs: one
+// specification-only OTHER line each, quantity counted. Per type staff may keep the schedule's values,
+// save the type to the dealer's library or upload a missing spec sheet (the portal upload pipeline);
+// those answers travel as options.type_options.
 (function () {
 	var BASE = 'illumenate_lighting.illumenate_lighting.portal.drawing_import.';
+	var UPLOAD = '/api/method/illumenate_lighting.illumenate_lighting.portal.files.upload';
+	var SPEC_SHEET = {
+		line: function () { return __('On the line'); },
+		library: function () { return __('From the library'); },
+		missing: function () { return __('Missing'); },
+	};
 
 	function esc(value) {
 		return frappe.utils.escape_html(value === undefined || value === null ? '' : String(value));
@@ -73,7 +83,68 @@
 			'</th></tr></thead><tbody>' + rows + '</tbody></table>' : '');
 	}
 
-	function table(message) {
+	function checkbox(attribute, code, label, checked) {
+		return '<label class="small d-block mb-0"><input type="checkbox" ' + attribute + '="' + esc(code) + '"' + (checked ? ' checked' : '') + '> ' + esc(label) + '</label>';
+	}
+
+	function typeCount(type) {
+		var rooms = (type.rooms || []).filter(function (room) { return room && room.count; }).map(function (room) {
+			return __('{0}: {1}', [room.room || __('No room'), room.count]);
+		});
+		if (!rooms.length) return esc(type.count);
+		return '<details title="' + esc(rooms.join(' · ')) + '"><summary>' + esc(type.count) + '</summary><ul class="list-unstyled small mb-0">' +
+			rooms.map(function (text) { return '<li>' + esc(text) + '</li>'; }).join('') + '</ul></details>';
+	}
+
+	function typeChanges(type, before) {
+		var changes = (type.changes || []).map(function (change) {
+			return '<li>' + esc(__('{0}: schedule "{1}", drawing "{2}"', [change.label || change.field,
+				change.line === undefined || change.line === null ? '' : change.line, change.drawing === undefined || change.drawing === null ? '' : change.drawing])) + '</li>';
+		}).join('');
+		return (changes ? '<ul class="small mb-1">' + changes + '</ul>' : '') + checkbox('data-type-keep', type.code, __('Keep schedule values'), before.keep_portal_values);
+	}
+
+	function typeSpecSheet(type, before, uploads) {
+		var sheet = type.spec_sheet || {};
+		var html = esc((SPEC_SHEET[sheet.state] || SPEC_SHEET.missing)()) + (sheet.file_name ? '<div class="text-muted small">' + esc(sheet.file_name) + '</div>' : '');
+		if (sheet.state === 'library') return html;
+		var upload = uploads[type.code];
+		html += '<input type="file" class="form-control input-xs mt-1" accept=".pdf,.jpg,.jpeg,.png,.heic,.heif" data-type-upload="' + esc(type.code) +
+			'" aria-label="' + esc(__('Spec sheet for {0}', [type.code])) + '">';
+		if (upload) {
+			html += '<div class="text-success small">' + esc(__('Uploaded {0}', [upload.file_name])) + '</div>';
+			if (upload.had_line) html += checkbox('data-type-replace', type.code, __("Replace the line's spec sheet"), before.replace_spec_sheet);
+		}
+		return html;
+	}
+
+	function typeLibrary(type, before) {
+		var library = type.library;
+		if (!library) return checkbox('data-type-save', type.code, __("Save to the dealer's library"), before.save_to_library);
+		return esc(__('From library v{0}', [library.version])) + (library.code && library.code !== type.code ? ' <span class="text-muted">' + esc(library.code) + '</span>' : '') +
+			(Number(library.latest_version) > Number(library.version) ? '<div class="text-warning small">' + esc(__('newer v{0} available', [library.latest_version])) + '</div>' : '');
+	}
+
+	function types(message, previous, uploads) {
+		var rows = (message.fixture_types || []).filter(function (type) { return type && type.code; }).map(function (type) {
+			var before = (previous || {})[type.code] || {};
+			return '<tr data-type-code="' + esc(type.code) + '"><td>' + esc(type.code) +
+				(type.base ? '<div class="text-muted small">' + esc(__('variant of {0}', [type.base])) + '</div>' : '') +
+				(type.location ? '<div class="text-muted small">' + esc(type.location) + '</div>' : '') +
+				'</td><td>' + esc(type.summary || '') + (type.description ? '<div class="text-muted small">' + esc(type.description) + '</div>' : '') +
+				'</td><td>' + typeCount(type) + '</td><td>' + esc(type.action || '') + (type.action === 'update' ? typeChanges(type, before) : '') +
+				'</td><td>' + esc(type.status || '') + (type.messages || []).filter(Boolean).map(function (text) { return '<div class="small">' + esc(text) + '</div>'; }).join('') +
+				'</td><td>' + typeSpecSheet(type, before, uploads || {}) + '</td><td>' + typeLibrary(type, before) + '</td></tr>';
+		}).join('');
+		if (!rows) return '';
+		return '<h6>' + esc(__('Fixture types')) + '</h6><p class="text-muted small">' +
+			esc(__('Other manufacturers\' fixtures drawn as blocks: one specification-only line per type, quantity counted from the drawing.')) +
+			'</p><div class="table-responsive"><table class="table table-sm table-bordered"><thead><tr><th>' +
+			[__('Type'), __('Product'), __('Count'), __('Change'), __('Status'), __('Spec sheet'), __('Library')].map(esc).join('</th><th>') +
+			'</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+	}
+
+	function table(message, previous, uploads) {
 		var rows = (message.rows || []).concat(message.other_lines || [], message.removals || []);
 		var body = rows.map(function (row) {
 			return '<tr><td>' + esc(row.id) + '</td><td>' + esc(row.fixture_type) + '</td><td>' + esc(row.style || row.summary || row.family) +
@@ -94,10 +165,42 @@
 			[counts.ok || 0, counts.needs_choice || 0, counts.error || 0, counts.add || 0, counts.update || 0, counts.unchanged || 0, counts.remove || 0])) +
 			'</p><div class="table-responsive"><table class="table table-sm table-bordered"><thead><tr><th>' +
 			[__('Run'), __('Type'), __('Style'), __('Drawn (in)'), __('Built (in)'), __('Change'), __('Status'), __('Details')].map(esc).join('</th><th>') +
-			'</th></tr></thead><tbody>' + body + '</tbody></table></div>';
+			'</th></tr></thead><tbody>' + body + '</tbody></table></div>' + types(message, previous, uploads);
 	}
 
-	function collect($wrapper) {
+	function typeOptions($wrapper, uploads) {
+		var options = {};
+		$wrapper.find('tr[data-type-code]').each(function () {
+			var code = this.getAttribute('data-type-code');
+			var keep = !!$(this).find('input[data-type-keep]').prop('checked');
+			var save = !!$(this).find('input[data-type-save]').prop('checked');
+			var upload = (uploads || {})[code] || null;
+			var replace = !!(upload && $(this).find('input[data-type-replace]').prop('checked'));
+			if (!keep && !save && !upload) return;
+			options[code] = { keep_portal_values: keep, save_to_library: save, spec_sheet_file_id: upload ? upload.file_id : null, replace_spec_sheet: replace };
+		});
+		return options;
+	}
+
+	// The portal's upload pipeline, attached to the schedule; resolves with the file id.
+	function uploadSpecSheet(file, schedule) {
+		if (window.PortalUploads && window.PortalUploads.upload) {
+			return window.PortalUploads.upload(file, 'ilL-Project-Fixture-Schedule', schedule).then(function (receipt) { return receipt.file_id; });
+		}
+		var body = new FormData();
+		body.append('file', file);
+		body.append('parent_type', 'ilL-Project-Fixture-Schedule');
+		body.append('parent_name', schedule);
+		return fetch(UPLOAD, { method: 'POST', credentials: 'same-origin', headers: { 'X-Frappe-CSRF-Token': frappe.csrf_token }, body: body })
+			.then(function (response) { return response.json().catch(function () { return {}; }); })
+			.then(function (result) {
+				var message = result.message || {};
+				if (!message.success || !message.file_id) throw new Error(__('The spec sheet could not be uploaded.'));
+				return message.file_id;
+			});
+	}
+
+	function collect($wrapper, uploads) {
 		var chosen = {};
 		$wrapper.find('[data-group-key]').each(function () {
 			var value = String(this.value || '').trim();
@@ -119,6 +222,8 @@
 		$wrapper.find('[data-custom-code]').each(function () { if (this.value.trim()) options.style_map[this.getAttribute('data-custom-code')] = this.value.trim(); });
 		$wrapper.find('[data-layer-preset]').each(function () { if (this.value.trim()) options.presets[this.getAttribute('data-layer-preset')] = this.value.trim(); });
 		$wrapper.find('[data-layer-type]').each(function () { if (this.value.trim()) options.types[this.getAttribute('data-layer-type')] = this.value.trim(); });
+		var typed = typeOptions($wrapper, uploads);
+		if (Object.keys(typed).length) options.type_options = typed;
 		return { choices: chosen, options: options };
 	}
 
@@ -132,7 +237,10 @@
 	}
 
 	function open(frm) {
-		var state = { filename: null, content: null, preview: null, plan: '' };
+		var state = { filename: null, content: null, preview: null, plan: '', uploads: {}, uploading: 0 };
+		function show(previous) {
+			dialog.fields_dict.preview.$wrapper.html(state.preview ? table(state.preview, previous, state.uploads) : '');
+		}
 		var dialog = new frappe.ui.Dialog({
 			title: __('Import Drawing'),
 			size: 'extra-large',
@@ -145,7 +253,8 @@
 			primary_action_label: __('Import'),
 			primary_action: function (values) {
 				if (!state.preview) return;
-				var answers = collect(dialog.fields_dict.preview.$wrapper);
+				if (state.uploading) { frappe.msgprint(esc(__('Wait for the spec sheet upload to finish.'))); return; }
+				var answers = collect(dialog.fields_dict.preview.$wrapper, state.uploads);
 				frappe.call({
 					method: BASE + 'commit_drawing_import',
 					args: {
@@ -164,8 +273,8 @@
 						var message = r.message || {};
 						if (!message.success) {
 							if (message.rows) {
-								state.preview = Object.assign({}, state.preview, { rows: message.rows, counts: message.counts });
-								dialog.fields_dict.preview.$wrapper.html(table(state.preview));
+								state.preview = Object.assign({}, state.preview, { rows: message.rows, counts: message.counts }, message.fixture_types ? { fixture_types: message.fixture_types } : {});
+								show(answers.options.type_options);
 							}
 							frappe.msgprint(esc(message.error || __('Could not import the drawing.')));
 							return;
@@ -182,7 +291,7 @@
 		});
 
 		function preview() {
-			var answers = state.preview ? collect(dialog.fields_dict.preview.$wrapper) : { choices: {}, options: {} };
+			var answers = state.preview ? collect(dialog.fields_dict.preview.$wrapper, state.uploads) : { choices: {}, options: {} };
 			frappe.call({
 				method: BASE + 'preview_drawing_import',
 				args: {
@@ -195,10 +304,29 @@
 				freeze: true,
 				callback: function (r) {
 					state.preview = r.message || null;
-					dialog.fields_dict.preview.$wrapper.html(state.preview ? table(state.preview) : '');
+					show(answers.options.type_options);
 				},
 			});
 		}
+
+		dialog.fields_dict.preview.$wrapper.on('change', 'input[data-type-upload]', function () {
+			var code = this.getAttribute('data-type-upload');
+			var file = this.files && this.files[0];
+			if (!file) return;
+			var previous = collect(dialog.fields_dict.preview.$wrapper, state.uploads).options.type_options;
+			// Replace is offered only when the line had its own spec sheet before this upload.
+			var type = ((state.preview || {}).fixture_types || []).filter(function (row) { return row && row.code === code; })[0] || {};
+			var hadLine = !!(state.uploads[code] && state.uploads[code].had_line) || (type.action !== 'add' && (type.spec_sheet || {}).state === 'line');
+			state.uploading += 1;
+			uploadSpecSheet(file, frm.doc.name).then(function (id) {
+				state.uploads[code] = { file_id: id, file_name: file.name, had_line: hadLine };
+			}, function (error) {
+				frappe.msgprint(esc((error && error.message) || __('The spec sheet could not be uploaded.')));
+			}).then(function () {
+				state.uploading -= 1;
+				show(Object.assign({}, previous, collect(dialog.fields_dict.preview.$wrapper, state.uploads).options.type_options));
+			});
+		});
 
 		var input = $('<input type="file" accept=".json,.ilq,.dxf,application/json" class="form-control">');
 		var plan = $('<input type="file" accept=".pdf,application/pdf" class="form-control mt-2">');
@@ -213,6 +341,7 @@
 				state.filename = file.name;
 				state.content = content;
 				state.preview = null;
+				state.uploads = {};
 				preview();
 			});
 		});
@@ -223,6 +352,8 @@
 		});
 		dialog.show();
 	}
+
+	window.DeskDrawingImport = { table: table, collect: collect };
 
 	frappe.ui.form.on('ilL-Project-Fixture-Schedule', {
 		refresh: function (frm) {

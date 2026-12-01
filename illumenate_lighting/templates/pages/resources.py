@@ -25,6 +25,8 @@ def get_context(context):
 	"""Get context for the resources portal page."""
 	context.spec_sheets = _get_webflow_spec_sheets()
 	context.drawing_tools = drawing_tools()
+	# The fixture type library (/portal/fixture-types) needs a signed-in user.
+	context.fixture_type_library = frappe.session.user != "Guest"
 	context.title = _("Specification Sheets")
 	context.no_cache = 1
 	return context
