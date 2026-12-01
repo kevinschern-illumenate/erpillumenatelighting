@@ -101,7 +101,7 @@ Trainees can add a new product with the Catalog Builder, maintain templates, gen
   1. Product → **Readiness and Publication** (engineering preflight on templates, channel preflight on products).
   2. **Approve and Stage**: creates a publish job.
   3. **Publish Live**: a separate job.
-- **One-click:** **Sync to Webflow** on the product, or **Generate Spec & Sync to Webflow** on the template. Published and Discontinued products publish; Webflow Draft products are staged only.
+- **One-click:** **Sync to Webflow** on the product, or **Generate Spec & Sync to Webflow** on the template. Published and Discontinued products publish; Webflow Draft products publish with Hidden From Public on.
 - **Auto push** (when enabled): saving an already-synced product queues a push 2 minutes after the last save.
 - **Retiring:** deactivate first; retiring unpublishes and archives, never deletes.
 - **Approvals:** restoring an archived product, or archiving one that was ever published, needs an approval on the Webflow Product. While pending, nothing for that product goes to Webflow.

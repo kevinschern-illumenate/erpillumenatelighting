@@ -661,7 +661,7 @@ Goal: one sync path from ERPNext to Webflow for ilLumenate (206 keeps its guarde
 
 - **Buttons (4.16):** template "Generate Spec & Sync to Webflow" when a Webflow Product is linked (generate, then sync through W2); product "Sync to Webflow" (W2 only, no spec generation). W1 never syncs; W2 never generates.
 - **Fields:** the signed-off 4.16 mapping, built in a new `(ilL) Transform to Webflow Format`; every spec sheet link is `spec_sheet_public_url`; the product's Certifications table is not sent.
-- **Draft or live (Q1):** a push follows the product's Webflow Status: Published or Discontinued = stage then publish; Webflow Draft = stage only (hidden); Archived = nothing. The buttons do the same.
+- **Draft or live (Q1):** a push follows the product's Webflow Status: Published or Discontinued = stage then publish; Webflow Draft = stage then publish with Hidden From Public on (owner, 2026-12-01; was stage only); Archived = nothing. The buttons do the same.
 - **When (Q2):** template saves always push to the linked Webflow Product. A product that has been synced (has a Webflow item) queues an automatic push 2 minutes after its last save; each save restarts the wait; the buttons push at once. Never-synced products push only from a button.
 - **Failures (Q3):** temporary failures (rate limit, timeout, n8n or Webflow 5xx) retry after 1, 5 and 15 minutes, then notify; permanent failures notify at once with the reason and a link; a newer save replaces a waiting failed push.
 - **Off switch (Q4):** site config `webflow_auto_push`, off at first. Off: buttons work, saves do not push; waiting pushes are held and go out when it is turned on; a running push is never cancelled.

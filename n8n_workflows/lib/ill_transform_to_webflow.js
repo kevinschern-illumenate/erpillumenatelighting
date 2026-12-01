@@ -8,7 +8,6 @@ const payload = data.payload || {};
 const product = data.enriched_product || {};
 const tpl = payload.template || null;
 const brand = data.brand;
-const everPublished = Boolean(payload.webflow_state && payload.webflow_state.ever_published);
 
 const baseUrl = String((payload.brand && payload.brand.erpnext_base_url) || 'https://stagingillumenate.v.frappe.cloud').replace(/\/$/, '');
 // Spaces and other characters Webflow cannot fetch are percent-encoded; existing %XX escapes,
@@ -17,10 +16,10 @@ const encodeUrl = url => String(url).replace(/[^A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,
 const fullUrl = path => (!path ? null : encodeUrl(/^https?:\/\//.test(path) ? path : baseUrl + (path.startsWith('/') ? '' : '/') + path));
 const json = list => (Array.isArray(list) && list.length ? JSON.stringify(list) : '');
 
-// --- Status (plan 4.19 Q1): Published/Discontinued are published; a Webflow Draft is staged
-// only, or published hidden once it was ever published; Archived is archived. Unknown values
-// fail closed (never public).
-let isDraft = false;
+// --- Status (plan 4.19 Q1; owner, 2026-12-01): Published/Discontinued are published; a Webflow
+// Draft is published with hidden-from-public on; Archived is archived. Unknown values fail
+// closed (never public).
+const isDraft = false;
 let isArchived = false;
 let hiddenFromPublic = true;
 // The template's Product Status can override the product's Webflow Status (owner, 2026-11-08,
@@ -34,8 +33,7 @@ switch ((effectiveStatus != null ? effectiveStatus : product.custom_webflow_stat
   case 'Archived':
     isArchived = true;
     break;
-  default: // Webflow Draft, empty or unknown
-    isDraft = !everPublished;
+  default: // Webflow Draft, empty or unknown: published, hidden
 }
 
 // --- Kit components: grouped by component type in template order, the same output as the
