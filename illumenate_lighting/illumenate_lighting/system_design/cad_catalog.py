@@ -57,6 +57,8 @@ CAD_FORBIDDEN_KEYS = catalog.FORBIDDEN_KEYS | frozenset(
 # Tape template option type -> (child row field, configurator selection key, label).
 TAPE_OPTIONS = {
 	"Environment Rating": ("environment_rating", "environment_rating", "Environment"),
+	# LED Neon's configurator needs an IP rating on every segment; the import copies it onto them.
+	"IP Rating": ("ip_rating", "ip_rating", "IP rating"),
 	"CCT": ("cct", "cct", "CCT"),
 	"Output Level": ("output_level", "output_level", "Output"),
 	"Lens Appearance": ("lens_appearance", "lens_appearance", "Lens"),
@@ -615,7 +617,9 @@ def build_payload(data):
 	}
 	if "dimming_protocols" in data:
 		# The portal's dimming protocol names: ILTYPE offers them for a fixture type's dimming.
-		payload["dimming_protocols"] = sorted({str(name) for name in data.get("dimming_protocols") or [] if name})
+		payload["dimming_protocols"] = sorted(
+			{str(name) for name in data.get("dimming_protocols") or [] if name}
+		)
 	if "library_types" in data:
 		payload["library_types"] = sorted(
 			data.get("library_types") or [], key=lambda row: (row.get("code") or "", row.get("id") or "")

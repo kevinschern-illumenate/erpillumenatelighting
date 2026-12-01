@@ -57,6 +57,7 @@ MAX_DXF_BYTES = 20 * 1024 * 1024
 MM_PER_IN = 25.4
 MM_PER_FT = 304.8
 TAPE_FAMILIES = ("LED Tape", "COB Tape", "LED Neon")
+NEON = "LED Neon"
 KIT = "Extrusion Kit"
 LINEAR = "Linear Fixture"
 KIT_SUFFIX = ".K"
@@ -75,6 +76,7 @@ CUSTOM_NOTE_PREFIX = "Custom drawing style"
 CONFIGURED_LINKS = ("configured_fixture", "configured_tape_neon", "configured_group", "ill_item_code")
 # CAD feed direction → configurator segment keys per family (tape: inches, linear: millimetres).
 TAPE_SEGMENT_KEYS = (
+	"ip_rating",
 	"start_feed_direction",
 	"start_lead_length_inches",
 	"end_type",
@@ -252,6 +254,28 @@ def tape_segments(run, style):
 	return result
 
 
+def fill_neon_ip_rating(request):
+	"""LED Neon segments carry the style's IP rating: the neon configurator requires one on every segment.
+
+	A segment that already has one (a preset's own segments) keeps it. Other families are untouched.
+	"""
+	if request.get("family") != NEON:
+		return request
+	rating = (request.get("selections") or {}).get("ip_rating")
+	if rating:
+		for segment in request.get("segments") or []:
+			if not segment.get("ip_rating"):
+				segment["ip_rating"] = rating
+	return request
+
+
+def missing_ip_rating(request):
+	"""True when an LED Neon request still has a segment without an IP rating (a choice to ask for)."""
+	return request.get("family") == NEON and any(
+		not segment.get("ip_rating") for segment in request.get("segments") or []
+	)
+
+
 def linear_segments(run, style):
 	"""Linear fixture engine segments: whole millimetres; start/end details from CAD, else the style."""
 	result = []
@@ -327,12 +351,14 @@ def requests_for(run):
 	return [
 		(
 			"build",
-			{
-				"family": style["family"],
-				"template": style["template"],
-				"selections": selections,
-				"segments": tape_segments(run, style),
-			},
+			fill_neon_ip_rating(
+				{
+					"family": style["family"],
+					"template": style["template"],
+					"selections": selections,
+					"segments": tape_segments(run, style),
+				}
+			),
 		)
 	]
 
@@ -376,7 +402,10 @@ def group_member_segments(run, style, family):
 	if family == LINEAR:
 		return linear_segments(run, style)
 	segments = []
-	for item in tape_segments(run, style):
+	built = fill_neon_ip_rating(
+		{"family": family, "selections": style.get("selections") or {}, "segments": tape_segments(run, style)}
+	)
+	for item in built["segments"]:
 		item = dict(item)
 		inches = item.pop("tape_length_value")
 		item.pop("tape_length_unit", None)
@@ -641,6 +670,7 @@ class Planner:
 		saves = []
 		for part, request in requests_for(run):
 			request = self.apply_choices(run, request) if part != "kit" else request
+			fill_neon_ip_rating(request)
 			problem = self.template_problem(request["family"], request["template"])
 			line = self.match(run, part)
 			if line is not None and is_custom_line(line):
@@ -678,6 +708,12 @@ class Planner:
 							qty, request["template"], row["drawn_length_in"]
 						)
 					)
+			elif missing_ip_rating(request):
+				# Asked for, not refused: the neon configurator would only say "Missing fields: ip_rating".
+				if row["status"] != "error":
+					row["status"] = "needs_choice"
+				entry["missing"] = ["ip_rating"]
+				row["messages"].append(_("Choose {0} for this run").format("ip_rating"))
 			else:
 				result = self.calculate(request)
 				validation = result.get("validation") or {}
@@ -830,7 +866,11 @@ class Planner:
 		_part, probe = requests_for(first)[0]
 		probe = self.apply_choices({"id": group["id"]}, probe)
 		probe["selections"] = {**probe["selections"], "include_power_supply": include}
-		result = self.calculate(probe)
+		fill_neon_ip_rating(probe)
+		if missing_ip_rating(probe):
+			result = {"success": False, "validation": {"missing_fields": ["ip_rating"]}}
+		else:
+			result = self.calculate(probe)
 		if not result.get("success"):
 			validation = result.get("validation") or {}
 			missing = validation.get("missing_fields") or []
@@ -843,7 +883,8 @@ class Planner:
 			return row, []
 		template = self.template_name(style["family"], style["template"])
 		family = configuration.family_for_template(style["family"], template)
-		geometry = [(member, group_member_segments(member[0], style, family)) for member in members]
+		chosen = {**style, "selections": probe["selections"]}
+		geometry = [(member, group_member_segments(member[0], chosen, family)) for member in members]
 		request, ignored = group_request_for(group, geometry, family, template, probe["selections"])
 		if ignored:
 			row["messages"].append(_("Not used by a group: {0}").format(", ".join(ignored)))
@@ -2193,7 +2234,22 @@ def option_values(rows):
 				option["key"]: option["values"]
 				for option in cad_catalog.template_options(children.get(match) or [])
 			}
+	for (family, _code), values in result.items():
+		if family == NEON and not values.get("ip_rating"):
+			# The template lists no IP ratings: offer every one the neon configurator knows.
+			values["ip_rating"] = ip_rating_names()
 	return result
+
+
+def ip_rating_names():
+	"""Every IP rating record (the neon configurator's own list), else IP67 and IP68."""
+	if frappe.db.exists("DocType", "ilL-Attribute-IP Rating"):
+		names = frappe.get_all(
+			"ilL-Attribute-IP Rating", pluck="name", order_by="name asc", ignore_permissions=True
+		)
+		if names:
+			return names
+	return ["IP67", "IP68"]
 
 
 def _style_map(options):

@@ -133,6 +133,12 @@ class CadCatalog(unittest.TestCase):
 		self.assertEqual(cct["default"], "3000K")
 		self.assertEqual(options[2]["default"], "300 lm/ft")
 
+	def test_neon_ip_rating_is_an_option_after_the_environment(self):
+		options = self.templates["non-pnc-sw"]["options"]
+		self.assertEqual([row["key"] for row in options], ["ip_rating", "cct", "output_level", "finish"])
+		self.assertEqual((options[0]["values"], options[0]["default"]), (["IP67", "IP68"], "IP67"))
+		self.assertEqual(self.module.OPTION_ORDER[:3], ["Environment Rating", "IP Rating", "CCT"])
+
 	def test_profiles_fixture_and_kit_templates(self):
 		profiles = {row["code"]: row for row in self.payload["profiles"]}
 		self.assertEqual(profiles["CH-AZ01-SV"]["width_in"], 0.685)

@@ -302,7 +302,7 @@
   }
  ],
  "generated_at": "2026-11-20 09:00:00",
- "hash": "64d217cf411710cec78697ff046efd11fe6bae3a00c978aca8f74a72da9677fa",
+ "hash": "fdc96da891f1f4abde8053b72ee7337171629b5e6fe396fdbf9b8f4bca39a0e8",
  "kit_templates": [
   {
    "code": "KIT-AZ01",
@@ -414,6 +414,15 @@
    "free_cut": false,
    "name": "Pinnacle Neon",
    "options": [
+    {
+     "default": "IP67",
+     "key": "ip_rating",
+     "label": "IP rating",
+     "values": [
+      "IP67",
+      "IP68"
+     ]
+    },
     {
      "default": "2700K",
      "key": "cct",

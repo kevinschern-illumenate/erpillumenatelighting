@@ -686,6 +686,59 @@ class DrawingImport(ImportHarness):
 		self.assertFalse(self.commit()["success"])
 		self.assertEqual(self.preview(self.sheeted(["verified"]))["blocking"], [])
 
+	# --- LED Neon: the configurator needs an IP rating on every segment (CAD catalog plan WP0) ------
+
+	def neon_package(self, selections=None):
+		value = package()
+		run = next(item for item in value["runs"] if item["id"] == "L3-01")
+		run["style"]["selections"] = selections or {"cct": "2700K", "output_level": "200 lm/ft"}
+		return value
+
+	def neon_call(self):
+		return [item for item in self.calls if item["template"] == "non-pnc-sw"][-1]
+
+	def test_neon_segments_carry_the_style_ip_rating(self):
+		result = self.preview()
+		row = next(item for item in result["rows"] if item["id"] == "L3-01")
+		self.assertEqual(row["status"], "ok")
+		self.assertEqual([segment["ip_rating"] for segment in self.neon_call()["segments"]], ["IP67"])
+
+	def test_neon_without_an_ip_rating_needs_a_choice_not_an_error(self):
+		def get_all(doctype, **kwargs):
+			if doctype == "ilL-Tape-Neon-Template":
+				return [Record(name="TPL-PNC", template_code="non-pnc-sw")]
+			return self._get_all(doctype, **kwargs)
+
+		with self.module() as module:
+			self.frappe.get_all.side_effect = get_all
+			self.frappe.db.exists.return_value = False
+			result = module.preview_drawing_import("S1", "job.ilq.json", encode(self.neon_package()))
+		row = next(item for item in result["rows"] if item["id"] == "L3-01")
+		self.assertEqual(row["status"], "needs_choice")
+		self.assertEqual(row["parts"][0]["missing"], ["ip_rating"])
+		self.assertFalse(any(item["template"] == "non-pnc-sw" for item in self.calls))
+		group = next(item for item in result["choice_groups"] if item["template"] == "non-pnc-sw")
+		self.assertEqual(group["keys"], [{"key": "ip_rating", "values": ["IP67", "IP68"]}])
+		result = self.preview(self.neon_package(), choices=json.dumps({"L3-01": {"ip_rating": "IP68"}}))
+		row = next(item for item in result["rows"] if item["id"] == "L3-01")
+		self.assertEqual(row["status"], "ok")
+		self.assertEqual(self.neon_call()["segments"][0]["ip_rating"], "IP68")
+
+	def test_a_preset_segment_ip_rating_is_kept(self):
+		with self.module() as module:
+			run = copy.deepcopy(next(item for item in package()["runs"] if item["id"] == "L3-01"))
+			run["style"]["segments"] = [{"ip_rating": "IP68", "unit_price": 3}]
+			(_part, request), = module.requests_for(run)
+		self.assertEqual(request["segments"][0]["ip_rating"], "IP68")
+		self.assertNotIn("unit_price", request["segments"][0])
+
+	def test_tape_and_cob_segments_get_no_ip_rating(self):
+		with self.module() as module:
+			run = copy.deepcopy(next(item for item in package()["runs"] if item["id"] == "L1-01"))
+			run["style"]["selections"]["ip_rating"] = "IP67"
+			(_part, request), = module.requests_for(run)
+		self.assertNotIn("ip_rating", request["segments"][0])
+
 	def test_choice_groups_collect_runs_waiting_on_the_same_keys(self):
 		self.missing["led-hd-sw"] = ["finish"]
 
@@ -757,7 +810,7 @@ class DrawingImport(ImportHarness):
 	def test_server_checks_turn_toolkit_errors_into_error_rows(self):
 		self.catalog = json.loads((PACKAGES.parent / "catalog.sample.json").read_text(encoding="utf-8"))
 		value = package("minimal.json")
-		value["runs"][0]["style"] = {"family": "LED Neon", "template": "non-pnc-sw", "selections": {"cct": "2700K", "output_level": "200 lm/ft"}}
+		value["runs"][0]["style"] = {"family": "LED Neon", "template": "non-pnc-sw", "selections": {"cct": "2700K", "ip_rating": "IP67", "output_level": "200 lm/ft"}}
 		value["runs"][0]["segments"][0]["min_arc_radius_in"] = 1.0
 		result = self.preview(value)
 		row = result["rows"][0]
@@ -1098,6 +1151,12 @@ class PureHelpers(unittest.TestCase):
 		self.assertEqual(tape, [{"requested_length_mm": 2438.4, "end_type": "Endcap"}])
 		linear = self.module.group_member_segments(run, run["style"], "Linear Fixture")
 		self.assertEqual(linear[0]["requested_length_mm"], 2438)
+
+	def test_group_member_segments_carry_a_neon_ip_rating(self):
+		run = package("group-stack.json")["runs"][0]
+		style = {**run["style"], "selections": {**(run["style"].get("selections") or {}), "ip_rating": "IP68"}}
+		self.assertEqual(self.module.group_member_segments(run, style, "LED Neon")[0]["ip_rating"], "IP68")
+		self.assertNotIn("ip_rating", self.module.group_member_segments(run, style, "LED Tape")[0])
 
 	def test_group_members_number_stacked_copies(self):
 		value = package("group-gather.json")
