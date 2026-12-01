@@ -5,4 +5,3 @@
 {% if c.order.delivery_promise %}<p>{{ c.order.delivery_promise_label }}: {{ c.order.delivery_promise }}.</p>{% elif c.order.requested_date %}<p>You asked for {{ c.order.requested_date }}.</p>{% endif %}
 <p>If this date doesn't work for your job schedule, reply and we'll look at options with you. We'll email tracking details as soon as it ships.</p>
 {% if c.portal_url %}<p><a href="{{ c.portal_url }}">View the order in the dealer portal</a></p>{% endif %}
-{{ c.blocks.signature }}

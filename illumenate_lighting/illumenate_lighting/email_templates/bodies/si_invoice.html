@@ -14,4 +14,3 @@
 {% if c.invoice.billing_address %}<p><strong>Billed to:</strong></p>{{ c.blocks.billing_address }}{% endif %}
 <p>{% if c.pdf.si %}<a href="{{ c.pdf.si }}">Invoice {{ c.name }} (PDF)</a>{% endif %}{% for o in c.sales_orders %}{% if o.pdf %}{% if c.pdf.si or not loop.first %} · {% endif %}<a href="{{ o.pdf }}">Order {{ o.name }} (PDF)</a>{% endif %}{% endfor %}</p>
 <p>Questions about this invoice? Just reply.</p>
-{{ c.blocks.signature }}
