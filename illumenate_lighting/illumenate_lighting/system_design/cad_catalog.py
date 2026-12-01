@@ -613,6 +613,9 @@ def build_payload(data):
 		"wires": sorted(wires, key=lambda row: row["id"]),
 		"styles": sorted(data.get("styles") or [], key=lambda row: (row.get("label") or "").lower()),
 	}
+	if "dimming_protocols" in data:
+		# The portal's dimming protocol names: ILTYPE offers them for a fixture type's dimming.
+		payload["dimming_protocols"] = sorted({str(name) for name in data.get("dimming_protocols") or [] if name})
 	if "library_types" in data:
 		payload["library_types"] = sorted(
 			data.get("library_types") or [], key=lambda row: (row.get("code") or "", row.get("id") or "")
@@ -956,6 +959,7 @@ def load_data(staff, user=None):
 		"profiles": profiles,
 		"styles": load_styles(user),
 		"library_types": load_library_types(user),
+		"dimming_protocols": frappe.get_all("ilL-Attribute-Dimming Protocol", pluck="name"),
 	}
 
 

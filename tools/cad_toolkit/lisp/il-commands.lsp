@@ -883,7 +883,8 @@
 
 ;; Kinds that carry an id, and the attribute that shows it (on the entity when it is a block, else
 ;; on the tag it owns). Run tags are redrawn by il-tag-run, so runs need none.
-(setq *il-copy-kinds* '(("RUN" nil) ("GROUP" "TAG") ("ROOM" "ID") ("WIRE" "TAG") ("CABINET" "TAG") ("PSU" "TAG") ("CONTROL" "TAG")))
+(setq *il-copy-kinds* '(("RUN" nil) ("GROUP" "TAG") ("ROOM" "ID") ("WIRE" "TAG") ("CABINET" "TAG") ("PSU" "TAG") ("CONTROL" "TAG")
+                        ("FIXTURE" nil)))
 
 ;; What a copy must not inherit: the portal line its original was imported as, the runs a PSU
 ;; feeds, a fixed DMX address. A copied group keeps its run list until il-relink-group-copies swaps
@@ -938,8 +939,10 @@
 )
 
 ;; COPY, ARRAY and paste duplicate XData, id included. Give every copy its own id, drop what it must
-;; not inherit, and record each entity's own handle ("self") so later copies are told apart.
+;; not inherit, and record each entity's own handle ("self") so later copies are told apart. A copied
+;; fixture takes the next free FX- number.
 (defun il-fix-copies (verbose / kind attribute enames x records copy original old id block-p copied)
+  (setq *il-fixture-ids* nil)
   (foreach row *il-copy-kinds*
     (setq kind (car row) attribute (cadr row) enames (il-entities kind) records nil)
     (foreach ename enames
@@ -948,7 +951,8 @@
     )
     (foreach pair (il-copies (reverse records))
       (setq copy (car pair) original (handent (cdr pair)) old (il-get "id" (il-xget copy)))
-      (setq id (il-next-id kind (il-id-prefix old)) block-p (= (cdr (assoc 0 (entget copy))) "INSERT"))
+      (setq id (if (= kind "FIXTURE") (il-take-fixture-id) (il-next-id kind (il-id-prefix old)))
+            block-p (= (cdr (assoc 0 (entget copy))) "INSERT"))
       (il-xupdate copy (cons (cons "id" id) (cdr (assoc kind *il-copy-resets*))))
       (if (and attribute block-p) (il-set-attribute copy attribute id))
       (if original (il-adopt-tags original copy (if block-p nil attribute) id))
@@ -990,7 +994,8 @@
   )
 )
 
-;; Resize every placed toolkit symbol by FACTOR about its insertion point; title blocks stay 1:1.
+;; Resize every placed toolkit symbol by FACTOR about its insertion point; title blocks stay 1:1, and
+;; fixtures of a symbol-size type resize too (il-rescale-fixtures; real-size ones never do).
 (defun il-rescale-symbols (factor / ss index ename data base next count)
   (setq count 0)
   (if (setq ss (ssget "_X" '((0 . "INSERT") (2 . "IL-*"))))
@@ -1022,7 +1027,7 @@
       )
     )
   )
-  count
+  (+ count (il-rescale-fixtures factor))
 )
 
 (defun il-num-or-0 (value) (if (numberp value) value 0))
@@ -1595,35 +1600,44 @@
 
 ;; --- Other lines and overrides ----------------------------------------------------------------
 
-(defun c:ILOTHER (/ others fixture-type qty maker model watts action)
+(defun c:ILOTHER (/ others fixture-type old action qty holders answers)
   (il-begin)
   (setq others (il-items (il-fetch-json "OTHERS")))
   (if others
     (princ (strcat "\nOther-manufacturer lines: " (il-join (mapcar '(lambda (o) (strcat (il-str (il-j o "fixture_type")) " x" (il-str (il-j o "qty")))) others) ", ")))
   )
   (setq fixture-type (il-trim (il-ask "Schedule Type of the other manufacturer's fixture" "X1")))
-  (if (vl-some '(lambda (o) (= (il-j o "fixture_type") fixture-type)) others)
-    (progn
-      (initget "Replace Delete")
-      (setq action (getkword (strcat "\n" fixture-type " is already in this drawing. [Replace/Delete] <Replace>: ")))
+  ;; One code space: an other line's Type is not a run's, group's or fixture type's.
+  (setq holders (vl-remove "an other line" (il-code-holders (il-model) fixture-type))
+        old (car (vl-remove-if-not '(lambda (o) (= (il-code-key (il-j o "fixture_type")) (il-code-key fixture-type))) others)))
+  (cond
+    ((= fixture-type "") (princ "\nNo Type given; nothing changed."))
+    ((> (strlen fixture-type) 140) (princ "\nA Type is at most 140 characters; nothing changed."))
+    (holders
+      (princ (strcat "\n" fixture-type " is already used by " (il-join holders " and ")
+                     ". An other line needs its own Type (a placed fixture type is counted from the drawing: ILTYPE).")))
+    (T
+      (if old
+        (progn
+          (initget "Replace Delete")
+          (setq action (getkword (strcat "\n" fixture-type " is already in this drawing. [Replace/Delete] <Replace>: ")))
+        )
+      )
+      (setq others (vl-remove-if '(lambda (o) (equal o old)) others))
+      (if (= action "Delete")
+        (princ (strcat "\n" fixture-type " removed."))
+        (progn
+          (initget (if old 6 7))
+          (setq qty (getint (strcat "\nQuantity" (if old (strcat " <" (il-str (il-j old "qty")) ">") "") ": ")))
+          (if (null qty) (setq qty (il-j old "qty")))
+          (setq answers (il-ask-fields (il-other-defaults old) *il-other-ask-keys* (il-catalog) nil))
+          (setq others (append others (list (il-other-line (if old (il-j old "fixture_type") fixture-type) qty old answers))))
+        )
+      )
+      (il-store-json "OTHERS" (il-arr others))
+      (princ (strcat "\n" (itoa (length others)) " other-manufacturer lines in this drawing."))
     )
   )
-  (setq others (vl-remove-if '(lambda (o) (= (il-j o "fixture_type") fixture-type)) others))
-  (if (= action "Delete")
-    (princ (strcat "\n" fixture-type " removed."))
-    (progn
-      (initget 7)
-      (setq qty (getint "\nQuantity: "))
-      (setq maker (il-ask "Manufacturer" "") model (il-ask "Model" ""))
-      (initget 4)
-      (setq watts (getreal "\nWatts each (for the System Designer, Enter to skip): "))
-      (setq others (append others (list (il-obj (append (list (cons "fixture_type" fixture-type) (cons "qty" qty) (cons "manufacturer_name" maker))
-                                                        (if (/= model "") (list (cons "fixture_model_number" model)))
-                                                        (if watts (list (cons "watts_each" watts))))))))
-    )
-  )
-  (il-store-json "OTHERS" (il-arr others))
-  (princ (strcat "\n" (itoa (length others)) " other-manufacturer lines in this drawing."))
   (il-end)
 )
 
@@ -1743,6 +1757,9 @@
     (cons "groups" (vl-sort (reverse groups) '(lambda (a b) (< (il-str (il-get "id" a)) (il-str (il-get "id" b))))))
     (cons "others" (il-items (il-fetch-json "OTHERS")))
     (cons "overrides" (mapcar '(lambda (o) (list (cons "code" (il-j o "code")) (cons "ref" (il-j o "ref")) (cons "note" (il-j o "note")))) (il-overrides)))
+    (cons "fixture_types" (il-model-fixture-types))
+    (cons "fixtures" (il-model-fixtures))
+    (cons "type_conflicts" (il-type-conflicts))
   )
 )
 
@@ -1750,7 +1767,8 @@
 
 (defun c:ILUPDATE () (il-begin) (il-update-all T) (il-end))
 
-;; New ids for copies and runs without one, rooms by position, tags and PSU loads.
+;; New ids for copies and runs without one, rooms by position, tags and PSU loads; fixture types and
+;; their fixtures (il-update-fixtures).
 (defun il-update-all (verbose / x id room count moved model rooms)
   (il-fix-copies verbose)
   (il-clear-loose-markers)
@@ -1777,6 +1795,7 @@
     )
   )
   (foreach ename (il-entities "CABINET") (il-tag-cabinet ename))
+  (il-update-fixtures verbose)
   (il-prune-links)
   (il-group-stacked-runs verbose)
   (foreach ename (il-entities "WIRE") (il-tag-wire ename))
@@ -1798,7 +1817,7 @@
   (il-begin)
   (il-assets-ensure)
   (il-update-all nil)
-  (setq model (il-model) overrides (il-get "overrides" model))
+  (setq model (il-put "nested_fixtures" (il-nested-fixtures) (il-model)) overrides (il-get "overrides" model))
   (setq issues (il-check model (il-catalog) (il-today)))
   (setq last-hash (il-setting "receipt_hash"))
   (if (and last-hash (il-catalog) (/= last-hash (il-model-hash model (il-catalog))))
@@ -1815,7 +1834,7 @@
         (il-insert "IL-ISSUE" (il-run-anchor (il-run-from-entity ename)) (il-symbol-scale) "E-ANNO-ISSU" (list (cons "CODE" (il-get "code" issue))))
         (setq *il-layout* nil)
       )
-      ((setq ename (il-find-id "GROUP" (il-get "ref" issue)))
+      ((or (setq ename (il-find-id "GROUP" (il-get "ref" issue))) (setq ename (il-find-id "FIXTURE" (il-get "ref" issue))))
         (setq *il-layout* (cdr (assoc 410 (entget ename))))
         (il-insert "IL-ISSUE" (cdr (assoc 10 (entget ename))) (il-symbol-scale) "E-ANNO-ISSU" (list (cons "CODE" (il-get "code" issue))))
         (setq *il-layout* nil)
@@ -2168,6 +2187,11 @@
       (il-set-setting "last_package_hash" hash)
       (princ (strcat "\nWrote " path " (revision " (itoa rev) "): " (itoa (length (il-get "runs" model))) " runs, "
                      (if (il-get "groups" model) (strcat (itoa (length (il-get "groups" model))) " groups, ") "")
+                     (if (il-get "fixtures" model)
+                       (strcat (itoa (length (il-get "fixtures" model))) " fixtures of "
+                               (itoa (length (vl-remove-if '(lambda (defn) (= 0 (il-type-count model (il-j defn "code")))) (il-get "fixture_types" model))))
+                               " fixture types, ")
+                       "")
                      (itoa (length (il-get "rooms" model))) " rooms, " (itoa (length (il-get "psus" model))) " PSUs, "
                      (itoa (length (il-get "wires" model))) " wires; " (itoa (car counts)) " errors, " (itoa (cadr counts)) " warnings."))
       (if (> (car counts) 0) (princ "\nThe portal refuses packages with errors: run ILCHECK, then fix or override them."))
@@ -2177,15 +2201,15 @@
   (il-end)
 )
 
-(defun c:ILRECEIPT (/ path receipt index count ename run groups group stamped)
+(defun c:ILRECEIPT (/ path receipt index count ename run groups group stamped types defn)
   (il-begin)
   (setq path (getfiled "Import receipt from the portal" (getvar "DWGPREFIX") "json" 0))
   (cond
     ((null path))
     ((null (setq receipt (il-json-read-file path))) (princ (strcat "\nCould not read the receipt: " (il-str *il-jr-error*))))
-    ((null (setq index (il-receipt-index receipt))) (princ "\nThis is not an ilLumenate import receipt."))
+    ((/= (il-j receipt "schema") "ilq-receipt/1") (princ "\nThis is not an ilLumenate import receipt."))
     (T
-      (setq count 0)
+      (setq index (il-receipt-index receipt) count 0)
       (foreach ename (il-entities "RUN")
         (setq run (il-run-with-receipt (il-run-from-entity ename) index))
         (if (il-get "line_key" run)
@@ -2215,11 +2239,23 @@
           (il-xupdate ename (list (cons "line_key" (cdr pair))))
         )
       )
+      ;; Fixture types: the schedule line each became, and how many fixtures were imported.
+      (il-update-fixtures nil)
+      (setq types 0)
+      (foreach pair (il-receipt-types receipt)
+        (if (setq defn (il-type-def (car pair)))
+          (progn
+            (il-type-save (il-type-with-receipt defn (cdr pair) (length (il-type-instances (car pair)))))
+            (setq types (1+ types))
+          )
+        )
+      )
       (il-set-setting "schedule" (il-j receipt "schedule"))
       (il-set-setting "schedule_version" (il-j receipt "schedule_version"))
       (il-set-setting "receipt_hash" (substr (il-str (il-jp receipt '("drawing" "hash"))) 8))
       (il-store-json "RECEIPT" receipt)
-      (princ (strcat "\n" (itoa count) " runs" (if (> stamped 0) (strcat " and " (itoa stamped) " groups") "")
+      (princ (strcat "\n" (itoa count) " runs" (if (> stamped 0) (strcat ", " (itoa stamped) " groups") "")
+                     (if (> types 0) (strcat ", " (itoa types) " fixture types") "")
                      " stamped with their schedule lines (" (il-str (il-j receipt "import")) ")."))
     )
   )
@@ -2388,38 +2424,53 @@
   y
 )
 
-(defun c:ILOUT (/ point receipt rows scale cuts members supplies)
+(defun c:ILOUT (/ point receipt rows scale cuts members supplies widths at types)
   (il-begin)
   (il-assets-ensure)
-  (setq receipt (il-fetch-json "RECEIPT"))
-  (if (null receipt)
-    (princ "\nRun ILRECEIPT first: the run schedule and cut list show the server's numbers, not the drawing's.")
-    (if (setq point (getpoint "\nTop-left corner of the run schedule: "))
-      (progn
-        (setq scale (if (il-paper-space-p) 1.0 (il-symbol-scale)))
-        (setq rows (list '("RUN" "TYPE" "PART NUMBER" "DRAWN IN" "BUILT IN" "CUT LIST (IN)")))
-        (foreach run (il-items (il-j receipt "runs"))
-          (setq cuts (il-join (mapcar '(lambda (x) (il-num-text x 2)) (il-items (il-j run "cut_list_in"))) " + "))
-          (setq rows (append rows (list (list (il-str (il-j run "id")) (il-str (il-j run "fixture_type")) (il-str (il-j run "part_number"))
-                                              (il-num-text (il-j run "drawn_length_in") 2)
-                                              (il-num-text (il-j run "server_length_in") 2) cuts))))
-        )
-        ;; Each group is one schedule line: its runs (stacked copies each), then its shared supplies.
-        (foreach group (il-items (il-j receipt "groups"))
-          (setq members (il-join (mapcar '(lambda (m) (strcat (il-str (il-j m "label")) " " (il-num-text (il-j m "server_length_in") 2)))
-                                         (il-items (il-j group "members")))
-                                 ", "))
-          (setq supplies (il-join (mapcar '(lambda (s) (strcat (il-str (il-j s "qty")) " x " (il-str (il-j s "item_code"))))
-                                          (il-items (il-j group "supplies")))
-                                  ", "))
-          (setq rows (append rows (list (list (il-str (il-j group "id")) (il-str (il-j group "fixture_type")) (il-str (il-j group "part_number"))
-                                              "" (il-num-text (il-j group "server_length_in") 2) members))))
-          (if (/= supplies "")
-            (setq rows (append rows (list (list "" "" "Shared supplies" "" "" supplies))))
+  (il-update-fixtures nil)
+  (setq receipt (il-fetch-json "RECEIPT") types (il-fixture-types))
+  (cond
+    ((and (null receipt) (null types))
+      (princ "\nRun ILRECEIPT first: the run schedule and cut list show the server's numbers, not the drawing's."))
+    ((setq point (getpoint (if receipt "\nTop-left corner of the run schedule: " "\nTop-left corner of the fixture type schedule: ")))
+      (setq scale (if (il-paper-space-p) 1.0 (il-symbol-scale)) at point)
+      (if receipt
+        (progn
+          (setq rows (list '("RUN" "TYPE" "PART NUMBER" "DRAWN IN" "BUILT IN" "CUT LIST (IN)")))
+          (foreach run (il-items (il-j receipt "runs"))
+            (setq cuts (il-join (mapcar '(lambda (x) (il-num-text x 2)) (il-items (il-j run "cut_list_in"))) " + "))
+            (setq rows (append rows (list (list (il-str (il-j run "id")) (il-str (il-j run "fixture_type")) (il-str (il-j run "part_number"))
+                                                (il-num-text (il-j run "drawn_length_in") 2)
+                                                (il-num-text (il-j run "server_length_in") 2) cuts))))
           )
+          ;; Each group is one schedule line: its runs (stacked copies each), then its shared supplies.
+          (foreach group (il-items (il-j receipt "groups"))
+            (setq members (il-join (mapcar '(lambda (m) (strcat (il-str (il-j m "label")) " " (il-num-text (il-j m "server_length_in") 2)))
+                                           (il-items (il-j group "members")))
+                                   ", "))
+            (setq supplies (il-join (mapcar '(lambda (s) (strcat (il-str (il-j s "qty")) " x " (il-str (il-j s "item_code"))))
+                                            (il-items (il-j group "supplies")))
+                                    ", "))
+            (setq rows (append rows (list (list (il-str (il-j group "id")) (il-str (il-j group "fixture_type")) (il-str (il-j group "part_number"))
+                                                "" (il-num-text (il-j group "server_length_in") 2) members))))
+            (if (/= supplies "")
+              (setq rows (append rows (list (list "" "" "Shared supplies" "" "" supplies))))
+            )
+          )
+          (setq widths (mapcar '(lambda (w) (* w scale)) '(0.8 0.6 2.6 0.9 0.9 2.4)))
+          (il-table point rows widths (* 0.09375 scale))
+          (setq at (list (+ (car point) (il-sum widths) (* 0.5 scale)) (cadr point) 0.0))
+          (princ (strcat "\nRun schedule from import " (il-str (il-j receipt "import")) ". Production builds from the BOM, not this table."))
         )
-        (il-table point rows (mapcar '(lambda (w) (* w scale)) '(0.8 0.6 2.6 0.9 0.9 2.4)) (* 0.09375 scale))
-        (princ (strcat "\nRun schedule from import " (il-str (il-j receipt "import")) ". Production builds from the BOM, not this table."))
+        (princ "\nNo import receipt yet: the fixture type schedule only (ILRECEIPT adds the run schedule).")
+      )
+      ;; Other makers' fixture types beside it: counted from the drawing, no receipt needed.
+      (if types
+        (progn
+          (il-table at (il-type-schedule-rows (list (cons "fixture_types" types) (cons "fixtures" (il-model-fixtures))))
+                    (mapcar '(lambda (w) (* w scale)) '(0.8 1.6 1.8 2.4 0.6)) (* 0.09375 scale))
+          (princ (strcat "\nFixture type schedule: " (itoa (length types)) " types, counted in this drawing."))
+        )
       )
     )
   )
@@ -2499,12 +2550,15 @@
       "  ILSTACK     one drawn run is several identical runs (shelves above each other): one group line"
       "  ILGROUP     quote runs as one multi-run group line with shared supplies; add, remove, power, delete"
       "  ILCTRL      place a controller or decoder; ILZONE add, change or delete a zone; ILDMX patch"
-      "  ILOTHER     add, replace or delete another manufacturer's fixture"
+      "  ILTYPE      another maker's fixture drawn as a symbol and counted: New (from drawn geometry), Place, Edit,"
+      "              Symbol, Variant (D1-EM), Library (from the catalog), Adopt (an existing block), List, Delete"
+      "  ILAMEND     selected fixtures (or every one of a type): placement details, Variant, Type, Clear"
+      "  ILOTHER     add, replace or delete another manufacturer's line that is not drawn (a quantity)"
       "  ILOVERRIDE  accept a check with a reason, or remove an override"
       "  ILUPDATE    ids (renumbers copies), rooms, tags and links; ILCHECK checks and colours runs"
       "  ILQUOTE     write the .ilq.json package; upload it with Import Drawing on the schedule page"
       "  ILRECEIPT   stamp line keys and part numbers from the import receipt"
-      "  ILOUT       run schedule and cut list from the receipt; ILRISER attach the designer's riser"
+      "  ILOUT       run schedule and cut list from the receipt, fixture type schedule; ILRISER attach the riser"
       "  ILSTRIP     save a copy without ilLumenate data; ILVERSION version and capabilities")
     (princ (strcat "\n" line))
   )

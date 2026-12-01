@@ -213,6 +213,20 @@ def lisp_model(package):
 				for w in package["wire_paths"]
 			),
 			"controls": lst(controls),
+			"fixture_types": lst(
+				from_python_json(kind)
+				for kind in sorted(package.get("fixture_types") or [], key=lambda kind: kind["code"])
+			),
+			"fixtures": lst(
+				to_alist(
+					{
+						**{key: fixture[key] for key in ("id", "type", "handle", "room") if fixture.get(key)},
+						"at": lst(fixture["at"]),
+						"rotation": fixture.get("rotation") or 0,
+					}
+				)
+				for fixture in sorted(package.get("fixtures") or [], key=lambda fixture: fixture["id"])
+			),
 			"zones": lst(zones),
 			"groups": lst(groups),
 			"overrides": lst(to_alist(override) for override in package["check"]["overrides"]),
@@ -357,9 +371,7 @@ class Fixture(unittest.TestCase):
 				self.assertEqual(drawing_checks.cut_snap_in(length, cut, free), snapped)
 
 
-# The fixture type rules (``fixture_types``/``fixtures``) are checked against the shared cases above; the
-# LISP model this file builds carries runs, controls and groups only, so parity leaves those codes out.
-LISP_CODES = drawing_checks.PORTED_CODES - drawing_checks.FIXTURE_CODES
+LISP_CODES = drawing_checks.PORTED_CODES
 
 
 def lisp_comparable(issues):
@@ -368,7 +380,7 @@ def lisp_comparable(issues):
 
 class LispParity(unittest.TestCase):
 	"""The LISP ``il-check`` on the same drawing reports the same issues for every ported run, PSU,
-	control and group code."""
+	control, group and fixture type code."""
 
 	@classmethod
 	def setUpClass(cls):

@@ -17,7 +17,7 @@ ILRECEIPT <- receipt            keeps package + receipt (ilL-CAD-Import)      ho
 | --- | --- |
 | `lisp/il-util.lsp`, `il-json.lsp`, `il-math.lsp`, `il-sha256.lsp`, `il-catalog.lsp`, `il-model.lsp`, `il-controls.lsp` | Pure AutoLISP: helpers, JSON, hint math, SHA-256, catalog lookups, model, ILCHECK rules, `ilq/2` writer, receipt. CI runs them. |
 | `lisp/il-assets.lsp` | **Generated** layers, linetypes and blocks (riser symbols, plan symbols, title blocks): `npm run cad:export --prefix tools/system_designer`. |
-| `lisp/il-core.lsp`, `il-blocks.lsp`, `il-commands.lsp` | AutoCAD side: command wrapper (undo, sysvars, `*error*`), XData (`ILLUMENATE`, schema version and migration), drawing dictionary, `entmake` blocks, the `IL*` commands. |
+| `lisp/il-core.lsp`, `il-blocks.lsp`, `il-types.lsp`, `il-commands.lsp` | AutoCAD side: command wrapper (undo, sysvars, `*error*`), XData (`ILLUMENATE`, schema version and migration), drawing dictionary, `entmake` blocks, fixture types (ILTYPE, ILAMEND), the `IL*` commands. |
 | `reference/cad_subset.py` | Python reference for the hint math, tested against the configurator's own functions. |
 | `test/mini_lisp.py` | A small AutoLISP interpreter so CI can run the pure files (`tests/portal_unit/test_cad_lisp.py`). |
 | `test/il-tests.lsp`, `run_tests.scr`, `run_tests.bat` | The golden-case runner for real AutoCAD (`accoreconsole`), plan 3.10. |
@@ -126,13 +126,69 @@ Golden cases and fixtures live with the System Designer's so Python, TypeScript 
   at one); Edit turns one into an outline centred on its insertion point at the last size. Blocks already
   defined in a drawing are not redefined, so an old drawing's `IL-CABINET` keeps its cross line until Edit
   converts it.
+- **Fixture types (0.9.0).** Another manufacturer's fixture (downlight, pendant, sconce) is drawn as a
+  symbol block and counted: one schedule line per type, the portal counts its instances (no quantity, no
+  price). A type is the block `ILX-<CODE>` (`IL-*` never matches it). Its definition -- the ilq fixture
+  type keys (code, description, base, library, size_rule, line_key, spec_sheet_url and every field of the
+  portal's other-manufacturer line) plus the toolkit's `cleared` (fields cleared with `-` since the last
+  receipt, written as `null` so the import clears them), `stamped` (fixtures counted at the last receipt),
+  `unit_scale` and `show_tag` -- is JSON in a hidden POINT (the carrier, `60 = 1`) inside the block
+  definition, XData kind `TYPE`, cut into `j1..jN` strings of 250 characters (`n` says how many; a type is
+  a few KB, far under the 16 KB XData limit). So a type travels with COPYCLIP/PASTECLIP, WBLOCK and INSERT
+  of drawings. The drawing also keeps an index (XRECORD `TYPES`, code -> definition) that ILUPDATE
+  rebuilds from the carriers (the carrier wins) and uses to put back a carrier a block lost (BEDIT). Two
+  blocks whose carriers claim one code with different data are `TYPE_CONFLICT`. The block's base point is
+  the picked base point, so geometry keeps its drawing coordinates and every kind copies unchanged; the
+  package's `symbol` is made relative to it. Selected geometry goes on layer 0 (an adopted block keeps
+  its layers), so a fixture shows its own layer.
+  Instances are inserts of `ILX-<CODE>` on `E-LITE-FIXT`, XData kind `FIXTURE`: `id` (`FX-0001`, the next
+  free), `type`, `self`, `room` (point in polygon), `label`, `mount`, `aim`, `circuit`, `zone`, `note`.
+  COPY, ARRAY, MIRROR and paste are renumbered by the copy pass; a bare INSERT of an `ILX-` block (no
+  XData) becomes a fixture of its type on ILUPDATE (and ILCHECK, ILQUOTE, ILTYPE, ILAMEND, ILOUT, which
+  run it). An `ILX-` insert nested in another block (or an associative array) is not counted
+  (`FIXTURE_NESTED`). Size rule: a **symbol** type's block is in `unit_scale` drawing units per paper inch
+  (the symbol scale when it was drawn; 1 for a library symbol, which is in paper inches) and is inserted
+  at the symbol scale over it, so ILSETUP resizes it with the other symbols; a **real** type is true size
+  and never scales. `ILTYPE`:
+  `New` (select lines, arcs, circles, polylines, text, MTEXT, hatch, points, ellipses or splines -- other
+  kinds are refused by name -- pick the base point, Symbol/Real, the code, then the fields; the geometry
+  becomes the block, is erased unless `Keep`, and the first fixture goes on the base point), `Place`
+  (points and rotations until Enter), `Edit` (fields again, current answers as defaults, `-` clears; the
+  code stays), `Symbol` (new geometry for the block, carrier kept), `Variant` (a copy under a new code,
+  suggested `<CODE>-EM`, base = the original, asking only the fields that differ, selected fixtures move
+  to it), `Library` (a catalog `library_types` item: its symbol entities, or a circle and cross, stamped
+  `library {id, version}`), `Adopt` (pick an insert of any other block: the type's symbol is a copy of it,
+  and every insert of it can become a fixture), `List` (maker, model, count by sheet and room), `Delete`
+  (a type with fixtures: erase them or move them to another type; the carrier is retired and the block
+  purged). The fields, in order: description, manufacturer (required; the last 10 used are offered by
+  number), model number (required), trim, housing, driver, lamp, finish, dimming protocol (picked from the
+  catalog's `dimming_protocols` when it has them, which also sets `third_party_dimming`; else typed), input
+  voltage (12/24/48/120/208/240/277: sets the text, the volts and the voltage class, 48 V or less Low
+  Voltage), watts each (over 0, at most 2000), drive (CV, CC with its mA 1-10000, or Integral Driver), spec
+  sheet URL (http/https), notes (1000 characters; other text 140). Codes match
+  `^[A-Z0-9][A-Z0-9-]{0,19}$` and share one space with runs', groups' and ILOTHER lines' Types.
+  `ILAMEND` takes a selection (a window, or what QSELECT left selected) or every fixture of a type, then
+  `Placement` (label, mount, aim, circuit, zone, note: Enter keeps each fixture's own, `-` clears),
+  `Variant`, `Type` (move them to another type) or `Clear` (placement details). ILOTHER keeps
+  schedule-only lines (a quantity, nothing drawn) with the same prompts; the manufacturer is required now.
+  ILCHECK adds `TYPE_MISSING_FIELDS`, `TYPE_DEALER_DATA` (the portal's dealer-data rules), `TYPE_NO_LOAD_DATA`
+  and `FIXTURE_NO_ROOM` (the portal checks these too: `check-cases.json`), and toolkit-only
+  `TYPE_CODE_CLASH`, `TYPE_CONFLICT`, `FIXTURE_UNKNOWN_TYPE` (errors), `TYPE_UNUSED`,
+  `FIXTURE_COUNT_DROPPED` (warnings) and `FIXTURE_NESTED` (info). The package writes `fixture_types` (types
+  with fixtures, sorted by code, with `symbol: {entities}` from the block: LINE, CIRCLE, ARC, LWPOLYLINE
+  (points, closed) and TEXT) and `fixtures` (sorted by id: id, type, handle, sheet, room, at, rotation in
+  degrees, placement details) only when there are fixtures, so older drawings keep their content hash; a
+  layout that owns a fixture is a sheet. ILRECEIPT reads the receipt's `fixture_types: {code: line_key}`,
+  stamps the line key into the carrier, empties `cleared` and remembers the count (`stamped`). ILOUT draws
+  a fixture type schedule (Type, Manufacturer, Model, Description, Count) beside the run schedule, with or
+  without a receipt.
 - **AutoLISP shares one namespace** for variables and functions: no local may be named after a function
   (CI checks it), and every call must be AutoLISP or defined in the toolkit (CI checks that too).
 
 ## Commands
 
 `ILSETUP` `ILCATALOG` `ILSTYLE` `ILTAPE` `ILCONVERT` `ILJUMPER` `ILFEED` `ILSCALE` `ILROOM` `ILCAB` `ILPSU`
-`ILCONNECT` `ILGROUP` `ILSTACK` `ILCTRL` `ILZONE` `ILDMX` `ILWIRE` `ILOTHER` `ILOVERRIDE` `ILUPDATE` `ILCHECK` `ILQUOTE` `ILRECEIPT` `ILOUT` `ILRISER`
+`ILCONNECT` `ILGROUP` `ILSTACK` `ILCTRL` `ILZONE` `ILDMX` `ILWIRE` `ILTYPE` `ILAMEND` `ILOTHER` `ILOVERRIDE` `ILUPDATE` `ILCHECK` `ILQUOTE` `ILRECEIPT` `ILOUT` `ILRISER`
 `ILSTRIP` `ILVERSION` `ILHELP` (see `ILHELP` in AutoCAD).
 
 ## Release checklist

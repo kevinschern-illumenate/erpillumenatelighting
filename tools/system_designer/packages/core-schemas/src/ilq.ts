@@ -297,7 +297,12 @@ const OtherFixtureFields = {
 };
 
 const Point = z.tuple([z.number().finite(), z.number().finite()]);
-/** Plain symbol geometry, relative to the insertion point: what the library keeps and redraws. */
+/**
+ * Plain symbol geometry, relative to the insertion point: what the library keeps and redraws. Units
+ * follow the type's size rule: `symbol` types are in paper inches (the size on a sheet plotted at
+ * symbol scale 1, like the toolkit's own symbols; AutoCAD multiplies by the drawing's symbol scale),
+ * `real` types in true drawing inches.
+ */
 export const IlqSymbolEntitySchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('line'), a: Point, b: Point }).strict(),
   z.object({ kind: z.literal('circle'), c: Point, r: z.number().finite().positive() }).strict(),

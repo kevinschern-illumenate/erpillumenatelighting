@@ -3,7 +3,8 @@
 ;;; (il-commands.lsp) and CI runs everything here against the shared fixtures.
 ;;;
 ;;; Model: an association list with "drawing", "rooms", "cabinets", "runs", "styles", "psus",
-;;; "wires", "controls", "zones", "groups", "others" and "overrides". A run is an association list ("id" "handle" "fixture_type"
+;;; "wires", "controls", "zones", "groups", "others", "overrides", "fixture_types" and "fixtures" (see
+;;; Fixture types below). A run is an association list ("id" "handle" "fixture_type"
 ;;; "room" "location" "style" "vertices" "closed" "breaks" "spans" "start_feed" "lead_in" "jumper_in"
 ;;; "feed_method" "feed_handles" "cabinet" "psu_hint" "notes" "line_key" "configured_name"
 ;;; "config_hash" "copies" "label" "layout" ...). Styles are catalog style objects (IL-OBJ) with an "id". Runs
@@ -339,7 +340,7 @@
       )
     )
   )
-  (append (reverse issues) (il-check-controls model catalog) (il-check-groups model))
+  (append (reverse issues) (il-check-controls model catalog) (il-check-groups model) (il-check-fixtures model))
 )
 
 ;; (errors warnings): issues an override covers do not count.
@@ -383,10 +384,10 @@
   (if (and layout (/= (il-trim layout) "")) layout "Model")
 )
 
-;; The model's sheets: one per layout that owns a run, in the order the runs first use them, as
-;; ((("layout" . name) ("id" . cad-id) ("label" . name)) ...).
+;; The model's sheets: one per layout that owns a run or a fixture, in the order the runs (then the
+;; fixtures) first use them, as ((("layout" . name) ("id" . cad-id) ("label" . name)) ...).
 (defun il-model-sheets (model / sheets layout ids id)
-  (foreach run (il-get "runs" model)
+  (foreach run (append (il-get "runs" model) (il-get "fixtures" model))
     (setq layout (il-item-layout run))
     (if (null (il-sheet-for sheets layout))
       (setq id (il-unique-slug (il-sheet-slug layout) ids) ids (cons id ids)
@@ -519,7 +520,8 @@
 )
 
 ;; The ilq/2 package for MODEL. ISSUES are il-check's result; PLATFORM names the AutoCAD product.
-;; Each layout with runs is a sheet; runs and rooms name theirs (a room only when its layout has runs).
+;; Each layout with runs or fixtures is a sheet; runs, fixtures and rooms name theirs (a room only when
+;; its layout has runs or fixtures).
 (defun il-package (model catalog issues platform / drawing counts overrides sheets)
   (setq drawing (il-get "drawing" model) overrides (il-get "overrides" model) sheets (il-model-sheets model))
   (setq counts (il-issue-counts issues overrides))
@@ -575,10 +577,11 @@
       (cons "zones" (il-package-zones model))
       (cons "other_lines" (il-arr (il-get "others" model)))
     )
-    ;; Drawings without groups keep the 0.5.x package (and content hash).
+    ;; Drawings without groups keep the 0.5.x package (and content hash); without fixtures, the 0.8.x one.
     (if (il-get "groups" model)
       (list (cons "groups" (il-arr (mapcar '(lambda (group) (il-package-group group sheets)) (il-get "groups" model)))))
     )
+    (il-package-fixture-parts model sheets)
     )
   )
 )
@@ -587,7 +590,7 @@
 ;; file, scale and check state, the catalog, or the sheets (layout names and scale status are not what
 ;; was drawn, and leaving them out keeps hashes from 0.4.x toolkits stable).
 (defun il-package-content (package / strip)
-  (setq strip '(("runs" "sheet" "identity") ("rooms" "sheet")))
+  (setq strip '(("runs" "sheet" "identity") ("rooms" "sheet") ("fixtures" "sheet")))
   (il-obj
     (mapcar
       '(lambda (pair)
@@ -653,4 +656,328 @@
     )
     run
   )
+)
+
+;; --- Fixture types (0.9.0) ----------------------------------------------------------------------
+;;
+;; Another manufacturer's fixture drawn as a block (ILTYPE): one schedule line whose count is drawn.
+;; Model: "fixture_types" are the types' definitions as JSON objects (IL-OBJ, the ilq fixture type keys
+;; plus the toolkit's own "cleared", "stamped", "unit_scale" and "show_tag"; "symbol" when the block has
+;; plain geometry), sorted by code; "fixtures" are association lists ("id" "type" "handle" "room"
+;; "layout" "at" (x y) "rotation" (degrees) "label" "mount" "aim" "circuit" "zone" "note"), sorted by id.
+;; ILCHECK adds "type_conflicts" (codes two carriers claim with different data) and "nested_fixtures"
+;; ((("block" . name) ("type" . code)) ...). A package's fixture_types and fixtures read straight into
+;; this shape (from_python_json of a type, to_alist of a fixture).
+
+;; The ilq fixture type keys, in the order the package writes them ("symbol" follows).
+(setq *il-type-keys*
+  '("code" "description" "base" "library" "size_rule" "line_key" "spec_sheet_url" "manufacturer_name"
+    "fixture_model_number" "trim_info" "housing_model_number" "driver_model_number" "lamp_info" "other_finish"
+    "dimming_protocol" "input_voltage" "watts_each" "input_voltage_v" "voltage_class" "third_party_drive"
+    "third_party_ma" "third_party_dimming" "notes"))
+
+;; The schedule line's product fields (what ILTYPE asks and a variant may change).
+(setq *il-type-product-keys*
+  '("description" "manufacturer_name" "fixture_model_number" "trim_info" "housing_model_number"
+    "driver_model_number" "lamp_info" "other_finish" "dimming_protocol" "input_voltage" "watts_each"
+    "input_voltage_v" "voltage_class" "third_party_drive" "third_party_ma" "third_party_dimming"
+    "spec_sheet_url" "notes"))
+
+;; Fields "-" may clear (the package writes them as null so the import clears them too).
+(setq *il-type-clearable*
+  '("description" "spec_sheet_url" "trim_info" "housing_model_number" "driver_model_number" "lamp_info"
+    "other_finish" "dimming_protocol" "input_voltage" "watts_each" "input_voltage_v" "voltage_class"
+    "third_party_drive" "third_party_ma" "third_party_dimming" "notes"))
+
+;; Placement details of a fixture instance and their longest text.
+(setq *il-fixture-details* '(("label" 60) ("mount" 60) ("aim" 60) ("circuit" 60) ("zone" 60) ("note" 250)))
+
+;; The portal's dealer-data rules (system_design/dealer_data.py).
+(setq *il-type-volts* '(12 24 48 120 208 240 277) *il-type-max-watts* 2000 *il-type-max-ma* 10000)
+
+(defun il-jdrop (obj key) (il-obj (il-drop key (cdr obj))))
+
+(defun il-blank-p (value) (or (null value) (and (= (type value) 'STR) (= (il-trim value) ""))))
+
+;; A schedule Type as the portal compares it: trimmed, upper case.
+(defun il-code-key (code) (strcase (il-trim (il-str code))))
+
+;; True for a fixture type code: ^[A-Z0-9][A-Z0-9-]{0,19}$.
+(defun il-type-code-p (text / index char ok)
+  (setq ok (and (= (type text) 'STR) (<= 1 (strlen text) 20)) index 1)
+  (while (and ok (<= index (strlen text)))
+    (setq char (ascii (substr text index 1)))
+    (if (not (or (< 47 char 58) (< 64 char 91) (and (> index 1) (= char 45)))) (setq ok nil))
+    (setq index (1+ index))
+  )
+  ok
+)
+
+;; "Low Voltage" at 48 V or less, else "Line Voltage".
+(defun il-voltage-class (volts) (if (<= volts 48) "Low Voltage" "Line Voltage"))
+
+(defun il-type-volts-p (volts) (and (numberp volts) (vl-some '(lambda (v) (= v volts)) *il-type-volts*)))
+
+;; True for a spec sheet link the package can carry: http(s)://, no spaces, at most 500 characters.
+(defun il-url-p (text)
+  (and (= (type text) 'STR) (<= (strlen text) 500) (not (vl-string-search " " text))
+       (or (and (il-starts-with (strcase text T) "http://") (> (strlen text) 7))
+           (and (il-starts-with (strcase text T) "https://") (> (strlen text) 8))))
+)
+
+;; TEXT in pieces of at most SIZE characters (an XData string holds 255).
+(defun il-chunks (text size / index result)
+  (setq index 1)
+  (while (<= index (strlen text))
+    (setq result (cons (substr text index size) result) index (+ index size))
+  )
+  (reverse result)
+)
+
+;; "FX-0001" for 1.
+(defun il-fixture-id (number / text)
+  (setq text (itoa number))
+  (while (< (strlen text) 4) (setq text (strcat "0" text)))
+  (strcat "FX-" text)
+)
+
+;; The first free fixture number at or after FROM among USED ids.
+(defun il-next-fixture-number (used from)
+  (if (or (null from) (< from 1)) (setq from 1))
+  (while (member (il-fixture-id from) used) (setq from (1+ from)))
+  from
+)
+
+;; Who holds schedule Type CODE in MODEL: ("a run" "a group" "an other line" "a fixture type"), each once.
+(defun il-code-holders (model code / key result)
+  (setq key (il-code-key code))
+  (if (vl-some '(lambda (run) (= (il-code-key (il-get "fixture_type" run)) key)) (il-get "runs" model))
+    (setq result (cons "a run" result)))
+  (if (vl-some '(lambda (group) (= (il-code-key (il-get "fixture_type" group)) key)) (il-get "groups" model))
+    (setq result (cons "a group" result)))
+  (if (vl-some '(lambda (other) (= (il-code-key (il-j other "fixture_type")) key)) (il-get "others" model))
+    (setq result (cons "an other line" result)))
+  (if (vl-some '(lambda (defn) (= (il-code-key (il-j defn "code")) key)) (il-get "fixture_types" model))
+    (setq result (cons "a fixture type" result)))
+  (reverse result)
+)
+
+;; A free code: PREFIX then 1, 2, 3... ("F1"), or for a variant BASE-EM, BASE-EM2...
+(defun il-suggest-code (model prefix / number code)
+  (setq number 1 code (strcat prefix (itoa number)))
+  (while (il-code-holders model code) (setq number (1+ number) code (strcat prefix (itoa number))))
+  code
+)
+
+(defun il-variant-code (model base / stem number code)
+  (setq stem (substr (strcat base "-EM") 1 20) number 1 code stem)
+  (while (or (= code base) (il-code-holders model code) (not (il-type-code-p code)))
+    (setq number (1+ number) code (strcat (substr stem 1 (- 20 (strlen (itoa number)))) (itoa number)))
+  )
+  code
+)
+
+;; How many instances of CODE the model has.
+(defun il-type-count (model code / count)
+  (setq count 0)
+  (foreach fixture (il-get "fixtures" model) (if (= (il-get "type" fixture) code) (setq count (1+ count))))
+  count
+)
+
+(defun il-model-type (model code / found)
+  (foreach defn (il-get "fixture_types" model) (if (and (null found) (= (il-j defn "code") code)) (setq found defn)))
+  found
+)
+
+;; What a type lacks for an orderable portal line: ("manufacturer" "model number").
+(defun il-type-missing (defn / result)
+  (if (il-blank-p (il-j defn "manufacturer_name")) (setq result (cons "manufacturer" result)))
+  (if (il-blank-p (il-j defn "fixture_model_number")) (setq result (cons "model number" result)))
+  (reverse result)
+)
+
+;; The portal's dealer-data rules broken by a type's values (each rule checks only a value given).
+(defun il-type-dealer-problems (defn / watts volts kind drive ma result)
+  (setq watts (il-number (il-j defn "watts_each")) volts (il-number (il-j defn "input_voltage_v"))
+        kind (il-j defn "voltage_class") drive (il-j defn "third_party_drive") ma (il-number (il-j defn "third_party_ma")))
+  (if (and watts (not (and (> watts 0) (<= watts *il-type-max-watts*))))
+    (setq result (cons (strcat "Watts each must be more than 0 and at most " (itoa *il-type-max-watts*)) result)))
+  (if (and volts (not (il-type-volts-p volts)))
+    (setq result (cons "Input voltage must be one of 12, 24, 48, 120, 208, 240, 277 V" result)))
+  (if (and volts kind (il-type-volts-p volts) (/= kind (il-voltage-class volts)))
+    (setq result (cons (strcat (itoa (fix volts)) " V is " (il-voltage-class volts) ", not " (il-str kind)) result)))
+  (if (and (= drive "CC") (not (and ma (> ma 0) (<= ma *il-type-max-ma*))))
+    (setq result (cons "Constant-current fixtures need a drive current in mA" result)))
+  (reverse result)
+)
+
+;; Model rules for fixture types (ref: the code) and their instances (ref: the fixture id).
+(defun il-check-fixtures (model / issues code count holders missing problems lacks stamped codes seen)
+  (setq codes (mapcar '(lambda (defn) (il-j defn "code")) (il-get "fixture_types" model)))
+  (foreach defn (il-get "fixture_types" model)
+    (setq code (il-j defn "code") count (il-type-count model code))
+    (if (= count 0)
+      (il-add "TYPE_UNUSED" code "warning"
+        (strcat "Fixture type " code " has no fixtures in the drawing and is left out of the package"))
+      (progn
+        (if (setq holders (vl-remove "a fixture type" (il-code-holders model code)))
+          (il-add "TYPE_CODE_CLASH" code "error"
+            (strcat "Type " code " is used by " (il-join holders " and ") " and a fixture type; give one of them another code")))
+        (if (member code (il-get "type_conflicts" model))
+          (il-add "TYPE_CONFLICT" code "error"
+            (strcat "Two blocks define fixture type " code " differently; keep one (ILTYPE Edit, or rename or purge the other block)")))
+        (foreach field (il-type-missing defn)
+          (il-add "TYPE_MISSING_FIELDS" code "error" (strcat "Fixture type " code " has no " field)))
+        (if (setq problems (il-type-dealer-problems defn))
+          (il-add "TYPE_DEALER_DATA" code "error" (strcat "Fixture type " code ": " (il-join problems "; "))))
+        (setq lacks nil)
+        (if (null (il-number (il-j defn "watts_each"))) (setq lacks (cons "watts" lacks)))
+        (if (null (il-number (il-j defn "input_voltage_v"))) (setq lacks (cons "input voltage" lacks)))
+        (if lacks
+          (il-add "TYPE_NO_LOAD_DATA" code "info"
+            (strcat "Fixture type " code " has no " (il-join (reverse lacks) " or ") "; the System Designer leaves it out of loads")))
+        (setq stamped (il-number (il-j defn "stamped")))
+        (if (and stamped (< count stamped))
+          (il-add "FIXTURE_COUNT_DROPPED" code "warning"
+            (strcat (itoa count) " " code " fixtures in the drawing; " (il-num->str stamped 0)
+                    " were imported. Check none were erased by mistake, then ILQUOTE to update the count")))
+      )
+    )
+  )
+  (foreach fixture (il-get "fixtures" model)
+    (cond
+      ((not (member (il-get "type" fixture) codes))
+        (il-add "FIXTURE_UNKNOWN_TYPE" (il-get "id" fixture) "error"
+          (strcat "Fixture " (il-str (il-get "id" fixture)) " is of type " (il-str (il-get "type" fixture))
+                  ", which the drawing does not define; ILAMEND Type moves it to a type")))
+      ((and (il-get "rooms" model) (il-blank-p (il-get "room" fixture)))
+        (il-add "FIXTURE_NO_ROOM" (il-get "id" fixture) "info"
+          (strcat "Fixture " (il-str (il-get "id" fixture)) " (" (il-str (il-get "type" fixture)) ") is in no room")))
+    )
+  )
+  (foreach nested (il-get "nested_fixtures" model)
+    (if (not (member nested seen))
+      (progn
+        (setq seen (cons nested seen))
+        (il-add "FIXTURE_NESTED" (il-get "type" nested) "info"
+          (strcat "A " (il-str (il-get "type" nested)) " fixture inside block " (il-str (il-get "block" nested))
+                  " is not counted; explode the block or place the fixture directly"))
+      )
+    )
+  )
+  (reverse issues)
+)
+
+;; A type as the package writes it: the ilq keys it has (a cleared field as null, a base only when that
+;; type is in the package too), then its symbol. CODES: the codes in the package.
+(defun il-package-fixture-type (defn codes / pairs cleared value library)
+  (setq cleared (il-items (il-j defn "cleared")))
+  (foreach key *il-type-keys*
+    (setq value (il-j defn key))
+    (cond
+      ((= key "size_rule") (setq pairs (append pairs (list (cons key (if (= value "real") "real" "symbol"))))))
+      ((= key "base")
+        (if (and (member value codes) (/= value (il-j defn "code"))) (setq pairs (append pairs (list (cons key value))))))
+      ((= key "library")
+        (if (and (il-obj-p value) (not (il-blank-p (il-j value "id"))) (il-number (il-j value "version")))
+          (setq library (il-obj (list (cons "id" (substr (il-trim (il-j value "id")) 1 140))
+                                      (cons "version" (max 1 (fix (il-number (il-j value "version")))))))
+                pairs (append pairs (list (cons key library))))))
+      ((and (= key "spec_sheet_url") (not (il-url-p value)))
+        (if (member key cleared) (setq pairs (append pairs (list (list key))))))
+      ((il-blank-p value) (if (member key cleared) (setq pairs (append pairs (list (list key))))))
+      (T (setq pairs (append pairs (list (cons key value)))))
+    )
+  )
+  (if (il-j defn "symbol") (setq pairs (append pairs (list (cons "symbol" (il-j defn "symbol"))))))
+  (il-obj pairs)
+)
+
+(defun il-package-fixture (fixture sheets / pairs at rotation)
+  (setq at (il-get "at" fixture) rotation (il-number (il-get "rotation" fixture)))
+  (setq pairs (list (cons "id" (il-get "id" fixture)) (cons "type" (il-get "type" fixture)) (cons "handle" (il-get "handle" fixture))))
+  (setq pairs (il-opt "sheet" (il-sheet-for sheets (il-item-layout fixture)) pairs))
+  (setq pairs (il-opt "room" (il-get "room" fixture) pairs))
+  (setq pairs (append pairs (list (cons "at" (il-arr (list (il-round-py (float (car at)) 4) (il-round-py (float (cadr at)) 4))))
+                                  (cons "rotation" (if rotation (il-round-py (float rotation) 4) 0)))))
+  (foreach row *il-fixture-details*
+    (setq pairs (il-opt (car row) (il-get (car row) fixture) pairs))
+  )
+  (il-obj pairs)
+)
+
+;; The package's fixture_types and fixtures: types with instances (sorted by code) and the instances of
+;; known types (sorted by id). Nothing when the drawing has none, so older packages keep their hash.
+(defun il-package-fixture-parts (model sheets / codes fixtures used)
+  (setq codes (mapcar '(lambda (defn) (il-j defn "code")) (il-get "fixture_types" model)))
+  (setq fixtures (vl-remove-if-not '(lambda (fixture) (member (il-get "type" fixture) codes)) (il-get "fixtures" model)))
+  (setq used (vl-remove-if-not '(lambda (defn) (vl-some '(lambda (fixture) (= (il-get "type" fixture) (il-j defn "code"))) fixtures))
+                               (il-get "fixture_types" model)))
+  (setq used (vl-sort used '(lambda (a b) (< (il-j a "code") (il-j b "code"))))
+        fixtures (vl-sort fixtures '(lambda (a b) (< (il-str (il-get "id" a)) (il-str (il-get "id" b))))))
+  (setq codes (mapcar '(lambda (defn) (il-j defn "code")) used))
+  (if fixtures
+    (list (cons "fixture_types" (il-arr (mapcar '(lambda (defn) (il-package-fixture-type defn codes)) used)))
+          (cons "fixtures" (il-arr (mapcar '(lambda (fixture) (il-package-fixture fixture sheets)) fixtures))))
+  )
+)
+
+;; ((code . line-key) ...) from a receipt's fixture_types ({code: line_key}).
+(defun il-receipt-types (receipt)
+  (if (= (il-j receipt "schema") "ilq-receipt/1")
+    (vl-remove-if '(lambda (pair) (il-blank-p (cdr pair))) (cdr (il-j receipt "fixture_types")))
+  )
+)
+
+;; DEFN with the receipt's line key stamped, its cleared list emptied (the import applied it) and the
+;; instance COUNT imported, which FIXTURE_COUNT_DROPPED compares the drawing with.
+(defun il-type-with-receipt (defn line-key count)
+  (il-jset (il-jset (il-jdrop defn "cleared") "line_key" line-key) "stamped" count)
+)
+
+;; ILOUT's fixture type schedule: TYPE, MANUFACTURER, MODEL, DESCRIPTION and the COUNT drawn.
+(defun il-type-schedule-rows (model)
+  (cons '("TYPE" "MANUFACTURER" "MODEL" "DESCRIPTION" "COUNT")
+        (mapcar '(lambda (defn)
+                   (list (il-j defn "code") (il-str (il-j defn "manufacturer_name")) (il-str (il-j defn "fixture_model_number"))
+                         (il-str (il-j defn "description")) (itoa (il-type-count model (il-j defn "code")))))
+                (il-get "fixture_types" model)))
+)
+
+;; --- Other lines (ILOTHER): schedule-only lines with the same fields ------------------------------
+
+;; The other-manufacturer fields an other line carries, in the package's order.
+(setq *il-other-fields*
+  '("manufacturer_name" "fixture_model_number" "trim_info" "housing_model_number" "driver_model_number" "lamp_info"
+    "other_finish" "dimming_protocol" "input_voltage" "watts_each" "input_voltage_v" "voltage_class" "third_party_drive"
+    "third_party_ma" "third_party_dimming" "notes"))
+
+;; What ILOTHER asks (the voltage, watts and drive prompts fill their related fields).
+(setq *il-other-ask-keys*
+  '("manufacturer_name" "fixture_model_number" "trim_info" "housing_model_number" "driver_model_number" "lamp_info"
+    "other_finish" "dimming_protocol" "input_voltage" "watts_each" "third_party_drive" "notes"))
+
+;; A stored other line as prompt defaults: its fields, and those stored as null as cleared.
+(defun il-other-defaults (old)
+  (if old
+    (il-jset old "cleared" (il-arr (mapcar 'car (vl-remove-if-not '(lambda (pair) (and (member (car pair) *il-other-fields*) (null (cdr pair))))
+                                                                   (cdr old)))))
+    (il-obj nil)
+  )
+)
+
+;; The other line stored and packaged: Type, quantity, the old line's location, then the answered fields
+;; (cleared ones as null, so the import clears them).
+(defun il-other-line (fixture-type qty old answers / pairs cleared value)
+  (setq cleared (il-items (il-j answers "cleared")))
+  (setq pairs (list (cons "fixture_type" fixture-type) (cons "qty" qty)))
+  (if (il-j old "location") (setq pairs (append pairs (list (cons "location" (il-j old "location"))))))
+  (foreach key *il-other-fields*
+    (setq value (il-j answers key))
+    (cond
+      ((not (il-blank-p value)) (setq pairs (append pairs (list (cons key value)))))
+      ((member key cleared) (setq pairs (append pairs (list (list key)))))
+    )
+  )
+  (il-obj pairs)
 )

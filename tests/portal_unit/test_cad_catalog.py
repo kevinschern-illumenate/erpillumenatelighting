@@ -217,6 +217,13 @@ class CadCatalog(unittest.TestCase):
 		self.assertEqual(payload["hash"], self.payload["hash"])
 		self.assertEqual(self.module.forbidden_keys(payload), set())
 
+	def test_dimming_protocols_are_listed_for_iltype(self):
+		self.assertNotIn("dimming_protocols", self.payload)
+		data = records()
+		data["dimming_protocols"] = ["Triac/ELV", "0-10V", "DALI", "0-10V", None]
+		payload = self.module.build_payload(data)
+		self.assertEqual(payload["dimming_protocols"], ["0-10V", "DALI", "Triac/ELV"])
+
 	def test_settings_are_the_designer_ones_only(self):
 		self.assertNotIn("terms_text", self.payload["settings"])
 		self.assertEqual(self.payload["settings"]["plan_route_slack_pct"], 15.0)
