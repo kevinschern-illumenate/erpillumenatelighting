@@ -277,6 +277,30 @@ function test_transform_fails_closed_and_knows_published() {
   assert.ok(/default:/.test(code), "fail-closed default");
 }
 
+// Every ERPNext product type is sent as a Webflow product-type option ID; a Webflow Draft is
+// published (not a Webflow draft) and hidden (owner, 2026-12-01).
+function test_transform_product_type_and_draft() {
+  const code = fs.readFileSync("n8n_workflows/lib/ill_transform_to_webflow.js", "utf8");
+  const run = (product) => {
+    const input = { payload: { webflow_state: { effective_status: "Webflow Draft" } }, enriched_product: product };
+    const $ = () => ({ first: () => ({ json: input }) });
+    return new Function("$", code)($).json.webflowData;
+  };
+  const doctype = JSON.parse(
+    fs.readFileSync(
+      "illumenate_lighting/illumenate_lighting/doctype/ill_webflow_product/ill_webflow_product.json",
+      "utf8"
+    )
+  );
+  const types = doctype.fields.find((f) => f.fieldname === "product_type").options.split("\n").filter(Boolean);
+  for (const type of types) {
+    assert.match(run({ product_type: type }).fieldData["product-type"] || "", /^[0-9a-f]{32}$/, type);
+  }
+  const draft = run({ product_type: "LED Neon" });
+  assert.equal(draft.isDraft, false);
+  assert.equal(draft.fieldData["hidden-from-public"], true);
+}
+
 function test_template_fetch_reads_main_site() {
   const url = node(production(), "(ilL) Fetch Webflow Template").parameters.url;
   assert.ok(
@@ -310,6 +334,7 @@ const tests = [
   test_206_routes_to_brand_not_enabled,
   test_production_has_no_missing_node_refs,
   test_transform_fails_closed_and_knows_published,
+  test_transform_product_type_and_draft,
   test_template_fetch_reads_main_site,
   test_build_is_reproducible,
 ];

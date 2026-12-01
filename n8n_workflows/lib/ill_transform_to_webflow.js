@@ -103,6 +103,21 @@ const fieldData = {
 if (tpl && tpl.price_per_foot_msrp != null) fieldData['price-per-foot-msrp'] = tpl.price_per_foot_msrp;
 // 6: category reference (this brand's category item)
 if (product.category_webflow_item_id) fieldData.category = product.category_webflow_item_id;
+// 5: product type, as its Webflow option ID (owner, 2026-12-01). Webflow has no COB Tape option,
+// so COB Tape is sent as LED Tape. An unknown type is not sent, so Webflow keeps its value.
+const PRODUCT_TYPE_OPTIONS = {
+  'Fixture Template': '6ebdd5760554efa8efb93aada3926cce',
+  Driver: '9a641944635868dc39dffe2ad9415bcf',
+  Controller: 'ba7c9b585c4ba0bbccab8b1b72e875b6',
+  'Extrusion Kit': '6f4f583d1e51922eab3650ff577d8bad',
+  'LED Tape': '8301e740e645d6301a6ecb5f9d432d60',
+  'COB Tape': '8301e740e645d6301a6ecb5f9d432d60',
+  'LED Neon': '6569a2d428ac1771ae30d0956860f454',
+  'LED Sheet': '60bc531bcb3fe5837cdebc71213fdb9f',
+  Component: 'b99785bb4359ee22d84a82e11e1bcc91',
+  Accessory: '2feafa65b6cd0e6b5629d6ff60934aa1',
+};
+if (PRODUCT_TYPE_OPTIONS[product.product_type]) fieldData['product-type'] = PRODUCT_TYPE_OPTIONS[product.product_type];
 
 return {
   json: {
