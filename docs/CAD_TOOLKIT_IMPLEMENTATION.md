@@ -229,6 +229,30 @@ fixture style" now walks a linear template's options as the portal's linear conf
 Bundle `public/cad_toolkit/ilLumenate-cad-toolkit-0.7.0.zip`. Download the catalog again after deploying:
 older catalogs have no `linear` data, so the new option says there is nothing to configure.
 
+## Other-manufacturer fixture types, toolkit 0.9.0 (2026-12-01)
+
+PDR: "AutoCAD Lighting Design: Other-Manufacturer Fixtures". Designers draw any symbol, make it a fixture
+type carrying every field of the portal's other-manufacturer line, place and amend instances, and one
+import makes one other-manufacturer line per type at the drawn count, beside the ilLumenate lines from
+runs. Decision (2026-12-01): these lines stay specification only (never priced; quotes and orders keep
+excluding them).
+
+| Part | Built | Where |
+| --- | --- | --- |
+| Package | `fixture_types` (code, description, variant `base`, `library` {id, version}, `size_rule`, `line_key`, `spec_sheet_url`, every other-manufacturer field, optional `symbol.entities`) and `fixtures` (id, type, handle, sheet, room, point, rotation, label, mount, aim, circuit, zone, note). No quantity is sent; the server counts. One Type code space across runs, groups, `other_lines` and types. `other_lines` gains the same fields. Absent field = keep the line's value, `null` = clear it | `ilq.ts`, `ilq_schema.py`, fixtures in `tools/system_designer/fixtures/cad/packages` |
+| AutoCAD | `ILTYPE` New, Place, Edit, Symbol, Variant, Library, Adopt, List, Delete; `ILAMEND` (placement details, variant, move to type); type data in a carrier inside block `ILX-<code>` so it travels with copy-paste, indexed in the `TYPES` record; instances on `E-LITE-FIXT`; ILCHECK fixture codes; ILRECEIPT stamps line keys; ILOUT fixture types table; ILOTHER uses the same field prompts | `tools/cad_toolkit/lisp`, README "Fixture types (0.9.0)" |
+| Checks | Ported: `TYPE_MISSING_FIELDS`, `TYPE_DEALER_DATA` (the `dealer_data` rules), `TYPE_NO_LOAD_DATA`, `FIXTURE_NO_ROOM`; parity cases in `check-cases.json` | `system_design/drawing_checks.py` |
+| Import | One line per type (`cad_run_id` `OTHER.<code>`), quantity counted, location from rooms, `cad_count_detail` (by sheet and room, placement summaries), dealer-data validation in the preview, field changes shown with Keep portal values, renames by stamped line_key, variants as their own lines, library spec sheets attached, Save to my library, receipt `fixture_types` | `portal/drawing_import.py` |
+| Library | `ilL-Fixture-Type` (company types and Global ones ilLumenate publishes; versioned; symbol and spec sheet), portal page `/portal/fixture-types`, Add line From library, Save as library type, library types in the CAD catalog (`library_types`) | `portal/fixture_types.py`, `templates/pages/fixture_types.*` |
+| DXF | INSERTs on `ILM-FIX-<code>` count against the user's library type of that code | `portal/dxf_ingest.py` |
+
+After deploying: migrate (new doctype and line fields), re-sync the command center Server Scripts
+(`cc_gateway.py` lists the new doctype), download the CAD catalog again, and publish toolkit 0.9.0;
+raise `ill_cad_min_versions` to `{"autocad": "0.9.0"}` once pilots have it. Older servers refuse a
+package that has fixture types (strict schema). Run the ILSPIKE block cases on LT and Mac before pilots
+(capability matrix below). Not in this release (PDR phase 3): fixtures in ILZONE zones, System
+Designer placement of each instance, Bluebeam Count markups.
+
 ## Phase 0 live data (read-only, 2026-11-20)
 
 | Data | Live | Effect |
