@@ -1,7 +1,9 @@
 # CAD Catalog: Full Template Export and On-the-Fly Kit + Tape Styles — Investigation and Implementation Plan
 
-Status: **plan, ready for implementation** (2026-12-01). Hand-off document for an engineer or coding agent
-with no prior context. Read §1–§3 first, then build the work packages (§5) in the order given in §6.
+Status: **plan, ready for implementation; owner decisions settled** (2026-12-01). Hand-off document for an
+engineer or coding agent with no prior context. Read §1–§3 first, then build the work packages (§5) in the
+order given in §6. The owner accepted every recommended default in §7 (O1–O8); they are written into the
+work packages, so build them as stated and do not reopen them.
 
 Owner request, in their words: *"I want the AutoCAD catalog export to pull the fixture templates we have for
 tape and extrusion linear fixtures but also allow me to create custom LED tape and extrusion kit
@@ -153,8 +155,8 @@ cad-catalog/1 (additive)
 "Moving forward only the templates I build": no separate export step. When a template is built and set to
 an offered status (Active / Active + Live; staff also Internal Only), it is in the next download, with its
 kit/tape/linear options. The Readiness report (WP7) tells you what that template is still missing before
-CAD can use all of it. An optional per-template opt-out (`exclude_from_cad`) covers templates you don't
-want drafters to see (decision D3).
+CAD can use all of it. A per-template opt-out, **Exclude from CAD catalog** (`exclude_from_cad`, default
+off), keeps a template you don't want drafters to see out of the file (O3, WP1 step 4).
 
 ### 3.3 The kit + tape style, end to end
 
@@ -245,7 +247,7 @@ Rules (mirror `extrusion_kit_configurator`, not re-invent):
   (half of `minimum_top_bend_diameter_mm`), `series`, `spec_sheet_url` (`spec_sheet_public_url`),
   `compatible_psus`: item codes from `compatible_power_supplies` (codes only), `updated_on` (date of
   `modified`).
-- Do **not** add `production_interval_mm` until someone confirms what CAD should do with it (decision D6).
+- Do **not** add `production_interval_mm` until there is a CAD use for it (O6).
 
 ### 4.3 `fixture_templates[]` additions
 
@@ -327,7 +329,19 @@ Files: `system_design/cad_catalog.py`, `tools/system_designer/fixtures/cad/catal
    `lens_stock_length_mm`, `solid_endcap_qty`, `feed_through_endcap_qty`, `mounting_accessory_qty`,
    `default_lens_spec`, `spec_sheet_public_url`, `modified`) and pass `kits=load_kits(...)` through to
    `build_payload` (`data.get("kits")`, so old records without it still build).
-4. Tests:
+4. **Exclude from CAD catalog (O3).** Add a Check field `exclude_from_cad` ("Exclude from CAD catalog",
+   default 0, description "Leave this template out of the AutoCAD catalog download; the portal still offers
+   it") to `ilL-Tape-Neon-Template`, `ilL-Fixture-Template` and `ilL-Extrusion-Kit-Template`, next to
+   `product_status`. Which templates are in the catalog is otherwise unchanged (O1: active templates in an
+   offered status; dealers Active and Active + Live, staff also Internal Only, via
+   `portal_listing.template_filters`). In `load_data`, add `exclude_from_cad != 1` to the three template
+   queries, guarded with `frappe.db.has_column` so an unmigrated site still builds the catalog. Excluded
+   tape templates also drop out of `kit.tapes` (WP2 already keeps only exported tape templates). A drawing
+   that already uses an excluded template gets `TEMPLATE_DISCONTINUED` in ILCHECK and on import, the same as
+   a discontinued template. The field description says so, and the Readiness report (WP7) lists excluded
+   templates. Test: an excluded template of each family is missing from the payload and from
+   `template_index`, and a site without the column still builds.
+5. Tests:
    - kit with three finishes where one has no endcap map → two finishes; lens without active map dropped;
      "no accessory" mounting listed with `no_accessory: true`; disabled item → value dropped.
    - kit with no lens map → `kit` omitted, template still listed.
@@ -369,7 +383,7 @@ Files: new child doctype, `ilL-Extrusion-Kit-Template` JSON, seed script, `cad_c
    LED/COB tape template and ILCHECK adds an info).
 5. Import (`drawing_import.plan_run`, kit branch): if the kit template has `compatible_tapes` and the
    style's tape template is not in it, add a **warning** message ("led-sd-px is not listed as compatible
-   with KIT-RA01"), not an error (decision D2).
+   with KIT-RA01"), not an error (O2). The drafter can proceed.
 6. Optional, same WP: show the compatible tapes in the portal kit configurator as a suggestion. Not
    required for CAD.
 
@@ -465,7 +479,10 @@ Files: `portal/presets.py`, `ilL-Configuration-Preset` doctype JSON (+ patch), `
    lists them read-only to non-staff. Visibility is still re-checked per user by `revalidate` (a global
    preset on an Internal Only template must not reach dealers: test this). `style_row` adds `scope`.
    `cad_code` uniqueness: add a global scope to `_code_scope` so a global code cannot collide with a
-   company code (decide precedence in D4; recommended: company codes win in `find_by_cad_code`).
+   company code. Precedence (O4): for a company's users, the company's own code wins in
+   `find_by_cad_code` and in `load_styles` (a global preset whose code a company already uses is exported
+   to that company's users without its `code`). When staff save a global preset whose code a company
+   already uses, the save succeeds and returns a warning naming the clash.
    Migration: new column only, default 0; `load_styles` already guards missing columns with `_present`.
 3. **Import dialog: "Save styles from this drawing".** Preview returns `drawing_styles`: each distinct
    non-preset, non-custom style the package uses (tape, linear, kit+tape), with run count, a suggested label
@@ -474,7 +491,8 @@ Files: `portal/presets.py`, `ilL-Configuration-Preset` doctype JSON (+ patch), `
    a checkbox per style plus label, CAD code, "share with my company" and, for staff, "global". Commit
    receives `save_styles: [{style_key, label, cad_code, shared, global}]` and, after the schedule lines are
    saved, calls `presets.save` for each, inside the same `atomic_build`. Errors (duplicate code, too many
-   presets) are reported per style and do not fail the import (decide in D5; recommended: warn, don't fail).
+   presets) are reported per style as warnings in the import result and receipt; the import itself
+   succeeds (O5).
    Custom styles keep the existing "map to a preset" picker and are not offered for saving.
 4. **Receipt → drawing.** Add `styles: {<CAD style id>: {preset, label, cad_code}}` to the `ilq-receipt/1`
    payload; ILRECEIPT stores `preset`/`cad_code` on the drawing's style so later packages say which preset
@@ -503,7 +521,7 @@ Files: `cad_catalog.py` (4.2, 4.3, 4.4), sample/records, tests; toolkit uses bel
    - **Length limits**: hint warning `RUN_UNDER_MIN_LENGTH` / `RUN_OVER_MAX_LENGTH` from `min_length_in` /
      `max_length_in` (warnings; the configurator decides). Parity case required.
    - **ILOUT**: add a "Spec sheet" column from `spec_sheet_url` (URL text) to the run schedule.
-3. Leave `production_interval_mm`, photometry and colorimetry out until there is a CAD use (D6).
+3. Leave `production_interval_mm`, photometry and colorimetry out until there is a CAD use (O6).
 
 ### WP7 — CAD Catalog Readiness report (makes the data gaps visible)
 
@@ -523,6 +541,7 @@ Files: new Script Report `illumenate_lighting/illumenate_lighting/report/cad_cat
    - Profile used by a linear/kit template without width, without outline (`cross_section_json`), without
      `max_w_per_ft`.
    - Controllers flagged incomplete (count + missing fields; this is the designer's data).
+   - Templates marked **Exclude from CAD catalog** (info), so an excluded template is never a surprise.
 2. Report columns: Template (Dynamic Link), Family, Severity, Field, Problem, Fix; filters by family and
    severity; summary counts per family. Roles: System Manager and the CAD staff role used by
    `cad_access.is_cad_staff`.
@@ -540,7 +559,8 @@ The LISP JSON reader (`il-json.lsp`) parses character by character with `substr`
 
 1. Before WP1 merges, time `ILCATALOG` on the current live catalog in `accoreconsole` on a staff Windows
    machine (add a timing line to `test/il-tests.lsp` or a one-off script) and record it in this doc. Repeat
-   with the new catalog. Budget: decide in D7 (recommended: under 10 s on a typical drafting PC; warn at 5 s).
+   with the new catalog. Budget (O7): under 10 s on a typical drafting PC. Between 5 and 10 s, note it here
+   and keep going; over 10 s, do step 2.
 2. If over budget, compact **additively**: add a top-level `lists` dictionary (`{"feed_directions/default":
    [...], "finishes/<hash>": [...]}`) and let linear templates reference it (`"finishes_ref": "..."`), with
    the full lists still emitted for old toolkits behind a server flag that is switched off once
@@ -567,7 +587,7 @@ The LISP JSON reader (`il-json.lsp`) parses character by character with `substr`
 | PR | Contents | Depends on | Ships |
 | --- | --- | --- | --- |
 | 1 | WP0 neon IP rating (catalog option + import fill + needs_choice) | — | server only; works with 0.9.0 toolkits (they ask IP rating once the catalog lists it) |
-| 2 | WP1 kit options + WP6 catalog metadata + `features` + WP8 measurement | — | server only; additive, old toolkits ignore new keys |
+| 2 | WP1 kit options + `exclude_from_cad` fields + WP6 catalog metadata + `features` + WP8 measurement | — | server + doctype migration; additive, old toolkits ignore new keys |
 | 3 | WP2 compatible tapes doctype, validation, seed script, catalog `kit.tapes`, import warning | PR 2 | server + data |
 | 4 | WP7 readiness report | PR 2 (uses the built payload) | server only; can run in parallel with PR 3 |
 | 5 | WP3 toolkit 0.10.0 (kit styles, checks, profile-from-finish, kit counts, WP6 toolkit uses) + server check ports | PR 2, 3 | toolkit bundle + server checks |
@@ -579,18 +599,21 @@ Work on a branch per PR, off `main`. Follow the repo's commit style (imperative 
 
 ---
 
-## 7. Decisions for the owner (recommended defaults in bold)
+## 7. Owner decisions (settled 2026-12-01)
 
-| # | Question | Options |
-| --- | --- | --- |
-| D1 | Which templates go in the catalog? | **Same as today: active templates in an offered status (dealers: Active, Active + Live; staff also Internal Only).** Alternative: an explicit "Offer in CAD" checkbox, default off for new templates. |
-| D2 | A tape not listed as compatible with a kit | **Warning in ILCHECK and the import (drafter can proceed).** Alternative: error. |
-| D3 | Per-template opt-out from CAD | **Add `exclude_from_cad` (Check, default 0) to the three template doctypes**, or skip it. |
-| D4 | Global vs company CAD code clash | **Company code wins for that company's users; staff warned on save.** |
-| D5 | Saving styles during import fails (duplicate code, limit) | **Warn per style; the import itself succeeds.** |
-| D6 | `production_interval_mm`, photometry, colorimetry in CAD | **Leave out until there is a CAD use.** |
-| D7 | Catalog load-time budget | **< 10 s on a typical drafting PC; compact (WP8.2) only if exceeded.** |
-| D8 | LED Sheet templates in CAD (area-based product) | **Out of scope here**; a later "ILSHEET" (closed polygon → sheet count) can use the same pattern. |
+The owner accepted every recommended default. They are numbered O1–O8 so they don't clash with "D6" (no
+prices in CAD) from the original toolkit plan.
+
+| # | Question | Decision | Where it is built |
+| --- | --- | --- | --- |
+| O1 | Which templates go in the catalog? | Same as today: active templates in an offered status (dealers: Active, Active + Live; staff also Internal Only). No opt-in checkbox. | unchanged `template_filters` |
+| O2 | A tape not listed as compatible with a kit | Warning in ILCHECK (`KIT_TAPE_NOT_LISTED`) and in the import. The drafter can proceed. | WP2 step 5, WP3 step 4 |
+| O3 | Per-template opt-out from CAD | Add `exclude_from_cad` (Check, default 0) to the tape/neon, linear fixture and extrusion kit templates. | WP1 step 4, WP7 |
+| O4 | Global vs company CAD code clash | The company's own code wins for that company's users; staff get a warning when they save the clashing global preset. | WP5 step 2 |
+| O5 | Saving styles during import fails (duplicate code, preset limit) | Warn per style; the import itself succeeds. | WP5 step 3 |
+| O6 | `production_interval_mm`, photometry, colorimetry in CAD | Leave them out until there is a CAD use. | §4.2, WP6 step 3 |
+| O7 | Catalog load-time budget | Under 10 s on a typical drafting PC; compact (WP8 step 2) only if it is exceeded. | WP8 |
+| O8 | LED Sheet templates in CAD (area-based product) | Out of scope here; a later "ILSHEET" (closed polygon → sheet count) can follow the same pattern. | §9 |
 
 ---
 
