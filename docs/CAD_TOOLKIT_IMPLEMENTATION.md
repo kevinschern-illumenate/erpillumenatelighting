@@ -83,6 +83,26 @@ source, sheets and layouts, so it matches 0.4.x for an unchanged drawing. A cata
 ILCHECK warning `TOOLKIT_OUTDATED`. The bundle zip is reproducible and committed as
 `public/cad_toolkit/ilLumenate-cad-toolkit-0.5.0.zip` (CI checks its name and version match `*il-version*`).
 
+**0.8.0** (2026-12-01) combines everything released on `main` (multi-run groups in 0.6.0, linear fixture styles in 0.7.0) with the custom styles, custom max-run override and real-size cabinets built on a branch as 0.6.0 to 0.6.2 (never released). ILSTYLE offers saved preset, new tape or neon style, new linear fixture style and custom style (no template). A group's runs need catalog styles: a custom style in a group is an import error until it is mapped to a preset. Bundle `ilLumenate-cad-toolkit-0.8.0.zip`; set `ill_cad_min_versions` to `{"autocad": "0.8.0"}` once pilots have it. The two notes below describe the branch work under its old numbers.
+
+**0.6.0** (custom styles): ILSTYLE "Custom style (no template)" builds a style with no catalog template
+(name, family, colour, W/ft, voltage, cut increment, max run, part number, option notes; code = unique
+upper-case slug of the name), and "Recent style in this drawing" can edit one (code kept). Its numbers
+drive the hints, cut snap, run split and PSU load (`il-custom-variant`); its runs draw in its colour when
+ok or imported; ILCHECK skips template, bend, profile and tape-width rules for it and adds the info
+`CUSTOM_STYLE` (ported to `drawing_checks.py`, parity cases in `check-cases.json`). The package writes
+`family: "Custom"` with the `custom` definition; the import maps it to a preset or adds a custom line for
+Sales to price. Older servers reject custom styles.
+
+**0.6.2** (cabinets at real size): ILCAB draws a cabinet as a closed outline on `E-POWR-CABN` at true size
+(two corners, Size = width and depth then a centre, or Point = the last size, kept in the drawing settings
+as `cabinet_w_in`/`cabinet_d_in`, 24 x 18 in at first), so PSUs and controls are placed inside it; its
+label is the owned block `IL-CABTAG` above the top edge, redrawn by ILUPDATE (stretched outlines are read
+from their geometry). ILCAB Edit changes rating, access note and size and turns an old `IL-CABINET`
+block into an outline (id, room, rating and note kept). A PSU or control inside an outline, and a wire end
+picked in one, belongs to that cabinet. `IL-CABINET` lost its cross line for new drawings. The `ilq/2`
+cabinet fields are unchanged.
+
 ### Phase 4 — Round trip and outputs
 
 ILRISER attaches the designer's riser (saved from its DXF as DWG); ILOUT draws the run schedule and cut

@@ -89,6 +89,43 @@ Golden cases and fixtures live with the System Designer's so Python, TypeScript 
   `il-version<`) newer than `*il-version*` prints a warning on ILCATALOG and the first catalog load (and in
   ILVERSION) to download the current toolkit from the portal Resources page; ILCHECK adds the warning
   `TOOLKIT_OUTDATED` (ref `drawing`).
+- **Custom styles (0.8.0).** For a product with no catalog template, ILSTYLE offers "Custom style (no
+  template)" (no presets needed; the catalog is still loaded). It asks, Enter skipping the optional ones:
+  name (required), what it is (LED Tape, COB Tape, LED Neon, Linear Fixture, Extrusion Kit, Other), colour
+  (AutoCAD colour 1-255; defaults by family keep off the red, yellow and green ILCHECK uses: tape 30, COB 40,
+  neon 6, linear 4, kit 5, other 7), watts per foot, voltage, cut increment in inches (none: cuts anywhere),
+  max run from one feed in feet, part number and option notes. The style's code is the name as an upper-case
+  slug (letters, digits and dashes, at most 24 characters), made unique in the drawing (`-2`, `-3`, ...);
+  the style is stored as `custom:<CODE>`, family `Custom`, template `<CODE>`, with a `custom` object
+  (`il-custom-style`). Picking a custom style under "Recent style in this drawing" offers Use or Edit; Edit
+  asks again with the current answers as defaults (`-` clears one), keeps the code, retags the style's runs
+  and repaints the ones showing its old colour. Its runs draw in the style's colour when they are fine or
+  imported (red and yellow still mark errors and warnings). Hints, cut snap, the run split and the PSU load
+  use a variant made from its own numbers (`il-custom-variant`: W/ft, `cut_in` x 25.4 mm or free cut, and
+  its max run as an override that always wins, over the 85 W per run rule too; with no max run the 85 W
+  rule decides). ILCHECK skips the template,
+  bend radius, profile and tape width rules for it and adds the info `CUSTOM_STYLE`. In the package the run's
+  style is `{family: "Custom", template: <CODE>, selections: {}, custom: {code, label, family, color,
+  w_per_ft?, voltage_v?, cut_in?, max_run_ft?, part_number?, notes?}}`. On import the preview lists each
+  custom style with a preset picker: mapped to a saved preset, its runs are built from that preset;
+  otherwise each run becomes a custom schedule line for Sales to price. Servers older than this release
+  reject packages with custom styles.
+- **Cabinets (0.8.0).** A cabinet is a closed outline on `E-POWR-CABN` at true size in drawing inches (not
+  the symbol scale), so PSUs and controls go inside it. ILCAB asks `First corner of the cabinet, or
+  [Size/Point/Edit] <Point>:` -- a corner then `Opposite corner:` (rubber band); Size: width and depth
+  (`getdist`: inches, feet with `'`, or two points; Enter keeps the last) then the centre; Point or Enter: the
+  centre of a cabinet of the last size (settings `cabinet_w_in`/`cabinet_d_in`, 24 x 18 in at first) -- then
+  tag, rating and access note. Its label `IL-CABTAG` (tag, rating, access note hidden) is owned by the outline
+  and sits on the middle of its top edge at the symbol scale; ILUPDATE redraws it, so grips and STRETCH just
+  work (the centre is the middle of the outline's bounding box), and erases labels, run tags, markers and wire
+  tags whose owner was erased. ILSETUP resizes labels, never outlines. Edit (pick inside a cabinet, on its
+  outline or its label) changes rating, access note (`-` clears) and size about the centre; Enter keeps each
+  and the id stays. A PSU or control placed inside an outline (or on it) is in that cabinet (`il-cabinet-for`;
+  the smallest when outlines nest), and ILWIRE ends picked inside one, on it or on its label are that cabinet.
+  Cabinets placed before 0.8.0 are `IL-CABINET` blocks and keep working (within 1.5 symbol sizes counts as
+  at one); Edit turns one into an outline centred on its insertion point at the last size. Blocks already
+  defined in a drawing are not redefined, so an old drawing's `IL-CABINET` keeps its cross line until Edit
+  converts it.
 - **AutoLISP shares one namespace** for variables and functions: no local may be named after a function
   (CI checks it), and every call must be AutoLISP or defined in the toolkit (CI checks that too).
 
