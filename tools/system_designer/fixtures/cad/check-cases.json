@@ -2525,6 +2525,284 @@
      "text": "A stacked run must be in a group; run ILUPDATE"
     }
    ]
+  },
+  {
+   "name": "fixture-types-clean",
+   "rules": [
+    "TYPE_MISSING_FIELDS",
+    "TYPE_DEALER_DATA",
+    "TYPE_NO_LOAD_DATA",
+    "FIXTURE_NO_ROOM"
+   ],
+   "note": "A complete fixture type with every instance in a room raises nothing.",
+   "package": {
+    "rooms": [
+     {
+      "id": "R-01",
+      "name": "Kitchen"
+     }
+    ],
+    "fixture_types": [
+     {
+      "code": "D1",
+      "manufacturer_name": "DMF",
+      "fixture_model_number": "DRD2M10D1027",
+      "watts_each": 10,
+      "input_voltage_v": 120,
+      "voltage_class": "Line Voltage",
+      "third_party_drive": "Integral Driver"
+     }
+    ],
+    "fixtures": [
+     {
+      "id": "FX-0001",
+      "type": "D1",
+      "handle": "201",
+      "at": [
+       12.0,
+       0
+      ],
+      "room": "R-01"
+     },
+     {
+      "id": "FX-0002",
+      "type": "D1",
+      "handle": "202",
+      "at": [
+       24.0,
+       0
+      ],
+      "room": "R-01"
+     }
+    ]
+   },
+   "expected": []
+  },
+  {
+   "name": "fixture-type-missing-model",
+   "rules": [
+    "TYPE_MISSING_FIELDS",
+    "TYPE_DEALER_DATA",
+    "TYPE_NO_LOAD_DATA",
+    "FIXTURE_NO_ROOM"
+   ],
+   "note": "No model number is an error (the portal line could not be ordered from); no watts is an info for the System Designer.",
+   "package": {
+    "fixture_types": [
+     {
+      "code": "D1",
+      "manufacturer_name": "DMF",
+      "input_voltage_v": 120,
+      "voltage_class": "Line Voltage"
+     }
+    ],
+    "fixtures": [
+     {
+      "id": "FX-0001",
+      "type": "D1",
+      "handle": "201",
+      "at": [
+       12.0,
+       0
+      ]
+     }
+    ]
+   },
+   "expected": [
+    {
+     "code": "TYPE_MISSING_FIELDS",
+     "ref": "D1",
+     "severity": "error",
+     "text": "Fixture type D1 has no model number"
+    },
+    {
+     "code": "TYPE_NO_LOAD_DATA",
+     "ref": "D1",
+     "severity": "info"
+    }
+   ]
+  },
+  {
+   "name": "fixture-type-dealer-data",
+   "rules": [
+    "TYPE_MISSING_FIELDS",
+    "TYPE_DEALER_DATA",
+    "TYPE_NO_LOAD_DATA",
+    "FIXTURE_NO_ROOM"
+   ],
+   "note": "The portal's dealer-data rules (system_design/dealer_data.py): watts above 0 and at most 2000; input volts 12, 24, 48, 120, 208, 240 or 277; 48 V or less is Low Voltage; CC needs its mA.",
+   "package": {
+    "fixture_types": [
+     {
+      "code": "W0",
+      "manufacturer_name": "DMF",
+      "fixture_model_number": "DRD2M10D1027",
+      "watts_each": 0,
+      "input_voltage_v": 120,
+      "voltage_class": "Line Voltage"
+     },
+     {
+      "code": "V9",
+      "manufacturer_name": "DMF",
+      "fixture_model_number": "DRD2M10D1027",
+      "watts_each": 10,
+      "input_voltage_v": 100,
+      "voltage_class": "Line Voltage"
+     },
+     {
+      "code": "LV",
+      "manufacturer_name": "DMF",
+      "fixture_model_number": "DRD2M10D1027",
+      "watts_each": 10,
+      "input_voltage_v": 24,
+      "voltage_class": "Line Voltage"
+     },
+     {
+      "code": "CC1",
+      "manufacturer_name": "DMF",
+      "fixture_model_number": "DRD2M10D1027",
+      "watts_each": 10,
+      "input_voltage_v": 24,
+      "voltage_class": "Low Voltage",
+      "third_party_drive": "CC"
+     },
+     {
+      "code": "OK1",
+      "manufacturer_name": "DMF",
+      "fixture_model_number": "DRD2M10D1027",
+      "watts_each": 10,
+      "input_voltage_v": 24,
+      "voltage_class": "Low Voltage",
+      "third_party_drive": "CC",
+      "third_party_ma": 700
+     }
+    ],
+    "fixtures": [
+     {
+      "id": "FX-0001",
+      "type": "W0",
+      "handle": "201",
+      "at": [
+       12.0,
+       0
+      ]
+     },
+     {
+      "id": "FX-0002",
+      "type": "V9",
+      "handle": "202",
+      "at": [
+       24.0,
+       0
+      ]
+     },
+     {
+      "id": "FX-0003",
+      "type": "LV",
+      "handle": "203",
+      "at": [
+       36.0,
+       0
+      ]
+     },
+     {
+      "id": "FX-0004",
+      "type": "CC1",
+      "handle": "204",
+      "at": [
+       48.0,
+       0
+      ]
+     },
+     {
+      "id": "FX-0005",
+      "type": "OK1",
+      "handle": "205",
+      "at": [
+       60.0,
+       0
+      ]
+     }
+    ]
+   },
+   "expected": [
+    {
+     "code": "TYPE_DEALER_DATA",
+     "ref": "W0",
+     "severity": "error"
+    },
+    {
+     "code": "TYPE_DEALER_DATA",
+     "ref": "V9",
+     "severity": "error"
+    },
+    {
+     "code": "TYPE_DEALER_DATA",
+     "ref": "LV",
+     "severity": "error"
+    },
+    {
+     "code": "TYPE_DEALER_DATA",
+     "ref": "CC1",
+     "severity": "error"
+    }
+   ]
+  },
+  {
+   "name": "fixture-no-room",
+   "rules": [
+    "TYPE_MISSING_FIELDS",
+    "TYPE_DEALER_DATA",
+    "TYPE_NO_LOAD_DATA",
+    "FIXTURE_NO_ROOM"
+   ],
+   "note": "Only a drawing with rooms reports a fixture outside every room.",
+   "package": {
+    "rooms": [
+     {
+      "id": "R-01",
+      "name": "Kitchen"
+     }
+    ],
+    "fixture_types": [
+     {
+      "code": "D1",
+      "manufacturer_name": "DMF",
+      "fixture_model_number": "DRD2M10D1027",
+      "watts_each": 10,
+      "input_voltage_v": 120,
+      "voltage_class": "Line Voltage"
+     }
+    ],
+    "fixtures": [
+     {
+      "id": "FX-0001",
+      "type": "D1",
+      "handle": "201",
+      "at": [
+       12.0,
+       0
+      ],
+      "room": "R-01"
+     },
+     {
+      "id": "FX-0002",
+      "type": "D1",
+      "handle": "202",
+      "at": [
+       24.0,
+       0
+      ]
+     }
+    ]
+   },
+   "expected": [
+    {
+     "code": "FIXTURE_NO_ROOM",
+     "ref": "FX-0002",
+     "severity": "info"
+    }
+   ]
   }
  ]
 }
