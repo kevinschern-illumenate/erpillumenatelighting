@@ -260,7 +260,7 @@
 ;; A new extrusion kit style, chosen like the portal's kit configurator: kit template, finish (its
 ;; profile shown), lens (its transmission shown), mounting (no-accessory methods marked), then the tape
 ;; that goes in it and a name. The import saves a kit line and the tape build.
-(defun il-new-kit-style (catalog / templates names choice template defaults choices entry tape default-name label)
+(defun il-new-kit-style (catalog / templates names choice template choices tape default-name label)
   (setq templates (vl-remove-if-not '(lambda (item) (il-j item "kit")) (il-items (il-j catalog "kit_templates"))))
   (if (null templates)
     (progn
@@ -272,19 +272,52 @@
   )
   (setq names (mapcar '(lambda (item) (strcat (il-str (il-j item "code")) "  " (il-str (il-j item "name")))) templates))
   (if (null (setq choice (il-choose "Extrusion kit template" names 1))) (exit))
-  (setq template (nth (vl-position choice names) templates) defaults (il-j (il-j template "kit") "defaults"))
-  (foreach step (list (list "finish" "Finish" "finishes" 'il-kit-finish-entry)
-                      (list "lens_appearance" "Lens" "lenses" 'il-linear-lens-entry)
-                      (list "mounting_method" "Mounting" "mountings" 'il-kit-mounting-entry))
-    (setq entry (il-choose-entry (cadr step) (mapcar (cadddr step) (il-kit-choices template (caddr step)))
-                                 (il-j defaults (car step))))
-    (if (null entry) (exit))
-    (setq choices (append choices (list (cons (car step) (il-j entry "value")))))
-  )
+  (setq template (nth (vl-position choice names) templates))
+  (setq choices (il-ask-kit-choices template nil))
   (setq tape (il-kit-tape catalog template))
   (setq default-name (il-kit-style-name template choices tape))
   (setq label (il-trim (il-ask "Style name" default-name)))
   (il-kit-style template choices tape (if (= label "") default-name label))
+)
+
+;; A kit's finish, lens and mounting asked in turn: (("finish" . v) ("lens_appearance" . v) ("mounting_method" . v)).
+;; CURRENT (a style's selections, when editing) gives each default when the kit still offers it, else the
+;; kit's own default. Exits when cancelled.
+(defun il-ask-kit-choices (template current / defaults choices entry)
+  (setq defaults (il-j (il-j template "kit") "defaults"))
+  (foreach step (list (list "finish" "Finish" "finishes" 'il-kit-finish-entry)
+                      (list "lens_appearance" "Lens" "lenses" 'il-linear-lens-entry)
+                      (list "mounting_method" "Mounting" "mountings" 'il-kit-mounting-entry))
+    (setq entry (il-choose-entry (cadr step) (mapcar (cadddr step) (il-kit-choices template (caddr step)))
+                                 (if (il-kit-entry template (caddr step) (il-j current (car step)))
+                                   (il-j current (car step))
+                                   (il-j defaults (car step)))))
+    (if (null entry) (exit))
+    (setq choices (append choices (list (cons (car step) (il-j entry "value")))))
+  )
+  choices
+)
+
+;; Edit a kit style of this drawing (OLD): its finish, lens and mounting again with the current ones as
+;; defaults, keep or change its tape, and its name. The id stays, so its runs keep the style; a style that
+;; was a saved preset is one no longer (it differs now). Exits when the catalog cannot configure the kit.
+(defun il-edit-kit-style (catalog old / template choices tape label)
+  (setq template (il-cat-template catalog "Extrusion Kit" (il-j old "template")))
+  (if (null (il-j template "kit"))
+    (progn
+      (princ (strcat "\n" (il-str (il-j old "template")) " has no kit choices in this catalog. Download the current catalog, or make a new style."))
+      (exit)
+    )
+  )
+  (setq choices (il-ask-kit-choices template (il-j old "selections")))
+  (setq tape (if (and (il-j old "tape")
+                      (= (il-choose (strcat "Tape for the kit (now " (il-str (il-j (il-j old "tape") "template")) ")")
+                                    '("Keep this tape" "Choose another tape") 1)
+                         "Keep this tape"))
+               (il-j old "tape")
+               (il-kit-tape catalog template)))
+  (setq label (il-trim (il-ask "Style name" (il-style-label old))))
+  (il-kit-style-edit old template choices tape (if (= label "") (il-style-label old) label))
 )
 
 (defun il-pick-style (styles title / names choice)
@@ -386,8 +419,13 @@
   (cond
     ((= source "Recent style in this drawing")
       (setq style (il-pick-style (il-styles) "Styles in this drawing"))
-      (if (and (il-custom-p style) (= (il-choose (il-style-label style) '("Use" "Edit") 1) "Edit"))
-        (setq old style style (il-ask-custom-style style (il-styles)))
+      (cond
+        ((and (il-custom-p style) (= (il-choose (il-style-label style) '("Use" "Edit") 1) "Edit"))
+          (setq old style style (il-ask-custom-style style (il-styles)))
+        )
+        ((and (il-kit-editable-p style) (= (il-choose (il-style-label style) '("Use" "Edit") 1) "Edit"))
+          (setq old style style (il-edit-kit-style catalog style))
+        )
       )
     )
     ((= source "Custom style (no template)") (setq style (il-ask-custom-style nil (il-styles))))

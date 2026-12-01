@@ -590,3 +590,13 @@
                                           " is at most " (il-num->str high 2) " in")))
   )
 )
+
+;; A kit style the drawing can edit: one built in CAD (a saved preset is edited in the portal).
+(defun il-kit-editable-p (style)
+  (and style (= (il-j style "family") "Extrusion Kit") (not (il-starts-with (il-str (il-j style "id")) "preset:")))
+)
+
+;; OLD kit style rebuilt from new CHOICES, TAPE and LABEL, keeping OLD's id so its runs keep the style.
+(defun il-kit-style-edit (old template choices tape label)
+  (il-jset (il-kit-style template choices tape label) "id" (il-j old "id"))
+)

@@ -2365,6 +2365,37 @@ class CustomStyleCommands(unittest.TestCase):
 		self.assertEqual(d.value(painted, 62), 5)  # showed the old colour: repainted
 		self.assertEqual(d.value(flagged, 62), 1)  # red for an open error: left for ILCHECK
 
+	def test_a_kit_style_in_the_drawing_can_be_edited(self):
+		catalog = self.lisp.call("il-catalog-read", str(FIXTURES / "catalog.sample.json"))
+		self.stub(il_require_catalog=lambda: catalog)
+		kit = {
+			"id": "kit:Cove kit",
+			"label": "Cove kit",
+			"family": "Extrusion Kit",
+			"template": "KIT-AZ01",
+			"selections": {"finish": "Anodized Silver", "lens_appearance": "White", "mounting_method": "Mounting Clip"},
+			"tape": {"family": "LED Tape", "template": "led-hd-sw", "selections": {"cct": "2700K"}},
+		}
+		self.styles = [from_python_json(kit)]
+		run = self.drawing.polyline("1B", [(0, 0), (96, 0)], {"kind": "RUN", "id": "K1-01", "style": "kit:Cove kit"}, closed=False)
+		tagged = []
+		self.stub(il_tag_run=lambda ename: tagged.append(ename))
+		self.answer(
+			{
+				"Run style": "Recent style in this drawing",
+				"Cove kit": "Edit",
+				"Finish": lambda items: items[1],
+				"Tape for the kit (now led-hd-sw)": "Keep this tape",
+			},
+			["Black cove"],
+		)
+		self.lisp.call("c:ILSTYLE")
+		saved = self.saved()
+		self.assertEqual((saved["id"], saved["label"], saved["selections"]["finish"]), ("kit:Cove kit", "Black cove", "Black"))
+		self.assertEqual(len(self.styles), 1)
+		self.assertEqual(tagged, [run], "its runs are retagged")
+		self.assertEqual(self.settings["current_style"], "kit:Cove kit")
+
 	def test_use_without_editing_and_colour_by_state(self):
 		d = self.drawing
 		self.styles = [self.lisp.call("il-custom-style", "COVE", to_alist(COVE))]
@@ -2766,6 +2797,50 @@ class KitStyleCommand(unittest.TestCase):
 		self.assertEqual(style["selections"]["mounting_method"], "Drywall Mud-In")
 		self.assertEqual((style["tape"]["family"], style["tape"]["template"]), ("COB Tape", "cob-fc-sw"))
 		self.assertEqual(style["label"], "Shelf kit")
+
+	def old_kit(self, **values):
+		return from_python_json(
+			{
+				"id": "kit:Cove kit",
+				"label": "Cove kit",
+				"family": "Extrusion Kit",
+				"template": "KIT-AZ01",
+				"selections": {"finish": "Anodized Silver", "lens_appearance": "White", "mounting_method": "Drywall Mud-In"},
+				"tape": {"family": "LED Tape", "template": "led-hd-sw", "selections": {"cct": "2700K"}},
+				"preset_name": "PRE-9",
+				**values,
+			}
+		)
+
+	def edit(self, old, answers, typed=""):
+		answers = list(answers)
+		self.lisp.set("getint", lambda prompt: answers.pop(0))
+		self.lisp.set("getstring", lambda *args: typed)
+		style = to_python_json(self.lisp.call("il-edit-kit-style", self.catalog, old))
+		self.assertEqual(answers, [])
+		return style
+
+	def test_editing_a_kit_style_keeps_its_id_and_defaults_to_its_choices(self):
+		# Finish and mounting default to the style's own (Silver, Drywall), lens has one choice, keep the tape, keep the name.
+		style = self.edit(self.old_kit(), [None, None, None])
+		self.assertEqual((style["id"], style["label"]), ("kit:Cove kit", "Cove kit"))
+		self.assertEqual(style["selections"], {"finish": "Anodized Silver", "lens_appearance": "White", "mounting_method": "Drywall Mud-In"})
+		self.assertEqual(style["tape"]["selections"], {"cct": "2700K"})
+		self.assertNotIn("preset_name", style, "an edited style is no longer the saved preset")
+
+	def test_editing_changes_the_finish_and_the_tape(self):
+		# Finish 2 (Black), mounting default, choose another tape, compatible template, cob-fc-sw (no options), new name.
+		style = self.edit(self.old_kit(), [2, None, 2, None, 2], typed="Black cove")
+		self.assertEqual(style["selections"]["finish"], "Black")
+		self.assertEqual((style["tape"]["template"], style["label"], style["id"]), ("cob-fc-sw", "Black cove", "kit:Cove kit"))
+
+	def test_a_gone_option_falls_back_to_the_kit_default_and_presets_are_not_edited_here(self):
+		old = self.old_kit(selections={"finish": "White", "lens_appearance": "White", "mounting_method": "Magnet Mount"})
+		style = self.edit(old, [None, None, None])
+		self.assertEqual((style["selections"]["finish"], style["selections"]["mounting_method"]), ("Black", "Mounting Clip"))
+		self.assertTrue(self.lisp.call("il-kit-editable-p", self.old_kit()))
+		self.assertFalse(self.lisp.call("il-kit-editable-p", self.old_kit(id="preset:PRE-9")))
+		self.assertFalse(self.lisp.call("il-kit-editable-p", from_python_json({"id": "tape:x", "family": "LED Tape"})))
 
 	def test_a_catalog_without_kit_choices_says_to_download_again(self):
 		catalog = to_python_json(self.catalog)
