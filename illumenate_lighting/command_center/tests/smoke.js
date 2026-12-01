@@ -202,7 +202,10 @@ const FLOW = { today: TODAY, step_labels: {},
   shipped: [{ name: 'ilL-MAT-DN-Done Co-00004', customer: 'Done Co', posting_date: '2026-11-17' }] };
 let flowCalls = 0, flowFail = false;
 let boardMoney = true, boardCalls = 0;
+let appCalls = 0, lastTok = null;
 w.fetch = async (url, opt) => { const ok = (m) => ({ ok:true, status:200, json: async () => ({ message: m }) });
+  if (opt && opt.headers && opt.headers['X-Frappe-CSRF-Token']) lastTok = opt.headers['X-Frappe-CSRF-Token'];
+  if (url === '/app') { appCalls++; return { ok:true, status:200, text: async () => '<script>frappe.csrf_token = "a1b2c3d4e5f60718";</script>' }; }
   if (url.includes('purchasing_board.')) { const m = url.split('purchasing_board.')[1];
     if (m === 'get_board') { puCalls++; if (puFail) return { ok:false, status:500, json: async () => ({ exception: 'board down' }) }; const x = JSON.parse(JSON.stringify(PUB)); return ok(puMoney ? x : Object.assign(scrubPU(x), { money:false })); }
     puPosts.push({ m, body: JSON.parse(opt.body) }); return ok(m === 'update_po_tracking' || m === 'update_po_line_tracking' ? { name: 'PO-x', changed: 1 } : { name: 'NEW-' + m }); }
@@ -249,6 +252,32 @@ const closeAll = () => { const x = w.document.querySelector('#ccsheet2 [data-clo
   check('arrow key moves to project 2', /Project 2 of 2/.test(txt()));
   w.document.querySelector('#rvprint').click(); await sleep(200);
   check('print lays out all + calls print', w.__printed === 1 && true);
+  // ---- project task sorting (Board + List) ----
+  await go('p-PROJ-1'); await sleep(100);
+  const rowsT = () => [...w.document.querySelectorAll('#ccmain tr[data-task]')].map(r => r.dataset.task).join(',');
+  const bcard = () => [...w.document.querySelectorAll('#ccmain .tcard')].map(r => r.dataset.task).join(',');
+  check('project board shows a sort control', !!w.document.querySelector('[data-psortk]') && w.document.querySelector('[data-psortk]').value === '');
+  w.document.querySelector('[data-pmode="list"]').click(); await sleep(60);
+  check('list keeps ERPNext order by default', rowsT() === 'TASK-1,TASK-2,TASK-3');
+  w.document.querySelector('[data-psorth="name"]').click(); await sleep(60);
+  check('list sorts by name A-Z from its header', rowsT() === 'TASK-1,TASK-3,TASK-2' && /Task ↑/.test(txt()));
+  w.document.querySelector('[data-psorth="name"]').click(); await sleep(60);
+  check('clicking the header again reverses it', rowsT() === 'TASK-2,TASK-3,TASK-1' && /Task ↓/.test(txt()));
+  w.document.querySelector('[data-psorth="priority"]').click(); await sleep(60);
+  check('priority sorts highest first, blank last', rowsT() === 'TASK-1,TASK-2,TASK-3');
+  w.document.querySelector('[data-psortdir]').click(); await sleep(60);
+  check('reversed priority still puts blank last', rowsT() === 'TASK-2,TASK-1,TASK-3');
+  const sk = w.document.querySelector('[data-psortk]'); sk.value = 'due'; sk.dispatchEvent(new w.Event('change')); await sleep(60);
+  check('sort menu sorts by due date', rowsT() === 'TASK-3,TASK-1,TASK-2');
+  const sk1 = w.document.querySelector('[data-psortk]'); sk1.value = 'owner'; sk1.dispatchEvent(new w.Event('change')); await sleep(60);
+  check('owner sort puts unassigned last', w.document.querySelector('[data-psortk]').value === 'owner' && rowsT().endsWith('TASK-2'));
+  w.document.querySelector('[data-pmode="board"]').click(); await sleep(60);
+  check('board keeps the chosen sort', w.document.querySelector('[data-psortk]').value === 'owner' && bcard().split(',').length === 3);
+  check('sort is remembered in this browser', JSON.parse(w.localStorage.getItem('cc.proj.sort.kevins@x.com')).k === 'owner');
+  w.document.querySelector('[data-pmode="timeline"]').click(); await sleep(60);
+  check('timeline has no sort control', !w.document.querySelector('[data-psortk]'));
+  w.document.querySelector('[data-pmode="board"]').click(); await sleep(60);
+  const sk2 = w.document.querySelector('[data-psortk]'); sk2.value = ''; sk2.dispatchEvent(new w.Event('change')); await sleep(60);
   await go('tasks'); await sleep(100);
   check('tasks has saved views bar', !!w.document.querySelector('.sv[data-sv="tasks"]'));
   w.document.querySelector('.sv [data-svsave]').click(); await sleep(50);
@@ -419,6 +448,18 @@ const closeAll = () => { const x = w.document.querySelector('#ccsheet2 [data-clo
   const colOf = n => [...w.document.querySelectorAll('.bcol')].find(c => c.textContent.includes(n));
   check('design: schedule with an open drawing request sits in "Drawing in progress"', /Drawing in progress/.test(colOf('Guest floors').querySelector('.lane-h').textContent));
   check('design: quoted / order-requested schedules are not on Design', !/Ballroom/.test([...w.document.querySelectorAll('.bcol')].map(c => c.textContent).join('')) && !/Spa\b/.test([...w.document.querySelectorAll('.bcol')].map(c => c.textContent).join('')));
+  { const dc = colOf('Lobby rev A'), q = dc.querySelector('input[data-plq]'), vis = () => [...dc.querySelectorAll('.bcol-list > .tcard')].filter(c => !c.hidden).map(c => c.textContent);
+    check('design: board is fixed-height with a scrolling list and a search per column', !!w.document.querySelector('.board.pl') && !!dc.querySelector('.bcol-list') && !!q);
+    q.value = 'LOBBY  rev'; q.dispatchEvent(new w.Event('input')); await sleep(20);
+    check('design: column search matches every word, any case', vis().length === 1 && /Lobby rev A/.test(vis()[0]) && dc.querySelector('.lane-h .ct').textContent === '1/1');
+    q.value = 'zzzz'; q.dispatchEvent(new w.Event('input')); await sleep(20);
+    check('design: no matches hint, other columns untouched', vis().length === 0 && !dc.querySelector('.bcol-none').hidden && dc.querySelector('.lane-h .ct').textContent === '0/1'
+      && [...colOf('Lobby rev B').querySelectorAll('.tcard')].every(c => !c.hidden));
+    await go('pipeline'); await go('design'); await sleep(150);
+    const q2 = colOf('Drafting').querySelector('input[data-plq]');
+    check('design: column search survives a re-render', q2.value === 'zzzz' && !colOf('Drafting').querySelector('.bcol-none').hidden);
+    q2.value = ''; q2.dispatchEvent(new w.Event('input')); await sleep(20);
+    check('design: clearing search shows every card again', /Lobby rev A/.test(colOf('Drafting').textContent) && [...colOf('Drafting').querySelectorAll('.bcol-list > .tcard')].every(c => !c.hidden)); }
   check('design: card shows project, parties, lines, lock', /Hotel lobby/.test(txt()) && /Architect: Arch Co/.test(txt()) && /5 lines/.test(txt()) && /locked/.test(txt()));
   check('design: general drawing request listed with SLA, SO-linked one is not', /ILL-REQ-1/.test(txt()) && /SLA Nov 12/.test(txt()) && !/ILL-REQ-2/.test(txt()));
   check('design: design tickets board moved here', /Design tickets/.test(txt()));
@@ -598,6 +639,10 @@ const closeAll = () => { const x = w.document.querySelector('#ccsheet2 [data-clo
   const sgt = sheet().querySelector('[data-agtab="suggested"]'); if (sgt) { sgt.click(); await sleep(150); }
   check('agenda suggestions include overdue POs and shipments waiting for landed cost', pk && /Purchase orders overdue/.test(sheet().textContent) && /PO-partly_received/.test(sheet().textContent));
   closeAll();
+  // A session that opened the page before the desk has no CSRF token here: read it from the desk once.
+  w.frappe.csrf_token = 'None'; lastTok = null;
+  w.document.querySelector('#ccrefresh').click(); await sleep(400);
+  check('csrf: missing token is read from the desk page once and used', appCalls === 1 && lastTok === 'a1b2c3d4e5f60718' && w.frappe.csrf_token === 'a1b2c3d4e5f60718');
   console.log('gateway actions seen:', [...new Set(calls)].join(','));
   console.log(errs.length ? 'ERRORS:\n' + errs.join('\n') : 'NO ERRORS'); process.exit(errs.length ? 1 : 0);
 })();

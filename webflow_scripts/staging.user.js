@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ilLumenate staging product page scripts
 // @namespace    https://illumenate.lighting/
-// @version      2026.11.12.1
+// @version      2026.11.24.1
 // @description  Main-site product page custom code, for testing on the staging Webflow site
 // @match        https://staging2-illumenate.webflow.io/products/*
 // @match        https://staging-illumenate.webflow.io/products/*
@@ -452,7 +452,17 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     try {
-      const documents = JSON.parse(jsonText);
+      // The sync sends document_type / document_title / document_file / display_order; items not
+      // synced since then still hold the old type / title / url / order keys
+      // (illumenate.lighting, 2026-11-24). Read both.
+      const parsed = JSON.parse(jsonText);
+      const documents = !Array.isArray(parsed) ? parsed : parsed.map(doc => ({
+        ...doc,
+        document_type: doc.document_type || doc.type,
+        document_title: doc.document_title || doc.title,
+        document_file: doc.document_file || doc.url,
+        display_order: doc.display_order !== undefined ? doc.display_order : doc.order
+      }));
 
       if (!Array.isArray(documents) || documents.length === 0) {
         if (emptyMessage) emptyMessage.style.setProperty('display', 'block', 'important');
@@ -1314,7 +1324,13 @@ document.addEventListener("DOMContentLoaded", () => {
   const closeModal = () => { const m = modalEl(); if (m) m.style.setProperty('display', 'none', 'important'); };
   const isOpen = () => { const m = modalEl(); return !!m && window.getComputedStyle(m).display !== 'none'; };
   let busy = false;
-  window.__illConfiguredSpec = '2026-11-08.3';
+  window.__illConfiguredSpec = '2026-11-24.1';
+
+  // A spec sheet tag is space-separated alternatives; an alternative "<a>+<b>" needs every part
+  // selected (fixtures' Output x Lens cells; owner, 2026-11-24). tokens: Set of "<step>:<code>".
+  const highlightMatch = (code, tokens) => String(code || '').toLowerCase().split(/\s+/).filter(Boolean)
+    .some(alt => alt.split('+').every(part => tokens.has(part)));
+  window.__illHighlightMatch = highlightMatch;
 
   document.addEventListener('click', (e) => {
     const target = e.target instanceof Element ? e.target : null;
@@ -1420,8 +1436,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const tokens = new Set(Object.entries(picked).map(([step, code]) => (step + ':' + code).toLowerCase()));
       const pages = pdfDoc.getPages();
       (Array.isArray(boxes) ? boxes : []).forEach(hl => {
-        const hit = String(hl.code || '').toLowerCase().split(/\s+/).some(t => tokens.has(t));
-        if (!hit) return;
+        if (!highlightMatch(hl.code, tokens)) return;
         const page = pages[hl.pageIndex] || pages[0];
         const padX = hl.isRow ? 0 : 2;
         const padY = hl.isRow ? 0.5 : 1.5;
@@ -1501,6 +1516,13 @@ window.fsAttributes.push([
         } catch (e) {
         }
     }
+    // The sync sends related_product / relationship_type; items not synced since then still
+    // hold the old product / type keys (illumenate.lighting, 2026-11-24). Read both.
+    products = (Array.isArray(products) ? products : []).map(prod => ({
+        ...prod,
+        related_product: prod.related_product || prod.product,
+        relationship_type: prod.relationship_type || prod.type
+    }));
 
     if (products.length === 0) {
         if (emptyState) emptyState.style.display = 'block';
