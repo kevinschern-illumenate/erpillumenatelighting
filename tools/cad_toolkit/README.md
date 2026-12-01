@@ -207,12 +207,21 @@ Golden cases and fixtures live with the System Designer's so Python, TypeScript 
   presets) and marks the drawing's styles with them (`preset_name`, label, code), so the next package names the
   preset. The catalog lists `features` (`kit_options`, `kit_tapes`, ...) so an old catalog gets a "download the
   current catalog" message rather than an empty list.
+- **Editing kit styles and exporting styles (0.10.0).** "Recent style in this drawing" offers Use or Edit for a
+  kit style built in CAD (`il-kit-editable-p`; a saved preset is edited in the portal): finish, lens and
+  mounting are asked again with the style's own as defaults (the kit's default when one is gone), the tape is
+  kept or chosen again, then the name; the id stays (`il-kit-style-edit`), so its runs keep the style and are
+  retagged, and an edited style is no longer the preset it was saved as. `ILSTYLEOUT` writes the drawing's
+  catalog styles (custom ones are left out) to `<drawing>-styles.json` (`ilstyles/1`: `toolkit`, `drawing`,
+  `styles`, each the package style plus `label` and `code`; `il-styles-export`). Upload it on the portal
+  Resources page ("Save styles from AutoCAD", `portal.style_file`) to keep the styles as presets without
+  importing a drawing.
 - **AutoLISP shares one namespace** for variables and functions: no local may be named after a function
   (CI checks it), and every call must be AutoLISP or defined in the toolkit (CI checks that too).
 
 ## Commands
 
-`ILSETUP` `ILCATALOG` `ILSTYLE` `ILTAPE` `ILCONVERT` `ILJUMPER` `ILFEED` `ILSCALE` `ILROOM` `ILCAB` `ILPSU`
+`ILSETUP` `ILCATALOG` `ILSTYLE` `ILSTYLEOUT` `ILTAPE` `ILCONVERT` `ILJUMPER` `ILFEED` `ILSCALE` `ILROOM` `ILCAB` `ILPSU`
 `ILCONNECT` `ILGROUP` `ILSTACK` `ILCTRL` `ILZONE` `ILDMX` `ILWIRE` `ILTYPE` `ILAMEND` `ILOTHER` `ILOVERRIDE` `ILUPDATE` `ILCHECK` `ILQUOTE` `ILRECEIPT` `ILOUT` `ILRISER`
 `ILSTRIP` `ILVERSION` `ILHELP` (see `ILHELP` in AutoCAD).
 

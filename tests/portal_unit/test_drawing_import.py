@@ -206,6 +206,7 @@ class ImportHarness(unittest.TestCase):
 				load=lambda name: self.presets.get(name) or {"request": None, "problems": ["not found"]},
 				_template_name=lambda family, template: self.template_names.get(template, template),
 				DOCTYPE="ilL-Configuration-Preset",
+				CAD_CODE=__import__("re").compile(r"^[A-Z0-9][A-Z0-9-]{0,23}$"),
 				GLOBAL="is_global",
 				global_supported=lambda: True,
 				save=self._save_preset,

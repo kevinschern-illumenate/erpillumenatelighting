@@ -1967,33 +1967,47 @@ def suggested_code(label, taken=()):
 	return code
 
 
-def drawing_styles(package):
-	"""``{key: entry}`` for every style drawn without a preset (tape, linear, kit + tape): what the user may
-	save as presets. Custom styles are left out (they map to a preset instead). Each entry has the style's
-	family, template, a suggested label and drawing code, its runs and its preset ``request``."""
+def style_entries(styles):
+	"""``{key: entry}`` for ``[(style, run id or None, label or None, code or None)]``: each distinct style
+	once, with its family, template, preview text, a label and drawing code (the given ones, else suggested;
+	codes made unique), the runs drawn in it and its preset ``request``."""
+	from illumenate_lighting.illumenate_lighting.portal.presets import CAD_CODE
+
 	found = {}
 	codes = set()
-	for run in package["runs"]:
-		style = run["style"]
-		if style.get("preset") or style["family"] == CUSTOM:
-			continue
+	for style, run_id, label, code in styles:
 		key = style_key(style)
 		entry = found.get(key)
 		if entry is None:
-			label = suggested_label(style)
+			label = str(label or "").strip()[:140] or suggested_label(style)
+			code = str(code or "").strip().upper()
+			code = (
+				code if CAD_CODE.match(code) and code not in codes else suggested_code(code or label, codes)
+			)
 			entry = found[key] = {
 				"key": key,
 				"family": style["family"],
 				"template": style["template"],
 				"style": style_text(style),
 				"label": label,
-				"cad_code": suggested_code(label, codes),
+				"cad_code": code,
 				"runs": [],
 				"request": style_request(style),
 			}
-			codes.add(entry["cad_code"])
-		entry["runs"].append(run["id"])
+			codes.add(code)
+		if run_id:
+			entry["runs"].append(run_id)
 	return found
+
+
+def drawing_styles(package):
+	"""``{key: entry}`` for every style drawn without a preset (tape, linear, kit + tape): what the user may
+	save as presets (:func:`style_entries`). Custom styles are left out (they map to a preset instead)."""
+	return style_entries(
+		(run["style"], run["id"], None, None)
+		for run in package["runs"]
+		if not run["style"].get("preset") and run["style"]["family"] != CUSTOM
+	)
 
 
 def saved_preset_names(requests, user=None):
@@ -2031,7 +2045,11 @@ def saved_preset_names(requests, user=None):
 
 def preview_styles(package):
 	"""The drawn styles the preview offers to save, each marked with a preset already holding it."""
-	styles = drawing_styles(package)
+	return preview_entries(drawing_styles(package))
+
+
+def preview_entries(styles):
+	"""Style entries as the dialogs list them (no request), each with the preset already holding it."""
 	saved = saved_preset_names([entry["request"] for entry in styles.values()])
 	return [
 		{
@@ -2077,18 +2095,22 @@ def save_drawing_styles(package, wanted):
 	style with its preset). One style that cannot be saved (a taken code, too many presets) is a warning,
 	not a failed import (O5); each save runs in its own savepoint.
 	"""
+	if not wanted:
+		return [], []
+	return save_style_entries(drawing_styles(package), wanted)
+
+
+def save_style_entries(styles, wanted):
+	"""Save the ticked entries of ``styles`` (:func:`style_entries`) as presets: ``(saved, warnings)``."""
 	from illumenate_lighting.illumenate_lighting.portal import presets
 	from illumenate_lighting.illumenate_lighting.portal.access import get_actor
 
-	if not wanted:
-		return [], []
-	styles = drawing_styles(package)
 	actor = get_actor()
 	saved, warnings = [], []
 	for index, item in enumerate(wanted):
 		entry = styles.get(item["key"])
 		if entry is None:
-			warnings.append(_("A style to save is no longer in the drawing"))
+			warnings.append(_("A style to save was not found"))
 			continue
 		label = item["label"] or entry["label"]
 		savepoint = f"cad_style_{index}"

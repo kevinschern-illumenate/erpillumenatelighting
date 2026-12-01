@@ -10,6 +10,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import MagicMock
 
 from test_services import ROOT, load_service
 
@@ -2364,6 +2365,45 @@ class CustomStyleCommands(unittest.TestCase):
 		)
 		self.assertEqual(d.value(painted, 62), 5)  # showed the old colour: repainted
 		self.assertEqual(d.value(flagged, 62), 1)  # red for an open error: left for ILCHECK
+
+	def test_ilstyleout_writes_the_catalog_styles_and_leaves_custom_ones_out(self):
+		kit = {
+			"id": "kit:Cove kit",
+			"label": "Cove kit",
+			"code": "COVE",
+			"family": "Extrusion Kit",
+			"template": "KIT-AZ01",
+			"selections": {"finish": "Black"},
+			"tape": {"family": "LED Tape", "template": "led-hd-sw", "selections": {"cct": "2700K"}},
+		}
+		preset = {"id": "preset:PRE-1", "label": "HD 27K", "family": "LED Tape", "template": "led-hd-sw", "selections": {}}
+		self.styles = [from_python_json(kit), from_python_json(preset), self.lisp.call("il-custom-style", "COVE", to_alist(COVE))]
+		written = []
+		self.stub(
+			getfiled=lambda *args: "C:/jobs/job-styles.json",
+			getvar=lambda name: {"DWGPREFIX": "C:/jobs/", "DWGNAME": "job.dwg"}.get(name),
+			vl_filename_base=lambda name: name.rsplit(".", 1)[0],
+			il_json_write_file=lambda value, path: written.append((to_python_json(value), path)) or mini_lisp.T,
+		)
+		printed = []
+		self.stub(princ=lambda text=None: printed.append(text) or text)
+		self.lisp.call("c:ILSTYLEOUT")
+		[(value, path)] = written
+		self.assertEqual(path, "C:/jobs/job-styles.json")
+		self.assertEqual((value["schema"], value["drawing"], value["toolkit"]["version"]), ("ilstyles/1", "job.dwg", "0.10.0"))
+		self.assertEqual([style["label"] for style in value["styles"]], ["Cove kit", "HD 27K"])
+		first = value["styles"][0]
+		self.assertEqual((first["code"], first["family"], first["tape"]["template"]), ("COVE", "Extrusion Kit", "led-hd-sw"))
+		self.assertNotIn("id", first)
+		self.assertEqual(value["styles"][1]["preset"], "HD 27K")
+		self.assertTrue(any("1 custom styles left out" in str(text) for text in printed))
+
+	def test_ilstyleout_with_only_custom_styles_writes_nothing(self):
+		self.styles = [self.lisp.call("il-custom-style", "COVE", to_alist(COVE))]
+		getfiled = MagicMock()
+		self.stub(getfiled=getfiled)
+		self.lisp.call("c:ILSTYLEOUT")
+		getfiled.assert_not_called()
 
 	def test_a_kit_style_in_the_drawing_can_be_edited(self):
 		catalog = self.lisp.call("il-catalog-read", str(FIXTURES / "catalog.sample.json"))

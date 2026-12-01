@@ -2334,6 +2334,27 @@
   (il-end)
 )
 
+;; Write the drawing's run styles to a style file: upload it on the portal's Resources page to keep
+;; them as presets (in every CAD catalog after that) without importing a drawing.
+(defun c:ILSTYLEOUT (/ styles custom path)
+  (il-begin)
+  (setq styles (il-styles) custom (vl-remove-if-not 'il-custom-p styles))
+  (cond
+    ((null styles) (princ "\nThis drawing has no run styles yet (ILSTYLE)."))
+    ((= (length custom) (length styles))
+      (princ "\nOnly custom styles here: they have no template to save as a preset. Build them from a template with ILSTYLE."))
+    ((null (setq path (getfiled "Save the drawing's styles" (strcat (getvar "DWGPREFIX") (vl-filename-base (getvar "DWGNAME")) "-styles") "json" 1))))
+    ((not (il-json-write-file (il-styles-export styles (getvar "DWGNAME")) path))
+      (princ (strcat "\nCould not write " path ". Is it open in another program, or the folder read-only?")))
+    (T
+      (princ (strcat "\n" (itoa (- (length styles) (length custom))) " styles written to " path
+                     (if custom (strcat " (" (itoa (length custom)) " custom styles left out)") "")
+                     ". Upload the file on the portal Resources page to save them as presets."))
+    )
+  )
+  (il-end)
+)
+
 (defun c:ILRECEIPT (/ path receipt index count ename run groups group stamped types defn style marked)
   (il-begin)
   (setq path (getfiled "Import receipt from the portal" (getvar "DWGPREFIX") "json" 0))
@@ -2711,6 +2732,7 @@
       "  ILOVERRIDE  accept a check with a reason, or remove an override"
       "  ILUPDATE    ids (renumbers copies), rooms, tags and links; ILCHECK checks and colours runs"
       "  ILQUOTE     write the .ilq.json package; upload it with Import Drawing on the schedule page"
+      "  ILSTYLEOUT  write the drawing's run styles to a file; upload it on the portal Resources page as presets"
       "  ILRECEIPT   stamp line keys and part numbers from the import receipt; styles saved as presets name them"
       "  ILOUT       run schedule and cut list from the receipt, spec sheet links, fixture type schedule; ILRISER riser"
       "  ILSTRIP     save a copy without ilLumenate data; ILVERSION version and capabilities")

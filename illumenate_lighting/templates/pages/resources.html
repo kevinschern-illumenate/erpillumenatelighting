@@ -27,6 +27,20 @@ Publicly available specification sheets from Webflow products
 	<section class="mb-4" id="drawingTools" aria-labelledby="drawingToolsTitle">
 		<h2 id="drawingToolsTitle" class="h4">{{ _("Drawing tools") }}</h2>
 		<p class="text-muted">{{ _("Draw runs in AutoCAD (full, LT 2024+ or Mac) or export a DXF, then import the drawing on a schedule to build every run and request a quote.") }}</p>
+		{% if drawing_tools.readiness %}
+		{% set readiness = drawing_tools.readiness %}
+		<div id="cadReadiness" role="status" class="alert {{ 'alert-danger' if readiness.error else ('alert-warning' if readiness.warning else 'alert-success') }} d-flex flex-wrap align-items-center justify-content-between">
+			<div>
+				<strong>{{ _("CAD catalog readiness") }}</strong>
+				{{ _("{0} errors, {1} warnings, {2} notes in the templates the CAD catalog exports.").format(readiness.error, readiness.warning, readiness.info) | e }}
+				{% if readiness.families %}
+				<span class="small d-block">{{ _("Errors by family:") }} {% for family, count in readiness.families.items() %}{{ family | e }} {{ count | e }}{% if not loop.last %}, {% endif %}{% endfor %}</span>
+				{% endif %}
+				<span class="small d-block text-muted">{{ _("Staff only. Missing template data turns AutoCAD features off; the report says what to fill in.") }}</span>
+			</div>
+			<a class="btn btn-sm btn-outline-dark" href="{{ readiness.url | e }}">{{ _("Open the readiness report") }}</a>
+		</div>
+		{% endif %}
 		<div class="resource-grid">
 			{% if drawing_tools.toolkit %}
 			<a href="{{ drawing_tools.toolkit.url | e }}" class="resource-card" download>
@@ -55,6 +69,24 @@ Publicly available specification sheets from Webflow products
 				</div>
 			</a>
 		</div>
+		{% if drawing_tools.style_upload %}
+		<div id="styleUpload" class="mt-3">
+			<h3 class="h5">{{ _("Save styles from AutoCAD") }}</h3>
+			<p class="text-muted small">{{ _("Run ILSTYLEOUT in AutoCAD to write the drawing's styles to a file, then upload it here. Tick the styles to keep as presets: they come with every CAD catalog you download from now on, and the configurator offers them too.") }}</p>
+			<label class="small" for="styleUploadFile">{{ _("Styles file (.json)") }}</label>
+			<input type="file" id="styleUploadFile" class="form-control" accept=".json,application/json">
+			<div id="styleUploadError" class="alert alert-danger mt-2" role="alert" hidden></div>
+			<ul id="styleUploadProblems" class="small text-warning mt-2" hidden></ul>
+			<div id="styleUploadPreview" class="table-responsive mt-2" hidden>
+				<table class="table table-sm">
+					<thead><tr><th>{{ _("Save") }}</th><th>{{ _("Style") }}</th><th>{{ _("Preset name") }}</th><th>{{ _("Drawing code") }}</th><th>{{ _("Who sees it") }}</th></tr></thead>
+					<tbody id="styleUploadRows"></tbody>
+				</table>
+				<button type="button" id="styleUploadSave" class="btn btn-primary btn-sm" disabled>{{ _("Save the ticked styles") }}</button>
+			</div>
+			<div id="styleUploadDone" class="mt-2" role="status" hidden></div>
+		</div>
+		{% endif %}
 	</section>
 	{% endif %}
 
@@ -107,6 +139,27 @@ Publicly available specification sheets from Webflow products
 {% endblock %}
 
 {% block script %}
+{% if drawing_tools and drawing_tools.style_upload %}
+<script type="application/json" id="resources-context">{{ {
+	"i18n": {
+		"Already saved as {0}": _("Already saved as {0}"),
+		"Save {0} as a preset": _("Save {0} as a preset"),
+		"Preset name": _("Preset name"),
+		"Drawing code": _("Drawing code"),
+		"Who sees it": _("Who sees it"),
+		"Only me": _("Only me"),
+		"My company": _("My company"),
+		"Everyone (global)": _("Everyone (global)"),
+		"Upload the styles file ILSTYLEOUT wrote.": _("Upload the styles file ILSTYLEOUT wrote."),
+		"The file is larger than 1 MB.": _("The file is larger than 1 MB."),
+		"This file has no styles to save.": _("This file has no styles to save."),
+		"{0} style(s) saved as presets. Download the CAD catalog again to use them in AutoCAD.": _("{0} style(s) saved as presets. Download the CAD catalog again to use them in AutoCAD."),
+		"Could not read this styles file.": _("Could not read this styles file."),
+		"Could not save the styles.": _("Could not save the styles."),
+	}
+} | tojson }}</script>
+<script src="/assets/illumenate_lighting/js/portal/resources/styles.js?v={{ resources_js_version | e }}"></script>
+{% endif %}
 <script>
 document.addEventListener('DOMContentLoaded', function() {
 	var searchInput = document.getElementById('resourceSearch');

@@ -657,6 +657,27 @@
   )
 )
 
+;; The drawing's STYLES as a style file (ilstyles/1) the portal's Resources page uploads as presets:
+;; each catalog style as the package writes it (il-package-style) with its label and drawing code.
+;; Custom styles are left out: they have no template to build a preset from.
+(defun il-styles-export (styles drawing / items pairs)
+  (foreach style styles
+    (if (not (il-custom-p style))
+      (progn
+        (setq pairs (cdr (il-package-style style)))
+        (setq pairs (append (list (cons "label" (il-style-label style)))
+                            (if (il-j style "code") (list (cons "code" (il-j style "code"))))
+                            pairs))
+        (setq items (cons (il-obj pairs) items))
+      )
+    )
+  )
+  (il-obj (list (cons "schema" "ilstyles/1")
+                (cons "toolkit" (il-obj (list (cons "version" *il-version*))))
+                (cons "drawing" (il-str drawing))
+                (cons "styles" (il-arr (reverse items)))))
+)
+
 ;; ((run-id . saved-style-object) ...): the drawn styles the import saved as presets, by each run drawn in
 ;; them (the receipt's "styles": runs, preset, label, cad_code).
 (defun il-receipt-styles (receipt / result)
