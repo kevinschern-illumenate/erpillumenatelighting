@@ -2643,6 +2643,62 @@ class KitStyles(unittest.TestCase):
 		self.assertIsNone(self.lisp.call("il-style-kits", self.catalog, tape, 240.0))
 
 
+class TemplateDetails(unittest.TestCase):
+	"""What the toolkit does with the catalog's template details (CAD catalog plan WP6)."""
+
+	@classmethod
+	def setUpClass(cls):
+		cls.lisp = interpreter()
+		cls.catalog = cls.lisp.call("il-catalog-read", str(FIXTURES / "catalog.sample.json"))
+
+	def tape(self, template="led-hd-sw", family="LED Tape"):
+		return from_python_json({"family": family, "template": template, "selections": {}})
+
+	def test_summary_and_templates_changed_since_the_last_catalog(self):
+		self.assertEqual(
+			self.lisp.call("il-catalog-summary", self.catalog),
+			"3 tape and neon templates, 1 linear templates, 2 extrusion kits (1 ready to configure), 1 run styles",
+		)
+		self.assertEqual(self.lisp.call("il-catalog-updated", self.catalog, "2026-11-01 08:00:00"), ["led-hd-sw", "ILL-RA01-SW", "KIT-AZ01"])
+		self.assertEqual(self.lisp.call("il-catalog-updated", self.catalog, "2026-11-25"), None)
+		self.assertIsNone(self.lisp.call("il-catalog-updated", self.catalog, ""))
+		self.assertEqual(self.lisp.call("il-first-n", ["a", "b", "c"], 2), ["a", "b"])
+
+	def test_feed_lengths_come_from_the_style_or_its_kit_tape(self):
+		feet = lambda style: [to_python_json(entry)["ft"] for entry in self.lisp.call("il-style-feed-lengths", self.catalog, style) or []]  # noqa: E731
+		self.assertEqual(feet(self.tape()), [2.0, 10.0])
+		kit = from_python_json({"family": "Extrusion Kit", "template": "KIT-AZ01", "tape": {"family": "LED Tape", "template": "led-hd-sw"}})
+		self.assertEqual(feet(kit), [2.0, 10.0])
+		linear = from_python_json({"family": "Linear Fixture", "template": "ILL-RA01-SW"})
+		self.assertEqual(feet(linear), [], "a lead with no length in feet is not offered")
+		custom = from_python_json({"family": "Custom", "template": "COVE", "custom": {}})
+		self.assertEqual(feet(custom), [])
+
+	def test_drivers_the_style_lists_come_first(self):
+		catalog = to_python_json(self.catalog)
+		catalog["drivers"] = [{"code": "PS-OTHER"}, {"code": "PS-24V-60W"}, {"code": "PS-X"}, {"code": "PS-24V-96W"}]
+		catalog = from_python_json(catalog)
+		codes = lambda style: [to_python_json(d)["code"] for d in self.lisp.call("il-drivers-for-style", catalog, style)]  # noqa: E731
+		self.assertEqual(codes(self.tape()), ["PS-24V-60W", "PS-24V-96W", "PS-OTHER", "PS-X"])
+		self.assertEqual(codes(None), ["PS-OTHER", "PS-24V-60W", "PS-X", "PS-24V-96W"])
+
+	def test_spec_sheet_rows_list_each_template_once(self):
+		styles = [
+			self.tape(),
+			from_python_json({"family": "Extrusion Kit", "template": "KIT-AZ01", "tape": {"family": "LED Tape", "template": "led-hd-sw"}}),
+			self.tape("non-pnc-sw", "LED Neon"),
+		]
+		self.assertEqual(
+			self.lisp.call("il-spec-sheet-rows", self.catalog, styles),
+			[
+				["TEMPLATE", "SPEC SHEET"],
+				["led-hd-sw", "https://example.test/spec-sheets/led-hd-sw.pdf"],
+				["KIT-AZ01", "https://example.test/spec-sheets/kit-az01.pdf"],
+			],
+		)
+		self.assertIsNone(self.lisp.call("il-spec-sheet-rows", self.catalog, [self.tape("non-pnc-sw", "LED Neon")]))
+
+
 class SavedStyles(unittest.TestCase):
 	"""A drawn style the import saved as a preset: ILRECEIPT marks it, and the package names the preset."""
 

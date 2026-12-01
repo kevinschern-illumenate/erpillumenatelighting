@@ -85,6 +85,19 @@ ILCHECK warning `TOOLKIT_OUTDATED`. The bundle zip is reproducible and committed
 
 **0.8.0** (2026-12-01) combines everything released on `main` (multi-run groups in 0.6.0, linear fixture styles in 0.7.0) with the custom styles, custom max-run override and real-size cabinets built on a branch as 0.6.0 to 0.6.2 (never released). ILSTYLE offers saved preset, new tape or neon style, new linear fixture style and custom style (no template). A group's runs need catalog styles: a custom style in a group is an import error until it is mapped to a preset. Bundle `ilLumenate-cad-toolkit-0.8.0.zip`; set `ill_cad_min_versions` to `{"autocad": "0.8.0"}` once pilots have it. The two notes below describe the branch work under its old numbers.
 
+**0.10.0** (2026-12-01, CAD catalog template export, `docs/CAD_CATALOG_TEMPLATE_EXPORT_PLAN.md`): ILSTYLE builds
+extrusion kit + tape styles from the catalog's kit choices (finish, lens, mounting, then a compatible tape);
+ILCHECK adds `KIT_OPTION_GONE`, `KIT_TAPE_NOT_LISTED`, `KIT_TAPE_UNVERIFIED`, `PROFILE_OVER_WATTS`,
+`RUN_UNDER_MIN_LENGTH` and `RUN_OVER_MAX_LENGTH` (ported to the server); ILCATALOG lists changed templates,
+ILFEED offers standard leads, ILPSU the style's listed supplies, ILOUT spec sheet links; ILRECEIPT marks styles
+the import saved as presets. Server side: the catalog exports kit choices, compatible tapes (new kit template
+table, seeded by `tools/seed_imports/kit_compatible_tapes.py`), IP ratings, template details and `features`, and
+leaves out templates marked Exclude from CAD catalog; LED Neon runs carry their IP rating onto every segment
+(they failed import before); open kit options are import choices (`kit.<key>`); "Save styles from this drawing"
+keeps drawn styles as presets (kit presets keep their tape; staff can make presets global); the CAD Catalog
+Readiness report lists missing template data. Bundle `ilLumenate-cad-toolkit-0.10.0.zip`; set
+`ill_cad_min_versions` to `{"autocad": "0.10.0"}` once pilots have it.
+
 **0.6.0** (custom styles): ILSTYLE "Custom style (no template)" builds a style with no catalog template
 (name, family, colour, W/ft, voltage, cut increment, max run, part number, option notes; code = unique
 upper-case slug of the name), and "Recent style in this drawing" can edit one (code kept). Its numbers

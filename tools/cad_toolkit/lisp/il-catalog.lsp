@@ -506,3 +506,87 @@
 (defun il-kits-text (count)
   (cond ((null count) "") ((= count 1) ", 1 kit") (T (strcat ", " (itoa count) " kits")))
 )
+
+;; --- Template details (series, spec sheet, lengths, feed leads, power supplies, updated_on) ---------
+
+;; The catalog template a style's details come from: a kit's tape template (its leads and supplies),
+;; else the style's own template; nil for a custom style or one the catalog does not offer.
+(defun il-style-meta-template (catalog style / source)
+  (setq source (if (= (il-j style "family") "Extrusion Kit") (il-j style "tape") style))
+  (if (and source (not (il-custom-p source)))
+    (il-cat-template catalog (il-j source "family") (il-j source "template"))
+  )
+)
+
+;; The standard feed lead lengths a style's template offers ({label, code, ft} entries with feet).
+(defun il-style-feed-lengths (catalog style)
+  (vl-remove-if-not '(lambda (entry) (il-j entry "ft"))
+                    (il-items (il-j (il-style-meta-template catalog style) "feed_lengths")))
+)
+
+;; The catalog's drivers, the ones a style's template lists as compatible first (catalog order kept in each).
+(defun il-drivers-for-style (catalog style / listed first rest)
+  (setq listed (if style (il-items (il-j (il-style-meta-template catalog style) "compatible_psus"))))
+  (foreach driver (il-items (il-j catalog "drivers"))
+    (if (member (il-j driver "code") listed) (setq first (cons driver first)) (setq rest (cons driver rest)))
+  )
+  (append (reverse first) (reverse rest))
+)
+
+;; What a loaded catalog holds, for ILCATALOG: templates by kind, kits AutoCAD can build, run styles.
+(defun il-catalog-summary (catalog / kits ready)
+  (setq kits (il-items (il-j catalog "kit_templates"))
+        ready (vl-remove-if-not '(lambda (kit) (il-j kit "kit")) kits))
+  (strcat (itoa (length (il-items (il-j catalog "templates")))) " tape and neon templates, "
+          (itoa (length (il-items (il-j catalog "fixture_templates")))) " linear templates, "
+          (itoa (length kits)) " extrusion kits (" (itoa (length ready)) " ready to configure), "
+          (itoa (length (il-items (il-j catalog "styles")))) " run styles")
+)
+
+;; The codes of templates changed after SINCE ("YYYY-MM-DD"), in catalog order; nil without SINCE.
+(defun il-catalog-updated (catalog since / result)
+  (if (and since (/= since ""))
+    (foreach section '("templates" "fixture_templates" "kit_templates")
+      (foreach item (il-items (il-j catalog section))
+        (if (and (il-j item "updated_on") (> (il-j item "updated_on") (substr since 1 10)))
+          (setq result (cons (il-str (il-j item "code")) result))
+        )
+      )
+    )
+  )
+  (reverse result)
+)
+
+;; Rows (("TEMPLATE" "SPEC SHEET") (code url) ...) for the templates STYLES draw that have a spec sheet
+;; link: each style's template, and a kit's tape template too. Each template once, in style order.
+(defun il-spec-sheet-rows (catalog styles / seen rows template)
+  (foreach style styles
+    (if (not (il-custom-p style))
+      (foreach source (list style (if (= (il-j style "family") "Extrusion Kit") (il-j style "tape")))
+        (if (and source (setq template (il-cat-template catalog (il-j source "family") (il-j source "template")))
+                 (il-j template "spec_sheet_url") (not (member (il-j template "code") seen)))
+          (setq seen (cons (il-j template "code") seen)
+                rows (cons (list (il-str (il-j template "code")) (il-str (il-j template "spec_sheet_url"))) rows))
+        )
+      )
+    )
+  )
+  (if rows (cons '("TEMPLATE" "SPEC SHEET") (reverse rows)))
+)
+
+;; A length limit issue for a run's lit pieces (PIECES: their lengths in inches) against TEMPLATE's
+;; min_length_in / max_length_in: (code text) for the shortest piece under the minimum, else the longest
+;; over the maximum, else nil.
+(defun il-length-limit (template pieces / low high shortest longest)
+  (setq low (il-j template "min_length_in") high (il-j template "max_length_in"))
+  (if pieces (setq shortest (apply 'min pieces) longest (apply 'max pieces)))
+  (cond
+    ((null pieces) nil)
+    ((and low (< shortest low))
+      (list "RUN_UNDER_MIN_LENGTH" (strcat "A piece is " (il-num->str shortest 2) " in; " (il-str (il-j template "code"))
+                                           " is at least " (il-num->str low 2) " in")))
+    ((and high (> longest high))
+      (list "RUN_OVER_MAX_LENGTH" (strcat "A piece is " (il-num->str longest 2) " in; " (il-str (il-j template "code"))
+                                          " is at most " (il-num->str high 2) " in")))
+  )
+)

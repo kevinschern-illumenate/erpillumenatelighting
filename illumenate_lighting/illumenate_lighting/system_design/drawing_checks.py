@@ -43,6 +43,8 @@ Rules ported (code, severity):
   ``kit`` choices (``il-kit-gone``; a value not chosen, or a catalog without ``kit``, is not checked).
 - ``KIT_TAPE_NOT_LISTED`` (warning): the kit lists compatible tapes (``tapes_verified``) and the style's
   tape template is not one of them; ``KIT_TAPE_UNVERIFIED`` (info): the kit lists none (``il-kit-tape-status``).
+- ``RUN_UNDER_MIN_LENGTH`` / ``RUN_OVER_MAX_LENGTH`` (warnings): the run's shortest lit piece is under the
+  style template's ``min_length_in``, else its longest is over ``max_length_in`` (``il-length-limit``).
 - ``PROFILE_OVER_WATTS`` (warning): the variant's ``w_per_ft`` is over the profile's ``max_w_per_ft``.
 - ``PSU_OVERLOAD`` (warning): per PSU with an ``item_code`` that is a catalog driver with ``rated_w``
   (the last driver with that code, as the LISP's ``foreach`` keeps it), the runs it lists load
@@ -136,6 +138,8 @@ PORTED_CODES = (
 			"KIT_TAPE_NOT_LISTED",
 			"KIT_TAPE_UNVERIFIED",
 			"PROFILE_OVER_WATTS",
+			"RUN_UNDER_MIN_LENGTH",
+			"RUN_OVER_MAX_LENGTH",
 			"PSU_OVERLOAD",
 			"CONTROL_UNKNOWN",
 			"DMX_UNIVERSE_FULL",
@@ -435,6 +439,27 @@ def kit_tape_status(template, tape):
 	return "not_listed"
 
 
+def length_limit(template, pieces):
+	"""``il-length-limit``: ``(code, text)`` for the shortest piece under the template's minimum, else the
+	longest over its maximum, else None."""
+	if not pieces:
+		return None
+	low, high = _j(template, "min_length_in"), _j(template, "max_length_in")
+	shortest, longest = min(pieces), max(pieces)
+	code = _il_str(_j(template, "code"))
+	if low is not None and shortest < low:
+		return (
+			"RUN_UNDER_MIN_LENGTH",
+			f"A piece is {num_str(shortest, 2)} in; {code} is at least {num_str(low, 2)} in",
+		)
+	if high is not None and longest > high:
+		return (
+			"RUN_OVER_MAX_LENGTH",
+			f"A piece is {num_str(longest, 2)} in; {code} is at most {num_str(high, 2)} in",
+		)
+	return None
+
+
 def style_profile(catalog, style):
 	"""``il-style-profile``: a kit's chosen finish's profile, else the kit's or the linear template's."""
 	template = cat_template(catalog, _j(style, "family"), _j(style, "template"))
@@ -559,6 +584,11 @@ def _run_issues(run, catalog):
 				f"{_il_str(_j(tape, 'template'))} fits"
 			)
 			issues.append(_issue("KIT_TAPE_UNVERIFIED", run_id, "info", text))
+	limit = length_limit(
+		cat_template(catalog, _j(style, "family"), _j(style, "template")), _segment_lengths(run)
+	)
+	if limit is not None:
+		issues.append(_issue(limit[0], run_id, "warning", limit[1]))
 	w_per_ft, rated = _j(variant, "w_per_ft"), _j(profile, "max_w_per_ft")
 	if (
 		profile is not None

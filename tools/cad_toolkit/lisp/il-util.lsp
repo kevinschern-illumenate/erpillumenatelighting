@@ -4,7 +4,7 @@
 ;;; plus a few vl- string and list functions that full AutoCAD, LT 2024+ and Mac all provide
 ;;; (no vlax-/vla- ActiveX, no reactors).
 
-(setq *il-version* "0.9.0")
+(setq *il-version* "0.10.0")
 
 ;; --- Association lists ------------------------------------------------------------------------
 
@@ -92,6 +92,14 @@
 (defun il-floor (x / n)
   (setq n (fix x))
   (if (and (< x 0) (/= x n)) (1- n) n)
+)
+
+;; The first N items of ITEMS.
+(defun il-first-n (items n / result)
+  (while (and items (> n 0))
+    (setq result (cons (car items) result) items (cdr items) n (1- n))
+  )
+  (reverse result)
 )
 
 (defun il-ceil (x / n)

@@ -61,7 +61,7 @@
 
 ;; --- ILCATALOG, ILSETUP --------------------------------------------------------------------------
 
-(defun c:ILCATALOG (/ path catalog)
+(defun c:ILCATALOG (/ path catalog since updated)
   (il-begin)
   (setq path (getfiled "ilLumenate CAD catalog" (if *il-catalog-path* *il-catalog-path* "") "json" 0))
   (cond
@@ -69,14 +69,19 @@
     ((null (setq catalog (il-catalog-read path)))
       (princ (strcat "\nCould not read the catalog: " (il-str *il-jr-error*))))
     (T
+      (setq since (il-setting "catalog_generated_at"))
       (setq *il-catalog* catalog *il-catalog-path* path)
       (setenv "ILLUMENATE_CATALOG" path)
       (il-set-setting "catalog_path" path)
       (il-set-setting "snapshot_hash" (il-j catalog "snapshot_hash"))
       (il-set-setting "catalog_hash" (il-j catalog "hash"))
-      (princ (strcat "\nCatalog " (substr (il-str (il-j catalog "hash")) 1 8) " loaded: "
-                     (itoa (length (il-items (il-j catalog "templates")))) " tape and neon templates, "
-                     (itoa (length (il-items (il-j catalog "styles")))) " run styles."))
+      (il-set-setting "catalog_generated_at" (il-j catalog "generated_at"))
+      (princ (strcat "\nCatalog " (substr (il-str (il-j catalog "hash")) 1 8) " loaded: " (il-catalog-summary catalog) "."))
+      ;; What changed since the catalog this drawing used before.
+      (if (setq updated (il-catalog-updated catalog (il-str since)))
+        (princ (strcat "\n" (itoa (length updated)) " templates changed since the last catalog: "
+                       (il-join (if (> (length updated) 8) (append (il-first-n updated 8) '("...")) updated) ", ") "."))
+      )
       (il-catalog-warnings catalog)
     )
   )
@@ -680,7 +685,7 @@
 
 ;; ILFEED: pick the run near the end where power comes in. The run is turned round if it was drawn
 ;; from the other end (the feed is always its first vertex), then the feed details are asked.
-(defun c:ILFEED (/ point ename x vertices lead feed method)
+(defun c:ILFEED (/ point ename x vertices lead feed method leads names choice)
   (il-begin)
   (setq point (getpoint "\nPoint at the run's feed end (snap to its Endpoint): "))
   (cond
@@ -700,8 +705,25 @@
       (setq x (il-xget ename))
       (setq feed (il-choose "Start feed direction (where the lead leaves the tape)" *il-feed-directions*
                             (1+ (if (vl-position (il-get "start_feed" x) *il-feed-directions*) (vl-position (il-get "start_feed" x) *il-feed-directions*) 0))))
-      (initget 4)
-      (setq lead (getreal (strcat "\nLead cable from the run to its power supply, inches <" (il-str (il-get "lead_in" x)) ">: ")))
+      ;; The template's standard leads first, when it has them; else (or "Type a length") inches as before.
+      (setq leads (if *il-catalog* (il-style-feed-lengths *il-catalog* (il-style-by-id (il-get "style" x)))))
+      (if leads
+        (progn
+          (setq names (cons "Type a length" (mapcar '(lambda (entry) (strcat (il-str (il-j entry "label")) " ("
+                                                                             (il-num->str (* 12 (il-j entry "ft")) 0) " in)"))
+                                                    leads)))
+          (setq choice (il-choose "Lead cable from the run to its power supply" names 1))
+          (if (and choice (/= choice "Type a length"))
+            (setq lead (* 12.0 (il-j (nth (1- (vl-position choice names)) leads) "ft")))
+          )
+        )
+      )
+      (if (null lead)
+        (progn
+          (initget 4)
+          (setq lead (getreal (strcat "\nLead cable from the run to its power supply, inches <" (il-str (il-get "lead_in" x)) ">: ")))
+        )
+      )
       (initget "End Double Center Multi")
       (setq method (getkword (strcat "\nFeed method [End/Double-end/Center/Multi-feed] <" (il-str (il-get "feed" x)) ">: ")))
       (il-xupdate ename (list (cons "start_feed" (if feed feed (il-get "start_feed" x)))
@@ -1437,7 +1459,8 @@
     (progn
       (setq id (il-ask-id "PSU" "PSU tag" "PS-"))
       (setq cabinet (il-cabinet-for point))
-      (setq drivers (if (il-catalog) (il-items (il-j (il-catalog) "drivers"))))
+      ;; The current style's listed power supplies first.
+      (setq drivers (if (il-catalog) (il-drivers-for-style (il-catalog) (il-style-by-id *il-style*))))
       (setq names (cons "Choose in the System Designer"
                         (mapcar '(lambda (d) (strcat (il-str (il-j d "code")) "  "
                                                      (if (il-number (il-j d "rated_w")) (strcat (il-num->str (il-number (il-j d "rated_w")) 0) " W") "rating unknown")))
@@ -2508,7 +2531,7 @@
   y
 )
 
-(defun c:ILOUT (/ point receipt rows scale cuts members supplies widths at types)
+(defun c:ILOUT (/ point receipt rows scale cuts members supplies widths at types sheets)
   (il-begin)
   (il-assets-ensure)
   (il-update-fixtures nil)
@@ -2544,6 +2567,14 @@
           (setq widths (mapcar '(lambda (w) (* w scale)) '(0.8 0.6 2.6 0.9 0.9 2.4)))
           (il-table point rows widths (* 0.09375 scale))
           (setq at (list (+ (car point) (il-sum widths) (* 0.5 scale)) (cadr point) 0.0))
+          ;; The spec sheets of the templates the drawing's styles use (catalog links), beside it.
+          (if (and (il-catalog) (setq sheets (il-spec-sheet-rows (il-catalog) (il-styles))))
+            (progn
+              (setq widths (mapcar '(lambda (w) (* w scale)) '(1.4 5.0)))
+              (il-table at sheets widths (* 0.09375 scale))
+              (setq at (list (+ (car at) (il-sum widths) (* 0.5 scale)) (cadr at) 0.0))
+            )
+          )
           (princ (strcat "\nRun schedule from import " (il-str (il-j receipt "import")) ". Production builds from the BOM, not this table."))
         )
         (princ "\nNo import receipt yet: the fixture type schedule only (ILRECEIPT adds the run schedule).")
@@ -2620,16 +2651,17 @@
   (foreach line
     '("ilLumenate CAD toolkit: draw, check, upload. The portal builds the products and the quote."
       "  ILSETUP     layers, blocks, schedule name, symbol scale, title block"
-      "  ILCATALOG   load the CAD catalog downloaded from the portal"
+      "  ILCATALOG   load the CAD catalog downloaded from the portal; lists the templates changed since the last one"
       "  ILSTYLE     choose a run style: saved preset, tape or neon template, a linear fixture configured like the portal,"
-      "              or your own custom style (no template)"
+      "              an extrusion kit with its tape (finish, lens, mounting, then a compatible tape), or your own custom"
+      "              style (no template)"
       "  ILTAPE      draw runs from the feed end, one after another; ILCONVERT turns lines, arcs and polylines into runs"
       "  ILJUMPER    jumper at a snapped point on a run (again to remove); Span marks a gap between two snapped points"
-      "  ILFEED      snap to the feed end; feed direction, lead length and feed method"
+      "  ILFEED      snap to the feed end; feed direction, lead length (the template's standard leads) and feed method"
       "  ILSCALE     calibrate an underlay; ILROOM rooms"
       "  ILCAB       cabinet outline at real size: two corners, Size (width, depth, centre) or Point (last size);"
       "              Edit changes rating, access note and size, and turns an old cabinet symbol into an outline"
-      "  ILPSU       place a PSU; inside a cabinet outline it goes in that cabinet"
+      "  ILPSU       place a PSU (the current style's listed supplies first); inside a cabinet outline it goes in that cabinet"
       "  ILCONNECT   add or remove runs on a PSU; ILWIRE draw a wire path (ends: PSU, control, run, or in a cabinet)"
       "  ILSTACK     one drawn run is several identical runs (shelves above each other): one group line"
       "  ILGROUP     quote runs as one multi-run group line with shared supplies; add, remove, power, delete"
@@ -2641,8 +2673,8 @@
       "  ILOVERRIDE  accept a check with a reason, or remove an override"
       "  ILUPDATE    ids (renumbers copies), rooms, tags and links; ILCHECK checks and colours runs"
       "  ILQUOTE     write the .ilq.json package; upload it with Import Drawing on the schedule page"
-      "  ILRECEIPT   stamp line keys and part numbers from the import receipt"
-      "  ILOUT       run schedule and cut list from the receipt, fixture type schedule; ILRISER attach the riser"
+      "  ILRECEIPT   stamp line keys and part numbers from the import receipt; styles saved as presets name them"
+      "  ILOUT       run schedule and cut list from the receipt, spec sheet links, fixture type schedule; ILRISER riser"
       "  ILSTRIP     save a copy without ilLumenate data; ILVERSION version and capabilities")
     (princ (strcat "\n" line))
   )

@@ -291,6 +291,15 @@ class CadCatalog(unittest.TestCase):
 		self.assertEqual(self.payload["features"], ["ip_rating", "kit_options", "kit_tapes", "styles_scope", "template_meta"])
 		self.assertNotIn("features", self.module.PER_USER_KEYS)
 
+	def test_templates_stay_compact(self):
+		"""The toolkit reads the whole catalog character by character in AutoLISP (CAD catalog plan WP8):
+		a new field must not quietly double a template. The budgets sit well above today's sizes."""
+		budgets = {"templates": 6000, "fixture_templates": 12000, "kit_templates": 3000, "profiles": 800}
+		for section, budget in budgets.items():
+			for row in self.payload[section]:
+				with self.subTest(section=section, code=row["code"]):
+					self.assertLess(len(json.dumps(row)), budget)
+
 	def test_design_items_drop_ranks_and_keep_tags(self):
 		driver = self.payload["drivers"][0]
 		self.assertEqual(driver["code"], "PS-96-24")

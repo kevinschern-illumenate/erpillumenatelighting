@@ -231,7 +231,7 @@
 )
 
 ;; Every issue in the drawing: ((code ref severity text) ...). TODAY is "YYYY-MM-DD".
-(defun il-check (model catalog today / issues ids id run style template profile hint variant gone kit-tape tape-status
+(defun il-check (model catalog today / issues ids id run style template profile hint variant gone kit-tape tape-status limit
                                        stale ends tape-width loads driver over)
   (if (null catalog)
     (il-add "CATALOG_MISSING" "drawing" "error" "Load the CAD catalog (ILCATALOG) before checking")
@@ -316,6 +316,10 @@
                           (il-str (il-j kit-tape "template")) " fits")))
             )
           )
+        )
+        (if (setq limit (il-length-limit template (mapcar '(lambda (piece) (il-get "length_in" piece))
+                                                           (il-get "segments" (il-run-geometry run)))))
+          (il-add (car limit) id "warning" (cadr limit))
         )
         (if (and profile variant (il-j variant "w_per_ft") (il-j profile "max_w_per_ft")
                  (> (il-j variant "w_per_ft") (il-j profile "max_w_per_ft")))

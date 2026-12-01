@@ -1,9 +1,32 @@
 # CAD Catalog: Full Template Export and On-the-Fly Kit + Tape Styles — Investigation and Implementation Plan
 
-Status: **plan, ready for implementation; owner decisions settled** (2026-12-01). Hand-off document for an
-engineer or coding agent with no prior context. Read §1–§3 first, then build the work packages (§5) in the
-order given in §6. The owner accepted every recommended default in §7 (O1–O8); they are written into the
-work packages, so build them as stated and do not reopen them.
+Status: **implemented** (2026-12-01, branch `claude/funny-meitner-5126gs`, toolkit 0.10.0). The plan below is
+kept as written; "As built" says where the build differs and what is left for a person to do.
+
+## As built
+
+| WP | Commit | Notes |
+| --- | --- | --- |
+| WP0 | Give LED Neon runs from CAD their IP rating | Confirmed: the shared test drawing's neon run had no IP rating and now asks for one; the fixture `job-20-runs.json` gained `ip_rating`. |
+| WP1, WP6 (server) | Export kit options, template details and an opt-out | `kit_options`/`load_kits`, `template_meta`, `features`, `exclude_from_cad` (O3) on the three template doctypes. |
+| WP2 | List the tape templates that fit each extrusion kit | `ilL-Child-Kit-Compatible-Tape`, `compatible_tapes` on kit templates, `tools/seed_imports/kit_compatible_tapes.py`. A read-only run of its derivation on the live data matched 38 of 53 kits; the other 15 have no linear template on their profile family and are listed for entry by hand. The import warning (step 5) is the ported `KIT_TAPE_NOT_LISTED` check, which the import's server checks already turn into a row message. |
+| WP3 | Build extrusion kit + tape styles in AutoCAD | `KIT_IN_GROUP` was not added: `GROUP_FAMILY` already refuses kits in a group. Editing a kit style from "Recent style" (optional) is not built. |
+| WP4 | Ask for open kit options on drawing import | Kit choices are `kit.<key>`; the dialogs show them as Kit finish, Kit lens, Kit mounting. |
+| WP5 | Save styles built in AutoCAD as presets | The package carries no style ids or labels, so the server derives each style's key, suggested name and code, and the receipt lists saved presets by their runs (`styles: [{runs, preset, label, cad_code, scope}]`); no `ilq/2` change. ILSTYLE Export and a presets upload page (step 5, optional) are not built. |
+| WP7 | Add the CAD Catalog Readiness report | Desk report; the optional Resources page banner is not built. |
+| WP6 (toolkit), WP8, WP9 | Toolkit 0.10.0 commit | Length-limit checks, ILCATALOG summary and changed templates, ILFEED standard leads, ILPSU listed supplies first, ILOUT spec sheet table, CI size budget per template, bundle `ilLumenate-cad-toolkit-0.10.0.zip`. |
+
+Left for a person (not possible from CI):
+
+1. Migrate the site (new fields: `exclude_from_cad` on three template doctypes, `compatible_tapes` and its child
+   doctype, `is_global` on `ilL-Configuration-Preset`; new report).
+2. Run `tools/seed_imports/kit_compatible_tapes.py --site SITE --csv report.csv` (dry run), review, then `--commit`.
+3. Open **CAD Catalog Readiness** and fill the gaps it lists (kit maps, tape widths, bend radii, profile outlines).
+4. Time ILCATALOG on the new catalog with `accoreconsole` on a staff Windows machine (WP8 step 1) and record it
+   here; the live catalog was 706 KB before this work. Run `tools\cad_toolkit\test\run_tests.bat` and commit
+   `test/report.txt`.
+5. The Resources page already offers the newest committed bundle (0.10.0) after deploy; set
+   `ill_cad_min_versions` to `{"autocad": "0.10.0"}` once pilots have it.
 
 Owner request, in their words: *"I want the AutoCAD catalog export to pull the fixture templates we have for
 tape and extrusion linear fixtures but also allow me to create custom LED tape and extrusion kit

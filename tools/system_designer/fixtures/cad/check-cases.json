@@ -623,6 +623,134 @@
    ]
   },
   {
+   "name": "run-under-min-length",
+   "rules": [
+    "RUN_UNDER_MIN_LENGTH",
+    "RUN_OVER_MAX_LENGTH"
+   ],
+   "note": "led-hd-sw is at least 1.9685 in (50 mm); a jumpered run is judged by its shortest lit piece.",
+   "package": {
+    "runs": [
+     {
+      "id": "T1-01",
+      "style": {
+       "family": "LED Tape",
+       "template": "led-hd-sw",
+       "selections": {
+        "environment_rating": "Dry",
+        "cct": "2700K",
+        "output_level": "300 lm/ft"
+       }
+      },
+      "segments": [
+       {
+        "path_length_in": 1.5
+       }
+      ]
+     },
+     {
+      "id": "T1-02",
+      "style": {
+       "family": "LED Tape",
+       "template": "led-hd-sw",
+       "selections": {
+        "environment_rating": "Dry",
+        "cct": "2700K",
+        "output_level": "300 lm/ft"
+       }
+      },
+      "segments": [
+       {
+        "path_length_in": 12,
+        "end_type": "JUMPER",
+        "jumper_length_in": 6
+       },
+       {
+        "path_length_in": 1.25
+       }
+      ]
+     },
+     {
+      "id": "T1-03",
+      "style": {
+       "family": "LED Tape",
+       "template": "led-hd-sw",
+       "selections": {
+        "environment_rating": "Dry",
+        "cct": "2700K",
+        "output_level": "300 lm/ft"
+       }
+      },
+      "segments": [
+       {
+        "path_length_in": 24
+       }
+      ]
+     }
+    ]
+   },
+   "expected": [
+    {
+     "code": "RUN_UNDER_MIN_LENGTH",
+     "ref": "T1-01",
+     "severity": "warning",
+     "text": "A piece is 1.5 in; led-hd-sw is at least 1.97 in"
+    },
+    {
+     "code": "RUN_UNDER_MIN_LENGTH",
+     "ref": "T1-02",
+     "severity": "warning",
+     "text": "A piece is 1.25 in; led-hd-sw is at least 1.97 in"
+    }
+   ]
+  },
+  {
+   "name": "run-over-max-length",
+   "rules": [
+    "RUN_OVER_MAX_LENGTH",
+    "RUN_UNDER_MIN_LENGTH"
+   ],
+   "note": "ILL-RA01-SW is at most 236.2205 in (6000 mm) per piece.",
+   "package": {
+    "runs": [
+     {
+      "id": "F1-01",
+      "style": {
+       "family": "Linear Fixture",
+       "template": "ILL-RA01-SW",
+       "selections": {}
+      },
+      "segments": [
+       {
+        "path_length_in": 240
+       }
+      ]
+     },
+     {
+      "id": "F1-02",
+      "style": {
+       "family": "Linear Fixture",
+       "template": "ILL-RA01-SW",
+       "selections": {}
+      },
+      "segments": [
+       {
+        "path_length_in": 200
+       }
+      ]
+     }
+    ]
+   },
+   "expected": [
+    {
+     "code": "RUN_OVER_MAX_LENGTH",
+     "ref": "F1-01",
+     "severity": "warning",
+     "text": "A piece is 240 in; ILL-RA01-SW is at most 236.22 in"
+    }
+   ]
+  },
+  {
    "name": "linear-fixture-curve-capable",
    "rules": [
     "PROFILE_NOT_CURVE_CAPABLE"
@@ -1181,7 +1309,7 @@
       },
       "segments": [
        {
-        "path_length_in": 400
+        "path_length_in": 200
        }
       ]
      },
