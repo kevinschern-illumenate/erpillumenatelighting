@@ -283,7 +283,7 @@ class CadCatalog(unittest.TestCase):
 
 	def test_profiles_carry_their_thermal_limit_and_environments(self):
 		profiles = {row["code"]: row for row in self.payload["profiles"]}
-		self.assertEqual(profiles["CH-AZ01-BK"]["max_w_per_ft"], 4)
+		self.assertEqual(profiles["CH-AZ01-BK"]["max_w_per_ft"], 6)
 		self.assertEqual(profiles["CH-AZ01-BK"]["environments"], ["Dry", "Damp"])
 		self.assertNotIn("environments", profiles["CH-RA01-BK"])
 

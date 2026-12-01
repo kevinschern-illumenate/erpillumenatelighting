@@ -102,10 +102,17 @@
   )
 )
 
-;; The profile a style draws: the kit's or the linear template's default profile.
-(defun il-style-profile (catalog style / template)
+;; The profile a style draws: a kit's chosen finish's profile (each finish is its own extrusion), else
+;; the kit's or the linear template's default profile.
+(defun il-style-profile (catalog style / template entry code)
   (if (setq template (il-cat-template catalog (il-j style "family") (il-j style "template")))
-    (if (il-j template "profile") (il-cat-profile catalog (il-j template "profile")))
+    (progn
+      (if (= (il-j style "family") "Extrusion Kit")
+        (setq entry (il-kit-entry template "finishes" (il-j (il-j style "selections") "finish")))
+      )
+      (setq code (if (il-j entry "profile") (il-j entry "profile") (il-j template "profile")))
+      (if code (il-cat-profile catalog code))
+    )
   )
 )
 
@@ -364,4 +371,138 @@
   (il-trim (strcat (il-str (il-j template "code")) " " (il-str (il-get "cct" choices)) " "
                    (if (il-get "output" choices) (strcat (il-num->str (il-get "output" choices) 0) "lm") "") " "
                    (il-str (il-get "lens" choices))))
+)
+
+;; --- Extrusion kit styles ---------------------------------------------------------------------------
+;; A kit template's "kit" object is the kit configurator's choices, precomputed by the portal: the
+;; finishes (each with the profile it resolves to), lenses (with their transmission) and mountings it can
+;; build, its defaults, per-kit counts and the tape templates listed as compatible. A kit style is a kit
+;; (finish, lens, mounting) plus the tape built into it; the import saves a kit line (one kit per profile
+;; stick) and a tape build.
+
+(setq *il-kit-keys* '(("finish" "finishes" "finish") ("lens_appearance" "lenses" "lens")
+                      ("mounting_method" "mountings" "mounting")))
+(setq *il-kit-tape-families* '("LED Tape" "COB Tape"))
+
+;; The {value, label, ...} entries of a kit template's LIST-KEY ("finishes", "lenses", "mountings").
+(defun il-kit-choices (template list-key)
+  (il-items (il-j (il-j template "kit") list-key))
+)
+
+;; The entry of LIST-KEY whose value is VALUE, or nil.
+(defun il-kit-entry (template list-key value / found)
+  (foreach entry (il-kit-choices template list-key)
+    (if (and (null found) value (= (il-j entry "value") value)) (setq found entry))
+  )
+  found
+)
+
+;; A mounting entry labelled the way the drafter needs to know it: "(no accessory)" when it ships none.
+(defun il-kit-mounting-entry (entry)
+  (if (il-true-p (il-j entry "no_accessory"))
+    (il-jset entry "label" (strcat (il-str (il-j entry "label")) " (no accessory)"))
+    entry
+  )
+)
+
+;; A finish entry labelled with the profile it builds.
+(defun il-kit-finish-entry (entry)
+  (if (il-j entry "profile")
+    (il-jset entry "label" (strcat (il-str (il-j entry "label")) "  [" (il-str (il-j entry "profile")) "]"))
+    entry
+  )
+)
+
+;; The tape templates to offer for a kit: its compatible list (the catalog's order, the default first)
+;; when it has one, else every LED and COB tape template in the catalog. Neon never goes in a kit.
+(defun il-kit-tapes (catalog template / kit result item)
+  (setq kit (il-j template "kit"))
+  (if (il-true-p (il-j kit "tapes_verified"))
+    (foreach row (il-items (il-j kit "tapes"))
+      (if (and (member (il-j row "family") *il-kit-tape-families*)
+               (setq item (il-cat-template catalog (il-j row "family") (il-j row "template"))))
+        (setq result (cons item result))
+      )
+    )
+    (foreach item (il-items (il-j catalog "templates"))
+      (if (and (member (il-j item "family") *il-kit-tape-families*) (il-items (il-j item "variants")))
+        (setq result (cons item result))
+      )
+    )
+  )
+  (reverse result)
+)
+
+;; Whether TAPE (a style's tape: family and template) is one KIT-TEMPLATE lists: "listed", "not_listed",
+;; or "unverified" when the kit lists none; nil when the catalog has no kit choices for it.
+(defun il-kit-tape-status (template tape / kit found)
+  (setq kit (il-j template "kit"))
+  (cond
+    ((null kit) nil)
+    ((not (il-true-p (il-j kit "tapes_verified"))) "unverified")
+    (T
+      (foreach row (il-items (il-j kit "tapes"))
+        (if (and (= (il-j row "family") (il-j tape "family")) (= (il-j row "template") (il-j tape "template")))
+          (setq found T)
+        )
+      )
+      (if found "listed" "not_listed")
+    )
+  )
+)
+
+;; The choices of a kit style the catalog no longer offers, as ("finish Silver" ...); nil when every
+;; chosen value is offered or the catalog has no kit choices. A value not chosen is not checked.
+(defun il-kit-gone (template selections / gone value)
+  (if (il-j template "kit")
+    (foreach row *il-kit-keys*
+      (setq value (il-j selections (car row)))
+      (if (and value (null (il-kit-entry template (cadr row) value)))
+        (setq gone (cons (strcat (caddr row) " " (il-str value)) gone))
+      )
+    )
+  )
+  (reverse gone)
+)
+
+;; A kit style: KIT template, CHOICES (("finish" . v) ("lens_appearance" . v) ("mounting_method" . v)),
+;; TAPE (a tape style: its family, template and selections are kept) and LABEL. The selections are the
+;; kit configurator's own keys, so the import builds it as a kit configured in the portal.
+(defun il-kit-style (template choices tape label / selections)
+  (foreach row *il-kit-keys*
+    (if (il-get (car row) choices) (setq selections (append selections (list (cons (car row) (il-get (car row) choices))))))
+  )
+  (il-obj (list (cons "id" (strcat "kit:" label)) (cons "label" label) (cons "family" "Extrusion Kit")
+                (cons "template" (il-j template "code")) (cons "selections" (il-obj selections))
+                (cons "tape" (il-obj (list (cons "family" (il-j tape "family")) (cons "template" (il-j tape "template"))
+                                           (cons "selections" (if (il-j tape "selections") (il-j tape "selections") (il-obj nil))))))))
+)
+
+;; The default name of a kit style: kit, finish and lens, then the tape template and its CCT and output.
+(defun il-kit-style-name (template choices tape / sel parts)
+  (setq sel (il-j tape "selections"))
+  (setq parts (list (il-j template "code") (il-get "finish" choices) (il-get "lens_appearance" choices) "+"
+                    (il-j tape "template") (il-j sel "cct") (il-j sel "output_level")))
+  (il-join (vl-remove-if '(lambda (part) (or (null part) (= (il-str part) ""))) parts) " ")
+)
+
+;; Kits covering a run: whole profile sticks (the import's kit_quantity), at least one; nil without a
+;; stick length. A run within a thousandth of an inch of whole sticks takes that many.
+(defun il-kit-quantity (length-in stock-in)
+  (if (and stock-in (> stock-in 0))
+    (max 1 (il-ceil (- (/ (float length-in) stock-in) 1e-6)))
+  )
+)
+;; Kits covering a run of LENGTH-IN in STYLE (an Extrusion Kit style), or nil (another style, an unknown
+;; kit, a kit without a stick length).
+(defun il-style-kits (catalog style length-in / template)
+  (if (and length-in (= (il-j style "family") "Extrusion Kit")
+           (setq template (il-cat-template catalog "Extrusion Kit" (il-j style "template"))))
+    (il-kit-quantity length-in (il-j template "stock_length_in"))
+  )
+)
+
+;; ", N kits" for a run tag, or "" when there is no count.
+(defun il-kits-text (count)
+  (cond ((null count) "") ((= count 1) ", 1 kit") (T (strcat ", " (itoa count) " kits")))
 )

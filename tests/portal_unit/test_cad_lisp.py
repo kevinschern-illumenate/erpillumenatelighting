@@ -134,6 +134,11 @@ class GoldenMath(unittest.TestCase):
 		self.assertEqual(plain(segments[0]), [[0.0, 0.0, 0.0], [48.0, 0.0, 0.0]])
 		self.assertEqual(plain(segments[1]), [[48.0, 0.0, 0.0], [48.0, 30.0, 0.0]])
 
+	def test_kit_quantity(self):
+		for case in CASES["kit_quantity"]:
+			with self.subTest(case):
+				self.assertEqual(self.lisp.call("il-kit-quantity", case["length_in"], case["stock_in"]), case["expected"])
+
 	def test_number_text(self):
 		self.assertEqual(self.lisp.call("il-num->str", 12.5, 4), "12.5")
 		self.assertEqual(self.lisp.call("il-num->str", 12.0, 2), "12")
@@ -1418,7 +1423,7 @@ class Model(unittest.TestCase):
 				"id": "custom:kit",
 				"family": "Extrusion Kit",
 				"template": "KIT-AZ01",
-				"selections": {"finish": "Silver"},
+				"selections": {"finish": "Anodized Silver"},
 				"tape": {
 					"family": "LED Tape",
 					"template": "led-hd-sw",
@@ -2540,6 +2545,158 @@ class LinearStyleCommand(unittest.TestCase):
 		self.assertEqual(style["segments"][0]["start_feed_direction"], "End")
 
 
+class KitStyles(unittest.TestCase):
+	"""Extrusion kit + tape styles from the catalog's kit choices (CAD catalog plan WP3)."""
+
+	@classmethod
+	def setUpClass(cls):
+		cls.lisp = interpreter()
+		cls.catalog = cls.lisp.call("il-catalog-read", str(FIXTURES / "catalog.sample.json"))
+
+	def template(self, code="KIT-AZ01"):
+		return self.lisp.call("il-cat-template", self.catalog, "Extrusion Kit", code)
+
+	def values(self, entries):
+		return [to_python_json(entry)["value"] for entry in entries or []]
+
+	def test_kit_choices_and_entries(self):
+		template = self.template()
+		self.assertEqual(self.values(self.lisp.call("il-kit-choices", template, "finishes")), ["Anodized Silver", "Black"])
+		self.assertEqual(self.values(self.lisp.call("il-kit-choices", template, "mountings")), ["Drywall Mud-In", "Mounting Clip"])
+		finish = self.lisp.call("il-kit-entry", template, "finishes", "Black")
+		self.assertEqual(to_python_json(self.lisp.call("il-kit-finish-entry", finish))["label"], "Black  [CH-AZ01-BK]")
+		drywall = self.lisp.call("il-kit-entry", template, "mountings", "Drywall Mud-In")
+		self.assertEqual(to_python_json(self.lisp.call("il-kit-mounting-entry", drywall))["label"], "Drywall Mud-In (no accessory)")
+		self.assertIsNone(self.lisp.call("il-kit-entry", template, "finishes", "White"))
+		self.assertIsNone(self.lisp.call("il-kit-choices", self.template("KIT-NO01"), "finishes"))
+
+	def test_kit_tapes_are_the_compatible_list_else_every_led_and_cob_template(self):
+		codes = lambda items: [to_python_json(item)["code"] for item in items or []]  # noqa: E731
+		self.assertEqual(codes(self.lisp.call("il-kit-tapes", self.catalog, self.template())), ["led-hd-sw", "cob-fc-sw"])
+		unverified = from_python_json({**to_python_json(self.template()), "kit": {"tapes_verified": False}})
+		self.assertEqual(codes(self.lisp.call("il-kit-tapes", self.catalog, unverified)), ["cob-fc-sw", "led-hd-sw"])
+
+	def test_tape_status_and_gone_options(self):
+		template = self.template()
+		status = lambda family, code: self.lisp.call(  # noqa: E731
+			"il-kit-tape-status", template, from_python_json({"family": family, "template": code})
+		)
+		self.assertEqual(status("LED Tape", "led-hd-sw"), "listed")
+		self.assertEqual(status("LED Neon", "non-pnc-sw"), "not_listed")
+		self.assertIsNone(self.lisp.call("il-kit-tape-status", self.template("KIT-NO01"), from_python_json({})))
+		gone = self.lisp.call(
+			"il-kit-gone", template, from_python_json({"finish": "White", "lens_appearance": "White", "mounting_method": "Magnet Mount"})
+		)
+		self.assertEqual(gone, ["finish White", "mounting Magnet Mount"])
+		self.assertIsNone(self.lisp.call("il-kit-gone", template, from_python_json({"finish": "Black"})))
+
+	def test_a_kit_style_imports_as_a_kit_and_its_tape(self):
+		template = self.template()
+		choices = to_alist({"finish": "Black", "lens_appearance": "White", "mounting_method": "Mounting Clip"})
+		tape = from_python_json(
+			{"family": "LED Tape", "template": "led-hd-sw", "selections": {"environment_rating": "Dry", "cct": "2700K", "output_level": "300 lm/ft"}}
+		)
+		name = self.lisp.call("il-kit-style-name", template, choices, tape)
+		self.assertEqual(name, "KIT-AZ01 Black White + led-hd-sw 2700K 300 lm/ft")
+		style = to_python_json(self.lisp.call("il-kit-style", template, choices, tape, "Cove kit"))
+		self.assertEqual(
+			style,
+			{
+				"id": "kit:Cove kit",
+				"label": "Cove kit",
+				"family": "Extrusion Kit",
+				"template": "KIT-AZ01",
+				"selections": {"finish": "Black", "lens_appearance": "White", "mounting_method": "Mounting Clip"},
+				"tape": {
+					"family": "LED Tape",
+					"template": "led-hd-sw",
+					"selections": {"environment_rating": "Dry", "cct": "2700K", "output_level": "300 lm/ft"},
+				},
+			},
+		)
+		run = {
+			"id": "K1-01",
+			"handle": "1F0",
+			"fixture_type": "K1",
+			"style": style,
+			"segments": [{"path_length_in": 240.0, "end_type": "ENDCAP"}],
+		}
+		with load_service(ROOT + ".portal.drawing_import") as (module, _frappe):
+			parts = dict(module.requests_for(run))
+		self.assertEqual(parts["kit"]["selections"], {"kit_template": "KIT-AZ01", **style["selections"]})
+		self.assertEqual(parts["tape"]["template"], "led-hd-sw")
+		self.assertEqual(parts["tape"]["segments"][0]["tape_length_value"], 240.0)
+
+	def test_the_profile_is_the_chosen_finish(self):
+		style = from_python_json({"family": "Extrusion Kit", "template": "KIT-AZ01", "selections": {"finish": "Black"}})
+		self.assertEqual(to_python_json(self.lisp.call("il-style-profile", self.catalog, style))["code"], "CH-AZ01-BK")
+		style = from_python_json({"family": "Extrusion Kit", "template": "KIT-AZ01", "selections": {}})
+		self.assertEqual(to_python_json(self.lisp.call("il-style-profile", self.catalog, style))["code"], "CH-AZ01-SV")
+
+	def test_kits_per_run(self):
+		style = from_python_json({"family": "Extrusion Kit", "template": "KIT-AZ01"})
+		self.assertEqual(self.lisp.call("il-style-kits", self.catalog, style, 240.0), 4)
+		self.assertEqual(self.lisp.call("il-kits-text", 4), ", 4 kits")
+		self.assertEqual(self.lisp.call("il-kits-text", 1), ", 1 kit")
+		self.assertEqual(self.lisp.call("il-kits-text", None), "")
+		tape = from_python_json({"family": "LED Tape", "template": "led-hd-sw"})
+		self.assertIsNone(self.lisp.call("il-style-kits", self.catalog, tape, 240.0))
+
+
+class KitStyleCommand(unittest.TestCase):
+	"""ILSTYLE's extrusion kit flow, run through the toolkit's own prompts with scripted answers."""
+
+	def setUp(self):
+		self.lisp = mini_lisp.Interpreter()
+		self.lisp.run(
+			package_bundle.joined_lisp().replace(
+				'(princ (strcat "\\nilLumenate CAD toolkit " *il-version* " loaded. Type ILHELP."))', ""
+			)
+		)
+		self.lisp.set("initget", lambda *args: None)
+		self.lisp.set("il-styles", lambda: None)
+		self.catalog = self.lisp.call("il-catalog-read", str(FIXTURES / "catalog.sample.json"))
+
+	def run_flow(self, answers, typed=""):
+		answers = list(answers)
+		self.lisp.set("getint", lambda prompt: answers.pop(0))
+		self.lisp.set("getstring", lambda *args: typed)
+		style = to_python_json(self.lisp.call("il-new-kit-style", self.catalog))
+		self.assertEqual(answers, [])
+		return style
+
+	def test_defaults_build_the_kit_with_its_default_tape(self):
+		# Kit template (KIT-AZ01: the only one with choices), finish default, lens (one: no prompt), mounting
+		# default, tape source (compatible template), tape template 1 (led-hd-sw, the default), then its
+		# options: environment, CCT, output, feed type and direction defaults; default name.
+		style = self.run_flow([None] * 10)
+		self.assertEqual(style["template"], "KIT-AZ01")
+		self.assertEqual(style["selections"], {"finish": "Black", "lens_appearance": "White", "mounting_method": "Mounting Clip"})
+		self.assertEqual(style["tape"]["template"], "led-hd-sw")
+		self.assertEqual(style["tape"]["selections"]["cct"], "3000K")
+		self.assertEqual(style["label"], "KIT-AZ01 Black White + led-hd-sw 3000K 300 lm/ft")
+		self.assertEqual(style["id"], "kit:" + style["label"])
+
+	def test_choices_and_a_typed_name(self):
+		# Template, finish 1 (Anodized Silver), mounting 1 (Drywall), tape source, tape 2 (cob-fc-sw: no options).
+		style = self.run_flow([None, 1, 1, None, 2], typed="Shelf kit")
+		self.assertEqual(style["selections"]["finish"], "Anodized Silver")
+		self.assertEqual(style["selections"]["mounting_method"], "Drywall Mud-In")
+		self.assertEqual((style["tape"]["family"], style["tape"]["template"]), ("COB Tape", "cob-fc-sw"))
+		self.assertEqual(style["label"], "Shelf kit")
+
+	def test_a_catalog_without_kit_choices_says_to_download_again(self):
+		catalog = to_python_json(self.catalog)
+		for kit in catalog["kit_templates"]:
+			kit.pop("kit", None)
+		catalog.pop("features")
+		printed = []
+		self.lisp.set("princ", lambda text=None: printed.append(text) or text)
+		with self.assertRaises(Exception):
+			self.lisp.call("il-new-kit-style", from_python_json(catalog))
+		self.assertTrue(any("Download the current catalog" in str(text) for text in printed))
+
+
 class AccoreconsoleRunner(unittest.TestCase):
 	"""The runner AutoCAD runs (plan 3.10) passes here too, so a red AutoCAD report means AutoCAD differs."""
 
@@ -2552,7 +2709,7 @@ class AccoreconsoleRunner(unittest.TestCase):
 			self.assertEqual(failed, 0, report.read_text())
 			self.assertEqual(
 				passed,
-				sum(len(CASES[group]) for group in ("cut_snap", "run_split", "psu_load", "path_length")),
+				sum(len(CASES[group]) for group in ("cut_snap", "run_split", "psu_load", "path_length", "kit_quantity")),
 			)
 
 	def test_runner_reports_a_wrong_case(self):

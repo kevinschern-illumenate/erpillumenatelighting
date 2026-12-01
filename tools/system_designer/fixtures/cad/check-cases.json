@@ -246,7 +246,7 @@
        "family": "Extrusion Kit",
        "template": "KIT-AZ01",
        "selections": {
-        "finish": "Silver"
+        "finish": "Anodized Silver"
        },
        "tape": {
         "family": "LED Tape",
@@ -290,7 +290,7 @@
        "family": "Extrusion Kit",
        "template": "KIT-AZ01",
        "selections": {
-        "finish": "Silver"
+        "finish": "Anodized Silver"
        },
        "tape": {
         "family": "LED Tape",
@@ -329,7 +329,11 @@
    "rules": [
     "PROFILE_NOT_CURVE_CAPABLE",
     "TAPE_WIDER_THAN_PROFILE",
-    "TEMPLATE_DISCONTINUED"
+    "TEMPLATE_DISCONTINUED",
+    "KIT_OPTION_GONE",
+    "KIT_TAPE_NOT_LISTED",
+    "KIT_TAPE_UNVERIFIED",
+    "PROFILE_OVER_WATTS"
    ],
    "package": {
     "runs": [
@@ -339,7 +343,7 @@
        "family": "Extrusion Kit",
        "template": "KIT-AZ01",
        "selections": {
-        "finish": "Silver"
+        "finish": "Anodized Silver"
        },
        "tape": {
         "family": "LED Tape",
@@ -360,6 +364,263 @@
     ]
    },
    "expected": []
+  },
+  {
+   "name": "kit-option-gone",
+   "rules": [
+    "KIT_OPTION_GONE"
+   ],
+   "note": "White has no feed-through endcap and Frosted no lens map, so the kit no longer offers them; a style that leaves the mounting open is not checked for it.",
+   "package": {
+    "runs": [
+     {
+      "id": "K1-01",
+      "style": {
+       "family": "Extrusion Kit",
+       "template": "KIT-AZ01",
+       "selections": {
+        "finish": "White",
+        "lens_appearance": "Frosted",
+        "mounting_method": "Mounting Clip"
+       },
+       "tape": {
+        "family": "LED Tape",
+        "template": "led-hd-sw",
+        "selections": {
+         "environment_rating": "Dry",
+         "cct": "2700K",
+         "output_level": "300 lm/ft"
+        }
+       }
+      },
+      "segments": [
+       {
+        "path_length_in": 48
+       }
+      ]
+     },
+     {
+      "id": "K1-02",
+      "style": {
+       "family": "Extrusion Kit",
+       "template": "KIT-AZ01",
+       "selections": {
+        "finish": "Black",
+        "lens_appearance": "White"
+       },
+       "tape": {
+        "family": "LED Tape",
+        "template": "led-hd-sw",
+        "selections": {
+         "environment_rating": "Dry",
+         "cct": "2700K",
+         "output_level": "300 lm/ft"
+        }
+       }
+      },
+      "segments": [
+       {
+        "path_length_in": 48
+       }
+      ]
+     }
+    ]
+   },
+   "expected": [
+    {
+     "code": "KIT_OPTION_GONE",
+     "ref": "K1-01",
+     "severity": "error",
+     "text": "KIT-AZ01 no longer offers finish White, lens Frosted; choose again with ILSTYLE"
+    }
+   ]
+  },
+  {
+   "name": "kit-tape-not-listed",
+   "rules": [
+    "KIT_TAPE_NOT_LISTED",
+    "KIT_TAPE_UNVERIFIED"
+   ],
+   "note": "KIT-AZ01 lists led-hd-sw and cob-fc-sw; neon is not one of them.",
+   "package": {
+    "runs": [
+     {
+      "id": "K1-01",
+      "style": {
+       "family": "Extrusion Kit",
+       "template": "KIT-AZ01",
+       "selections": {
+        "finish": "Black"
+       },
+       "tape": {
+        "family": "LED Neon",
+        "template": "non-pnc-sw",
+        "selections": {
+         "cct": "2700K",
+         "output_level": "200 lm/ft"
+        }
+       }
+      },
+      "segments": [
+       {
+        "path_length_in": 48
+       }
+      ]
+     },
+     {
+      "id": "K1-02",
+      "style": {
+       "family": "Extrusion Kit",
+       "template": "KIT-AZ01",
+       "selections": {
+        "finish": "Black"
+       },
+       "tape": {
+        "family": "COB Tape",
+        "template": "cob-fc-sw",
+        "selections": {
+         "environment_rating": "Dry",
+         "cct": "2700K",
+         "output_level": "300 lm/ft"
+        }
+       }
+      },
+      "segments": [
+       {
+        "path_length_in": 48
+       }
+      ]
+     }
+    ]
+   },
+   "expected": [
+    {
+     "code": "KIT_TAPE_NOT_LISTED",
+     "ref": "K1-01",
+     "severity": "warning",
+     "text": "non-pnc-sw is not listed as compatible with KIT-AZ01"
+    }
+   ]
+  },
+  {
+   "name": "kit-tape-unverified",
+   "rules": [
+    "KIT_TAPE_UNVERIFIED",
+    "KIT_TAPE_NOT_LISTED"
+   ],
+   "catalog_patch": {
+    "kit_templates": [
+     {
+      "code": "KIT-AZ01",
+      "kit": {
+       "tapes_verified": false
+      }
+     }
+    ]
+   },
+   "package": {
+    "runs": [
+     {
+      "id": "K1-01",
+      "style": {
+       "family": "Extrusion Kit",
+       "template": "KIT-AZ01",
+       "selections": {
+        "finish": "Black"
+       },
+       "tape": {
+        "family": "LED Tape",
+        "template": "led-hd-sw",
+        "selections": {
+         "environment_rating": "Dry",
+         "cct": "2700K",
+         "output_level": "300 lm/ft"
+        }
+       }
+      },
+      "segments": [
+       {
+        "path_length_in": 48
+       }
+      ]
+     }
+    ]
+   },
+   "expected": [
+    {
+     "code": "KIT_TAPE_UNVERIFIED",
+     "ref": "K1-01",
+     "severity": "info",
+     "text": "KIT-AZ01 lists no compatible tapes; check that led-hd-sw fits"
+    }
+   ]
+  },
+  {
+   "name": "profile-over-watts",
+   "rules": [
+    "PROFILE_OVER_WATTS"
+   ],
+   "note": "6.2 W/ft tape in a profile rated 6 W/ft; 4.4 W/ft fits. The finish's profile (CH-AZ01-BK) is the one checked.",
+   "package": {
+    "runs": [
+     {
+      "id": "K1-01",
+      "style": {
+       "family": "Extrusion Kit",
+       "template": "KIT-AZ01",
+       "selections": {
+        "finish": "Black"
+       },
+       "tape": {
+        "family": "LED Tape",
+        "template": "led-hd-sw",
+        "selections": {
+         "environment_rating": "Dry",
+         "cct": "3000K",
+         "output_level": "500 lm/ft"
+        }
+       }
+      },
+      "segments": [
+       {
+        "path_length_in": 48
+       }
+      ]
+     },
+     {
+      "id": "K1-02",
+      "style": {
+       "family": "Extrusion Kit",
+       "template": "KIT-AZ01",
+       "selections": {
+        "finish": "Black"
+       },
+       "tape": {
+        "family": "LED Tape",
+        "template": "led-hd-sw",
+        "selections": {
+         "environment_rating": "Dry",
+         "cct": "2700K",
+         "output_level": "300 lm/ft"
+        }
+       }
+      },
+      "segments": [
+       {
+        "path_length_in": 48
+       }
+      ]
+     }
+    ]
+   },
+   "expected": [
+    {
+     "code": "PROFILE_OVER_WATTS",
+     "ref": "K1-01",
+     "severity": "warning",
+     "text": "Tape is 6.2 W/ft; CH-AZ01-BK is rated for 6 W/ft"
+    }
+   ]
   },
   {
    "name": "linear-fixture-curve-capable",
@@ -568,7 +829,7 @@
        "family": "Extrusion Kit",
        "template": "KIT-AZ01",
        "selections": {
-        "finish": "Silver"
+        "finish": "Anodized Silver"
        },
        "tape": {
         "family": "LED Tape",
@@ -943,7 +1204,7 @@
        "family": "Extrusion Kit",
        "template": "KIT-AZ01",
        "selections": {
-        "finish": "Silver"
+        "finish": "Anodized Silver"
        },
        "tape": {
         "family": "LED Tape",
@@ -967,7 +1228,7 @@
        "family": "Extrusion Kit",
        "template": "KIT-AZ01",
        "selections": {
-        "finish": "Silver"
+        "finish": "Anodized Silver"
        },
        "tape": {
         "family": "LED Tape",
@@ -2341,7 +2602,7 @@
        "family": "Extrusion Kit",
        "template": "KIT-AZ01",
        "selections": {
-        "finish": "Silver"
+        "finish": "Anodized Silver"
        },
        "tape": {
         "family": "LED Tape",
@@ -2365,7 +2626,7 @@
        "family": "Extrusion Kit",
        "template": "KIT-AZ01",
        "selections": {
-        "finish": "Silver"
+        "finish": "Anodized Silver"
        },
        "tape": {
         "family": "LED Tape",

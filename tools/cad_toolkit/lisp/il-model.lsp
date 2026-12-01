@@ -231,7 +231,7 @@
 )
 
 ;; Every issue in the drawing: ((code ref severity text) ...). TODAY is "YYYY-MM-DD".
-(defun il-check (model catalog today / issues ids id run style template profile hint variant
+(defun il-check (model catalog today / issues ids id run style template profile hint variant gone kit-tape tape-status
                                        stale ends tape-width loads driver over)
   (if (null catalog)
     (il-add "CATALOG_MISSING" "drawing" "error" "Load the CAD catalog (ILCATALOG) before checking")
@@ -297,6 +297,31 @@
           (il-add "TAPE_WIDER_THAN_PROFILE" id "error"
             (strcat "Tape is " (il-num->str tape-width 3) " in wide; " (il-j profile "code") " fits "
                     (il-num->str (il-j profile "width_in") 3) " in"))
+        )
+        ;; Kits: chosen options the kit still offers, a tape it lists, and a profile rated for the watts.
+        (if (= (il-j style "family") "Extrusion Kit")
+          (progn
+            (if (setq gone (il-kit-gone template (il-j style "selections")))
+              (il-add "KIT_OPTION_GONE" id "error"
+                (strcat (il-str (il-j style "template")) " no longer offers " (il-join gone ", ") "; choose again with ILSTYLE"))
+            )
+            (setq kit-tape (il-j style "tape") tape-status (il-kit-tape-status template kit-tape))
+            (cond
+              ((= tape-status "not_listed")
+                (il-add "KIT_TAPE_NOT_LISTED" id "warning"
+                  (strcat (il-str (il-j kit-tape "template")) " is not listed as compatible with " (il-str (il-j style "template")))))
+              ((= tape-status "unverified")
+                (il-add "KIT_TAPE_UNVERIFIED" id "info"
+                  (strcat (il-str (il-j style "template")) " lists no compatible tapes; check that "
+                          (il-str (il-j kit-tape "template")) " fits")))
+            )
+          )
+        )
+        (if (and profile variant (il-j variant "w_per_ft") (il-j profile "max_w_per_ft")
+                 (> (il-j variant "w_per_ft") (il-j profile "max_w_per_ft")))
+          (il-add "PROFILE_OVER_WATTS" id "warning"
+            (strcat "Tape is " (il-num->str (il-j variant "w_per_ft") 2) " W/ft; " (il-j profile "code")
+                    " is rated for " (il-num->str (il-j profile "max_w_per_ft") 2) " W/ft"))
         )
       )
     )

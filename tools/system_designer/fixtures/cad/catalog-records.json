@@ -574,7 +574,7 @@
    "max_assembled_length_mm": 2500,
    "is_curve_capable": 0,
    "cross_section_json": "{\"body\": [-342, 0, 342, 0, 342, 276, -342, 276], \"lens\": [-300, 276, 300, 276, 300, 300, -300, 300]}",
-   "max_w_per_ft": 4.0,
+   "max_w_per_ft": 6.0,
    "environments": [
     "Dry",
     "Damp"
@@ -590,7 +590,7 @@
    "max_assembled_length_mm": 2500,
    "is_curve_capable": 0,
    "cross_section_json": "{\"body\": [-342, 0, 342, 0, 342, 276, -342, 276], \"lens\": [-300, 276, 300, 276, 300, 300, -300, 300]}",
-   "max_w_per_ft": 4.0,
+   "max_w_per_ft": 6.0,
    "environments": [
     "Dry",
     "Damp"

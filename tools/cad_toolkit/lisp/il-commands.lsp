@@ -129,19 +129,13 @@
 
 ;; --- ILSTYLE ----------------------------------------------------------------------------------
 
-(defun il-new-tape-style (catalog family / templates names template selections option value label choice values at)
+(defun il-new-tape-style (catalog family / templates template selections label)
   (foreach item (il-items (il-j catalog "templates"))
     (if (= (il-j item "family") family) (setq templates (cons item templates)))
   )
-  (setq templates (reverse templates) names (mapcar '(lambda (item) (strcat (il-str (il-j item "code")) "  " (il-str (il-j item "name")))) templates))
   (if (null templates) (progn (princ (strcat "\nThe catalog has no " family " templates.")) (exit)))
-  (if (null (setq choice (il-choose (strcat family " template") names 1))) (exit))
-  (setq template (nth (vl-position choice names) templates))
-  (foreach option (il-items (il-j template "options"))
-    (setq values (il-items (il-j option "values")) at (vl-position (il-j option "default") values))
-    (setq value (il-choose (il-str (il-j option "label")) values (if at (1+ at) 1)))
-    (if value (setq selections (append selections (list (cons (il-j option "key") value)))))
-  )
+  (setq template (il-pick-tape-template (reverse templates) (strcat family " template")))
+  (setq selections (il-tape-selections template))
   (setq label (il-trim (il-ask "Style name" (strcat (il-j template "code") " " (il-join (mapcar 'cdr selections) " ")))))
   ;; Custom styles (no template) own their "custom:<CODE>" ids; this one must not replace one.
   (il-obj (list (cons "id" (strcat (if (il-custom-p (il-style-by-id (strcat "custom:" label))) "tape:" "custom:") label))
@@ -211,6 +205,81 @@
   )
   (setq label (il-trim (il-ask "Style name" (il-linear-style-name template choices))))
   (il-linear-style template choices label)
+)
+
+;; One of TEMPLATES (tape catalog templates) picked by code and name; exits when cancelled.
+(defun il-pick-tape-template (templates title / names choice)
+  (setq names (mapcar '(lambda (item) (strcat (il-str (il-j item "code")) "  " (il-str (il-j item "name")))) templates))
+  (if (null (setq choice (il-choose title names 1))) (exit))
+  (nth (vl-position choice names) templates)
+)
+
+;; A tape template's options, asked in catalog order with the template's defaults: (("key" . value) ...).
+(defun il-tape-selections (template / selections values at value)
+  (foreach option (il-items (il-j template "options"))
+    (setq values (il-items (il-j option "values")) at (vl-position (il-j option "default") values))
+    (setq value (il-choose (il-str (il-j option "label")) values (if at (1+ at) 1)))
+    (if value (setq selections (append selections (list (cons (il-j option "key") value)))))
+  )
+  selections
+)
+
+;; The tape built into a kit: a compatible tape template configured here (the kit's list, default first;
+;; every LED and COB template when the kit lists none), or a tape style already in the drawing or a
+;; preset. Returns a tape style object (family, template, selections), or exits when cancelled.
+(defun il-kit-tape (catalog template / tapes existing sources source picked)
+  (setq tapes (il-kit-tapes catalog template))
+  (setq existing (vl-remove-if-not '(lambda (item) (member (il-j item "family") *il-kit-tape-families*))
+                                   (append (il-styles) (il-items (il-j catalog "styles")))))
+  (setq sources (append (if tapes (list (if (il-true-p (il-j (il-j template "kit") "tapes_verified"))
+                                          "Compatible tape template"
+                                          "Tape template (this kit lists no compatible tapes)")))
+                        (if existing (list "Tape style in this drawing or a preset"))))
+  (if (null sources) (progn (princ "\nThe catalog has no LED or COB tape templates.") (exit)))
+  (setq source (if (cdr sources) (il-choose "Tape for the kit" sources 1) (car sources)))
+  (cond
+    ((null source) (exit))
+    ((= source "Tape style in this drawing or a preset")
+      (if (null (setq picked (il-pick-style existing "Tape styles"))) (exit))
+      (il-obj (list (cons "family" (il-j picked "family")) (cons "template" (il-j picked "template"))
+                    (cons "selections" (il-j picked "selections"))))
+    )
+    (T
+      (setq picked (il-pick-tape-template tapes "Tape template"))
+      (il-obj (list (cons "family" (il-j picked "family")) (cons "template" (il-j picked "code"))
+                    (cons "selections" (il-obj (il-tape-selections picked)))))
+    )
+  )
+)
+
+;; A new extrusion kit style, chosen like the portal's kit configurator: kit template, finish (its
+;; profile shown), lens (its transmission shown), mounting (no-accessory methods marked), then the tape
+;; that goes in it and a name. The import saves a kit line and the tape build.
+(defun il-new-kit-style (catalog / templates names choice template defaults choices entry tape default-name label)
+  (setq templates (vl-remove-if-not '(lambda (item) (il-j item "kit")) (il-items (il-j catalog "kit_templates"))))
+  (if (null templates)
+    (progn
+      (princ (if (member "kit_options" (il-items (il-j catalog "features")))
+               "\nNo extrusion kit in the catalog has a full set of options yet. Pick a saved preset, or ask ilLumenate."
+               "\nThis catalog has no kit options. Download the current catalog from the portal, or pick a saved preset."))
+      (exit)
+    )
+  )
+  (setq names (mapcar '(lambda (item) (strcat (il-str (il-j item "code")) "  " (il-str (il-j item "name")))) templates))
+  (if (null (setq choice (il-choose "Extrusion kit template" names 1))) (exit))
+  (setq template (nth (vl-position choice names) templates) defaults (il-j (il-j template "kit") "defaults"))
+  (foreach step (list (list "finish" "Finish" "finishes" 'il-kit-finish-entry)
+                      (list "lens_appearance" "Lens" "lenses" 'il-linear-lens-entry)
+                      (list "mounting_method" "Mounting" "mountings" 'il-kit-mounting-entry))
+    (setq entry (il-choose-entry (cadr step) (mapcar (cadddr step) (il-kit-choices template (caddr step)))
+                                 (il-j defaults (car step))))
+    (if (null entry) (exit))
+    (setq choices (append choices (list (cons (car step) (il-j entry "value")))))
+  )
+  (setq tape (il-kit-tape catalog template))
+  (setq default-name (il-kit-style-name template choices tape))
+  (setq label (il-trim (il-ask "Style name" default-name)))
+  (il-kit-style template choices tape (if (= label "") default-name label))
 )
 
 (defun il-pick-style (styles title / names choice)
@@ -306,7 +375,8 @@
   (setq catalog (il-require-catalog))
   (setq source (il-choose "Run style"
                  (append (if (il-styles) '("Recent style in this drawing"))
-                         '("Saved preset" "New tape or neon style" "New linear fixture style" "Custom style (no template)"))
+                         '("Saved preset" "New tape or neon style" "New linear fixture style" "New extrusion kit style"
+                           "Custom style (no template)"))
                  1))
   (cond
     ((= source "Recent style in this drawing")
@@ -328,6 +398,7 @@
       (if family (setq style (il-new-tape-style catalog family)))
     )
     ((= source "New linear fixture style") (setq style (il-new-linear-style catalog)))
+    ((= source "New extrusion kit style") (setq style (il-new-kit-style catalog)))
   )
   (if (and style (= (il-j style "family") "Extrusion Kit") (null (il-j style "tape")))
     (progn
@@ -870,9 +941,10 @@
   (setq tag (il-insert "IL-RUNTAG" (il-run-anchor run) (il-symbol-scale) "E-ANNO-TAGS"
               (list (cons "TAG" (strcat (il-get "id" run) (if (> (il-run-copies run) 1) (strcat " x" (itoa (il-run-copies run))) "")))
                     (cons "STYLE" (if style (il-style-label style) "no style"))
-                    (cons "LENGTH" (if (il-get "server_in" run)
-                                     (strcat (il-num->str (il-get "server_in" run) 2) " in built")
-                                     (il-hint-text hint)))
+                    (cons "LENGTH" (strcat (if (il-get "server_in" run)
+                                             (strcat (il-num->str (il-get "server_in" run) 2) " in built")
+                                             (il-hint-text hint))
+                                           (il-kits-text (il-style-kits (il-catalog) style (il-get "length_in" hint)))))
                     (cons "PART" (il-get "part_number" run)))))
   (il-xset tag (list (cons "kind" "TAG") (cons "owner" (il-handle ename))))
   (setq *il-layout* nil)

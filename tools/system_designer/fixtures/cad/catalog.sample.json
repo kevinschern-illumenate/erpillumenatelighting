@@ -319,7 +319,7 @@
   }
  ],
  "generated_at": "2026-11-20 09:00:00",
- "hash": "56d9dc53f48070c225cc53ccfe1eba038dd6ebd55d3ce509cdbe2d7619605233",
+ "hash": "876dff7765ae80a9f117638821d47409d2c328c2b5ca05b8bcd18d81f995648a",
  "kit_templates": [
   {
    "code": "KIT-AZ01",
@@ -416,7 +416,7 @@
    "height_in": 0.2756,
    "item": "CH-AZ01-BK",
    "max_assembled_in": 98.4252,
-   "max_w_per_ft": 4,
+   "max_w_per_ft": 6,
    "outline": {
     "body": [
      -0.342,
@@ -453,7 +453,7 @@
    "height_in": 0.2756,
    "item": "CH-AZ01-SV",
    "max_assembled_in": 98.4252,
-   "max_w_per_ft": 4,
+   "max_w_per_ft": 6,
    "outline": {
     "body": [
      -0.342,
