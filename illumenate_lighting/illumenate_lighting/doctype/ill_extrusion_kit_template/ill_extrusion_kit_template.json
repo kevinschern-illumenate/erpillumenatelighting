@@ -37,6 +37,8 @@
   "webflow_product",
   "allowed_options_section",
   "allowed_options",
+  "compatible_tapes_section",
+  "compatible_tapes",
   "pricing_section",
   "base_price_msrp",
   "column_break_pricing",
@@ -279,6 +281,18 @@
    "fieldtype": "Table",
    "label": "Allowed Options",
    "options": "ilL-Child-Kit-Allowed-Option"
+  },
+  {
+   "fieldname": "compatible_tapes_section",
+   "fieldtype": "Section Break",
+   "label": "Compatible Tape",
+   "description": "The LED and COB tape templates that fit this kit. AutoCAD offers them when a drafter builds a kit style (the default first); a tape not listed is a warning, not an error."
+  },
+  {
+   "fieldname": "compatible_tapes",
+   "fieldtype": "Table",
+   "label": "Compatible Tapes",
+   "options": "ilL-Child-Kit-Compatible-Tape"
   },
   {
    "collapsible": 1,
