@@ -5,4 +5,3 @@
 <p>Could you reply with:</p>
 <ul><li>your order / acknowledgement number, and</li><li>the date it will ship{% if c.purchase.required_by %} (we need it by {{ c.purchase.required_by }}){% endif %}.</li></ul>
 {% if c.pdf.po %}<p><a href="{{ c.pdf.po }}">Purchase order {{ c.name }} (PDF)</a></p>{% endif %}
-{{ c.blocks.signature }}

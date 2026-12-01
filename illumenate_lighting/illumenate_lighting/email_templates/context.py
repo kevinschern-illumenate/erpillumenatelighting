@@ -237,6 +237,8 @@ _SKELETON = {
 		"rejected": "",
 		"tracking": "",
 		"pay_button": "",
+		# No longer printed: the sender's own ERPNext email signature signs off. Kept empty so a
+		# site copy that still has {{ c.blocks.signature }} prints nothing.
 		"signature": "",
 		"shipping_address": "",
 		"billing_address": "",
@@ -1129,7 +1131,6 @@ def _finish(c, settings):
 	b["rejected"] = blocks.rejected_table(c["receipt"]["rejected"])
 	b["tracking"] = blocks.tracking(c["shipment"])
 	b["pay_button"] = blocks.button(c["pay_link"], "Pay this invoice online")
-	b["signature"] = blocks.signature(c["poc"], c["company"])
 	b["shipping_address"] = blocks.address(
 		c["order"]["shipping_address"] or c["shipment"]["shipping_address"]
 	)

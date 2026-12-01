@@ -6,4 +6,3 @@
 {% if c.rfq.incoterm or c.rfq.reply_by %}<p>{% if c.rfq.incoterm %}<span style="color:#6b7280">Incoterm:</span> {{ c.rfq.incoterm }}{% if c.rfq.named_place %} {{ c.rfq.named_place }}{% endif %}{% endif %}{% if c.rfq.incoterm and c.rfq.reply_by %}<br>{% endif %}{% if c.rfq.reply_by %}<span style="color:#6b7280">Please reply by:</span> <strong>{{ c.rfq.reply_by }}</strong>{% endif %}</p>{% endif %}
 {% if c.rfq.ship_to %}<p><strong>Ship to:</strong></p>{{ c.blocks.ship_to }}{% endif %}
 <p>Please reply to this email with your quotation, including unit price, lead time from order, MOQ, and payment terms for each item, plus your freight terms. You're welcome to attach your quotation as a PDF if you prefer.</p>
-{% if user_fullname is defined and user_fullname and user_fullname != "Administrator" %}<p>Thank you,<br>{{ user_fullname }}<br>{{ c.company }}</p>{% else %}{{ c.blocks.signature }}{% endif %}

@@ -122,3 +122,4 @@ illumenate_lighting.patches.seed_label_templates
 illumenate_lighting.patches.move_custom_fields_into_main_tab
 illumenate_lighting.patches.unlock_template_document_files
 illumenate_lighting.patches.backfill_line_power #2026-11-30 configured rows
+illumenate_lighting.patches.email_templates_drop_signature
