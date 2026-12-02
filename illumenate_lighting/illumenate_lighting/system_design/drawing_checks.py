@@ -37,7 +37,15 @@ Rules ported (code, severity):
   first best wins, the template's ``default_variant`` only when every variant conflicts.
 - ``PROFILE_NOT_CURVE_CAPABLE`` (error): the run has an arc and the style template's profile (a kit's
   or a linear fixture's ``profile``) is not ``curve_capable: true``.
-- ``TAPE_WIDER_THAN_PROFILE`` (error): the variant's ``width_in`` is over the profile's ``width_in``.
+- ``TAPE_WIDER_THAN_PROFILE`` (error): the variant's ``width_in`` is over the profile's ``width_in``. A
+  kit style's profile is its chosen finish's (``kit.finishes[].profile``), else the kit's default.
+- ``KIT_OPTION_GONE`` (error): a kit style's chosen finish, lens or mounting is not among its template's
+  ``kit`` choices (``il-kit-gone``; a value not chosen, or a catalog without ``kit``, is not checked).
+- ``KIT_TAPE_NOT_LISTED`` (warning): the kit lists compatible tapes (``tapes_verified``) and the style's
+  tape template is not one of them; ``KIT_TAPE_UNVERIFIED`` (info): the kit lists none (``il-kit-tape-status``).
+- ``RUN_UNDER_MIN_LENGTH`` / ``RUN_OVER_MAX_LENGTH`` (warnings): the run's shortest lit piece is under the
+  style template's ``min_length_in``, else its longest is over ``max_length_in`` (``il-length-limit``).
+- ``PROFILE_OVER_WATTS`` (warning): the variant's ``w_per_ft`` is over the profile's ``max_w_per_ft``.
 - ``PSU_OVERLOAD`` (warning): per PSU with an ``item_code`` that is a catalog driver with ``rated_w``
   (the last driver with that code, as the LISP's ``foreach`` keeps it), the runs it lists load
   ``round((snapped_in / 12) * w_per_ft, 2)`` W each, where ``snapped_in`` sums each segment's cut-snapped
@@ -126,6 +134,12 @@ PORTED_CODES = (
 			"BEND_RADIUS",
 			"PROFILE_NOT_CURVE_CAPABLE",
 			"TAPE_WIDER_THAN_PROFILE",
+			"KIT_OPTION_GONE",
+			"KIT_TAPE_NOT_LISTED",
+			"KIT_TAPE_UNVERIFIED",
+			"PROFILE_OVER_WATTS",
+			"RUN_UNDER_MIN_LENGTH",
+			"RUN_OVER_MAX_LENGTH",
 			"PSU_OVERLOAD",
 			"CONTROL_UNKNOWN",
 			"DMX_UNIVERSE_FULL",
@@ -386,12 +400,76 @@ def style_variant(catalog, style):
 	return None
 
 
-def style_profile(catalog, style):
-	"""``il-style-profile``: the kit's or the linear template's profile."""
-	template = cat_template(catalog, _j(style, "family"), _j(style, "template"))
-	if template is not None and _j(template, "profile") is not None:
-		return _first(_j(catalog, "profiles"), "code", _j(template, "profile"))
+def kit_entry(template, list_key, value):
+	"""``il-kit-entry``: the kit choice of LIST_KEY whose value is VALUE, or None."""
+	if value is None:
+		return None
+	return _first(_j(_j(template, "kit"), list_key), "value", value)
+
+
+KIT_KEYS = (
+	("finish", "finishes", "finish"),
+	("lens_appearance", "lenses", "lens"),
+	("mounting_method", "mountings", "mounting"),
+)
+
+
+def kit_gone(template, selections):
+	"""``il-kit-gone``: the chosen kit options the catalog no longer offers, as ``["finish Silver", ...]``."""
+	if not _j(template, "kit"):
+		return []
+	gone = []
+	for key, list_key, label in KIT_KEYS:
+		value = _j(selections, key)
+		if value is not None and kit_entry(template, list_key, value) is None:
+			gone.append(f"{label} {_il_str(value)}")
+	return gone
+
+
+def kit_tape_status(template, tape):
+	"""``il-kit-tape-status``: "listed", "not_listed", "unverified", or None (no kit choices)."""
+	kit = _j(template, "kit")
+	if not kit:
+		return None
+	if _j(kit, "tapes_verified") is not True:
+		return "unverified"
+	for row in _items(_j(kit, "tapes")):
+		if _j(row, "family") == _j(tape, "family") and _j(row, "template") == _j(tape, "template"):
+			return "listed"
+	return "not_listed"
+
+
+def length_limit(template, pieces):
+	"""``il-length-limit``: ``(code, text)`` for the shortest piece under the template's minimum, else the
+	longest over its maximum, else None."""
+	if not pieces:
+		return None
+	low, high = _j(template, "min_length_in"), _j(template, "max_length_in")
+	shortest, longest = min(pieces), max(pieces)
+	code = _il_str(_j(template, "code"))
+	if low is not None and shortest < low:
+		return (
+			"RUN_UNDER_MIN_LENGTH",
+			f"A piece is {num_str(shortest, 2)} in; {code} is at least {num_str(low, 2)} in",
+		)
+	if high is not None and longest > high:
+		return (
+			"RUN_OVER_MAX_LENGTH",
+			f"A piece is {num_str(longest, 2)} in; {code} is at most {num_str(high, 2)} in",
+		)
 	return None
+
+
+def style_profile(catalog, style):
+	"""``il-style-profile``: a kit's chosen finish's profile, else the kit's or the linear template's."""
+	template = cat_template(catalog, _j(style, "family"), _j(style, "template"))
+	if template is None:
+		return None
+	entry = None
+	if _j(style, "family") == "Extrusion Kit":
+		entry = kit_entry(template, "finishes", _j(_j(style, "selections"), "finish"))
+	code = _j(entry, "profile") or _j(template, "profile")
+	return _first(_j(catalog, "profiles"), "code", code) if code is not None else None
 
 
 def cat_control(catalog, code):
@@ -489,6 +567,41 @@ def _run_issues(run, catalog):
 				f"{num_str(profile_width, 3)} in",
 			)
 		)
+	if _j(style, "family") == "Extrusion Kit":
+		template = cat_template(catalog, "Extrusion Kit", _j(style, "template"))
+		gone = kit_gone(template, _j(style, "selections"))
+		if gone:
+			text = f"{_il_str(_j(style, 'template'))} no longer offers {', '.join(gone)}; choose again with ILSTYLE"
+			issues.append(_issue("KIT_OPTION_GONE", run_id, "error", text))
+		tape = _j(style, "tape")
+		status = kit_tape_status(template, tape)
+		if status == "not_listed":
+			text = f"{_il_str(_j(tape, 'template'))} is not listed as compatible with {_il_str(_j(style, 'template'))}"
+			issues.append(_issue("KIT_TAPE_NOT_LISTED", run_id, "warning", text))
+		elif status == "unverified":
+			text = (
+				f"{_il_str(_j(style, 'template'))} lists no compatible tapes; check that "
+				f"{_il_str(_j(tape, 'template'))} fits"
+			)
+			issues.append(_issue("KIT_TAPE_UNVERIFIED", run_id, "info", text))
+	limit = length_limit(
+		cat_template(catalog, _j(style, "family"), _j(style, "template")), _segment_lengths(run)
+	)
+	if limit is not None:
+		issues.append(_issue(limit[0], run_id, "warning", limit[1]))
+	w_per_ft, rated = _j(variant, "w_per_ft"), _j(profile, "max_w_per_ft")
+	if (
+		profile is not None
+		and variant is not None
+		and _number(w_per_ft)
+		and _number(rated)
+		and w_per_ft > rated
+	):
+		text = (
+			f"Tape is {num_str(w_per_ft, 2)} W/ft; {_il_str(_j(profile, 'code'))} is rated for "
+			f"{num_str(rated, 2)} W/ft"
+		)
+		issues.append(_issue("PROFILE_OVER_WATTS", run_id, "warning", text))
 	return issues
 
 

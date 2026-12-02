@@ -2107,6 +2107,16 @@ Also handles new schedule creation when is_new is True
 						</table>
 					</div>
 				</div>
+				<div id="importDrawingStyles" hidden>
+					<h6>{{ _("Save styles from this drawing") }}</h6>
+					<p class="small text-muted">{{ _("Styles built in AutoCAD from catalog templates (tape, linear fixtures, extrusion kits with their tape). Tick a style to keep it as a saved preset: it comes with every CAD catalog you download from now on, and the configurator offers it too.") }}</p>
+					<div class="table-responsive">
+						<table class="table table-sm">
+							<thead><tr><th>{{ _("Save") }}</th><th>{{ _("Style") }}</th><th>{{ _("Runs") }}</th><th>{{ _("Preset name") }}</th><th>{{ _("Drawing code") }}</th><th>{{ _("Who sees it") }}</th></tr></thead>
+							<tbody id="importDrawingStyleRows"></tbody>
+						</table>
+					</div>
+				</div>
 				<div id="importDrawingGroups" hidden>
 					<h6>{{ _("Choices for several runs") }}</h6>
 					<div id="importDrawingGroupList"></div>
@@ -2353,6 +2363,19 @@ Also handles new schedule creation when is_new is True
 		"{0} runs ready, {1} need a choice, {2} with errors; {3} to add, {4} to update, {5} unchanged.": _("{0} runs ready, {1} need a choice, {2} with errors; {3} to add, {4} to update, {5} unchanged."),
 		"Remove {0} line(s) whose runs are no longer in the drawing": _("Remove {0} line(s) whose runs are no longer in the drawing"),
 		"Import the drawing": _("Import the drawing"),
+		"Preset name": _("Preset name"),
+		"Only me": _("Only me"),
+		"Everyone (global)": _("Everyone (global)"),
+		"Who sees it": _("Who sees it"),
+		"{0} style(s) saved as presets; download the CAD catalog again to use them in other drawings.": _("{0} style(s) saved as presets; download the CAD catalog again to use them in other drawings."),
+		"Save {0} as a preset": _("Save {0} as a preset"),
+		"Kit mounting": _("Kit mounting"),
+		"Kit finish": _("Kit finish"),
+		"Already saved as {0}": _("Already saved as {0}"),
+		"Kit lens": _("Kit lens"),
+		"Drawing code": _("Drawing code"),
+		"IP rating": _("IP rating"),
+		"My company": _("My company"),
 		"Reading the drawing…": _("Reading the drawing…"),
 		"Upload the .ilq.json file from ILQUOTE.": _("Upload the .ilq.json file from ILQUOTE."),
 		"The file is larger than 5 MB.": _("The file is larger than 5 MB."),

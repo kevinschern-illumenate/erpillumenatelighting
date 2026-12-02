@@ -63,6 +63,7 @@ class ImportHarness(unittest.TestCase):
 		self.group_error = None
 		self.groups_enabled = True
 		self.template_names = {}
+		self.saved_presets = []
 
 		def schedule_context(name, write=False, lock=False):
 			return self.versions[-1] if self.versions and name == self.versions[-1].name else self.schedule
@@ -204,6 +205,12 @@ class ImportHarness(unittest.TestCase):
 				template_problem=template_problem,
 				load=lambda name: self.presets.get(name) or {"request": None, "problems": ["not found"]},
 				_template_name=lambda family, template: self.template_names.get(template, template),
+				DOCTYPE="ilL-Configuration-Preset",
+				CAD_CODE=__import__("re").compile(r"^[A-Z0-9][A-Z0-9-]{0,23}$"),
+				GLOBAL="is_global",
+				global_supported=lambda: True,
+				save=self._save_preset,
+				global_code_warnings=lambda doc: list(doc.get("warnings") or []),
 			),
 			ROOT + ".system_design.cad_access": types.SimpleNamespace(enabled_for=lambda user=None: self.enabled),
 			ROOT + ".portal.staff": types.SimpleNamespace(allowed=lambda role: False),
@@ -229,6 +236,12 @@ class ImportHarness(unittest.TestCase):
 				cad_catalog=lambda user=None: self.catalog,
 				TAPE_OPTIONS={"Finish": ("finish", "finish", "Finish")},
 				template_options=lambda rows: [{"key": "finish", "values": [row["finish"] for row in rows]}],
+				load_kits=lambda names: {"names": names},
+				kit_options=lambda template, kits: {
+					"finishes": [{"value": "Black"}, {"value": "Anodized Silver"}],
+					"lenses": [{"value": "White"}],
+					"mountings": [{"value": "Mounting Clip"}],
+				},
 			),
 		}
 		self.catalog = None
@@ -239,9 +252,17 @@ class ImportHarness(unittest.TestCase):
 				"problems": [],
 			}
 		}
-		self.actor = types.SimpleNamespace(is_internal=False, customer="Dealer Co")
+		self.actor = types.SimpleNamespace(is_internal=False, customer="Dealer Co", user="dealer@example.com")
 		self.min_versions = {}
 		self.record_doc = record_doc
+
+	def _save_preset(self, actor, label, request, shared_with_company=None, preset=None, cad_code=None, cad_enabled=None, is_global=None):
+		if cad_code == "TAKEN":
+			raise ValueError("Drawing code TAKEN is already used by another preset")
+		self.saved_presets.append(
+			{"label": label, "request": request, "shared": shared_with_company, "cad_code": cad_code, "global": is_global}
+		)
+		return Record(name=f"PRE-{len(self.saved_presets)}", label=label, cad_code=cad_code or None)
 
 	def _group_preview(self, family, template, request):
 		"""Shaped like ``fixture_group_configurator.preview``: members in the dealer's order, a power plan."""
@@ -686,6 +707,185 @@ class DrawingImport(ImportHarness):
 		self.assertFalse(self.commit()["success"])
 		self.assertEqual(self.preview(self.sheeted(["verified"]))["blocking"], [])
 
+	# --- LED Neon: the configurator needs an IP rating on every segment (CAD catalog plan WP0) ------
+
+	def neon_package(self, selections=None):
+		value = package()
+		run = next(item for item in value["runs"] if item["id"] == "L3-01")
+		run["style"]["selections"] = selections or {"cct": "2700K", "output_level": "200 lm/ft"}
+		return value
+
+	def neon_call(self):
+		return [item for item in self.calls if item["template"] == "non-pnc-sw"][-1]
+
+	def test_neon_segments_carry_the_style_ip_rating(self):
+		result = self.preview()
+		row = next(item for item in result["rows"] if item["id"] == "L3-01")
+		self.assertEqual(row["status"], "ok")
+		self.assertEqual([segment["ip_rating"] for segment in self.neon_call()["segments"]], ["IP67"])
+
+	def test_neon_without_an_ip_rating_needs_a_choice_not_an_error(self):
+		def get_all(doctype, **kwargs):
+			if doctype == "ilL-Tape-Neon-Template":
+				return [Record(name="TPL-PNC", template_code="non-pnc-sw")]
+			return self._get_all(doctype, **kwargs)
+
+		with self.module() as module:
+			self.frappe.get_all.side_effect = get_all
+			self.frappe.db.exists.return_value = False
+			result = module.preview_drawing_import("S1", "job.ilq.json", encode(self.neon_package()))
+		row = next(item for item in result["rows"] if item["id"] == "L3-01")
+		self.assertEqual(row["status"], "needs_choice")
+		self.assertEqual(row["parts"][0]["missing"], ["ip_rating"])
+		self.assertFalse(any(item["template"] == "non-pnc-sw" for item in self.calls))
+		group = next(item for item in result["choice_groups"] if item["template"] == "non-pnc-sw")
+		self.assertEqual(group["keys"], [{"key": "ip_rating", "values": ["IP67", "IP68"]}])
+		result = self.preview(self.neon_package(), choices=json.dumps({"L3-01": {"ip_rating": "IP68"}}))
+		row = next(item for item in result["rows"] if item["id"] == "L3-01")
+		self.assertEqual(row["status"], "ok")
+		self.assertEqual(self.neon_call()["segments"][0]["ip_rating"], "IP68")
+
+	def test_a_preset_segment_ip_rating_is_kept(self):
+		with self.module() as module:
+			run = copy.deepcopy(next(item for item in package()["runs"] if item["id"] == "L3-01"))
+			run["style"]["segments"] = [{"ip_rating": "IP68", "unit_price": 3}]
+			(_part, request), = module.requests_for(run)
+		self.assertEqual(request["segments"][0]["ip_rating"], "IP68")
+		self.assertNotIn("unit_price", request["segments"][0])
+
+	def test_tape_and_cob_segments_get_no_ip_rating(self):
+		with self.module() as module:
+			run = copy.deepcopy(next(item for item in package()["runs"] if item["id"] == "L1-01"))
+			run["style"]["selections"]["ip_rating"] = "IP67"
+			(_part, request), = module.requests_for(run)
+		self.assertNotIn("ip_rating", request["segments"][0])
+
+	# --- Extrusion kits: open kit options are choices, kept apart from the tape's (CAD catalog WP4) ------
+
+	def kit_package(self, selections):
+		value = package()
+		for run in value["runs"]:
+			if run["style"]["family"] == "Extrusion Kit":
+				run["style"]["selections"] = dict(selections)
+		return value
+
+	def test_a_kit_style_with_open_options_needs_kit_choices(self):
+		def get_all(doctype, **kwargs):
+			if doctype == "ilL-Extrusion-Kit-Template":
+				return [Record(name="KIT-AZ01", default_profile_family="AZ01")]
+			return self._get_all(doctype, **kwargs)
+
+		with self.module() as module:
+			self.frappe.get_all.side_effect = get_all
+			result = module.preview_drawing_import("S1", "job.ilq.json", encode(self.kit_package({"finish": "Black"})))
+		row = next(item for item in result["rows"] if item["id"] == "L5-01")
+		self.assertEqual(row["status"], "needs_choice")
+		kit = next(part for part in row["parts"] if part["part"] == "kit")
+		self.assertEqual(kit["missing"], ["kit.lens_appearance", "kit.mounting_method"])
+		group = next(item for item in result["choice_groups"] if item["family"] == "Extrusion Kit")
+		self.assertEqual(
+			group["keys"],
+			[{"key": "kit.lens_appearance", "values": ["White"]}, {"key": "kit.mounting_method", "values": ["Mounting Clip"]}],
+		)
+		self.assertEqual(sorted(group["runs"]), ["L5-01", "L5-02"])
+
+	def test_kit_choices_go_to_the_kit_and_tape_choices_to_the_tape(self):
+		validated = []
+		self.extras[ROOT + ".api.extrusion_kit_configurator"] = types.SimpleNamespace(
+			validate_kit_configuration=lambda selections: validated.append(dict(selections))
+			or {"is_valid": True, "part_number": "KIT-" + selections["kit_template"]}
+		)
+		choice = {"kit.lens_appearance": "White", "kit.mounting_method": "Mounting Clip", "finish": "Gold"}
+		result = self.preview(
+			self.kit_package({"finish": "Black"}), choices=json.dumps({"L5-01": choice, "L5-02": choice})
+		)
+		row = next(item for item in result["rows"] if item["id"] == "L5-01")
+		self.assertEqual(row["status"], "ok", row["messages"])
+		self.assertEqual(
+			validated[-1],
+			{"kit_template": "KIT-AZ01", "finish": "Black", "lens_appearance": "White", "mounting_method": "Mounting Clip"},
+		)
+		tape = [call for call in self.calls if call["segments"] and call["segments"][0]["tape_length_value"] == 78.75][-1]
+		self.assertEqual(tape["selections"]["finish"], "Gold")
+		self.assertFalse(any(key.startswith("kit.") for key in tape["selections"]))
+
+	def test_a_kit_row_names_its_choices_and_tape(self):
+		row = next(item for item in self.preview()["rows"] if item["id"] == "L5-01")
+		self.assertEqual(row["style"], "KIT-AZ01 (Silver, Frosted, Surface) + led-hd-sw")
+
+	def test_a_neon_tape_in_a_kit_carries_its_ip_rating(self):
+		with self.module() as module:
+			run = copy.deepcopy(next(item for item in package()["runs"] if item["id"] == "L5-01"))
+			run["style"]["tape"] = {"family": "LED Neon", "template": "non-pnc-sw", "selections": {"ip_rating": "IP68"}}
+			parts = dict(module.requests_for(run))
+		self.assertEqual(parts["tape"]["segments"][0]["ip_rating"], "IP68")
+
+	# --- Styles drawn in CAD, saved as presets on import (CAD catalog plan WP5) ------------------------
+
+	def test_preview_lists_the_styles_drawn_without_a_preset(self):
+		result = self.preview()
+		styles = {item["template"]: item for item in result["drawing_styles"]}
+		kit = styles["KIT-AZ01"]
+		self.assertEqual(kit["family"], "Extrusion Kit")
+		self.assertEqual(kit["runs"], ["L5-01", "L5-02"])
+		self.assertEqual(kit["label"], "KIT-AZ01 Silver Frosted + led-hd-sw 2700K 300 lm/ft")
+		self.assertEqual(kit["cad_code"], "KIT-AZ01-SILVER-FROSTED")
+		self.assertIsNone(kit["saved_as"])
+		self.assertNotIn("request", kit)
+		self.assertNotIn("RA01 27K Frosted Surface", [item["style"] for item in result["drawing_styles"]], "presets are not offered")
+		self.assertEqual(len({item["cad_code"] for item in result["drawing_styles"]}), len(result["drawing_styles"]))
+
+	def test_a_style_already_saved_as_a_preset_says_so(self):
+		value = package()
+		kit_style = next(run["style"] for run in value["runs"] if run["id"] == "L5-01")
+		with self.module() as module:
+			request = module.style_request(kit_style)
+
+			def get_all(doctype, **kwargs):
+				if doctype == "ilL-Configuration-Preset":
+					return [Record(name="P9", label="Our kit", request_json=json.dumps({**request, "segments": [{"x": 1}]}))]
+				return self._get_all(doctype, **kwargs)
+
+			self.frappe.get_all.side_effect = get_all
+			result = module.preview_drawing_import("S1", "job.ilq.json", encode(value))
+		kit = next(item for item in result["drawing_styles"] if item["template"] == "KIT-AZ01")
+		self.assertEqual(kit["saved_as"], "Our kit")
+
+	def test_commit_saves_the_ticked_styles_and_the_receipt_names_them(self):
+		key = next(item["key"] for item in self.preview()["drawing_styles"] if item["template"] == "KIT-AZ01")
+		options = {
+			"save_styles": [
+				{"key": key, "label": "Cove kit", "cad_code": "COVE", "shared": 1},
+				{"key": key, "label": "Taken", "cad_code": "TAKEN"},
+				{"key": "gone", "label": "Gone"},
+			]
+		}
+		result = self.commit(options=json.dumps(options))
+		self.assertTrue(result["success"], result)
+		[saved] = self.saved_presets
+		self.assertEqual((saved["label"], saved["cad_code"], saved["shared"]), ("Cove kit", "COVE", "1"))
+		self.assertEqual(saved["request"]["tape"]["template"], "led-hd-sw")
+		self.assertEqual(saved["request"]["selections"]["finish"], "Silver")
+		self.assertEqual(
+			result["saved_styles"],
+			[{"runs": ["L5-01", "L5-02"], "preset": "PRE-1", "label": "Cove kit", "cad_code": "COVE", "scope": "company"}],
+		)
+		self.assertEqual(result["receipt"]["styles"], result["saved_styles"])
+		self.assertEqual(len(result["style_warnings"]), 2)
+		self.assertIn("Taken was not saved", result["style_warnings"][0])
+		self.frappe.db.rollback.assert_called_with(save_point="cad_style_1")
+
+	def test_style_codes_and_labels(self):
+		with self.module() as module:
+			self.assertEqual(module.suggested_code("Cove 24V 4.4 W/ft"), "COVE-24V-4-4-W-FT")
+			self.assertEqual(module.suggested_code("Cove", {"COVE", "COVE-2"}), "COVE-3")
+			self.assertEqual(module.suggested_code("!!"), "STYLE")
+			self.assertEqual(len(module.suggested_code("x" * 60, {"X" * 24})), 24)
+			linear = {"family": "Linear Fixture", "template": "ILL-RA01-SW", "selections": {"cct_code": "2700K", "delivered_output_value": 350, "lens_appearance_code": "White"}}
+			self.assertEqual(module.suggested_label(linear), "ILL-RA01-SW 2700K 350lm White")
+			with self.assertRaises(ValueError):
+				module._save_style_options({"save_styles": [{"label": "no key"}]})
+
 	def test_choice_groups_collect_runs_waiting_on_the_same_keys(self):
 		self.missing["led-hd-sw"] = ["finish"]
 
@@ -706,7 +906,7 @@ class DrawingImport(ImportHarness):
 		self.assertGreater(len(group["runs"]), 1)
 
 	def test_commit_records_source_scale_choices_and_on_behalf(self):
-		self.actor = types.SimpleNamespace(is_internal=True, customer=None)
+		self.actor = types.SimpleNamespace(is_internal=True, customer=None, user="staff@example.com")
 		self.schedule.customer = "Dealer Co"
 		self.missing["led-hd-sw"] = ["cct"]
 		choices = {row: {"cct": "2700K"} for row in ("L1-01",)}
@@ -757,7 +957,7 @@ class DrawingImport(ImportHarness):
 	def test_server_checks_turn_toolkit_errors_into_error_rows(self):
 		self.catalog = json.loads((PACKAGES.parent / "catalog.sample.json").read_text(encoding="utf-8"))
 		value = package("minimal.json")
-		value["runs"][0]["style"] = {"family": "LED Neon", "template": "non-pnc-sw", "selections": {"cct": "2700K", "output_level": "200 lm/ft"}}
+		value["runs"][0]["style"] = {"family": "LED Neon", "template": "non-pnc-sw", "selections": {"cct": "2700K", "ip_rating": "IP67", "output_level": "200 lm/ft"}}
 		value["runs"][0]["segments"][0]["min_arc_radius_in"] = 1.0
 		result = self.preview(value)
 		row = result["rows"][0]
@@ -1099,6 +1299,12 @@ class PureHelpers(unittest.TestCase):
 		linear = self.module.group_member_segments(run, run["style"], "Linear Fixture")
 		self.assertEqual(linear[0]["requested_length_mm"], 2438)
 
+	def test_group_member_segments_carry_a_neon_ip_rating(self):
+		run = package("group-stack.json")["runs"][0]
+		style = {**run["style"], "selections": {**(run["style"].get("selections") or {}), "ip_rating": "IP68"}}
+		self.assertEqual(self.module.group_member_segments(run, style, "LED Neon")[0]["ip_rating"], "IP68")
+		self.assertNotIn("ip_rating", self.module.group_member_segments(run, style, "LED Tape")[0])
+
 	def test_group_members_number_stacked_copies(self):
 		value = package("group-gather.json")
 		value["runs"][0].update(copies=2, label="Shelf")
@@ -1391,7 +1597,7 @@ class FixtureTypes(ImportHarness):
 		d1 = self.line("OTHER.D1")
 		self.assertEqual((d1["fixture_type_ref"], d1["fixture_type_version"]), ("FT-0100", 1))
 		self.assertEqual(result["receipt"]["fixture_type_library"]["D1"], {"id": "FT-0100", "version": 1})
-		self.actor = types.SimpleNamespace(is_internal=True, customer=None)
+		self.actor = types.SimpleNamespace(is_internal=True, customer=None, user="staff@example.com")
 		row = next(item for item in self.preview(self.types_package(), options=options)["fixture_types"] if item["code"] == "D1")
 		self.assertEqual(row["status"], "error")
 

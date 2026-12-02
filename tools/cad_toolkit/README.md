@@ -182,12 +182,46 @@ Golden cases and fixtures live with the System Designer's so Python, TypeScript 
   stamps the line key into the carrier, empties `cleared` and remembers the count (`stamped`). ILOUT draws
   a fixture type schedule (Type, Manufacturer, Model, Description, Count) beside the run schedule, with or
   without a receipt.
+- **Extrusion kit styles and the template catalog (0.10.0).** The catalog carries every kit template's choices
+  (`kit_templates[].kit`, built by `cad_catalog.kit_options` with the kit configurator's rules): the finishes
+  (each with the profile it builds and its endcap colour), lenses (with transmission) and mountings
+  (`no_accessory` marks methods that ship none) the kit can resolve, its defaults, per-kit counts and the tape
+  templates listed as compatible (`tapes`, default first; `tapes_verified` false when the kit lists none).
+  ILSTYLE "New extrusion kit style" asks kit, finish, lens and mounting, then "Tape for the kit": a compatible
+  tape template configured on the spot (every LED and COB template when the kit lists none; never neon) or a
+  tape style already in the drawing or a preset, then a name (default `<KIT> <finish> <lens> + <tape> <CCT>
+  <output>`). The style is `{id "kit:<name>", family "Extrusion Kit", template, selections {finish,
+  lens_appearance, mounting_method}, tape {family, template, selections}}`, so the import builds it as a kit
+  line (one kit per profile stick) plus a tape build; no `ilq/2` change. A kit run's profile is its finish's
+  (`il-style-profile`), and its run tag adds the kit count (`il-kit-quantity`, golden cases `kit_quantity`).
+  ILCHECK adds `KIT_OPTION_GONE` (error: a chosen finish, lens or mounting the kit no longer offers),
+  `KIT_TAPE_NOT_LISTED` (warning) and `KIT_TAPE_UNVERIFIED` (info) for tape compatibility,
+  `PROFILE_OVER_WATTS` (warning: tape W/ft over the profile's `max_w_per_ft`) and `RUN_UNDER_MIN_LENGTH` /
+  `RUN_OVER_MAX_LENGTH` (warnings: a lit piece outside the template's length limits); the server ports them
+  (`drawing_checks.py`, parity cases in `check-cases.json`). Every template also carries `series`,
+  `spec_sheet_url`, length limits, `top_bend_radius_in`, `feed_lengths`, `compatible_psus` and `updated_on`:
+  ILCATALOG summarises the catalog and lists templates changed since the drawing's last catalog
+  (`catalog_generated_at`), ILFEED offers the template's standard leads, ILPSU lists the current style's
+  supplies first and ILOUT adds a spec sheet table. Neon styles ask their IP rating (a template option the
+  import copies onto every segment). ILRECEIPT reads the receipt's `styles` (drawn styles the import saved as
+  presets) and marks the drawing's styles with them (`preset_name`, label, code), so the next package names the
+  preset. The catalog lists `features` (`kit_options`, `kit_tapes`, ...) so an old catalog gets a "download the
+  current catalog" message rather than an empty list.
+- **Editing kit styles and exporting styles (0.10.0).** "Recent style in this drawing" offers Use or Edit for a
+  kit style built in CAD (`il-kit-editable-p`; a saved preset is edited in the portal): finish, lens and
+  mounting are asked again with the style's own as defaults (the kit's default when one is gone), the tape is
+  kept or chosen again, then the name; the id stays (`il-kit-style-edit`), so its runs keep the style and are
+  retagged, and an edited style is no longer the preset it was saved as. `ILSTYLEOUT` writes the drawing's
+  catalog styles (custom ones are left out) to `<drawing>-styles.json` (`ilstyles/1`: `toolkit`, `drawing`,
+  `styles`, each the package style plus `label` and `code`; `il-styles-export`). Upload it on the portal
+  Resources page ("Save styles from AutoCAD", `portal.style_file`) to keep the styles as presets without
+  importing a drawing.
 - **AutoLISP shares one namespace** for variables and functions: no local may be named after a function
   (CI checks it), and every call must be AutoLISP or defined in the toolkit (CI checks that too).
 
 ## Commands
 
-`ILSETUP` `ILCATALOG` `ILSTYLE` `ILTAPE` `ILCONVERT` `ILJUMPER` `ILFEED` `ILSCALE` `ILROOM` `ILCAB` `ILPSU`
+`ILSETUP` `ILCATALOG` `ILSTYLE` `ILSTYLEOUT` `ILTAPE` `ILCONVERT` `ILJUMPER` `ILFEED` `ILSCALE` `ILROOM` `ILCAB` `ILPSU`
 `ILCONNECT` `ILGROUP` `ILSTACK` `ILCTRL` `ILZONE` `ILDMX` `ILWIRE` `ILTYPE` `ILAMEND` `ILOTHER` `ILOVERRIDE` `ILUPDATE` `ILCHECK` `ILQUOTE` `ILRECEIPT` `ILOUT` `ILRISER`
 `ILSTRIP` `ILVERSION` `ILHELP` (see `ILHELP` in AutoCAD).
 

@@ -20,11 +20,23 @@
 		return frappe.utils.escape_html(value === undefined || value === null ? '' : String(value));
 	}
 
+	// What a choice key reads as: kit options are namespaced "kit.<key>" so they never mix with the tape's.
+	var CHOICE_LABELS = {
+		'kit.finish': function () { return __('Kit finish'); },
+		'kit.lens_appearance': function () { return __('Kit lens'); },
+		'kit.mounting_method': function () { return __('Kit mounting'); },
+		ip_rating: function () { return __('IP rating'); },
+	};
+
+	function choiceLabel(key) {
+		return CHOICE_LABELS[key] ? CHOICE_LABELS[key]() : key;
+	}
+
 	function choiceInputs(row) {
 		return (row.parts || []).map(function (part) {
 			return (part.missing || []).map(function (key) {
 				return '<input type="text" class="form-control input-xs mt-1" data-choice-run="' + esc(row.id) + '" data-choice-key="' +
-					esc(key) + '" placeholder="' + esc(__('Choose {0}', [key])) + '">';
+					esc(key) + '" placeholder="' + esc(__('Choose {0}', [choiceLabel(key)])) + '">';
 			}).join('');
 		}).join('');
 	}
@@ -36,12 +48,12 @@
 					var runs = esc(JSON.stringify(group.runs));
 					if ((item.values || []).length) {
 						return '<select class="form-control input-xs mr-2" data-group-key="' + esc(item.key) + '" data-group-runs="' + runs + '"><option value="">' +
-							esc(__('Choose {0}', [item.key])) + '</option>' + item.values.map(function (value) {
+							esc(__('Choose {0}', [choiceLabel(item.key)])) + '</option>' + item.values.map(function (value) {
 								return '<option value="' + esc(value) + '">' + esc(value) + '</option>';
 							}).join('') + '</select>';
 					}
 					return '<input type="text" class="form-control input-xs mr-2" data-group-key="' + esc(item.key) + '" data-group-runs="' + runs +
-						'" placeholder="' + esc(__('Choose {0}', [item.key])) + '">';
+						'" placeholder="' + esc(__('Choose {0}', [choiceLabel(item.key)])) + '">';
 				}).join('') + '</div>';
 		}).join('');
 	}
@@ -71,6 +83,28 @@
 		if (!rows) return '';
 		return '<h6>' + esc(__('Custom styles')) + '</h6><table class="table table-sm table-bordered"><thead><tr><th>' +
 			[__('Custom style'), __('Runs'), __('Build as preset')].map(esc).join('</th><th>') + '</th></tr></thead><tbody>' + rows + '</tbody></table>';
+	}
+
+	// Styles built in AutoCAD without a preset: tick one to save it as a preset (CAD catalog plan WP5).
+	function drawingStyles(message) {
+		var rows = (message.drawing_styles || []).map(function (style) {
+			if (style.saved_as) {
+				return '<tr><td></td><td>' + esc(style.style || style.template) + '</td><td>' + esc((style.runs || []).length) + '</td><td colspan="3" class="text-muted">' +
+					esc(__('Already saved as {0}', [style.saved_as])) + '</td></tr>';
+			}
+			var key = esc(style.key);
+			return '<tr data-style-key="' + key + '"><td><input type="checkbox" data-style-save="' + key + '" aria-label="' + esc(__('Save {0} as a preset', [style.label])) +
+				'"></td><td>' + esc(style.style || style.template) + '</td><td>' + esc((style.runs || []).length) +
+				'</td><td><input type="text" maxlength="140" class="form-control input-xs" data-style-label="' + key + '" value="' + esc(style.label) +
+				'"></td><td><input type="text" maxlength="24" class="form-control input-xs" data-style-code="' + key + '" value="' + esc(style.cad_code || '') +
+				'"></td><td><select class="form-control input-xs" data-style-scope="' + key + '"><option value="mine">' + esc(__('Only me')) + '</option>' +
+				(message.can_save_global ? '<option value="global">' + esc(__('Everyone (global)')) + '</option>' : '') + '</select></td></tr>';
+		}).join('');
+		if (!rows) return '';
+		return '<h6>' + esc(__('Save styles from this drawing')) + '</h6><p class="text-muted small">' +
+			esc(__('Styles built in AutoCAD from catalog templates. A ticked style is saved as a preset and comes with every CAD catalog downloaded from now on.')) +
+			'</p><table class="table table-sm table-bordered"><thead><tr><th>' +
+			[__('Save'), __('Style'), __('Runs'), __('Preset name'), __('Drawing code'), __('Who sees it')].map(esc).join('</th><th>') + '</th></tr></thead><tbody>' + rows + '</tbody></table>';
 	}
 
 	function sheets(message) {
@@ -161,7 +195,7 @@
 			return '<div class="alert alert-warning">' + esc(text) + '</div>';
 		}).join('');
 		var counts = message.counts || {};
-		return warnings + sheets(message) + layers(message) + customStyles(message) + groups(message) + '<p>' + esc(__('{0} ready, {1} need a choice, {2} with errors; {3} to add, {4} to update, {5} unchanged, {6} to remove.',
+		return warnings + sheets(message) + layers(message) + customStyles(message) + drawingStyles(message) + groups(message) + '<p>' + esc(__('{0} ready, {1} need a choice, {2} with errors; {3} to add, {4} to update, {5} unchanged, {6} to remove.',
 			[counts.ok || 0, counts.needs_choice || 0, counts.error || 0, counts.add || 0, counts.update || 0, counts.unchanged || 0, counts.remove || 0])) +
 			'</p><div class="table-responsive"><table class="table table-sm table-bordered"><thead><tr><th>' +
 			[__('Run'), __('Type'), __('Style'), __('Drawn (in)'), __('Built (in)'), __('Change'), __('Status'), __('Details')].map(esc).join('</th><th>') +
@@ -224,6 +258,19 @@
 		$wrapper.find('[data-layer-type]').each(function () { if (this.value.trim()) options.types[this.getAttribute('data-layer-type')] = this.value.trim(); });
 		var typed = typeOptions($wrapper, uploads);
 		if (Object.keys(typed).length) options.type_options = typed;
+		var styles = [];
+		$wrapper.find('tr[data-style-key]').each(function () {
+			var $row = $(this);
+			if (!$row.find('input[data-style-save]').prop('checked')) return;
+			styles.push({
+				key: this.getAttribute('data-style-key'),
+				label: String($row.find('input[data-style-label]').val() || '').trim(),
+				cad_code: String($row.find('input[data-style-code]').val() || '').trim(),
+				shared: false,
+				global: $row.find('select[data-style-scope]').val() === 'global',
+			});
+		});
+		if (styles.length) options.save_styles = styles;
 		return { choices: chosen, options: options };
 	}
 
@@ -281,6 +328,10 @@
 						}
 						dialog.hide();
 						frappe.show_alert({ message: __('Drawing imported ({0})', [message.import]), indicator: 'green' });
+						if ((message.saved_styles || []).length) {
+							frappe.show_alert({ message: __('{0} style(s) saved as presets', [message.saved_styles.length]), indicator: 'blue' });
+						}
+						if ((message.style_warnings || []).length) frappe.msgprint(message.style_warnings.map(esc).join('<br>'));
 						if (message.schedule && message.schedule !== frm.doc.name) frappe.set_route('Form', frm.doctype, message.schedule);
 						else frm.reload_doc();
 					},

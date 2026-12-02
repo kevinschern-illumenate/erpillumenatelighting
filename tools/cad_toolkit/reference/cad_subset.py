@@ -8,7 +8,8 @@ machine (plan 3.10):
 - cut snap: ``configuration_contract.whole_increments`` as ``tape_neon_configurator`` applies it;
 - max run, percent of max run and the equal split: ``tape_neon_configurator._compute_run_split``;
 - PSU load sum: watts per run against the supply's usable watts (rated x ``usable_load_factor``);
-- path length of a polyline with bulges, and its smallest arc radius (the bend check).
+- path length of a polyline with bulges, and its smallest arc radius (the bend check);
+- kits covering a run: whole profile sticks, as ``drawing_import.kit_quantity`` counts them.
 """
 
 import itertools
@@ -108,3 +109,11 @@ def path_length(vertices, closed=False):
 		total += radius * angle
 		smallest = radius if smallest is None else min(smallest, radius)
 	return {"length_in": round(total, 4), "min_arc_radius_in": None if smallest is None else round(smallest, 4)}
+
+
+def kit_quantity(length_in, stock_in):
+	"""Extrusion kits for a run: whole sticks of ``stock_in`` covering it, at least one; None without a
+	stick length. A run within a millionth of a stick of whole sticks takes that many."""
+	if not stock_in or stock_in <= 0:
+		return None
+	return max(1, math.ceil(length_in / stock_in - 1e-6))

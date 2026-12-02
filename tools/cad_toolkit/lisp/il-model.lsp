@@ -231,7 +231,7 @@
 )
 
 ;; Every issue in the drawing: ((code ref severity text) ...). TODAY is "YYYY-MM-DD".
-(defun il-check (model catalog today / issues ids id run style template profile hint variant
+(defun il-check (model catalog today / issues ids id run style template profile hint variant gone kit-tape tape-status limit
                                        stale ends tape-width loads driver over)
   (if (null catalog)
     (il-add "CATALOG_MISSING" "drawing" "error" "Load the CAD catalog (ILCATALOG) before checking")
@@ -297,6 +297,35 @@
           (il-add "TAPE_WIDER_THAN_PROFILE" id "error"
             (strcat "Tape is " (il-num->str tape-width 3) " in wide; " (il-j profile "code") " fits "
                     (il-num->str (il-j profile "width_in") 3) " in"))
+        )
+        ;; Kits: chosen options the kit still offers, a tape it lists, and a profile rated for the watts.
+        (if (= (il-j style "family") "Extrusion Kit")
+          (progn
+            (if (setq gone (il-kit-gone template (il-j style "selections")))
+              (il-add "KIT_OPTION_GONE" id "error"
+                (strcat (il-str (il-j style "template")) " no longer offers " (il-join gone ", ") "; choose again with ILSTYLE"))
+            )
+            (setq kit-tape (il-j style "tape") tape-status (il-kit-tape-status template kit-tape))
+            (cond
+              ((= tape-status "not_listed")
+                (il-add "KIT_TAPE_NOT_LISTED" id "warning"
+                  (strcat (il-str (il-j kit-tape "template")) " is not listed as compatible with " (il-str (il-j style "template")))))
+              ((= tape-status "unverified")
+                (il-add "KIT_TAPE_UNVERIFIED" id "info"
+                  (strcat (il-str (il-j style "template")) " lists no compatible tapes; check that "
+                          (il-str (il-j kit-tape "template")) " fits")))
+            )
+          )
+        )
+        (if (setq limit (il-length-limit template (mapcar '(lambda (piece) (il-get "length_in" piece))
+                                                           (il-get "segments" (il-run-geometry run)))))
+          (il-add (car limit) id "warning" (cadr limit))
+        )
+        (if (and profile variant (il-j variant "w_per_ft") (il-j profile "max_w_per_ft")
+                 (> (il-j variant "w_per_ft") (il-j profile "max_w_per_ft")))
+          (il-add "PROFILE_OVER_WATTS" id "warning"
+            (strcat "Tape is " (il-num->str (il-j variant "w_per_ft") 2) " W/ft; " (il-j profile "code")
+                    " is rated for " (il-num->str (il-j profile "max_w_per_ft") 2) " W/ft"))
         )
       )
     )
@@ -437,7 +466,7 @@
     (setq style (il-obj (list (cons "family" "Custom") (cons "template" (il-j style "template"))
                               (cons "custom" (il-package-custom style)))))
   )
-  (if (il-starts-with (il-str (il-j style "id")) "preset:")
+  (if (or (il-starts-with (il-str (il-j style "id")) "preset:") (il-j style "preset_name"))
     (setq pairs (list (cons "preset" (il-style-label style))))
   )
   (setq pairs (append pairs (list (cons "family" (il-j style "family")) (cons "template" (il-j style "template"))
@@ -626,6 +655,49 @@
   (if (= (il-j receipt "schema") "ilq-receipt/1")
     (mapcar '(lambda (pair) (cons (car pair) (cdr pair))) (cdr (il-j receipt "controls")))
   )
+)
+
+;; The drawing's STYLES as a style file (ilstyles/1) the portal's Resources page uploads as presets:
+;; each catalog style as the package writes it (il-package-style) with its label and drawing code.
+;; Custom styles are left out: they have no template to build a preset from.
+(defun il-styles-export (styles drawing / items pairs)
+  (foreach style styles
+    (if (not (il-custom-p style))
+      (progn
+        (setq pairs (cdr (il-package-style style)))
+        (setq pairs (append (list (cons "label" (il-style-label style)))
+                            (if (il-j style "code") (list (cons "code" (il-j style "code"))))
+                            pairs))
+        (setq items (cons (il-obj pairs) items))
+      )
+    )
+  )
+  (il-obj (list (cons "schema" "ilstyles/1")
+                (cons "toolkit" (il-obj (list (cons "version" *il-version*))))
+                (cons "drawing" (il-str drawing))
+                (cons "styles" (il-arr (reverse items)))))
+)
+
+;; ((run-id . saved-style-object) ...): the drawn styles the import saved as presets, by each run drawn in
+;; them (the receipt's "styles": runs, preset, label, cad_code).
+(defun il-receipt-styles (receipt / result)
+  (if (= (il-j receipt "schema") "ilq-receipt/1")
+    (foreach entry (il-items (il-j receipt "styles"))
+      (foreach run-id (il-items (il-j entry "runs"))
+        (setq result (cons (cons run-id entry) result))
+      )
+    )
+  )
+  (reverse result)
+)
+
+;; STYLE marked with the preset the import saved it as: its name, label and drawing code. The style
+;; keeps its id (the runs keep pointing at it); the package then names the preset.
+(defun il-style-with-preset (style entry)
+  (setq style (il-jset style "preset_name" (il-j entry "preset")))
+  (if (il-j entry "label") (setq style (il-jset style "label" (il-j entry "label"))))
+  (if (il-j entry "cad_code") (setq style (il-jset style "code" (il-j entry "cad_code"))))
+  style
 )
 
 ;; ((group-id . receipt-group-object) ...) from a receipt (multi-run groups).

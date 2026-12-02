@@ -57,6 +57,7 @@ MAX_DXF_BYTES = 20 * 1024 * 1024
 MM_PER_IN = 25.4
 MM_PER_FT = 304.8
 TAPE_FAMILIES = ("LED Tape", "COB Tape", "LED Neon")
+NEON = "LED Neon"
 KIT = "Extrusion Kit"
 LINEAR = "Linear Fixture"
 KIT_SUFFIX = ".K"
@@ -75,6 +76,7 @@ CUSTOM_NOTE_PREFIX = "Custom drawing style"
 CONFIGURED_LINKS = ("configured_fixture", "configured_tape_neon", "configured_group", "ill_item_code")
 # CAD feed direction → configurator segment keys per family (tape: inches, linear: millimetres).
 TAPE_SEGMENT_KEYS = (
+	"ip_rating",
 	"start_feed_direction",
 	"start_lead_length_inches",
 	"end_type",
@@ -252,6 +254,28 @@ def tape_segments(run, style):
 	return result
 
 
+def fill_neon_ip_rating(request):
+	"""LED Neon segments carry the style's IP rating: the neon configurator requires one on every segment.
+
+	A segment that already has one (a preset's own segments) keeps it. Other families are untouched.
+	"""
+	if request.get("family") != NEON:
+		return request
+	rating = (request.get("selections") or {}).get("ip_rating")
+	if rating:
+		for segment in request.get("segments") or []:
+			if not segment.get("ip_rating"):
+				segment["ip_rating"] = rating
+	return request
+
+
+def missing_ip_rating(request):
+	"""True when an LED Neon request still has a segment without an IP rating (a choice to ask for)."""
+	return request.get("family") == NEON and any(
+		not segment.get("ip_rating") for segment in request.get("segments") or []
+	)
+
+
 def linear_segments(run, style):
 	"""Linear fixture engine segments: whole millimetres; start/end details from CAD, else the style."""
 	result = []
@@ -299,12 +323,14 @@ def requests_for(run):
 		return [
 			(
 				"tape",
-				{
-					"family": tape["family"],
-					"template": tape["template"],
-					"selections": tape_selections,
-					"segments": tape_segments(run, {}),
-				},
+				fill_neon_ip_rating(
+					{
+						"family": tape["family"],
+						"template": tape["template"],
+						"selections": tape_selections,
+						"segments": tape_segments(run, {}),
+					}
+				),
 			),
 			("kit", {"family": KIT, "template": style["template"], "selections": kit}),
 		]
@@ -327,14 +353,40 @@ def requests_for(run):
 	return [
 		(
 			"build",
-			{
-				"family": style["family"],
-				"template": style["template"],
-				"selections": selections,
-				"segments": tape_segments(run, style),
-			},
+			fill_neon_ip_rating(
+				{
+					"family": style["family"],
+					"template": style["template"],
+					"selections": selections,
+					"segments": tape_segments(run, style),
+				}
+			),
 		)
 	]
+
+
+# What a kit needs chosen (the kit configurator's required keys besides the template). In the import
+# dialog's choices they are namespaced ``kit.<key>`` so they never mix with the tape's own options.
+KIT_CHOICE_KEYS = ("finish", "lens_appearance", "mounting_method")
+KIT_CHOICE_PREFIX = "kit."
+
+
+def kit_missing(selections):
+	"""The kit choices a kit request still lacks, as dialog keys (``kit.finish`` ...)."""
+	return [KIT_CHOICE_PREFIX + key for key in KIT_CHOICE_KEYS if not selections.get(key)]
+
+
+def style_text(style):
+	"""How the preview names a run's style: the preset, or the template; a kit adds its choices and tape."""
+	text = style.get("preset") or style.get("template")
+	if style.get("family") == KIT and not style.get("preset"):
+		selections = style.get("selections") or {}
+		chosen = [str(selections[key]) for key in KIT_CHOICE_KEYS if selections.get(key)]
+		tape = (style.get("tape") or {}).get("template")
+		text = f"{text} ({', '.join(chosen)})" if chosen else text
+		if tape:
+			text = f"{text} + {tape}"
+	return text
 
 
 def cad_id(run_id, part):
@@ -376,7 +428,10 @@ def group_member_segments(run, style, family):
 	if family == LINEAR:
 		return linear_segments(run, style)
 	segments = []
-	for item in tape_segments(run, style):
+	built = fill_neon_ip_rating(
+		{"family": family, "selections": style.get("selections") or {}, "segments": tape_segments(run, style)}
+	)
+	for item in built["segments"]:
 		item = dict(item)
 		inches = item.pop("tape_length_value")
 		item.pop("tape_length_unit", None)
@@ -611,14 +666,22 @@ class Planner:
 
 		return validate_kit_configuration(dict(selections))
 
-	def apply_choices(self, run, request):
+	def apply_choices(self, run, request, kit=False):
+		"""The run's answered choices merged into REQUEST's selections. Kit choices are ``kit.<key>`` in
+		the dialog: they go to the kit request only (``kit``), the rest to the build or tape request."""
 		chosen = self.choices.get(run["id"]) or {}
 		if isinstance(chosen, dict):
 			clean, _dropped = clean_selections(chosen)
-			request["selections"] = {
-				**request["selections"],
-				**{k: v for k, v in clean.items() if v not in (None, "")},
-			}
+			picked = {}
+			for key, value in clean.items():
+				if value in (None, ""):
+					continue
+				if str(key).startswith(KIT_CHOICE_PREFIX):
+					if kit:
+						picked[str(key)[len(KIT_CHOICE_PREFIX) :]] = value
+				elif not kit:
+					picked[key] = value
+			request["selections"] = {**request["selections"], **picked}
 		return request
 
 	def plan_run(self, run):
@@ -629,7 +692,7 @@ class Planner:
 			"room": run.get("room"),
 			"family": run["style"]["family"],
 			"template": run["style"]["template"],
-			"style": run["style"].get("preset") or run["style"]["template"],
+			"style": style_text(run["style"]),
 			"drawn_length_in": drawn_length_in(run),
 			"status": "ok",
 			"messages": [],
@@ -640,7 +703,8 @@ class Planner:
 			row["messages"].append(_("Ignored price fields in the style: {0}").format(", ".join(dropped)))
 		saves = []
 		for part, request in requests_for(run):
-			request = self.apply_choices(run, request) if part != "kit" else request
+			request = self.apply_choices(run, request, kit=part == "kit")
+			fill_neon_ip_rating(request)
 			problem = self.template_problem(request["family"], request["template"])
 			line = self.match(run, part)
 			if line is not None and is_custom_line(line):
@@ -660,7 +724,14 @@ class Planner:
 				row["messages"].append(problem)
 				row["parts"].append(entry)
 				continue
-			if part == "kit":
+			if part == "kit" and kit_missing(request["selections"]):
+				# Asked for, not refused: a style that leaves a kit option open (an older kit preset).
+				missing = kit_missing(request["selections"])
+				if row["status"] != "error":
+					row["status"] = "needs_choice"
+				entry["missing"] = missing
+				row["messages"].append(_("Choose {0} for this kit").format(", ".join(missing)))
+			elif part == "kit":
 				result = self.validate_kit(request["selections"])
 				qty = kit_quantity(row["drawn_length_in"], self.kit_stock_length(request["template"]))
 				if not result.get("is_valid"):
@@ -678,6 +749,12 @@ class Planner:
 							qty, request["template"], row["drawn_length_in"]
 						)
 					)
+			elif missing_ip_rating(request):
+				# Asked for, not refused: the neon configurator would only say "Missing fields: ip_rating".
+				if row["status"] != "error":
+					row["status"] = "needs_choice"
+				entry["missing"] = ["ip_rating"]
+				row["messages"].append(_("Choose {0} for this run").format("ip_rating"))
 			else:
 				result = self.calculate(request)
 				validation = result.get("validation") or {}
@@ -830,7 +907,11 @@ class Planner:
 		_part, probe = requests_for(first)[0]
 		probe = self.apply_choices({"id": group["id"]}, probe)
 		probe["selections"] = {**probe["selections"], "include_power_supply": include}
-		result = self.calculate(probe)
+		fill_neon_ip_rating(probe)
+		if missing_ip_rating(probe):
+			result = {"success": False, "validation": {"missing_fields": ["ip_rating"]}}
+		else:
+			result = self.calculate(probe)
 		if not result.get("success"):
 			validation = result.get("validation") or {}
 			missing = validation.get("missing_fields") or []
@@ -843,7 +924,8 @@ class Planner:
 			return row, []
 		template = self.template_name(style["family"], style["template"])
 		family = configuration.family_for_template(style["family"], template)
-		geometry = [(member, group_member_segments(member[0], style, family)) for member in members]
+		chosen = {**style, "selections": probe["selections"]}
+		geometry = [(member, group_member_segments(member[0], chosen, family)) for member in members]
 		request, ignored = group_request_for(group, geometry, family, template, probe["selections"])
 		if ignored:
 			row["messages"].append(_("Not used by a group: {0}").format(", ".join(ignored)))
@@ -1807,6 +1889,258 @@ def custom_styles(package, style_map=None):
 	return sorted(found.values(), key=lambda item: item["code"])
 
 
+# --- Styles drawn in CAD, saved back as presets (CAD catalog plan WP5) ---------------------------
+
+MAX_SAVED_STYLES = 50
+
+
+def style_request(style):
+	"""The configurator request a drawn style stands for: what a preset of it keeps (price-free)."""
+	selections, _dropped = clean_selections(style.get("selections"))
+	request = {"family": style["family"], "template": style["template"], "selections": selections}
+	if style.get("segments"):
+		request["segments"] = style["segments"]
+	tape = style.get("tape")
+	if style["family"] == KIT and isinstance(tape, dict):
+		tape_selections, _dropped = clean_selections(tape.get("selections"))
+		request["tape"] = {
+			"family": tape["family"],
+			"template": tape["template"],
+			"selections": tape_selections,
+		}
+	return request
+
+
+def _comparable(request):
+	"""A request as compared with saved presets: what it builds, not its feed defaults or version."""
+	from illumenate_lighting.illumenate_lighting.api.configuration_contract import canonical_json
+
+	return canonical_json(
+		{key: request.get(key) for key in ("family", "template", "selections", "tape") if request.get(key)}
+	)
+
+
+def style_key(style):
+	"""A short stable id for a drawn style (the same style in two runs has one key)."""
+	return hashlib.sha1(_comparable(style_request(style)).encode("utf-8")).hexdigest()[:16]
+
+
+def suggested_label(style):
+	"""A preset name for a drawn style, like the toolkit's own default style names."""
+	selections = style.get("selections") or {}
+	if style["family"] == KIT:
+		tape = style.get("tape") or {}
+		tape_selections = tape.get("selections") or {}
+		parts = [
+			style["template"],
+			selections.get("finish"),
+			selections.get("lens_appearance"),
+			"+",
+			tape.get("template"),
+			tape_selections.get("cct"),
+			tape_selections.get("output_level"),
+		]
+	elif style["family"] == LINEAR:
+		output = selections.get("delivered_output_value")
+		parts = [
+			style["template"],
+			selections.get("cct_code"),
+			f"{output}lm" if output not in (None, "") else None,
+			selections.get("lens_appearance_code"),
+		]
+	else:
+		parts = [
+			style["template"],
+			*(value for value in selections.values() if isinstance(value, (str, int, float))),
+		]
+	return " ".join(str(part) for part in parts if part not in (None, ""))[:140]
+
+
+def suggested_code(label, taken=()):
+	"""A drawing code from LABEL: upper-case letters, digits and dashes, at most 24, unique among TAKEN."""
+	slug = re.sub(r"[^A-Z0-9]+", "-", str(label or "").upper()).strip("-")[:24].strip("-") or "STYLE"
+	code, number = slug, 1
+	while code in taken:
+		number += 1
+		suffix = f"-{number}"
+		code = slug[: 24 - len(suffix)].strip("-") + suffix
+	return code
+
+
+def style_entries(styles):
+	"""``{key: entry}`` for ``[(style, run id or None, label or None, code or None)]``: each distinct style
+	once, with its family, template, preview text, a label and drawing code (the given ones, else suggested;
+	codes made unique), the runs drawn in it and its preset ``request``."""
+	from illumenate_lighting.illumenate_lighting.portal.presets import CAD_CODE
+
+	found = {}
+	codes = set()
+	for style, run_id, label, code in styles:
+		key = style_key(style)
+		entry = found.get(key)
+		if entry is None:
+			label = str(label or "").strip()[:140] or suggested_label(style)
+			code = str(code or "").strip().upper()
+			code = (
+				code if CAD_CODE.match(code) and code not in codes else suggested_code(code or label, codes)
+			)
+			entry = found[key] = {
+				"key": key,
+				"family": style["family"],
+				"template": style["template"],
+				"style": style_text(style),
+				"label": label,
+				"cad_code": code,
+				"runs": [],
+				"request": style_request(style),
+			}
+			codes.add(code)
+		if run_id:
+			entry["runs"].append(run_id)
+	return found
+
+
+def drawing_styles(package):
+	"""``{key: entry}`` for every style drawn without a preset (tape, linear, kit + tape): what the user may
+	save as presets (:func:`style_entries`). Custom styles are left out (they map to a preset instead)."""
+	return style_entries(
+		(run["style"], run["id"], None, None)
+		for run in package["runs"]
+		if not run["style"].get("preset") and run["style"]["family"] != CUSTOM
+	)
+
+
+def saved_preset_names(requests, user=None):
+	"""``{comparable request: preset label}`` among the presets the user sees (own, company, global)."""
+	from illumenate_lighting.illumenate_lighting.portal import presets
+	from illumenate_lighting.illumenate_lighting.portal.access import get_actor
+
+	wanted = {_comparable(request) for request in requests}
+	if not wanted or not frappe.db.exists("DocType", presets.DOCTYPE):
+		return {}
+	actor = get_actor(user)
+	scopes = [{"user": actor.user}]
+	if actor.customer and not actor.is_internal:
+		scopes.append({"customer": actor.customer, "shared_with_company": 1})
+	if presets.global_supported():
+		scopes.append({presets.GLOBAL: 1})
+	families = sorted({request["family"] for request in requests})
+	found = {}
+	for scope in scopes:
+		for row in frappe.get_all(
+			presets.DOCTYPE,
+			filters={**scope, "family": ["in", families]},
+			fields=["name", "label", "request_json"],
+		):
+			try:
+				stored = json.loads(row.get("request_json") or "{}")
+			except ValueError:
+				continue
+			if isinstance(stored, dict):
+				comparable = _comparable(stored)
+				if comparable in wanted:
+					found.setdefault(comparable, row.get("label") or row.get("name"))
+	return found
+
+
+def preview_styles(package):
+	"""The drawn styles the preview offers to save, each marked with a preset already holding it."""
+	return preview_entries(drawing_styles(package))
+
+
+def preview_entries(styles):
+	"""Style entries as the dialogs list them (no request), each with the preset already holding it."""
+	saved = saved_preset_names([entry["request"] for entry in styles.values()])
+	return [
+		{
+			**{key: value for key, value in entry.items() if key != "request"},
+			"saved_as": saved.get(_comparable(entry["request"])),
+		}
+		for entry in sorted(styles.values(), key=lambda item: (item["family"], item["label"]))
+	]
+
+
+def _can_save_global():
+	"""Staff may save a drawn style as a global preset (everyone's CAD catalog)."""
+	from illumenate_lighting.illumenate_lighting.portal.access import get_actor
+
+	return bool(getattr(get_actor(), "is_internal", False))
+
+
+def _save_style_options(options):
+	"""The dialog's ``save_styles``: ``[{key, label, cad_code, shared, global}]``."""
+	value = _options(options).get("save_styles") or []
+	if not isinstance(value, list) or len(value) > MAX_SAVED_STYLES:
+		frappe.throw(_("Invalid styles to save"))
+	result = []
+	for item in value:
+		if not isinstance(item, dict) or not item.get("key"):
+			frappe.throw(_("Invalid styles to save"))
+		result.append(
+			{
+				"key": str(item["key"])[:40],
+				"label": str(item.get("label") or "")[:140],
+				"cad_code": str(item.get("cad_code") or "").strip()[:40] or None,
+				"shared": _truthy(item.get("shared")),
+				"global": _truthy(item.get("global")),
+			}
+		)
+	return result
+
+
+def save_drawing_styles(package, wanted):
+	"""Save the drawn styles the user ticked as presets: ``(saved, warnings)``.
+
+	``saved`` is ``[{runs, preset, label, cad_code, scope}]`` for the receipt (ILRECEIPT marks the drawing's
+	style with its preset). One style that cannot be saved (a taken code, too many presets) is a warning,
+	not a failed import (O5); each save runs in its own savepoint.
+	"""
+	if not wanted:
+		return [], []
+	return save_style_entries(drawing_styles(package), wanted)
+
+
+def save_style_entries(styles, wanted):
+	"""Save the ticked entries of ``styles`` (:func:`style_entries`) as presets: ``(saved, warnings)``."""
+	from illumenate_lighting.illumenate_lighting.portal import presets
+	from illumenate_lighting.illumenate_lighting.portal.access import get_actor
+
+	actor = get_actor()
+	saved, warnings = [], []
+	for index, item in enumerate(wanted):
+		entry = styles.get(item["key"])
+		if entry is None:
+			warnings.append(_("A style to save was not found"))
+			continue
+		label = item["label"] or entry["label"]
+		savepoint = f"cad_style_{index}"
+		frappe.db.savepoint(savepoint)
+		try:
+			doc = presets.save(
+				actor,
+				label,
+				entry["request"],
+				shared_with_company="1" if item["shared"] else "0",
+				cad_code=item["cad_code"] or "",
+				is_global="1" if item["global"] else None,
+			)
+		except Exception as error:
+			frappe.db.rollback(save_point=savepoint)
+			warnings.append(_("Style {0} was not saved as a preset: {1}").format(label, error))
+			continue
+		warnings.extend(presets.global_code_warnings(doc))
+		saved.append(
+			{
+				"runs": entry["runs"],
+				"preset": doc.get("name"),
+				"label": doc.get("label") or label,
+				"cad_code": doc.get("cad_code") or None,
+				"scope": "global" if item["global"] else "company" if item["shared"] else "mine",
+			}
+		)
+	return saved, warnings
+
+
 # --- Site (rooms, cabinets, measured home runs) ---------------------------------------------
 
 
@@ -2148,14 +2482,37 @@ def choice_groups(rows, option_values=None):
 
 
 def option_values(rows):
-	"""``{(family, template): {key: [values]}}`` for the tape and neon templates of rows needing a choice."""
-	from illumenate_lighting.illumenate_lighting.system_design import cad_catalog
+	"""``{(family, template): {key: [values]}}`` for the rows needing a choice.
 
+	Tape and neon rows get their template's options. A kit row gets its kit's choices (``kit.finish``,
+	``kit.lens_appearance``, ``kit.mounting_method``, as the CAD catalog lists them) and its tape's options.
+	"""
 	wanted = {
 		(row.get("family"), row.get("template"))
 		for row in rows
 		if row.get("status") == "needs_choice" and row.get("family") in TAPE_FAMILIES
 	}
+	kits = {}
+	for row in rows:
+		if row.get("status") == "needs_choice" and row.get("family") == KIT:
+			tape = next((part for part in row.get("parts") or [] if part.get("part") == "tape"), {})
+			kits.setdefault(row.get("template"), (tape.get("family"), tape.get("template")))
+	tape_codes = {(family, code) for family, code in wanted} | {
+		tape for tape in kits.values() if tape[0] in TAPE_FAMILIES
+	}
+	tapes = _tape_option_values(tape_codes)
+	result = {key: tapes[key] for key in wanted if key in tapes}
+	if kits:
+		choices = _kit_option_values(sorted(kit for kit in kits if kit))
+		for kit, tape in kits.items():
+			result[(KIT, kit)] = {**(tapes.get(tape) or {}), **(choices.get(kit) or {})}
+	return result
+
+
+def _tape_option_values(wanted):
+	"""``{(family, code): {key: [values]}}``: each tape or neon template's options (code or name)."""
+	from illumenate_lighting.illumenate_lighting.system_design import cad_catalog
+
 	if not wanted:
 		return {}
 	codes = sorted({template for _family, template in wanted if template})
@@ -2193,7 +2550,50 @@ def option_values(rows):
 				option["key"]: option["values"]
 				for option in cad_catalog.template_options(children.get(match) or [])
 			}
+	for (family, _code), values in result.items():
+		if family == NEON and not values.get("ip_rating"):
+			# The template lists no IP ratings: offer every one the neon configurator knows.
+			values["ip_rating"] = ip_rating_names()
 	return result
+
+
+def _kit_option_values(names):
+	"""``{kit template: {"kit.finish": [...], ...}}``: the kit configurator's choices, as the CAD catalog
+	precomputes them (``cad_catalog.kit_options``)."""
+	from illumenate_lighting.illumenate_lighting.system_design import cad_catalog
+
+	if not names:
+		return {}
+	templates = frappe.get_all(
+		"ilL-Extrusion-Kit-Template",
+		filters={"name": ["in", names]},
+		fields=["name", "default_profile_family"],
+		ignore_permissions=True,
+	)
+	kits = cad_catalog.load_kits([row["name"] for row in templates])
+	result = {}
+	for template in templates:
+		options = cad_catalog.kit_options(template, kits) or {}
+		result[template["name"]] = {
+			KIT_CHOICE_PREFIX + key: [entry["value"] for entry in options.get(list_key) or []]
+			for key, list_key in (
+				("finish", "finishes"),
+				("lens_appearance", "lenses"),
+				("mounting_method", "mountings"),
+			)
+		}
+	return result
+
+
+def ip_rating_names():
+	"""Every IP rating record (the neon configurator's own list), else IP67 and IP68."""
+	if frappe.db.exists("DocType", "ilL-Attribute-IP Rating"):
+		names = frappe.get_all(
+			"ilL-Attribute-IP Rating", pluck="name", order_by="name asc", ignore_permissions=True
+		)
+		if names:
+			return names
+	return ["IP67", "IP68"]
 
 
 def _style_map(options):
@@ -2442,6 +2842,8 @@ def preview_drawing_import(schedule, filename, content, choices=None, options=No
 			"previous_choices": previous_choices(doc.name),
 			"custom_styles": listed,
 			"previous_style_map": previous_style_map(doc.name),
+			"drawing_styles": preview_styles(package),
+			"can_save_global": _can_save_global(),
 			"layers": report.get("layers") or [],
 			"warnings": warnings,
 			"blocking": blocking,
@@ -2709,6 +3111,7 @@ def commit_drawing_import(
 	choices = _choices(choices)
 	style_map = _style_map(options)
 	type_options = _type_options(options)
+	style_saves = _save_style_options(options)
 	package, mapped = map_custom_styles(package, style_map)
 	rows, other_rows, type_rows, removals, saves, others = _plan(doc, package, choices, type_options)
 	note_mapped(rows, mapped)
@@ -2806,6 +3209,7 @@ def commit_drawing_import(
 		changed = True
 	if changed:
 		doc.save(ignore_permissions=True)
+	saved_styles, style_warnings = save_drawing_styles(package, style_saves)
 	record = _store(
 		doc,
 		package,
@@ -2818,6 +3222,7 @@ def commit_drawing_import(
 		choices=choices,
 		style_map=style_map,
 		type_rows=type_rows,
+		styles=saved_styles,
 	)
 	if plan is not None:
 		store_plan_pdf(record, doc, plan)
@@ -2849,13 +3254,18 @@ def commit_drawing_import(
 			"library_saved": len(library["saved"]),
 		},
 	)
-	return {
+	result = {
 		"success": True,
 		"schedule": doc.name,
 		"modified": str(doc.modified),
 		"receipt": receipt,
 		"import": record.name,
 	}
+	if saved_styles:
+		result["saved_styles"] = saved_styles
+	if style_warnings:
+		result["style_warnings"] = style_warnings
+	return result
 
 
 # --- Receipt and record ------------------------------------------------------------------------
@@ -3012,6 +3422,7 @@ def _store(
 	choices=None,
 	style_map=None,
 	type_rows=(),
+	styles=(),
 ):
 	from frappe.utils import now_datetime
 
@@ -3062,6 +3473,9 @@ def _store(
 	record.flags.cad_import_service_write = True
 	record.insert(ignore_permissions=True)
 	receipt = receipt_for(doc, package, rows, removals, line_keys, record.name)
+	if styles:
+		# Styles saved as presets in this import: ILRECEIPT marks the drawing's styles with them.
+		receipt["styles"] = list(styles)
 	record.receipt_json = canonical_json(receipt)
 	controls = {
 		data["cad_run_id"]: {**data["control"], "lineKey": line_keys.get(data["cad_run_id"])}

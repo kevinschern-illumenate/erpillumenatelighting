@@ -40,6 +40,7 @@ function page(context = CONTEXT, opts = {}) {
       <div id="importDrawingSheets" hidden><table><tbody id="importDrawingSheetRows"></tbody></table></div>
       <div id="importDrawingLayers" hidden><table><tbody id="importDrawingLayerRows"></tbody></table></div>
       <div id="importDrawingCustom" hidden><table><tbody id="importDrawingCustomRows"></tbody></table></div>
+      <div id="importDrawingStyles" hidden><table><tbody id="importDrawingStyleRows"></tbody></table></div>
       <div id="importDrawingGroups" hidden><div id="importDrawingGroupList"></div></div>
       <details id="importDrawingHistory" hidden><table><tbody id="importDrawingHistoryRows"></tbody></table></details>
       <div id="importDrawingDone" hidden><p id="importDrawingDoneText"></p><ul id="importDrawingBlockers" hidden></ul>
@@ -275,6 +276,42 @@ test('custom styles can be built from a saved style, or priced as custom lines',
   select.val('');
   $('#importDrawingRefresh').trigger('click');
   assert.equal(requests.shift().args.options, undefined);
+});
+
+test('styles drawn in CAD can be saved as presets with the import', async () => {
+  const { w, $, requests, events } = page();
+  const styles = [
+    { key: 'k1', family: 'Extrusion Kit', template: 'KIT-AZ01', style: '<b>KIT-AZ01</b> (Black) + led-hd-sw', label: 'KIT-AZ01 Black', cad_code: 'KIT-AZ01-BLACK', runs: ['L5-01', 'L5-02'], saved_as: null },
+    { key: 'k2', family: 'LED Tape', template: 'led-hd-sw', style: 'led-hd-sw', label: 'led-hd-sw 2700K', cad_code: 'LED-HD-SW-2700K', runs: ['L1-01'], saved_as: 'HD 27K' },
+  ];
+  respond(await chosen(w, requests), { ...PREVIEW, rows: [PREVIEW.rows[0]], removals: [], new_version_required: false, counts: { ...PREVIEW.counts, needs_choice: 0 }, drawing_styles: styles, can_save_global: false });
+  assert.equal($('#importDrawingStyles').prop('hidden'), false);
+  assert.equal($('#importDrawingStyleRows b').length, 0, 'labels are text');
+  assert.equal($('#importDrawingStyleRows input[data-style-save]').length, 1, 'a style already saved has no tick box');
+  assert.match($('#importDrawingStyleRows tr[data-style-key="k2"]').text(), /Already saved as HD 27K/);
+  assert.equal($('#importDrawingStyleRows select[data-style-scope="k1"] option[value="global"]').length, 0, 'only staff save global presets');
+  $('#importDrawingStyleRows input[data-style-save="k1"]').prop('checked', true);
+  $('#importDrawingStyleRows input[data-style-label="k1"]').val('Cove kit');
+  $('#importDrawingStyleRows select[data-style-scope="k1"]').val('company');
+  $('#importDrawingConfirm').trigger('click');
+  const commit = requests.shift();
+  assert.deepEqual(JSON.parse(commit.args.options).save_styles, [{ key: 'k1', label: 'Cove kit', cad_code: 'KIT-AZ01-BLACK', shared: true, global: false }]);
+  respond(commit, { success: true, schedule: 'S-1', receipt: { import: 'CADI-00009', runs: [] }, saved_styles: [{ preset: 'P1' }] });
+  assert.equal(events.done[0].saved_styles.length, 1);
+});
+
+test('staff may save a drawn style for everyone, and the done note counts saved styles', async () => {
+  const { w, $, requests } = page(CONTEXT, { keepDone: true });
+  const styles = [{ key: 'k1', family: 'LED Tape', template: 'led-hd-sw', style: 'led-hd-sw', label: 'HD', cad_code: 'HD', runs: ['L1-01'] }];
+  respond(await chosen(w, requests), { ...PREVIEW, drawing_styles: styles, can_save_global: true });
+  assert.equal($('#importDrawingStyleRows select[data-style-scope="k1"] option[value="global"]').length, 1);
+  $('#importDrawingStyleRows input[data-style-save="k1"]').prop('checked', true);
+  $('#importDrawingStyleRows select[data-style-scope="k1"]').val('global');
+  assert.deepEqual(JSON.parse(JSON.stringify(w.DrawingImport.layerOptions().save_styles)), [{ key: 'k1', label: 'HD', cad_code: 'HD', shared: false, global: true }]);
+  w.DrawingImport.done({ success: true, schedule: 'S-1', import: 'CADI-1', saved_styles: [{}, {}], style_warnings: ['<i>Style X was not saved</i>'] });
+  assert.match($('#importDrawingDoneText').text(), /2 style\(s\) saved as presets/);
+  assert.equal($('#importDrawingWarnings i').length, 0);
+  assert.match($('#importDrawingWarnings').text(), /Style X was not saved/);
 });
 
 test('a multi-run group is one row followed by its runs, and its open choice is keyed by the group', async () => {

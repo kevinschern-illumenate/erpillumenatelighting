@@ -61,7 +61,7 @@
 
 ;; --- ILCATALOG, ILSETUP --------------------------------------------------------------------------
 
-(defun c:ILCATALOG (/ path catalog)
+(defun c:ILCATALOG (/ path catalog since updated)
   (il-begin)
   (setq path (getfiled "ilLumenate CAD catalog" (if *il-catalog-path* *il-catalog-path* "") "json" 0))
   (cond
@@ -69,14 +69,19 @@
     ((null (setq catalog (il-catalog-read path)))
       (princ (strcat "\nCould not read the catalog: " (il-str *il-jr-error*))))
     (T
+      (setq since (il-setting "catalog_generated_at"))
       (setq *il-catalog* catalog *il-catalog-path* path)
       (setenv "ILLUMENATE_CATALOG" path)
       (il-set-setting "catalog_path" path)
       (il-set-setting "snapshot_hash" (il-j catalog "snapshot_hash"))
       (il-set-setting "catalog_hash" (il-j catalog "hash"))
-      (princ (strcat "\nCatalog " (substr (il-str (il-j catalog "hash")) 1 8) " loaded: "
-                     (itoa (length (il-items (il-j catalog "templates")))) " tape and neon templates, "
-                     (itoa (length (il-items (il-j catalog "styles")))) " run styles."))
+      (il-set-setting "catalog_generated_at" (il-j catalog "generated_at"))
+      (princ (strcat "\nCatalog " (substr (il-str (il-j catalog "hash")) 1 8) " loaded: " (il-catalog-summary catalog) "."))
+      ;; What changed since the catalog this drawing used before.
+      (if (setq updated (il-catalog-updated catalog (il-str since)))
+        (princ (strcat "\n" (itoa (length updated)) " templates changed since the last catalog: "
+                       (il-join (if (> (length updated) 8) (append (il-first-n updated 8) '("...")) updated) ", ") "."))
+      )
       (il-catalog-warnings catalog)
     )
   )
@@ -129,19 +134,13 @@
 
 ;; --- ILSTYLE ----------------------------------------------------------------------------------
 
-(defun il-new-tape-style (catalog family / templates names template selections option value label choice values at)
+(defun il-new-tape-style (catalog family / templates template selections label)
   (foreach item (il-items (il-j catalog "templates"))
     (if (= (il-j item "family") family) (setq templates (cons item templates)))
   )
-  (setq templates (reverse templates) names (mapcar '(lambda (item) (strcat (il-str (il-j item "code")) "  " (il-str (il-j item "name")))) templates))
   (if (null templates) (progn (princ (strcat "\nThe catalog has no " family " templates.")) (exit)))
-  (if (null (setq choice (il-choose (strcat family " template") names 1))) (exit))
-  (setq template (nth (vl-position choice names) templates))
-  (foreach option (il-items (il-j template "options"))
-    (setq values (il-items (il-j option "values")) at (vl-position (il-j option "default") values))
-    (setq value (il-choose (il-str (il-j option "label")) values (if at (1+ at) 1)))
-    (if value (setq selections (append selections (list (cons (il-j option "key") value)))))
-  )
+  (setq template (il-pick-tape-template (reverse templates) (strcat family " template")))
+  (setq selections (il-tape-selections template))
   (setq label (il-trim (il-ask "Style name" (strcat (il-j template "code") " " (il-join (mapcar 'cdr selections) " ")))))
   ;; Custom styles (no template) own their "custom:<CODE>" ids; this one must not replace one.
   (il-obj (list (cons "id" (strcat (if (il-custom-p (il-style-by-id (strcat "custom:" label))) "tape:" "custom:") label))
@@ -211,6 +210,114 @@
   )
   (setq label (il-trim (il-ask "Style name" (il-linear-style-name template choices))))
   (il-linear-style template choices label)
+)
+
+;; One of TEMPLATES (tape catalog templates) picked by code and name; exits when cancelled.
+(defun il-pick-tape-template (templates title / names choice)
+  (setq names (mapcar '(lambda (item) (strcat (il-str (il-j item "code")) "  " (il-str (il-j item "name")))) templates))
+  (if (null (setq choice (il-choose title names 1))) (exit))
+  (nth (vl-position choice names) templates)
+)
+
+;; A tape template's options, asked in catalog order with the template's defaults: (("key" . value) ...).
+(defun il-tape-selections (template / selections values at value)
+  (foreach option (il-items (il-j template "options"))
+    (setq values (il-items (il-j option "values")) at (vl-position (il-j option "default") values))
+    (setq value (il-choose (il-str (il-j option "label")) values (if at (1+ at) 1)))
+    (if value (setq selections (append selections (list (cons (il-j option "key") value)))))
+  )
+  selections
+)
+
+;; The tape built into a kit: a compatible tape template configured here (the kit's list, default first;
+;; every LED and COB template when the kit lists none), or a tape style already in the drawing or a
+;; preset. Returns a tape style object (family, template, selections), or exits when cancelled.
+(defun il-kit-tape (catalog template / tapes existing sources source picked)
+  (setq tapes (il-kit-tapes catalog template))
+  (setq existing (vl-remove-if-not '(lambda (item) (member (il-j item "family") *il-kit-tape-families*))
+                                   (append (il-styles) (il-items (il-j catalog "styles")))))
+  (setq sources (append (if tapes (list (if (il-true-p (il-j (il-j template "kit") "tapes_verified"))
+                                          "Compatible tape template"
+                                          "Tape template (this kit lists no compatible tapes)")))
+                        (if existing (list "Tape style in this drawing or a preset"))))
+  (if (null sources) (progn (princ "\nThe catalog has no LED or COB tape templates.") (exit)))
+  (setq source (if (cdr sources) (il-choose "Tape for the kit" sources 1) (car sources)))
+  (cond
+    ((null source) (exit))
+    ((= source "Tape style in this drawing or a preset")
+      (if (null (setq picked (il-pick-style existing "Tape styles"))) (exit))
+      (il-obj (list (cons "family" (il-j picked "family")) (cons "template" (il-j picked "template"))
+                    (cons "selections" (il-j picked "selections"))))
+    )
+    (T
+      (setq picked (il-pick-tape-template tapes "Tape template"))
+      (il-obj (list (cons "family" (il-j picked "family")) (cons "template" (il-j picked "code"))
+                    (cons "selections" (il-obj (il-tape-selections picked)))))
+    )
+  )
+)
+
+;; A new extrusion kit style, chosen like the portal's kit configurator: kit template, finish (its
+;; profile shown), lens (its transmission shown), mounting (no-accessory methods marked), then the tape
+;; that goes in it and a name. The import saves a kit line and the tape build.
+(defun il-new-kit-style (catalog / templates names choice template choices tape default-name label)
+  (setq templates (vl-remove-if-not '(lambda (item) (il-j item "kit")) (il-items (il-j catalog "kit_templates"))))
+  (if (null templates)
+    (progn
+      (princ (if (member "kit_options" (il-items (il-j catalog "features")))
+               "\nNo extrusion kit in the catalog has a full set of options yet. Pick a saved preset, or ask ilLumenate."
+               "\nThis catalog has no kit options. Download the current catalog from the portal, or pick a saved preset."))
+      (exit)
+    )
+  )
+  (setq names (mapcar '(lambda (item) (strcat (il-str (il-j item "code")) "  " (il-str (il-j item "name")))) templates))
+  (if (null (setq choice (il-choose "Extrusion kit template" names 1))) (exit))
+  (setq template (nth (vl-position choice names) templates))
+  (setq choices (il-ask-kit-choices template nil))
+  (setq tape (il-kit-tape catalog template))
+  (setq default-name (il-kit-style-name template choices tape))
+  (setq label (il-trim (il-ask "Style name" default-name)))
+  (il-kit-style template choices tape (if (= label "") default-name label))
+)
+
+;; A kit's finish, lens and mounting asked in turn: (("finish" . v) ("lens_appearance" . v) ("mounting_method" . v)).
+;; CURRENT (a style's selections, when editing) gives each default when the kit still offers it, else the
+;; kit's own default. Exits when cancelled.
+(defun il-ask-kit-choices (template current / defaults choices entry)
+  (setq defaults (il-j (il-j template "kit") "defaults"))
+  (foreach step (list (list "finish" "Finish" "finishes" 'il-kit-finish-entry)
+                      (list "lens_appearance" "Lens" "lenses" 'il-linear-lens-entry)
+                      (list "mounting_method" "Mounting" "mountings" 'il-kit-mounting-entry))
+    (setq entry (il-choose-entry (cadr step) (mapcar (cadddr step) (il-kit-choices template (caddr step)))
+                                 (if (il-kit-entry template (caddr step) (il-j current (car step)))
+                                   (il-j current (car step))
+                                   (il-j defaults (car step)))))
+    (if (null entry) (exit))
+    (setq choices (append choices (list (cons (car step) (il-j entry "value")))))
+  )
+  choices
+)
+
+;; Edit a kit style of this drawing (OLD): its finish, lens and mounting again with the current ones as
+;; defaults, keep or change its tape, and its name. The id stays, so its runs keep the style; a style that
+;; was a saved preset is one no longer (it differs now). Exits when the catalog cannot configure the kit.
+(defun il-edit-kit-style (catalog old / template choices tape label)
+  (setq template (il-cat-template catalog "Extrusion Kit" (il-j old "template")))
+  (if (null (il-j template "kit"))
+    (progn
+      (princ (strcat "\n" (il-str (il-j old "template")) " has no kit choices in this catalog. Download the current catalog, or make a new style."))
+      (exit)
+    )
+  )
+  (setq choices (il-ask-kit-choices template (il-j old "selections")))
+  (setq tape (if (and (il-j old "tape")
+                      (= (il-choose (strcat "Tape for the kit (now " (il-str (il-j (il-j old "tape") "template")) ")")
+                                    '("Keep this tape" "Choose another tape") 1)
+                         "Keep this tape"))
+               (il-j old "tape")
+               (il-kit-tape catalog template)))
+  (setq label (il-trim (il-ask "Style name" (il-style-label old))))
+  (il-kit-style-edit old template choices tape (if (= label "") (il-style-label old) label))
 )
 
 (defun il-pick-style (styles title / names choice)
@@ -306,13 +413,19 @@
   (setq catalog (il-require-catalog))
   (setq source (il-choose "Run style"
                  (append (if (il-styles) '("Recent style in this drawing"))
-                         '("Saved preset" "New tape or neon style" "New linear fixture style" "Custom style (no template)"))
+                         '("Saved preset" "New tape or neon style" "New linear fixture style" "New extrusion kit style"
+                           "Custom style (no template)"))
                  1))
   (cond
     ((= source "Recent style in this drawing")
       (setq style (il-pick-style (il-styles) "Styles in this drawing"))
-      (if (and (il-custom-p style) (= (il-choose (il-style-label style) '("Use" "Edit") 1) "Edit"))
-        (setq old style style (il-ask-custom-style style (il-styles)))
+      (cond
+        ((and (il-custom-p style) (= (il-choose (il-style-label style) '("Use" "Edit") 1) "Edit"))
+          (setq old style style (il-ask-custom-style style (il-styles)))
+        )
+        ((and (il-kit-editable-p style) (= (il-choose (il-style-label style) '("Use" "Edit") 1) "Edit"))
+          (setq old style style (il-edit-kit-style catalog style))
+        )
       )
     )
     ((= source "Custom style (no template)") (setq style (il-ask-custom-style nil (il-styles))))
@@ -328,6 +441,7 @@
       (if family (setq style (il-new-tape-style catalog family)))
     )
     ((= source "New linear fixture style") (setq style (il-new-linear-style catalog)))
+    ((= source "New extrusion kit style") (setq style (il-new-kit-style catalog)))
   )
   (if (and style (= (il-j style "family") "Extrusion Kit") (null (il-j style "tape")))
     (progn
@@ -609,7 +723,7 @@
 
 ;; ILFEED: pick the run near the end where power comes in. The run is turned round if it was drawn
 ;; from the other end (the feed is always its first vertex), then the feed details are asked.
-(defun c:ILFEED (/ point ename x vertices lead feed method)
+(defun c:ILFEED (/ point ename x vertices lead feed method leads names choice)
   (il-begin)
   (setq point (getpoint "\nPoint at the run's feed end (snap to its Endpoint): "))
   (cond
@@ -629,8 +743,25 @@
       (setq x (il-xget ename))
       (setq feed (il-choose "Start feed direction (where the lead leaves the tape)" *il-feed-directions*
                             (1+ (if (vl-position (il-get "start_feed" x) *il-feed-directions*) (vl-position (il-get "start_feed" x) *il-feed-directions*) 0))))
-      (initget 4)
-      (setq lead (getreal (strcat "\nLead cable from the run to its power supply, inches <" (il-str (il-get "lead_in" x)) ">: ")))
+      ;; The template's standard leads first, when it has them; else (or "Type a length") inches as before.
+      (setq leads (if *il-catalog* (il-style-feed-lengths *il-catalog* (il-style-by-id (il-get "style" x)))))
+      (if leads
+        (progn
+          (setq names (cons "Type a length" (mapcar '(lambda (entry) (strcat (il-str (il-j entry "label")) " ("
+                                                                             (il-num->str (* 12 (il-j entry "ft")) 0) " in)"))
+                                                    leads)))
+          (setq choice (il-choose "Lead cable from the run to its power supply" names 1))
+          (if (and choice (/= choice "Type a length"))
+            (setq lead (* 12.0 (il-j (nth (1- (vl-position choice names)) leads) "ft")))
+          )
+        )
+      )
+      (if (null lead)
+        (progn
+          (initget 4)
+          (setq lead (getreal (strcat "\nLead cable from the run to its power supply, inches <" (il-str (il-get "lead_in" x)) ">: ")))
+        )
+      )
       (initget "End Double Center Multi")
       (setq method (getkword (strcat "\nFeed method [End/Double-end/Center/Multi-feed] <" (il-str (il-get "feed" x)) ">: ")))
       (il-xupdate ename (list (cons "start_feed" (if feed feed (il-get "start_feed" x)))
@@ -870,9 +1001,10 @@
   (setq tag (il-insert "IL-RUNTAG" (il-run-anchor run) (il-symbol-scale) "E-ANNO-TAGS"
               (list (cons "TAG" (strcat (il-get "id" run) (if (> (il-run-copies run) 1) (strcat " x" (itoa (il-run-copies run))) "")))
                     (cons "STYLE" (if style (il-style-label style) "no style"))
-                    (cons "LENGTH" (if (il-get "server_in" run)
-                                     (strcat (il-num->str (il-get "server_in" run) 2) " in built")
-                                     (il-hint-text hint)))
+                    (cons "LENGTH" (strcat (if (il-get "server_in" run)
+                                             (strcat (il-num->str (il-get "server_in" run) 2) " in built")
+                                             (il-hint-text hint))
+                                           (il-kits-text (il-style-kits (il-catalog) style (il-get "length_in" hint)))))
                     (cons "PART" (il-get "part_number" run)))))
   (il-xset tag (list (cons "kind" "TAG") (cons "owner" (il-handle ename))))
   (setq *il-layout* nil)
@@ -1365,7 +1497,8 @@
     (progn
       (setq id (il-ask-id "PSU" "PSU tag" "PS-"))
       (setq cabinet (il-cabinet-for point))
-      (setq drivers (if (il-catalog) (il-items (il-j (il-catalog) "drivers"))))
+      ;; The current style's listed power supplies first.
+      (setq drivers (if (il-catalog) (il-drivers-for-style (il-catalog) (il-style-by-id *il-style*))))
       (setq names (cons "Choose in the System Designer"
                         (mapcar '(lambda (d) (strcat (il-str (il-j d "code")) "  "
                                                      (if (il-number (il-j d "rated_w")) (strcat (il-num->str (il-number (il-j d "rated_w")) 0) " W") "rating unknown")))
@@ -2201,7 +2334,28 @@
   (il-end)
 )
 
-(defun c:ILRECEIPT (/ path receipt index count ename run groups group stamped types defn)
+;; Write the drawing's run styles to a style file: upload it on the portal's Resources page to keep
+;; them as presets (in every CAD catalog after that) without importing a drawing.
+(defun c:ILSTYLEOUT (/ styles custom path)
+  (il-begin)
+  (setq styles (il-styles) custom (vl-remove-if-not 'il-custom-p styles))
+  (cond
+    ((null styles) (princ "\nThis drawing has no run styles yet (ILSTYLE)."))
+    ((= (length custom) (length styles))
+      (princ "\nOnly custom styles here: they have no template to save as a preset. Build them from a template with ILSTYLE."))
+    ((null (setq path (getfiled "Save the drawing's styles" (strcat (getvar "DWGPREFIX") (vl-filename-base (getvar "DWGNAME")) "-styles") "json" 1))))
+    ((not (il-json-write-file (il-styles-export styles (getvar "DWGNAME")) path))
+      (princ (strcat "\nCould not write " path ". Is it open in another program, or the folder read-only?")))
+    (T
+      (princ (strcat "\n" (itoa (- (length styles) (length custom))) " styles written to " path
+                     (if custom (strcat " (" (itoa (length custom)) " custom styles left out)") "")
+                     ". Upload the file on the portal Resources page to save them as presets."))
+    )
+  )
+  (il-end)
+)
+
+(defun c:ILRECEIPT (/ path receipt index count ename run groups group stamped types defn style marked)
   (il-begin)
   (setq path (getfiled "Import receipt from the portal" (getvar "DWGPREFIX") "json" 0))
   (cond
@@ -2220,6 +2374,15 @@
             (il-tag-run ename)
             (setq count (1+ count))
           )
+        )
+      )
+      ;; Styles the import saved as presets: the drawing's style now names its preset.
+      (setq marked 0)
+      (foreach pair (il-receipt-styles receipt)
+        (if (and (setq ename (il-find-id "RUN" (car pair)))
+                 (setq style (il-style-by-id (il-get "style" (il-xget ename))))
+                 (/= (il-j style "preset_name") (il-j (cdr pair) "preset")))
+          (progn (il-save-style (il-style-with-preset style (cdr pair))) (setq marked (1+ marked)))
         )
       )
       (setq groups (il-receipt-groups receipt) stamped 0)
@@ -2257,6 +2420,9 @@
       (princ (strcat "\n" (itoa count) " runs" (if (> stamped 0) (strcat ", " (itoa stamped) " groups") "")
                      (if (> types 0) (strcat ", " (itoa types) " fixture types") "")
                      " stamped with their schedule lines (" (il-str (il-j receipt "import")) ")."))
+      (if (> marked 0)
+        (princ (strcat "\n" (itoa marked) " styles saved as presets; download the CAD catalog again to use them in other drawings."))
+      )
     )
   )
   (il-end)
@@ -2424,7 +2590,7 @@
   y
 )
 
-(defun c:ILOUT (/ point receipt rows scale cuts members supplies widths at types)
+(defun c:ILOUT (/ point receipt rows scale cuts members supplies widths at types sheets)
   (il-begin)
   (il-assets-ensure)
   (il-update-fixtures nil)
@@ -2460,6 +2626,14 @@
           (setq widths (mapcar '(lambda (w) (* w scale)) '(0.8 0.6 2.6 0.9 0.9 2.4)))
           (il-table point rows widths (* 0.09375 scale))
           (setq at (list (+ (car point) (il-sum widths) (* 0.5 scale)) (cadr point) 0.0))
+          ;; The spec sheets of the templates the drawing's styles use (catalog links), beside it.
+          (if (and (il-catalog) (setq sheets (il-spec-sheet-rows (il-catalog) (il-styles))))
+            (progn
+              (setq widths (mapcar '(lambda (w) (* w scale)) '(1.4 5.0)))
+              (il-table at sheets widths (* 0.09375 scale))
+              (setq at (list (+ (car at) (il-sum widths) (* 0.5 scale)) (cadr at) 0.0))
+            )
+          )
           (princ (strcat "\nRun schedule from import " (il-str (il-j receipt "import")) ". Production builds from the BOM, not this table."))
         )
         (princ "\nNo import receipt yet: the fixture type schedule only (ILRECEIPT adds the run schedule).")
@@ -2536,16 +2710,17 @@
   (foreach line
     '("ilLumenate CAD toolkit: draw, check, upload. The portal builds the products and the quote."
       "  ILSETUP     layers, blocks, schedule name, symbol scale, title block"
-      "  ILCATALOG   load the CAD catalog downloaded from the portal"
+      "  ILCATALOG   load the CAD catalog downloaded from the portal; lists the templates changed since the last one"
       "  ILSTYLE     choose a run style: saved preset, tape or neon template, a linear fixture configured like the portal,"
-      "              or your own custom style (no template)"
+      "              an extrusion kit with its tape (finish, lens, mounting, then a compatible tape), or your own custom"
+      "              style (no template)"
       "  ILTAPE      draw runs from the feed end, one after another; ILCONVERT turns lines, arcs and polylines into runs"
       "  ILJUMPER    jumper at a snapped point on a run (again to remove); Span marks a gap between two snapped points"
-      "  ILFEED      snap to the feed end; feed direction, lead length and feed method"
+      "  ILFEED      snap to the feed end; feed direction, lead length (the template's standard leads) and feed method"
       "  ILSCALE     calibrate an underlay; ILROOM rooms"
       "  ILCAB       cabinet outline at real size: two corners, Size (width, depth, centre) or Point (last size);"
       "              Edit changes rating, access note and size, and turns an old cabinet symbol into an outline"
-      "  ILPSU       place a PSU; inside a cabinet outline it goes in that cabinet"
+      "  ILPSU       place a PSU (the current style's listed supplies first); inside a cabinet outline it goes in that cabinet"
       "  ILCONNECT   add or remove runs on a PSU; ILWIRE draw a wire path (ends: PSU, control, run, or in a cabinet)"
       "  ILSTACK     one drawn run is several identical runs (shelves above each other): one group line"
       "  ILGROUP     quote runs as one multi-run group line with shared supplies; add, remove, power, delete"
@@ -2557,8 +2732,9 @@
       "  ILOVERRIDE  accept a check with a reason, or remove an override"
       "  ILUPDATE    ids (renumbers copies), rooms, tags and links; ILCHECK checks and colours runs"
       "  ILQUOTE     write the .ilq.json package; upload it with Import Drawing on the schedule page"
-      "  ILRECEIPT   stamp line keys and part numbers from the import receipt"
-      "  ILOUT       run schedule and cut list from the receipt, fixture type schedule; ILRISER attach the riser"
+      "  ILSTYLEOUT  write the drawing's run styles to a file; upload it on the portal Resources page as presets"
+      "  ILRECEIPT   stamp line keys and part numbers from the import receipt; styles saved as presets name them"
+      "  ILOUT       run schedule and cut list from the receipt, spec sheet links, fixture type schedule; ILRISER riser"
       "  ILSTRIP     save a copy without ilLumenate data; ILVERSION version and capabilities")
     (princ (strcat "\n" line))
   )
