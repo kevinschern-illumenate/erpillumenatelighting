@@ -4,6 +4,7 @@ import json
 
 import frappe
 
+from illumenate_lighting.illumenate_lighting.api.cable_materials import cable_rows, jumper_item
 from illumenate_lighting.illumenate_lighting.api.configuration_contract import (
 	cable_stock_quantity,
 	fingerprint,
@@ -38,6 +39,19 @@ def item_row(item_code, qty, role, *, length_unit=None):
 		"stock_uom": item.stock_uom,
 		"role": role,
 	}
+
+
+def cable_component_rows(item_code, length_mm, role):
+	"""Rows for one cable cut, each tagged with its role."""
+	if not item_code:
+		raise ValueError(f"An active {role} Item is required")
+	try:
+		rows = cable_rows(item_code, length_mm)
+	except ValueError as exc:
+		if "missing or disabled" in str(exc):
+			raise ValueError(f"An active {role} Item is required") from exc
+		raise
+	return [{**row, "role": role} for row in rows]
 
 
 def physical_manifest(result, *, additional_feed_mm=0):
@@ -89,12 +103,21 @@ def physical_manifest(result, *, additional_feed_mm=0):
 			if extra <= 0:
 				raise ValueError("Set the template leader allowance for additional split-run feeds")
 			cuts.extend(("additional feed", extra) for _ in range(int(runs) - 1))
+		leader = resolved.get("leader_cable_item")
 		for role, length in cuts:
 			if not length:
 				continue
-			row = item_row(resolved.get("leader_cable_item"), length, role, length_unit="mm")
-			components.append(row)
-			cables.append({**row, "segment": index + 1, "length_mm": length})
+			# A jumper is the leader's plain wire; a DC jack leader is the stocked
+			# pigtail at its length, else wire cut to length plus a jack.
+			item = jumper_item(leader) if role == "jumper" else leader
+			rows = cable_component_rows(item, length, role)
+			components.extend(rows)
+			if len(rows) == 1 and rows[0]["item_code"] == item:
+				cables.append({**rows[0], "segment": index + 1, "length_mm": length})
+			else:
+				cables.append(
+					{"item_code": item, "role": role, "segment": index + 1, "length_mm": length, "components": rows}
+				)
 	for driver in (resolved.get("driver_plan") or {}).get("drivers", []):
 		components.append(item_row(driver["driver_item"], driver["qty"], "power"))
 	return components, cables

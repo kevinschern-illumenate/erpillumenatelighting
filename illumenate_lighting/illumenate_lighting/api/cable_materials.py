@@ -81,6 +81,35 @@ def cut_rows(cut):
 	return [_row(cut["item_code"], cut["qty"], cut["stock_uom"])]
 
 
+def leader_for_feed(tape_spec, feed_type, spec_leader_item, environment_rating=None):
+	"""Leader cable Item for a tape/neon spec and the chosen power feed type.
+
+	The ilL-Rel-Leader-Cable-Map row for ``(tape_spec, feed_type)`` wins. A spec
+	with no map rows keeps its own ``leader_cable_item``. A spec mapped for other
+	feeds but not this one is refused, so a DC jack order never ships a bare
+	soldered lead.
+	"""
+	if not feed_type or not tape_spec:
+		return spec_leader_item
+	rows = frappe.get_all(
+		"ilL-Rel-Leader-Cable-Map",
+		filters={"tape_spec": tape_spec, "is_active": 1},
+		fields=["leader_item", "power_feed_type", "environment_rating"],
+	)
+	rows = [
+		row
+		for row in rows
+		if row.get("leader_item")
+		and (not row.get("environment_rating") or not environment_rating or row.get("environment_rating") == environment_rating)
+	]
+	for row in rows:
+		if row.get("power_feed_type") == feed_type:
+			return row.get("leader_item")
+	if rows:
+		raise ValueError(f"No leader cable is mapped for power feed '{feed_type}' on '{tape_spec}'")
+	return spec_leader_item
+
+
 def jumper_item(leader_item):
 	"""A jumper joins two segments with plain wire, never a connectorised leader assembly."""
 	if not leader_item:

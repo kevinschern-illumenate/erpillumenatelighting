@@ -125,6 +125,9 @@
 		this.selections.cct = null;
 		this.selections.output_level = null;
 		this.selections.finish = null;
+		this.selections.feed_type = null;
+		this._feedTypesOffered = false;
+		this.$('#groupFeedType').hide();
 		this.lastResult = null;
 		this.selectedMountingAccessory = null;
 		this.neonSegmentCount = 0;
@@ -182,6 +185,17 @@
 		if (this.IS_NEON && options.finishes) {
 			this._populatePill('pillFinish', 'selFinish', options.finishes, 'value', 'label',
 				function (v, item) { self._onFinishSelect(v, item); });
+		}
+		// Power Feed Type (e.g. Soldered-End or DC-Jack): only for feeds the template offers.
+		var feedTypes = (options.feed_types_offered && options.feed_types) || [];
+		this.selections.feed_type = null;
+		this._feedTypesOffered = feedTypes.length > 0;
+		this.$('#groupFeedType').toggle(this._feedTypesOffered);
+		if (feedTypes.length) {
+			this._populatePill('pillFeedType', 'selFeedType', feedTypes, 'value', 'label',
+				function (v) { self._onFeedTypeSelect(v); });
+			var preset = feedTypes.find(function (f) { return f.is_default; }) || feedTypes[0];
+			this.$('#pillFeedType .pill-option[data-value="' + preset.value + '"]').click();
 		}
 		if (this.IS_NEON) {
 			this.$('#stepCCT').removeClass('disabled-step');
@@ -242,6 +256,13 @@
 			this.$('#stepTapeFeed').removeClass('disabled-step');
 		}
 		this._updateCalculateButton();
+	};
+	TapeNeon.prototype._onFeedTypeSelect = function (val) {
+		this.selections.feed_type = val || null;
+		this._updateCalculateButton();
+	};
+	TapeNeon.prototype._feedTypeReady = function () {
+		return !this._feedTypesOffered || !!this.selections.feed_type;
 	};
 	TapeNeon.prototype._onFinishSelect = function (val) {
 		this.selections.finish = val;
@@ -419,6 +440,7 @@
 		if (this.IS_NEON) {
 			ready = this.selections.cct && this.selections.output_level
 				&& this.selections.finish
+				&& this._feedTypeReady()
 				&& this.neonSegmentCount > 0;
 		} else {
 			var hasLength = false;
@@ -431,6 +453,7 @@
 				hasLength = parseFloat(this.$('#tapeLengthValue').val()) > 0;
 			}
 			ready = this.selections.cct && this.selections.output_level
+				&& this._feedTypeReady()
 				&& parseFloat(this.$('#leadLengthInches').val()) > 0
 				&& hasLength;
 		}
@@ -467,6 +490,7 @@
 			tape_length_feet: parseFloat(this.$('#tapeLengthFeet').val()) || 0,
 			tape_length_inches: parseFloat(this.$('#tapeLengthInches').val()) || 0
 		};
+		if (this.selections.feed_type) calcSelections.feed_type = this.selections.feed_type;
 		this.lastCalcSelections = calcSelections;
 		this.lastCalcSegments = null;
 		var args = { selections: JSON.stringify(calcSelections), _skip_record_creation: true };
@@ -518,6 +542,7 @@
 			output_level: this.selections.output_level,
 			finish: this.selections.finish
 		};
+		if (this.selections.feed_type) calcSelections.feed_type = this.selections.feed_type;
 		this.lastCalcSelections = calcSelections;
 		this.lastCalcSegments = segments;
 		var args = {
