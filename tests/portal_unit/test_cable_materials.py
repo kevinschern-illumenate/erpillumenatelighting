@@ -7,7 +7,7 @@ from test_fixture_fulfillment import ITEMS as FULFILLMENT_ITEMS
 from test_fixture_fulfillment import fake_db
 from test_services import ROOT, Record, load_service
 
-PIGTAIL_MM = 609.6  # 24"
+PIGTAIL_MM = 610  # supplier spec: 610 mm 20AWG pigtail
 
 ITEMS = {
 	"FML-2C-DC-F": Record(
