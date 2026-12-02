@@ -30,6 +30,20 @@ test('success resolves with the message and frees the busy button', async () => 
   assert.deepEqual(alerts.map(a => [a.message, a.indicator]), [['Saved &lt;ok&gt;', 'green']]);
 });
 
+test('a call made while the page is still parsing waits for the CSRF token script', async () => {
+  // Frappe writes frappe.csrf_token at the end of <body>; a POST before it gets HTTP 400 "Invalid Request".
+  const sent = [];
+  const { w } = setup(options => { sent.push(w.frappe.csrf_token); options.callback({ message: { contacts: [] } }); });
+  Object.defineProperty(w.document, 'readyState', { value: 'loading', configurable: true });
+  const pending = w.PortalUI.call('x.get_contacts_for_project', {});
+  assert.deepEqual(sent, []);
+  w.frappe.csrf_token = 'token-1';
+  Object.defineProperty(w.document, 'readyState', { value: 'interactive', configurable: true });
+  w.document.dispatchEvent(new w.Event('DOMContentLoaded'));
+  assert.deepEqual(await pending, { contacts: [] });
+  assert.deepEqual(sent, ['token-1']);
+});
+
 test('a {success:false} reply rejects with its error text', async () => {
   const { w, button } = setup(options => options.callback({ message: { success: false, error: 'Project not <b>found</b>' } }));
   await assert.rejects(w.PortalUI.call('x.y', {}, { busy: button }), { message: 'Project not found' });

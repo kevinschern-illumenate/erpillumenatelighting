@@ -102,25 +102,32 @@
 				error.transient = !!details.transient;
 				reject(error);
 			};
-			try {
-				frappe.call({
-					method,
-					args: args || {},
-					type: options.type || 'POST',
-					callback(r) {
-						const message = r ? r.message : undefined;
-						if (message && typeof message === 'object' && message.success === false) {
-							fail(plain(message.error), {code: message.error_code, field: message.field, hint: message.hint && plain(message.hint)});
-							return;
-						}
-						if (options.successToast) toast(options.successToast, 'green');
-						resolve(message);
-					},
-					error(payload) { fail(serverMessage(payload), errorDetails(payload)); },
-				});
-			} catch (error) {
-				fail(error && error.message);
-			}
+			const send = () => {
+				try {
+					frappe.call({
+						method,
+						args: args || {},
+						type: options.type || 'POST',
+						callback(r) {
+							const message = r ? r.message : undefined;
+							if (message && typeof message === 'object' && message.success === false) {
+								fail(plain(message.error), {code: message.error_code, field: message.field, hint: message.hint && plain(message.hint)});
+								return;
+							}
+							if (options.successToast) toast(options.successToast, 'green');
+							resolve(message);
+						},
+						error(payload) { fail(serverMessage(payload), errorDetails(payload)); },
+					});
+				} catch (error) {
+					fail(error && error.message);
+				}
+			};
+			// Frappe writes frappe.csrf_token in a script at the very end of <body>, after the page's
+			// own scripts. A call made while the page is still parsing would send no token and get
+			// "Invalid Request" (HTTP 400), so it waits for the document to finish parsing first.
+			if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', send, {once: true});
+			else send();
 		}).finally(() => setBusy(options.busy, false));
 	}
 
