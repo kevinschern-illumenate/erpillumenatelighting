@@ -149,6 +149,29 @@ test('tape and neon send excluded power, control protocol, and run limit to calc
   }
 });
 
+test('tape and neon show the power feed picker only for offered feeds and send the chosen feed', () => {
+  const form = '<div id="host"><div id="groupFeedType" style="display:none"><div id="pillFeedType"></div><select id="selFeedType"><option value=""></option></select></div></div>';
+  for (const neon of [false, true]) {
+    const { dom, $, api, requests } = setup(form);
+    const inst = new api.TapeNeon($('#host'), { is_neon: neon });
+    inst._populateOptions({ feed_types_offered: false, feed_types: [{ value: 'Soldered-End' }, { value: 'DC-Jack' }] });
+    assert.equal(inst.$('#groupFeedType').css('display'), 'none');
+    assert.equal(inst.selections.feed_type, null);
+    inst._populateOptions({
+      feed_types_offered: true,
+      feed_types: [{ value: 'Soldered-End', label: 'Soldered-End' }, { value: 'DC-Jack', label: 'DC-Jack' }],
+    });
+    assert.notEqual(inst.$('#groupFeedType').css('display'), 'none');
+    assert.equal(inst.selections.feed_type, 'Soldered-End');
+    inst.$('#pillFeedType .pill-option[data-value="DC-Jack"]').trigger('click');
+    assert.equal(inst.selections.feed_type, 'DC-Jack');
+    inst._collectNeonSegments = () => [{ fixture_length_value: 100 }];
+    inst.doCalculate();
+    assert.equal(JSON.parse(requests.at(-1).args.selections).feed_type, 'DC-Jack');
+    dom.window.close();
+  }
+});
+
 test('clearing a fixture template invalidates in-flight options for that template', () => {
   const { dom, $, api, requests } = setup('<div id="host"><select id="fixtureTemplateSelect"></select></div>');
   const inst = new api.Fixture($('#host'), {});

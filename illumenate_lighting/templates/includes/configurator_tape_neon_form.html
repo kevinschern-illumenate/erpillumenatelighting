@@ -74,6 +74,14 @@ Context:
 								<option value="">{{ _("Select...") }}</option>
 							</select>
 						</div>
+						<!-- Power Feed Type: shown only when the template offers feed types (e.g. Soldered-End, DC-Jack) -->
+						<div class="option-group" id="groupFeedType" style="display: none;">
+							<label for="selFeedType" class="option-label">{{ _("Power Feed Type") }} <span class="text-danger">*</span></label>
+							<div class="pill-selector" id="pillFeedType"></div>
+							<select class="form-control select-fallback" id="selFeedType">
+								<option value="">{{ _("Select...") }}</option>
+							</select>
+						</div>
 					</div>
 
 					{% if is_neon %}
