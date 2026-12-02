@@ -1812,7 +1812,7 @@ class TemplateCalculator:
 						"option_step": step,
 						"option_type": option_type,
 						"option_label": label,
-						"is_required": existing_is_required.get(step, 1),
+						"is_required": existing_is_required.get(step, default_required(option_type)),
 						"depends_on_step": depends_on,
 						"allowed_values_json": frappe.as_json(allowed_values),
 					},
@@ -2161,7 +2161,7 @@ class TemplateCalculator:
 						"option_step": step,
 						"option_type": option_type,
 						"option_label": label,
-						"is_required": existing_is_required.get(step, 1),
+						"is_required": existing_is_required.get(step, default_required(option_type)),
 						"depends_on_step": depends_on,
 						"allowed_values_json": frappe.as_json(allowed_values),
 					},
@@ -2703,6 +2703,12 @@ def neon_step_types(template):
 	return keys
 
 
+def default_required(option_type):
+	"""A new configurator step's "Is Required": feed steps (Start/End Feed Direction and Feed
+	Length) start optional, the rest required (owner, 2026-12-02). A saved choice is kept."""
+	return 0 if option_type == "Feed Direction" else 1
+
+
 def neon_step_order(template):
 	"""Number an LED Neon template's steps 1, 2, ... in ``neon_step_types`` order, skipping types
 	with no step.
@@ -2722,6 +2728,7 @@ def neon_step_order(template):
 						"option_type": "Feed Direction",
 						"option_label": label,
 						"option_step": 99,
+						"is_required": 0,
 						"allowed_values_json": "[]",
 					},
 				)
