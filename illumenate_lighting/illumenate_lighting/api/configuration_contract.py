@@ -238,13 +238,28 @@ def is_count_uom(uom):
 	return isinstance(uom, str) and uom.lower() in {"ea", "nos", "unit", "each"}
 
 
+# Configurators take cable lengths in inches and store whole millimetres, so a 24"
+# request arrives as 610 mm while the 24" assembly is 609.6 mm.
+ASSEMBLY_LENGTH_TOLERANCE_MM = 1.0
+
+
+def fits_assembly(length_mm_value, assembly_length_mm):
+	"""Whether a requested cut is the fixed-length assembly, within input rounding."""
+	if not assembly_length_mm:
+		return False
+	return math.isclose(
+		float(length_mm_value),
+		finite_number(assembly_length_mm, minimum=0),
+		abs_tol=ASSEMBLY_LENGTH_TOLERANCE_MM,
+	)
+
+
 def cable_stock_quantity(length, length_unit, stock_uom, *, assembly_length_mm=None):
 	"""Convert a physical cable once; count UOMs require an exact assembly mapping."""
 	mm = length_mm(length, length_unit)
 	factors = {"Millimeter": 1, "Meter": 1000, "Foot": 304.8, "Feet": 304.8, "Inch": 25.4}
 	if stock_uom in factors:
 		return mm / factors[stock_uom]
-	if is_count_uom(stock_uom) and assembly_length_mm is not None:
-		if math.isclose(mm, finite_number(assembly_length_mm, minimum=0), abs_tol=1e-6):
-			return 1
+	if is_count_uom(stock_uom) and fits_assembly(mm, assembly_length_mm):
+		return 1
 	raise ValueError("Cable requires a supported length UOM or an exact fixed-length assembly")
