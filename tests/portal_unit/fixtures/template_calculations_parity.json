@@ -151,22 +151,6 @@
      "spec_value": "120°"
     },
     {
-     "attribute_doctype": "ilL-Attribute-Mounting Method",
-     "attribute_options_json": null,
-     "display_order": 80,
-     "is_calculated": 1,
-     "spec_label": "Mounting Options",
-     "spec_value": "Surface"
-    },
-    {
-     "attribute_doctype": "ilL-Attribute-Finish",
-     "attribute_options_json": null,
-     "display_order": 90,
-     "is_calculated": 1,
-     "spec_label": "Finish Options",
-     "spec_value": "Anodized Silver"
-    },
-    {
      "attribute_doctype": "ilL-Attribute-Output Voltage",
      "attribute_options_json": null,
      "display_order": 100,
@@ -244,7 +228,7 @@
      "display_order": 0,
      "is_calculated": 1,
      "spec_label": "Existing",
-     "spec_value": "Beam Spread, Color Rendering (CRI), Dimensions, Dimming, Finish Options, Input Voltage, Light Color (CCT), Max Footage per 100W Supply, Max Run Length, Minimum Bending Diameter, Mounting Options, Operating Temperature, Output Options, Production Interval, Warranty, Watts per Foot"
+     "spec_value": "Beam Spread, Color Rendering (CRI), Dimensions, Dimming, Input Voltage, Light Color (CCT), Max Footage per 100W Supply, Max Run Length, Minimum Bending Diameter, Operating Temperature, Output Options, Production Interval, Warranty, Watts per Foot"
     },
     {
      "attribute_doctype": null,
@@ -1486,7 +1470,7 @@
      "display_order": 70,
      "is_calculated": 1,
      "spec_label": "Mounting",
-     "spec_value": "Surface"
+     "spec_value": "Adhesive, Surface"
     },
     {
      "attribute_doctype": "ilL-Attribute-Finish",
@@ -1969,22 +1953,6 @@
      "spec_value": "120°"
     },
     {
-     "attribute_doctype": "ilL-Attribute-Mounting Method",
-     "attribute_options_json": null,
-     "display_order": 80,
-     "is_calculated": 1,
-     "spec_label": "Mounting Options",
-     "spec_value": "Surface"
-    },
-    {
-     "attribute_doctype": "ilL-Attribute-Finish",
-     "attribute_options_json": null,
-     "display_order": 90,
-     "is_calculated": 1,
-     "spec_label": "Finish Options",
-     "spec_value": "Anodized Silver"
-    },
-    {
      "attribute_doctype": "ilL-Attribute-Output Voltage",
      "attribute_options_json": null,
      "display_order": 100,
@@ -2062,7 +2030,7 @@
      "display_order": 0,
      "is_calculated": 1,
      "spec_label": "Existing",
-     "spec_value": "Beam Spread, Color Rendering (CRI), Dimensions, Dimming, Finish Options, Input Voltage, Light Color (CCT), Max Footage per 100W Supply, Max Run Length, Minimum Bending Diameter, Mounting Options, Operating Temperature, Output Options, Production Interval, Warranty, Watts per Foot"
+     "spec_value": "Beam Spread, Color Rendering (CRI), Dimensions, Dimming, Input Voltage, Light Color (CCT), Max Footage per 100W Supply, Max Run Length, Minimum Bending Diameter, Operating Temperature, Output Options, Production Interval, Warranty, Watts per Foot"
     },
     {
      "attribute_doctype": null,
@@ -2225,22 +2193,6 @@
      "spec_value": "120°"
     },
     {
-     "attribute_doctype": "ilL-Attribute-Mounting Method",
-     "attribute_options_json": null,
-     "display_order": 80,
-     "is_calculated": 1,
-     "spec_label": "Mounting Options",
-     "spec_value": "Surface"
-    },
-    {
-     "attribute_doctype": "ilL-Attribute-Finish",
-     "attribute_options_json": null,
-     "display_order": 90,
-     "is_calculated": 1,
-     "spec_label": "Finish Options",
-     "spec_value": "Anodized Silver"
-    },
-    {
      "attribute_doctype": "ilL-Attribute-Output Voltage",
      "attribute_options_json": null,
      "display_order": 100,
@@ -2318,7 +2270,7 @@
      "display_order": 0,
      "is_calculated": 1,
      "spec_label": "Existing",
-     "spec_value": "Beam Spread, Color Rendering (CRI), Dimensions, Dimming, Finish Options, Input Voltage, Light Color (CCT), Max Footage per 100W Supply, Max Run Length, Minimum Bending Diameter, Mounting Options, Operating Temperature, Output Options, Production Interval, Warranty, Watts per Foot"
+     "spec_value": "Beam Spread, Color Rendering (CRI), Dimensions, Dimming, Input Voltage, Light Color (CCT), Max Footage per 100W Supply, Max Run Length, Minimum Bending Diameter, Operating Temperature, Output Options, Production Interval, Warranty, Watts per Foot"
     },
     {
      "attribute_doctype": null,
@@ -2481,22 +2433,6 @@
      "spec_value": "120°"
     },
     {
-     "attribute_doctype": "ilL-Attribute-Mounting Method",
-     "attribute_options_json": null,
-     "display_order": 80,
-     "is_calculated": 1,
-     "spec_label": "Mounting Options",
-     "spec_value": "Surface"
-    },
-    {
-     "attribute_doctype": "ilL-Attribute-Finish",
-     "attribute_options_json": null,
-     "display_order": 90,
-     "is_calculated": 1,
-     "spec_label": "Finish Options",
-     "spec_value": "Anodized Silver"
-    },
-    {
      "attribute_doctype": "ilL-Attribute-Output Voltage",
      "attribute_options_json": null,
      "display_order": 100,
@@ -2574,7 +2510,7 @@
      "display_order": 0,
      "is_calculated": 1,
      "spec_label": "Existing",
-     "spec_value": "Beam Spread, Color Rendering (CRI), Dimensions, Dimming, Finish Options, Input Voltage, Light Color (CCT), Max Footage per 100W Supply, Max Run Length, Minimum Bending Diameter, Mounting Options, Operating Temperature, Output Options, Production Interval, Warranty, Watts per Foot"
+     "spec_value": "Beam Spread, Color Rendering (CRI), Dimensions, Dimming, Input Voltage, Light Color (CCT), Max Footage per 100W Supply, Max Run Length, Minimum Bending Diameter, Operating Temperature, Output Options, Production Interval, Warranty, Watts per Foot"
     },
     {
      "attribute_doctype": null,
@@ -3952,7 +3888,7 @@
       "spec_group": "Physical",
       "spec_label": "Mounting",
       "spec_unit": "",
-      "spec_value": "Surface"
+      "spec_value": "Adhesive, Surface"
      },
      {
       "attribute_doctype": "ilL-Attribute-Finish",
@@ -4120,7 +4056,7 @@
       "spec_group": "Physical",
       "spec_label": "Mounting",
       "spec_unit": "",
-      "spec_value": "Surface"
+      "spec_value": "Adhesive, Surface"
      },
      {
       "attribute_doctype": "ilL-Attribute-Finish",
@@ -4956,32 +4892,10 @@
       "spec_value": "120°"
      },
      {
-      "attribute_doctype": "ilL-Attribute-Mounting Method",
-      "attribute_options_json": null,
-      "display_order": 80,
-      "idx": 9,
-      "is_calculated": 1,
-      "spec_group": "Physical",
-      "spec_label": "Mounting Options",
-      "spec_unit": "",
-      "spec_value": "Surface"
-     },
-     {
-      "attribute_doctype": "ilL-Attribute-Finish",
-      "attribute_options_json": null,
-      "display_order": 90,
-      "idx": 10,
-      "is_calculated": 1,
-      "spec_group": "Physical",
-      "spec_label": "Finish Options",
-      "spec_unit": "",
-      "spec_value": "Anodized Silver"
-     },
-     {
       "attribute_doctype": "ilL-Attribute-Output Voltage",
       "attribute_options_json": null,
       "display_order": 100,
-      "idx": 11,
+      "idx": 9,
       "is_calculated": 1,
       "spec_group": "Electrical",
       "spec_label": "Input Voltage",
@@ -4992,7 +4906,7 @@
       "attribute_doctype": "ilL-Attribute-Dimming Protocol",
       "attribute_options_json": null,
       "display_order": 110,
-      "idx": 12,
+      "idx": 10,
       "is_calculated": 1,
       "spec_group": "Control",
       "spec_label": "Dimming",
@@ -5003,7 +4917,7 @@
       "attribute_doctype": "",
       "attribute_options_json": null,
       "display_order": 120,
-      "idx": 13,
+      "idx": 11,
       "is_calculated": 1,
       "spec_group": "Physical",
       "spec_label": "Dimensions",
@@ -5014,7 +4928,7 @@
       "attribute_doctype": "",
       "attribute_options_json": null,
       "display_order": 125,
-      "idx": 14,
+      "idx": 12,
       "is_calculated": 1,
       "spec_group": "Physical",
       "spec_label": "Minimum Bending Diameter",
@@ -5025,7 +4939,7 @@
       "attribute_doctype": "",
       "attribute_options_json": null,
       "display_order": 130,
-      "idx": 15,
+      "idx": 13,
       "is_calculated": 1,
       "spec_group": "Physical",
       "spec_label": "Production Interval",
@@ -5036,7 +4950,7 @@
       "attribute_doctype": "",
       "attribute_options_json": null,
       "display_order": 140,
-      "idx": 16,
+      "idx": 14,
       "is_calculated": 1,
       "spec_group": "Environmental",
       "spec_label": "Operating Temperature",
@@ -5047,7 +4961,7 @@
       "attribute_doctype": "",
       "attribute_options_json": null,
       "display_order": 150,
-      "idx": 17,
+      "idx": 15,
       "is_calculated": 1,
       "spec_group": "Performance",
       "spec_label": "Warranty",
@@ -5242,32 +5156,10 @@
       "spec_value": "120°"
      },
      {
-      "attribute_doctype": "ilL-Attribute-Mounting Method",
-      "attribute_options_json": null,
-      "display_order": 80,
-      "idx": 9,
-      "is_calculated": 1,
-      "spec_group": "Physical",
-      "spec_label": "Mounting Options",
-      "spec_unit": "",
-      "spec_value": "Surface"
-     },
-     {
-      "attribute_doctype": "ilL-Attribute-Finish",
-      "attribute_options_json": null,
-      "display_order": 90,
-      "idx": 10,
-      "is_calculated": 1,
-      "spec_group": "Physical",
-      "spec_label": "Finish Options",
-      "spec_unit": "",
-      "spec_value": "Anodized Silver"
-     },
-     {
       "attribute_doctype": "ilL-Attribute-Output Voltage",
       "attribute_options_json": null,
       "display_order": 100,
-      "idx": 11,
+      "idx": 9,
       "is_calculated": 1,
       "spec_group": "Electrical",
       "spec_label": "Input Voltage",
@@ -5278,7 +5170,7 @@
       "attribute_doctype": "ilL-Attribute-Dimming Protocol",
       "attribute_options_json": null,
       "display_order": 110,
-      "idx": 12,
+      "idx": 10,
       "is_calculated": 1,
       "spec_group": "Control",
       "spec_label": "Dimming",
@@ -5289,7 +5181,7 @@
       "attribute_doctype": "",
       "attribute_options_json": null,
       "display_order": 120,
-      "idx": 13,
+      "idx": 11,
       "is_calculated": 1,
       "spec_group": "Physical",
       "spec_label": "Dimensions",
@@ -5300,7 +5192,7 @@
       "attribute_doctype": "",
       "attribute_options_json": null,
       "display_order": 125,
-      "idx": 14,
+      "idx": 12,
       "is_calculated": 1,
       "spec_group": "Physical",
       "spec_label": "Minimum Bending Diameter",
@@ -5311,7 +5203,7 @@
       "attribute_doctype": "",
       "attribute_options_json": null,
       "display_order": 130,
-      "idx": 15,
+      "idx": 13,
       "is_calculated": 1,
       "spec_group": "Physical",
       "spec_label": "Production Interval",
@@ -5322,7 +5214,7 @@
       "attribute_doctype": "",
       "attribute_options_json": null,
       "display_order": 140,
-      "idx": 16,
+      "idx": 14,
       "is_calculated": 1,
       "spec_group": "Environmental",
       "spec_label": "Operating Temperature",
@@ -5333,7 +5225,7 @@
       "attribute_doctype": "",
       "attribute_options_json": null,
       "display_order": 150,
-      "idx": 17,
+      "idx": 15,
       "is_calculated": 1,
       "spec_group": "Performance",
       "spec_label": "Warranty",

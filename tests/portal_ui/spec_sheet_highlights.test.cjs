@@ -431,3 +431,56 @@ test("louvered lenses count as their lens in Output Options and Delivered Lumens
     "3:WL"
   );
 });
+
+// LED and COB Tape (owner, 2026-12-02; data: led-hd-sw). The IP Rating step ties to the
+// Dry/Damp/Wet Rated badges through the environment ratings of the allowed tape specs.
+const TAPE = {
+  product_name: "Static White LED Tape",
+  product_slug: "led-hd-sw",
+  product_type: "LED Tape",
+  tape_neon_template: "led-hd-sw",
+  environment_ratings: { Dry: "20", Damp: "54", Wet: "67" },
+  specifications: [
+    { spec_label: "Light Color (CCT)", spec_value: "2700K, 3000K", display_order: 40 },
+    { spec_label: "Mounting Options", spec_value: "3M Adhesive Backing", display_order: 80 },
+    { spec_label: "Finish Options", spec_value: "White", display_order: 90 },
+    { spec_label: "Watts per Foot", spec_value: "0.8, 1.7, 2.5", display_order: 20 },
+  ],
+  configurator_options: [
+    { option_step: 1, option_type: "IP Rating", option_label: "IP Rating", allowed_values_json: values([["20", "IP20"], ["54", "IP54"], ["67", "IP67"]]) },
+    { option_step: 2, option_type: "CCT", option_label: "CCT", allowed_values_json: values([["27K", "2700K"], ["30K", "3000K"]]) },
+    { option_step: 3, option_type: "Output Level", option_label: "Output", allowed_values_json: values([["100", "100 lm/ft"], ["200", "200 lm/ft"], ["300", "300 lm/ft"]]) },
+    { option_step: 4, option_type: "PCB Mounting", option_label: "Mounting", allowed_values_json: values([["3M", "3M Adhesive Backing"]]) },
+    { option_step: 5, option_type: "PCB Finish", option_label: "Finish", allowed_values_json: values([["WH", "White"]]) },
+  ],
+  certifications: PRODUCT.certifications,
+  output_options: {
+    columns: ["100", "200", "300"],
+    rows: [{ label: "Watts per Foot", values: ["0.8W", "1.7W", "2.5W"] }],
+  },
+};
+
+test("tape: CCT, Mounting and Finish rows take their step; the output table its Output step", () => {
+  const doc = render(TAPE);
+  assert.equal(tagOf(specValue(doc, "Light Color (CCT)", "3000K")), "2:30K");
+  assert.equal(tagOf(specValue(doc, "Mounting Options", "3M Adhesive Backing")), "4:3M");
+  assert.equal(tagOf(specValue(doc, "Finish Options", "White")), "5:WH");
+  const head = Array.from(doc.querySelectorAll("#output-options .table-title-wrapper .table-title")).slice(1);
+  assert.deepEqual(head.map(tagOf), ["3:100", "3:200", "3:300"]);
+  const row = doc.querySelector("#output-options .table-data-wrapper .table-item-wrapper");
+  assert.equal(row.children[0].textContent, "Watts per Foot");
+  assert.deepEqual(Array.from(row.children).slice(1).map(tagOf), ["3:100", "3:200", "3:300"]);
+});
+
+test("tape: the Dry/Damp/Wet Rated badges take the IP Rating option of their environment rating", () => {
+  const doc = render(TAPE);
+  const icons = Array.from(doc.querySelectorAll("img.cert-icon")).filter((el) => el.style.display !== "none");
+  const tags = Object.fromEntries(icons.map((el) => [el.getAttribute("src").split("/").pop(), tagOf(el)]));
+  assert.deepEqual(tags, { "24vdc.svg": "", "DryRated.svg": "1:20", "DampRated.svg": "1:54", "WetRated.svg": "1:67" });
+});
+
+test("tape without an Output Options table: Watts per Foot values take the output in the same place", () => {
+  const doc = render({ ...TAPE, output_options: { columns: [], rows: [] } });
+  assert.equal(tagOf(specValue(doc, "Watts per Foot", "1.7")), "3:200");
+  assert.equal(tagOf(specValue(doc, "Watts per Foot", "0.8")), "3:100");
+});

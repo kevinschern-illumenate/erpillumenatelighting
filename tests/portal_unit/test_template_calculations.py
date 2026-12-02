@@ -25,6 +25,7 @@ from template_calculation_cases import (
 	_dict,
 	load,
 	new_product,
+	option,
 	product_rows,
 	product_site_data,
 	rows,
@@ -118,6 +119,21 @@ class TemplateCalculations(unittest.TestCase):
 			self.assertEqual(
 				(kit.name, kit.product_name, kit.product_type), ("template:K", "K", "Extrusion Kit")
 			)
+
+	def test_led_tape_mounting_and_finish_rows_are_its_pcb_options(self):
+		# Owner, 2026-12-02: LED and COB Tape take PCB Mounting and PCB Finish.
+		template = tape_template(
+			allowed_options=rows(
+				option("PCB Mounting", pcb_mounting="3M Adhesive Backing"),
+				option("PCB Finish", pcb_finish="White"),
+				option("Mounting Method", mounting_method="Surface"),
+			)
+		)
+		with site():
+			specifications, _steps = outcome(lambda: load(LISTING).compute(template))
+		found = {row["spec_label"]: row["spec_value"] for row in specifications}
+		self.assertEqual(found.get("Mounting Options"), "3M Adhesive Backing")
+		self.assertEqual(found.get("Finish Options"), "White")
 
 	def test_products_saved_on_their_own_fill_their_tables_as_before(self):
 		for name, (product_name, product_type, field, template_name) in PRODUCT_CASES.items():

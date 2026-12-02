@@ -115,7 +115,8 @@ record.output_options = {
   columns: optionLevels.map(level => String(level).replace(/\s*lm\s*\/\s*(sq\s*)?ft\s*$/i, '')),
   rows: optionGroups.flatMap(group => [
     // LED Neon has one group with no name (owner, 2026-11-19): no "( )" after the label.
-    {label: `Fixture Wattage${group ? ` (${group})` : ''}`, values: optionLevels.map(level => optionCell(group, level, 'fixture_wattage'))},
+    // Tape and neon (no lens group) read "Watts per Foot" (owner, 2026-12-02).
+    {label: group ? `Fixture Wattage (${group})` : 'Watts per Foot', values: optionLevels.map(level => optionCell(group, level, 'fixture_wattage'))},
     {label: `Max Run Length${group ? ` (${group})` : ''}`, values: optionLevels.map(level => optionCell(group, level, 'max_run_length'))},
     {label: `Max Footage per 100W${group ? ` (${group})` : ''}`, values: optionLevels.map(level => optionCell(group, level, 'max_footage_100w'))},
   ]),
@@ -125,6 +126,9 @@ record.output_options = {
 // Mounting Accessories (each Mounting Accessory Map row's item code and Item Name).
 record.dimensions_title = String(t.dimensions_title || '').trim();
 record.mounting_accessories = ctx.mounting_accessories || [];
+// {environment rating: code} of the allowed tape specs; the code is the IP Rating step's
+// (Tape; owner, 2026-12-02).
+record.environment_ratings = ctx.environment_ratings || {};
 
 // LED packages of the fixture template's tape offerings: the gradient lines (owner, 2026-11-13).
 record.led_packages = ctx.led_packages || [];
