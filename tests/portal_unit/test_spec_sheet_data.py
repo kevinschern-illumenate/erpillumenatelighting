@@ -188,3 +188,35 @@ class Payload(unittest.TestCase):
 
 if __name__ == "__main__":
 	unittest.main()
+
+
+class ControllerSeries(unittest.TestCase):
+	def setUp(self):
+		context = load_service(ROOT + ".spec_sheet_data")
+		self.module, self.frappe = context.__enter__()
+		self.addCleanup(context.__exit__, None, None, None)
+
+	def test_series_details_for_a_controller_template(self):
+		self.frappe.db.get_value.return_value = {"code": "BLED", "series_name": "Bluetooth Mesh Decoder"}
+		self.assertEqual(
+			self.module.series_details("BLED"),
+			{"series_code": "BLED", "series_name": "Bluetooth Mesh Decoder"},
+		)
+		self.frappe.db.get_value.assert_called_once_with(
+			"ilL-Attribute-Series", "BLED", ["code", "series_name"], as_dict=True
+		)
+
+	def test_series_details_empty_without_a_series_or_record(self):
+		self.assertEqual(self.module.series_details(None), {})
+		self.frappe.db.get_value.return_value = None
+		self.assertEqual(self.module.series_details("GONE"), {})
+
+	def test_only_a_controller_template_section_carries_the_series(self):
+		self.frappe.db.get_value.return_value = {"code": "BLED", "series_name": "Bluetooth Mesh Decoder"}
+		controller = self.module.template_section(
+			Doc("ilL-Controller-Template", "BLED-PWM-5C-SF", series="BLED")
+		)
+		self.assertEqual(controller["series_code"], "BLED")
+		self.assertEqual(controller["series_name"], "Bluetooth Mesh Decoder")
+		fixture = self.module.template_section(Doc("ilL-Fixture-Template", "ILL-SH03-SW", series="SH03"))
+		self.assertNotIn("series_code", fixture)

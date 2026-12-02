@@ -259,10 +259,13 @@ const mappingScript = `<script>
       if (builderSection && Array.isArray(data.configurator_options) && data.configurator_options.length > 0) {
           
           // 1. Setup Fixed Series Block
-          const seriesSlug = (data.product_slug || "").toUpperCase();
+          // A controller's block is its template's Series (owner, 2026-12-02), not the template
+          // code: BLED, "ilLumenate Bluetooth Mesh Decoder". Without a Series, the code and name.
+          const controllerSeries = data.product_type === 'Controller' && data.series_code;
+          const seriesSlug = controllerSeries ? String(data.series_code).toUpperCase() : (data.product_slug || "").toUpperCase();
           const seriesCodes = builderSection.querySelectorAll('#series-code');
           seriesCodes.forEach(el => el.innerText = seriesSlug);
-          setText('series-desc', "ilLumenate " + (data.product_name || ""));
+          setText('series-desc', "ilLumenate " + (controllerSeries ? (data.series_name || data.product_name || "") : (data.product_name || "")));
           
           // Radio button colour for the PDF generator (owner, 2026-11-18): linear fixtures
           // #ffac33, LED Neon, LED Tape, COB Tape and LED Sheet #ff990a (owner, 2026-11-19); other

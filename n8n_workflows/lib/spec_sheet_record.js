@@ -17,6 +17,9 @@ const record = {
   product_name: t.display_name || t.template_name || t.name,
   sublabel: t.sublabel || '',
   product_slug: String(t.template_code || t.name || '').toLowerCase(),
+  // A controller sheet's SERIES block (owner, 2026-12-02): the template's Series code and name.
+  series_code: t.series_code || '',
+  series_name: t.series_name || '',
   product_type: ctx.product_type || legacy.product_type,
   // Template images (relative paths; the Format nodes make featured/dimension images absolute)
   featured_image: t.hero_image || null,
