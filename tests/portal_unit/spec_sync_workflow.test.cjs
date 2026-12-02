@@ -82,6 +82,116 @@ function runFormat(templateHtml, product) {
     .json;
 }
 
+// Runs the Format node and draws its page in Chromium (render_spec_page.cjs); null, with a note,
+// where Playwright is not installed.
+function renderPage(templateHtml, product) {
+  const out = runFormat(templateHtml, product);
+  const run = require("child_process").spawnSync(
+    process.execPath,
+    ["tests/portal_unit/render_spec_page.cjs"],
+    { input: out.injected_html, encoding: "utf8" }
+  );
+  if (run.status === 3) {
+    console.log("  (skipped: Playwright is not installed)");
+    return null;
+  }
+  assert.equal(run.status, 0, run.stderr);
+  return run.stdout;
+}
+
+const textOf = (html, id) => {
+  const found = [...html.matchAll(new RegExp(`id="${id}"[^>]*>([^<]*)<`, "g"))];
+  return found.map((match) => match[1].trim());
+};
+
+const CONTROLLER_BUILDER_PAGE =
+  '<html><head></head><body><div id="part-no-builder"><div class="part-no-wrapper">' +
+  '<div class="part-1-wrapper"><div id="series-code" class="part-no-code-input"></div>' +
+  '<div id="series-options"><div id="series-btn"></div><div id="series-code" class="part-no-code"></div>' +
+  '<div id="series-desc"></div></div></div><div class="part-no-dash">-</div>' +
+  '<div class="part-no-section"><div id="part-no-title"></div><div id="part-no-code-input"></div>' +
+  '<div id="part-no-options"><div id="part-no-btn"></div><div id="part-no-code"></div><div id="part-no-desc"></div></div></div>' +
+  "</div></div></body></html>";
+
+const controllerRecord = (extra) => ({
+  product_slug: "bled-pwm-5c-sf",
+  product_name: "Bluetooth Mesh Decoder - 5 Channels",
+  product_type: "Controller",
+  controller_template: "BLED-PWM-5C-SF",
+  configurator_options: [
+    {
+      option_step: 1,
+      option_type: "Controller Type",
+      option_label: "Controller Type",
+      allowed_values_json: JSON.stringify([{ code: "PWM", label: "PWM", is_default: true }]),
+    },
+  ],
+  ...extra,
+});
+
+function test_controller_series_block_uses_the_template_series() {
+  const html = renderPage(
+    CONTROLLER_BUILDER_PAGE,
+    controllerRecord({ series_code: "BLED", series_name: "Bluetooth Mesh Decoder" })
+  );
+  if (!html) return;
+  assert.deepEqual(textOf(html, "series-code"), ["BLED", "BLED"]);
+  assert.deepEqual(textOf(html, "series-desc"), ["ilLumenate Bluetooth Mesh Decoder"]);
+}
+
+function test_controller_without_a_series_keeps_the_template_code() {
+  const html = renderPage(CONTROLLER_BUILDER_PAGE, controllerRecord({}));
+  if (!html) return;
+  assert.deepEqual(textOf(html, "series-code"), ["BLED-PWM-5C-SF", "BLED-PWM-5C-SF"]);
+  assert.deepEqual(textOf(html, "series-desc"), [
+    "ilLumenate Bluetooth Mesh Decoder - 5 Channels",
+  ]);
+}
+
+function test_series_fields_do_not_change_other_product_types() {
+  const html = renderPage(
+    CONTROLLER_BUILDER_PAGE,
+    controllerRecord({ product_type: "LED Neon", series_code: "BLED", series_name: "Other" })
+  );
+  if (!html) return;
+  assert.deepEqual(textOf(html, "series-code"), ["BLED-PWM-5C-SF", "BLED-PWM-5C-SF"]);
+}
+
+const OVERVIEW_PAGE =
+  '<html><head></head><body><div id="product-overview" class="section-wrapper"><div class="spec-h2">Product overview</div>' +
+  '<img src="placeholder.svg" id="product-overview-img" class="spec-dims-img"/></div>' +
+  '<div id="dimensions" class="section-wrapper"><img src="placeholder.svg" id="spec-dims-img"/></div></body></html>';
+
+const overviewSection = (html) =>
+  html.slice(html.indexOf('id="product-overview"'), html.indexOf('id="dimensions"'));
+
+function test_overview_rows_fill_the_overview_image() {
+  const html = renderPage(
+    OVERVIEW_PAGE,
+    controllerRecord({
+      dimensions_image_dark: "https://x/dims.png",
+      spec_gallery: [
+        { section: "Overview", image: "https://x/one.png", title: "" },
+        { section: "Overview", image: "https://x/two.png", title: "" },
+        { section: "Dimensions", image: "https://x/other.png", title: "" },
+      ],
+    })
+  );
+  if (!html) return;
+  const section = overviewSection(html);
+  assert.deepEqual(
+    [...section.matchAll(/<img[^>]*src="([^"]+)"/g)].map((match) => match[1]),
+    ["https://x/one.png", "https://x/two.png"]
+  );
+  assert.ok(html.includes('src="https://x/dims.png"'), "dimensions image lands under Dimensions");
+}
+
+function test_no_overview_rows_hide_the_section() {
+  const html = renderPage(OVERVIEW_PAGE, controllerRecord({ spec_gallery: [] }));
+  if (!html) return;
+  assert.ok(/id="product-overview"[^>]*display: none/.test(html));
+}
+
 function test_footer_star_is_drawn_without_a_font() {
   // The PDF renderer has no font with U+2726, so the footer showed empty boxes (owner, 2026-11-24).
   const footer =
@@ -327,6 +437,11 @@ function test_build_is_reproducible() {
 }
 
 const tests = [
+  test_overview_rows_fill_the_overview_image,
+  test_no_overview_rows_hide_the_section,
+  test_controller_series_block_uses_the_template_series,
+  test_controller_without_a_series_keeps_the_template_code,
+  test_series_fields_do_not_change_other_product_types,
   test_lib_snippets_match_live_nodes,
   test_staging_error_path_has_no_missing_node_refs,
   test_footer_star_is_drawn_without_a_font,

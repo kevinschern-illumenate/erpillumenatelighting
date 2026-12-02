@@ -135,7 +135,20 @@ def template_section(template):
 		key: _clean(value) for key, value in data.items() if key not in DOC_META and not key.startswith("__")
 	}
 	result["doctype"] = template.doctype
+	if template.doctype == "ilL-Controller-Template":
+		result.update(series_details(result.get("series")))
 	return result
+
+
+def series_details(series):
+	"""A controller sheet's SERIES block: the template's Series link as its code and name
+	(owner, 2026-12-02). Empty without a Series, so the sheet keeps the template code."""
+	if not series:
+		return {}
+	found = frappe.db.get_value("ilL-Attribute-Series", series, ["code", "series_name"], as_dict=True)
+	if not found:
+		return {}
+	return {"series_code": found.get("code") or "", "series_name": found.get("series_name") or ""}
 
 
 def led_packages(template):

@@ -1888,106 +1888,136 @@ def _enrich_driver_specs(product: dict, existing_labels: set) -> list:
     return specs
 
 
+def controller_temperature_text(min_c, max_c):
+    """Pure: (-25, 55) -> '-13°F (-25°C) to 131°F (55°C)'; None when either end is missing.
+
+    A Float field nobody filled in reads 0, so 0 and 0 means "not set" (as in the template code,
+    D43); a range that touches 0 at one end is real.
+    """
+    if min_c in (None, "") or max_c in (None, "") or not (min_c or max_c):
+        return None
+
+    def both(celsius):
+        return f"{round(celsius * 9 / 5 + 32)}°F ({celsius:g}°C)"
+
+    return f"{both(min_c)} to {both(max_c)}"
+
+
+def controller_power_text(max_a_per_channel, channels, max_load_amps):
+    """Pure: (3, 5, 15) -> '3A × 5CH Max. 15A'; None without amps per channel or channels."""
+    if not max_a_per_channel or not channels:
+        return None
+    text = f"{max_a_per_channel:g}A × {channels:g}CH"
+    return f"{text} Max. {max_load_amps:g}A" if max_load_amps else text
+
+
+def controller_dimensions_text(width_mm, height_mm, depth_mm):
+    """Pure: (91, 37, 21) -> '3.58” (91mm) × 1.46” (37mm) × 0.83” (21mm)'; None with no size."""
+    from illumenate_lighting.illumenate_lighting.template_calculations import dimension_part
+
+    parts = [dimension_part(mm) for mm in (width_mm, height_mm, depth_mm) if mm]
+    return " × ".join(parts) or None
+
+
+def _controller_protocol_options(rows) -> list:
+    """The dimming protocol options for a controller's protocol rows, each protocol once."""
+    options = []
+    seen = set()
+    for row in rows or []:
+        name = getattr(row, "protocol", None)
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        data = frappe.db.get_value(
+            "ilL-Attribute-Dimming Protocol", name, ["label", "code"], as_dict=True
+        )
+        if data:
+            options.append({
+                "attribute_type": "Dimming Protocol",
+                "attribute_doctype": "ilL-Attribute-Dimming Protocol",
+                "attribute_value": name,
+                "display_label": data.get("label") or name,
+                "code": data.get("code") or "",
+            })
+    return options
+
+
 def _enrich_controller_specs(product: dict, existing_labels: set) -> list:
-    """Add missing specs for Controller products from linked doctype."""
-    specs = []
+    """Add missing specs for Controller products from linked doctype.
+
+    The rows follow the controller spec sheet (owner, 2026-12-02): Input Voltage, Input Signal,
+    Output Voltage, Output Protocol, Output Power, Dimming Range, Protection, Dimensions and
+    Operating Temperature. A row whose value is missing is left out.
+    """
     try:
         controller = frappe.get_doc("ilL-Spec-Controller", product["controller_spec"])
     except frappe.DoesNotExistError:
-        return specs
+        return []
 
-    # ── Input Voltage ──────────────────────────────────────────
-    if "Input Voltage" not in existing_labels:
-        if controller.input_voltage_min and controller.input_voltage_max:
-            voltage_str = f"{controller.input_voltage_min}-{controller.input_voltage_max}"
-            if controller.input_voltage_type:
-                voltage_str += f" {controller.input_voltage_type}"
-            specs.append({
-                "spec_group": "Electrical",
-                "spec_label": "Input Voltage",
-                "spec_value": voltage_str,
-                "spec_unit": "",
-                "is_calculated": 1,
-                "display_order": 15,
-                "show_on_card": 0,
-                "attribute_doctype": "",
-                "attribute_options_json": None,
-                "attribute_options": [],
-            })
+    input_voltage = None
+    if controller.input_voltage_min and controller.input_voltage_max:
+        input_voltage = f"{controller.input_voltage_min}-{controller.input_voltage_max}"
+        if controller.input_voltage_type:
+            input_voltage += f" {controller.input_voltage_type}"
 
-    # ── Dimensions ─────────────────────────────────────────────
-    if "Dimensions" not in existing_labels:
-        dim_parts = []
-        if controller.width_mm:
-            dim_parts.append(f"{controller.width_mm}mm W")
-        if controller.height_mm:
-            dim_parts.append(f"{controller.height_mm}mm H")
-        if controller.depth_mm:
-            dim_parts.append(f"{controller.depth_mm}mm D")
-        if dim_parts:
-            specs.append({
-                "spec_group": "Physical",
-                "spec_label": "Dimensions",
-                "spec_value": " x ".join(dim_parts),
-                "spec_unit": "mm",
-                "is_calculated": 1,
-                "display_order": 75,
-                "show_on_card": 0,
-                "attribute_doctype": "",
-                "attribute_options_json": None,
-                "attribute_options": [],
-            })
+    def labels(options):
+        return ", ".join(option["display_label"] for option in options) or None
 
-    # ── Dimming ────────────────────────────────────────────────
-    if "Dimming" not in existing_labels and "Input Protocols" not in existing_labels:
-        protocol_options = []
-        seen = set()
-        for row in getattr(controller, "input_protocols", []):
-            pname = getattr(row, "protocol", None)
-            if pname and pname not in seen:
-                seen.add(pname)
-                proto_data = frappe.db.get_value(
-                    "ilL-Attribute-Dimming Protocol", pname,
-                    ["label", "code"], as_dict=True,
-                )
-                if proto_data:
-                    protocol_options.append({
-                        "attribute_type": "Dimming Protocol",
-                        "attribute_doctype": "ilL-Attribute-Dimming Protocol",
-                        "attribute_value": pname,
-                        "display_label": proto_data.get("label") or pname,
-                        "code": proto_data.get("code") or "",
-                    })
-        for row in getattr(controller, "output_protocols", []):
-            pname = getattr(row, "protocol", None)
-            if pname and pname not in seen:
-                seen.add(pname)
-                proto_data = frappe.db.get_value(
-                    "ilL-Attribute-Dimming Protocol", pname,
-                    ["label", "code"], as_dict=True,
-                )
-                if proto_data:
-                    protocol_options.append({
-                        "attribute_type": "Dimming Protocol",
-                        "attribute_doctype": "ilL-Attribute-Dimming Protocol",
-                        "attribute_value": pname,
-                        "display_label": proto_data.get("label") or pname,
-                        "code": proto_data.get("code") or "",
-                    })
-        if protocol_options:
-            specs.append({
-                "spec_group": "Control",
-                "spec_label": "Dimming",
-                "spec_value": ", ".join(o["display_label"] for o in protocol_options),
-                "spec_unit": "",
-                "is_calculated": 1,
-                "display_order": 65,
-                "show_on_card": 0,
-                "attribute_doctype": "ilL-Attribute-Dimming Protocol",
-                "attribute_options_json": frappe.as_json(protocol_options),
-                "attribute_options": protocol_options,
-            })
-
+    input_options = _controller_protocol_options(getattr(controller, "input_protocols", []))
+    output_options = _controller_protocol_options(getattr(controller, "output_protocols", []))
+    channels = controller.channels
+    # (label, group, order, value, protocol options)
+    candidates = [
+        ("Input Voltage", "Electrical", 15, input_voltage, []),
+        ("Input Signal", "Control", 20, labels(input_options), input_options),
+        (
+            "Output Voltage",
+            "Electrical",
+            25,
+            f"{channels:g} × ({input_voltage})" if channels and input_voltage else None,
+            [],
+        ),
+        ("Output Protocol", "Control", 30, labels(output_options), output_options),
+        (
+            "Output Power",
+            "Electrical",
+            35,
+            controller_power_text(controller.max_a_per_channel, channels, controller.max_load_amps),
+            [],
+        ),
+        ("Dimming Range", "Control", 40, controller.dimming_range or None, []),
+        ("Protection", "Physical", 45, controller.protection or None, []),
+        (
+            "Dimensions",
+            "Physical",
+            75,
+            controller_dimensions_text(controller.width_mm, controller.height_mm, controller.depth_mm),
+            [],
+        ),
+        (
+            "Operating Temperature",
+            "Physical",
+            80,
+            controller_temperature_text(controller.operating_temp_min_c, controller.operating_temp_max_c),
+            [],
+        ),
+    ]
+    specs = []
+    for label, group, order, value, options in candidates:
+        if value in (None, "") or label in existing_labels:
+            continue
+        specs.append({
+            "spec_group": group,
+            "spec_label": label,
+            "spec_value": value,
+            "spec_unit": "",
+            "is_calculated": 1,
+            "display_order": order,
+            "show_on_card": 0,
+            "attribute_doctype": "ilL-Attribute-Dimming Protocol" if options else "",
+            "attribute_options_json": frappe.as_json(options) if options else None,
+            "attribute_options": options,
+        })
     return specs
 
 

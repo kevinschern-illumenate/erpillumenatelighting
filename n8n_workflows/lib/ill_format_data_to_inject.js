@@ -292,10 +292,13 @@ const mappingScript = `<script>
       if (builderSection && Array.isArray(data.configurator_options) && data.configurator_options.length > 0) {
           
           // 1. Setup Fixed Series Block
-          const seriesSlug = (data.product_slug || "").toUpperCase();
+          // A controller's block is its template's Series (owner, 2026-12-02), not the template
+          // code: BLED, "ilLumenate Bluetooth Mesh Decoder". Without a Series, the code and name.
+          const controllerSeries = data.product_type === 'Controller' && data.series_code;
+          const seriesSlug = controllerSeries ? String(data.series_code).toUpperCase() : (data.product_slug || "").toUpperCase();
           const seriesCodes = builderSection.querySelectorAll('#series-code');
           seriesCodes.forEach(el => el.innerText = seriesSlug);
-          setText('series-desc', "ilLumenate " + (data.product_name || ""));
+          setText('series-desc', "ilLumenate " + (controllerSeries ? (data.series_name || data.product_name || "") : (data.product_name || "")));
           
           // Radio button colour for the PDF generator (owner, 2026-11-18): linear fixtures
           // #ffac33, LED Neon, LED Tape, COB Tape and LED Sheet #ff990a (owner, 2026-11-19); other
@@ -760,6 +763,31 @@ const mappingScript = `<script>
       };
       gallerySection('emission-angle', 'emission-item', 'emission-title', 'emission-img', 'Emission Angle');
       gallerySection('bend-diameter', 'benddia-item', 'benddia-title', 'benddia-img', 'Bend Diameter(s)');
+
+      // --- E3d2. PRODUCT OVERVIEW (controllers; owner, 2026-12-02) ---
+      // #product-overview holds one image (#product-overview-img), copied once per Spec Gallery
+      // row of the Section "Overview" and then removed. No rows: the section is hidden.
+      const overviewSection = document.getElementById('product-overview');
+      if (overviewSection) {
+          const pattern = overviewSection.querySelector('#product-overview-img');
+          const rows = (Array.isArray(data.spec_gallery) ? data.spec_gallery : [])
+              .filter(row => row.section === 'Overview' && row.image);
+          if (!pattern || rows.length === 0) {
+              overviewSection.style.display = 'none';
+          } else {
+              let anchor = pattern;
+              rows.forEach(row => {
+                  const imgEl = pattern.cloneNode(false);
+                  imgEl.removeAttribute('id');
+                  imgEl.src = row.image;
+                  imgEl.removeAttribute('srcset');
+                  imgEl.removeAttribute('loading');
+                  anchor.parentNode.insertBefore(imgEl, anchor.nextSibling);
+                  anchor = imgEl;
+              });
+              pattern.remove();
+          }
+      }
 
       // --- E3e. MOUNTING ACCESSORIES (LED Neon; owner, 2026-11-19) ---
       // #mounting-acc: the first .component-option is the row pattern, copied once per accessory

@@ -29,6 +29,8 @@ from template_calculation_cases import (
 	product_rows,
 	product_site_data,
 	rows,
+	controller_template,
+	option,
 	scenarios,
 	site,
 	tape_template,
@@ -441,3 +443,46 @@ class ExportTemplateRecord(unittest.TestCase):
 
 if __name__ == "__main__":
 	unittest.main()
+
+
+class ControllerSteps(unittest.TestCase):
+	"""A controller's Part Number Builder comes from its Allowed Options, labelled with their option types."""
+
+	def steps(self, allowed_options):
+		with site():
+			calculations = load(CALCULATIONS)
+			template = controller_template(allowed_options=rows(*allowed_options))
+			calculator = calculations.TemplateCalculator.for_template(template)
+			calculator.populate_controller_configurator_options()
+			return [
+				(
+					row.option_label,
+					[value["code"] for value in json.loads(row.allowed_values_json)],
+				)
+				for row in calculator.configurator_options
+			]
+
+	def test_controller_steps_use_the_allowed_option_type_names(self):
+		self.assertEqual(
+			self.steps(
+				[
+					option("Controller Type", attribute_link="PWM", option_code="PWM"),
+					option("Channels", option_value="5", option_code="5C"),
+					option("Mounting Type", attribute_link="Surface Mount", option_code="SF"),
+				]
+			),
+			[("Controller Type", ["PWM"]), ("Channels", ["5C"]), ("Mounting Type", ["SF"])],
+		)
+
+	def test_zones_and_wireless_protocol_still_make_steps_when_present(self):
+		labels = [
+			label
+			for label, _ in self.steps(
+				[
+					option("Controller Type", attribute_link="PWM", option_code="PWM"),
+					option("Zones", option_value="1", option_code="1Z"),
+					option("Wireless Protocol", option_value="Bluetooth", option_code="BT"),
+				]
+			)
+		]
+		self.assertEqual(labels, ["Controller Type", "Zones", "Wireless Protocol"])

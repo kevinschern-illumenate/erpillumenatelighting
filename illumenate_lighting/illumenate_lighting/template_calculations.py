@@ -113,6 +113,14 @@ MANAGED_LABELS = (
 	"Max Assembled Length",
 	"Cuttable",
 	"Lens Interface",
+	# Controller spec sheet rows (owner, 2026-12-02); "Available Models" is dropped for
+	# controllers (SKIPPED_LINKED_ROWS), so an old calculated row is rebuilt away.
+	"Input Signal",
+	"Output Protocol",
+	"Output Power",
+	"Dimming Range",
+	"Protection",
+	"Available Models",
 )
 
 # Environment Ratings are always listed Dry, Damp, Wet (owner, 2026-11-03); others follow A-Z.
@@ -122,6 +130,9 @@ ENVIRONMENT_ORDER = ("Dry", "Damp", "Wet")
 # Certifications & Ratings; the Webflow export still adds it for kit products).
 SKIPPED_LINKED_ROWS = {
 	"Extrusion Kit": ("Certifications & Ratings",),
+	# The controller spec sheet shows 9 rows and no model list (owner, 2026-12-02); the Webflow
+	# export still adds "Available Models".
+	"Controller": ("Available Models",),
 	# The calculation has "Color Rendering (CRI)" already (owner, 2026-11-13; Tape/Neon
 	# 2026-11-19).
 	"Fixture Template": ("Color Rendering",),
