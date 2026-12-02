@@ -93,7 +93,7 @@ Steps for BLED-PWM-5C-SF, read from the template:
 | Channels | Allowed Option, option_type Channels, value 5 | code must be `5C` |
 | Mounting Type | Allowed Option, option_type Mounting Type, attribute Surface Mount | `SF` |
 
-- The Series step is new; it has one fixed value and is not selectable.
+- Correction (2026-12-02, while planning): Series is not a configurator step. The sheet's fixed SERIES block is filled by the formatter from the template code and name today; for controllers it will use the template's `series` link (code `BLED`, description `ilLumenate <series name>`). Other product types are unchanged.
 - Channels code is entered as `5C` in the data (owner chose this over appending "C" in the
   calculation, and has already changed BLED-PWM-5C-SF). The other controllers get `NC` codes the
   same way.
