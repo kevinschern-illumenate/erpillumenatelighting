@@ -2057,7 +2057,7 @@ Also handles new schedule creation when is_new is True
 				<button type="button" class="close" data-dismiss="modal" aria-label="{{ _('Close') }}"><span aria-hidden="true">&times;</span></button>
 			</div>
 			<div class="modal-body">
-				<p class="text-muted">{{ _("Upload the .ilq.json package the ilLumenate CAD toolkit writes (ILQUOTE), or an ASCII DXF drawn on ILM-TAPE-<template> or ILM-STYLE-<code> layers. Every run is built by the configurator from its style; lengths are snapped and split here, not in AutoCAD. Nothing changes until you import.") }}</p>
+				<p class="text-muted">{{ _("Upload the .ilq.json package the ilLumenate CAD toolkit writes (ILQUOTE), or an ASCII DXF drawn on ILM-TAPE-<template> or ILM-STYLE-<code> layers. Every run is built by the configurator from its style; lengths are snapped and split here, not in AutoCAD. Nothing changes until you import.") | e }}</p>
 				<details id="importDrawingHistory" class="mb-3" hidden>
 					<summary>{{ _("Previous imports") }}</summary>
 					<div class="table-responsive">
