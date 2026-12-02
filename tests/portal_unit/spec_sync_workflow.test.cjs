@@ -157,6 +157,41 @@ function test_series_fields_do_not_change_other_product_types() {
   assert.deepEqual(textOf(html, "series-code"), ["BLED-PWM-5C-SF", "BLED-PWM-5C-SF"]);
 }
 
+const OVERVIEW_PAGE =
+  '<html><head></head><body><div id="product-overview" class="section-wrapper"><div class="spec-h2">Product overview</div>' +
+  '<img src="placeholder.svg" id="product-overview-img" class="spec-dims-img"/></div>' +
+  '<div id="dimensions" class="section-wrapper"><img src="placeholder.svg" id="spec-dims-img"/></div></body></html>';
+
+const overviewSection = (html) =>
+  html.slice(html.indexOf('id="product-overview"'), html.indexOf('id="dimensions"'));
+
+function test_overview_rows_fill_the_overview_image() {
+  const html = renderPage(
+    OVERVIEW_PAGE,
+    controllerRecord({
+      dimensions_image_dark: "https://x/dims.png",
+      spec_gallery: [
+        { section: "Overview", image: "https://x/one.png", title: "" },
+        { section: "Overview", image: "https://x/two.png", title: "" },
+        { section: "Dimensions", image: "https://x/other.png", title: "" },
+      ],
+    })
+  );
+  if (!html) return;
+  const section = overviewSection(html);
+  assert.deepEqual(
+    [...section.matchAll(/<img[^>]*src="([^"]+)"/g)].map((match) => match[1]),
+    ["https://x/one.png", "https://x/two.png"]
+  );
+  assert.ok(html.includes('src="https://x/dims.png"'), "dimensions image lands under Dimensions");
+}
+
+function test_no_overview_rows_hide_the_section() {
+  const html = renderPage(OVERVIEW_PAGE, controllerRecord({ spec_gallery: [] }));
+  if (!html) return;
+  assert.ok(/id="product-overview"[^>]*display: none/.test(html));
+}
+
 function test_footer_star_is_drawn_without_a_font() {
   // The PDF renderer has no font with U+2726, so the footer showed empty boxes (owner, 2026-11-24).
   const footer =
@@ -402,6 +437,8 @@ function test_build_is_reproducible() {
 }
 
 const tests = [
+  test_overview_rows_fill_the_overview_image,
+  test_no_overview_rows_hide_the_section,
   test_controller_series_block_uses_the_template_series,
   test_controller_without_a_series_keeps_the_template_code,
   test_series_fields_do_not_change_other_product_types,
