@@ -130,6 +130,29 @@ class Payload(unittest.TestCase):
 		)
 		self.assertEqual(self.module.mounting_accessories(Doc("ilL-Driver-Template", "X")), [])
 
+	def test_environment_ratings_are_the_allowed_tape_specs_ratings_and_codes(self):
+		# Owner, 2026-12-02: the Dry/Damp/Wet Rated badges follow the IP Rating step.
+		calls = []
+
+		def get_all(doctype, filters=None, fields=None):
+			calls.append((doctype, filters))
+			return [Row(name="Dry", code="20"), Row(name="Wet", code="67"), Row(name="Damp", code=None)]
+
+		self.frappe.get_all = get_all
+		template = Doc(
+			"ilL-Tape-Neon-Template",
+			"led-hd-sw",
+			allowed_tape_specs=[
+				Row(tape_spec="A", environment_rating="Dry"),
+				Row(tape_spec="B", environment_rating="Wet"),
+				Row(tape_spec="C", environment_rating="Dry"),
+				Row(tape_spec="D", environment_rating="Damp"),
+			],
+		)
+		self.assertEqual(self.module.environment_ratings(template), {"Dry": "20", "Wet": "67"})
+		self.assertEqual(calls, [("ilL-Attribute-Environment Rating", {"name": ["in", ["Damp", "Dry", "Wet"]]})])
+		self.assertEqual(self.module.environment_ratings(Doc("ilL-Fixture-Template", "X")), {})
+
 	def test_a_template_without_a_product(self):
 		data = self.module.build(Doc("ilL-Driver-Template", "PS-UNIV"), None, "illumenate")
 		self.assertIsNone(data["product"])
