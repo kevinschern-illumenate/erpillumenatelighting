@@ -1104,10 +1104,18 @@ class TemplateCalculator:
 			else:
 				record(debug, "Beam Spread", 0, skip_reason="Template has no beam_angle")
 
+			# LED and COB Tape take their PCB Mounting and PCB Finish options; LED Neon its
+			# Mounting Method and Finish (owner, 2026-12-02).
+			is_tape = self.product_type in ("LED Tape", "COB Tape")
+			mount_type, mount_field, mount_doctype = (
+				("PCB Mounting", "pcb_mounting", "ilL-Attribute-PCB Mounting")
+				if is_tape
+				else ("Mounting Method", "mounting_method", "ilL-Attribute-Mounting Method")
+			)
 			mount_values = set()
 			for o_row in template_doc.get("allowed_options") or []:
-				if o_row.get("option_type") == "Mounting Method" and o_row.get("mounting_method"):
-					mount_values.add(o_row.get("mounting_method"))
+				if o_row.get("option_type") == mount_type and o_row.get(mount_field):
+					mount_values.add(o_row.get(mount_field))
 			if mount_values:
 				append_spec(
 					self,
@@ -1116,7 +1124,7 @@ class TemplateCalculator:
 					", ".join(sorted(mount_values)),
 					"",
 					80,
-					"ilL-Attribute-Mounting Method",
+					mount_doctype,
 				)
 				record(debug, "Mounting Options", len(mount_values), sorted(mount_values), appended=True)
 			else:
@@ -1124,7 +1132,10 @@ class TemplateCalculator:
 
 			finish_values = set()
 			for o_row in template_doc.get("allowed_options") or []:
-				if o_row.get("option_type") == "Finish" and o_row.get("finish"):
+				if is_tape:
+					if o_row.get("option_type") == "PCB Finish" and o_row.get("pcb_finish"):
+						finish_values.add(o_row.get("pcb_finish"))
+				elif o_row.get("option_type") == "Finish" and o_row.get("finish"):
 					disp = frappe.db.get_value(
 						"ilL-Attribute-Finish", o_row.get("finish"), "finish_name"
 					) or o_row.get("finish")
@@ -1137,7 +1148,7 @@ class TemplateCalculator:
 					", ".join(sorted(finish_values)),
 					"",
 					90,
-					"ilL-Attribute-Finish",
+					"ilL-Attribute-PCB Finish" if is_tape else "ilL-Attribute-Finish",
 				)
 				record(debug, "Finish Options", len(finish_values), sorted(finish_values), appended=True)
 			else:
@@ -1392,7 +1403,8 @@ class TemplateCalculator:
 
 			mount_values = set()
 			for o_row in template_doc.get("allowed_options") or []:
-				if o_row.get("option_type") == "Mounting Method":
+				# The sheet's option type is "Mounting" ("Mounting Method" on older rows).
+				if o_row.get("option_type") in ("Mounting", "Mounting Method"):
 					mv = o_row.get("attribute_link") or o_row.get("mounting_method")
 					if mv:
 						mount_values.add(mv)

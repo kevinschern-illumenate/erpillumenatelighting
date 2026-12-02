@@ -72,6 +72,19 @@ const HIGHLIGHT_RULES = {
         { spec: 'Finish Options', step_type: 'Finish' },
     ],
 };
+// LED and COB Tape (owner, 2026-12-02). Watts per Foot, Max Run Length and Max Footage list one
+// value per output in the Output step's order, so the nth value takes the nth output ("byIndex").
+// With an Output Options table those rows are not listed; the table is tagged below (E5).
+const TAPE_RULES = [
+    { spec: 'Light Color (CCT)', step_type: 'CCT' },
+    { spec: 'Mounting Options', step_type: 'PCB Mounting' },
+    { spec: 'Finish Options', step_type: 'PCB Finish' },
+    { spec: 'Watts per Foot', step_type: 'Output Level', byIndex: true },
+    { spec: 'Max Run Length', step_type: 'Output Level', byIndex: true },
+    { spec: 'Max Footage per 100W Supply', step_type: 'Output Level', byIndex: true },
+];
+HIGHLIGHT_RULES['LED Tape'] = TAPE_RULES;
+HIGHLIGHT_RULES['COB Tape'] = TAPE_RULES;
 const parseValues = opt => {
     if (Array.isArray(opt.allowed_values)) return opt.allowed_values;
     try { const v = JSON.parse(opt.allowed_values_json || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; }
@@ -84,6 +97,7 @@ erpData.spec_highlights = {};
     const token = v => step.option_step + ':' + String(v.code || v.value).trim();
     erpData.spec_highlights[rule.spec] = rule.whole
         ? { whole: values.map(token).join(' ') }
+        : rule.byIndex ? { byIndex: values.map(token) }
         : { byLabel: Object.fromEntries(values.filter(v => v.label).map(v => [String(v.label).trim().toLowerCase(), token(v)])) };
 });
 
@@ -113,6 +127,18 @@ const optionTokens = type => {
     });
     return tokens;
 };
+// Tape highlight tokens (owner, 2026-12-02): the Output step for the Output Options table, and
+// the Dry/Damp/Wet Rated badges by the IP Rating step: an environment rating's code is the IP
+// code (environment_ratings, from the template's allowed tape specs).
+if (['LED Tape', 'COB Tape'].includes(erpData.product_type)) {
+    const ipStep = (erpData.configurator_options || []).find(o => o.option_type === 'IP Rating');
+    const ipCodes = optionTokens('IP Rating').byCode;
+    const rating = {};
+    Object.entries(erpData.environment_ratings || {}).forEach(([name, code]) => {
+        if (ipStep && ipCodes[String(code)]) rating[String(name).trim().toLowerCase()] = ipCodes[String(code)];
+    });
+    erpData.tape_tokens = { output: optionTokens('Output Level'), rating };
+}
 if (erpData.product_type === 'Fixture Template') {
     erpData.fixture_tokens = {
         rating: optionTokens('Environment Rating'),
@@ -156,6 +182,7 @@ const mappingScript = `<script>
 
       // Fixture highlight tags (owner, 2026-11-24): see fixture_tokens in the Format node.
       const fx = data.fixture_tokens || null;
+      const tp = data.tape_tokens || null;
       const tag = (el, value) => { if (el && value) el.setAttribute('data-highlight', value); };
       // On text (table cells, titles) the tag goes on an inline-block span around the text, so
       // the PDF generator's box fits the text rather than the whole cell.
@@ -236,6 +263,12 @@ const mappingScript = `<script>
                           if (rule && rule.whole) {
                               valueEl.textContent = '';
                               valueEl.appendChild(tagged(finalValue, rule.whole));
+                          } else if (rule && rule.byIndex) {
+                              valueEl.textContent = '';
+                              String(finalValue).split(', ').forEach((part, i) => {
+                                  if (i) valueEl.appendChild(document.createTextNode(', '));
+                                  valueEl.appendChild(tagged(part, rule.byIndex[i]));
+                              });
                           } else if (rule && rule.byLabel) {
                               valueEl.textContent = '';
                               String(finalValue).split(', ').forEach((part, i) => {
@@ -575,7 +608,10 @@ const mappingScript = `<script>
               const img = icon.tagName === 'IMG' ? icon : icon.querySelector('img');
               if (img) { img.src = url; img.removeAttribute('srcset'); img.removeAttribute('loading'); }
               // Dry/Wet (fixtures): "Dry Rated" is the Dry option, and so on.
-              if (fx) tag(icon, fx.rating.byLabel[String(cert.certification || '').trim().toLowerCase().replace(/\\s*rated$/, '')]);
+              const ratingName = String(cert.certification || '').trim().toLowerCase().replace(/\\s*rated$/, '');
+              if (fx) tag(icon, fx.rating.byLabel[ratingName]);
+              // Tape: "Dry Rated" is the IP Rating option of the Dry environment rating.
+              else if (tp) tag(icon, tp.rating[ratingName]);
               anchor.parentNode.insertBefore(icon, anchor.nextSibling);
               anchor = icon;
           });
@@ -833,6 +869,7 @@ const mappingScript = `<script>
                   cell.removeAttribute('id');
                   cell.innerText = column;
                   if (fx) tagText(cell, fx.output.byCode[String(column)]);
+                  else if (tp) tagText(cell, tp.output.byCode[String(column)]);
                   head.appendChild(cell);
               });
               // Fixtures: a value cell needs its column's output and its row's lens ("(White
@@ -862,6 +899,7 @@ const mappingScript = `<script>
                       cell.removeAttribute('id');
                       cell.innerText = value;
                       if (fx) tagText(cell, both(fx.output.byCode[String(columns[c])], lensTokens));
+                      else if (tp) tagText(cell, tp.output.byCode[String(columns[c])]);
                       line.appendChild(cell);
                   });
                   body.appendChild(line);

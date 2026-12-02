@@ -2010,9 +2010,11 @@ def _get_default_jumper_item(fixture) -> Optional[str]:
 	Returns:
 		str or None: Item code for jumper cable
 	"""
-	# First try to use the leader_item as jumper (they're often the same)
+	from illumenate_lighting.illumenate_lighting.api.cable_materials import jumper_item
+
+	# Jumpers use the leader's plain wire (a DC jack leader's jumper is its bare wire).
 	if fixture.leader_item:
-		return fixture.leader_item
+		return jumper_item(fixture.leader_item)
 	
 	# Otherwise use the leader cable mapped to this fixture's tape, feed type and
 	# environment. The map has no jumper column; jumpers use the leader cable.
@@ -2027,5 +2029,5 @@ def _get_default_jumper_item(fixture) -> Optional[str]:
 	for field in ("power_feed_type", "environment_rating"):
 		if fixture.get(field):
 			filters[field] = fixture.get(field)
-	return frappe.db.get_value("ilL-Rel-Leader-Cable-Map", filters, "leader_item")
+	return jumper_item(frappe.db.get_value("ilL-Rel-Leader-Cable-Map", filters, "leader_item"))
 
