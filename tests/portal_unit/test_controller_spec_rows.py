@@ -73,6 +73,16 @@ class ControllerHelpers(unittest.TestCase):
 				module.controller_temperature_text(-25, 55), "-13\u00b0F (-25\u00b0C) to 131\u00b0F (55\u00b0C)"
 			)
 			self.assertIsNone(module.controller_temperature_text(None, 55))
+			# An unset Float field reads 0 (the template code's D43 rule): 0 and 0 is "not set".
+			self.assertIsNone(module.controller_temperature_text(0, 0))
+			self.assertIsNone(module.controller_temperature_text(0.0, 0.0))
+			# A real range may touch 0 at one end.
+			self.assertEqual(
+				module.controller_temperature_text(0, 55), "32\u00b0F (0\u00b0C) to 131\u00b0F (55\u00b0C)"
+			)
+			self.assertEqual(
+				module.controller_temperature_text(-25, 0), "-13\u00b0F (-25\u00b0C) to 32\u00b0F (0\u00b0C)"
+			)
 
 	def test_power_text(self):
 		with load_service(EXPORT, _dependencies()) as (module, _):
@@ -114,6 +124,10 @@ class ControllerRows(unittest.TestCase):
 		]
 		for gone in ("Output Voltage", "Output Power", "Protection", "Operating Temperature", "Dimming Range"):
 			self.assertNotIn(gone, labels)
+
+	def test_a_controller_with_unset_temperatures_has_no_temperature_row(self):
+		rows = [row["spec_label"] for row in enrich(bled_5c(operating_temp_min_c=0.0, operating_temp_max_c=0.0))]
+		self.assertNotIn("Operating Temperature", rows)
 
 	def test_an_input_protocol_also_listed_as_output_stays_in_both_rows(self):
 		rows = {

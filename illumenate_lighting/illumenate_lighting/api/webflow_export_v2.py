@@ -1889,8 +1889,12 @@ def _enrich_driver_specs(product: dict, existing_labels: set) -> list:
 
 
 def controller_temperature_text(min_c, max_c):
-    """Pure: (-25, 55) -> '-13°F (-25°C) to 131°F (55°C)'; None when either end is missing."""
-    if min_c is None or max_c is None:
+    """Pure: (-25, 55) -> '-13°F (-25°C) to 131°F (55°C)'; None when either end is missing.
+
+    A Float field nobody filled in reads 0, so 0 and 0 means "not set" (as in the template code,
+    D43); a range that touches 0 at one end is real.
+    """
+    if min_c in (None, "") or max_c in (None, "") or not (min_c or max_c):
         return None
 
     def both(celsius):
