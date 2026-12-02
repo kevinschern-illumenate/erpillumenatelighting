@@ -29,8 +29,8 @@ Part Number Builder and footer fields.
   in the calculation, not an accepted workaround.
 - No change to Fixture, Tape-Neon, Driver, LED Sheet or Kit calculations or sheets.
 - No turning on Webflow auto push; templates are saved without queuing Webflow pushes.
-- The owner builds the Webflow Designer page `/spec-sheet-templates/controller`
-  (copy of the Neon page; today it returns 404). Not built here.
+- The Webflow Designer page `/spec-sheet-templates/controller` is the owner's work (built and
+  published 2026-12-02). Page edits are not made here.
 
 ## Constraints
 
@@ -46,7 +46,7 @@ Part Number Builder and footer fields.
   production JSON comes from `tools/build_spec_sync_workflow.py --env production`).
 - Production data changes go through the System Console (dry run with commit 0, then commit 1),
   saved with `doc.flags.skip_listing_push = True`.
-- Whether Controller is in scope on production (`webflow_sync_scope` in site config) is unchecked.
+- Production `webflow_sync_scope` (owner, 2026-12-02): brands `illumenate`; doctypes Fixture, Extrusion Kit, Tape-Neon and Controller templates. Controller is in scope.
 
 ## Approaches considered
 
@@ -94,9 +94,10 @@ Steps for BLED-PWM-5C-SF, read from the template:
 | Mounting Type | Allowed Option, option_type Mounting Type, attribute Surface Mount | `SF` |
 
 - The Series step is new; it has one fixed value and is not selectable.
-- Data fix: the Channels option code is `5` today. The part number token is `5C`, so the code
-  must become `5C` (or the calculation must append `C`; the owner prefers calculation over typing,
-  so see "left to the builder").
+- Channels code is entered as `5C` in the data (owner chose this over appending "C" in the
+  calculation, and has already changed BLED-PWM-5C-SF). The other controllers get `NC` codes the
+  same way.
+- Only Series is typed on the template; Type comes from the Allowed Options (owner).
 - The template has a blank 4th Allowed Option row (Controller Type, no value); it is ignored by
   the calculation and should be removed from the data.
 - `auto_populate_configurator` stays on.
@@ -106,12 +107,18 @@ Steps for BLED-PWM-5C-SF, read from the template:
 The Spec Gallery's `section` select already has `Overview`. Add a
 `gallerySection('product-overview', ..., 'Overview')` call in
 `n8n_workflows/lib/ill_format_data_to_inject.js` next to Emission Angle (~line 725), mirror it in
-the staging and production n8n nodes, and publish both. The Webflow page needs matching element
-ids (owner's Designer work).
+the staging and production n8n nodes, and publish both. The published page (source reviewed 2026-12-02) has `#product-overview` holding one image and
+no item pattern, so this is a custom block, not `gallerySection`: the first Overview row's image
+fills the section's image; further rows are copies of it; no rows hides `#product-overview`.
+
+**Page defect to fix in Designer (owner):** the overview image and the Dimensions image both have
+id `spec-dims-img`. The formatter uses `getElementById`, which returns the first match, so
+`dimensions_image` would land in Product overview and Dimensions would keep its placeholder. The
+overview image needs its own id, e.g. `product-overview-img`; the formatter fills that id.
 
 ## Rollout
 
-1. Confirm Controller is in `webflow_sync_scope` on production; if not, ask before changing config.
+1. Controller is in `webflow_sync_scope` (done by owner).
 2. Add the new spec fields; update the calculation, with tests; migrate.
 3. Update the BLED-PWM-5C-SF data (fields, Channels code, certifications, images, an enabled Target
    Brand, Webflow Category, sublabel "5 CHANNEL BLE DECODER").
@@ -132,8 +139,6 @@ ids (owner's Designer work).
   controller is live on Webflow (auto push is off, spec pages 404), so nothing keyed on the old
   labels is in use. Tests cover the new rows, and the builder greps the repo and n8n lib for the
   old labels ("Output Type", "Dimming") before merging.
-- **Scope gate (my call):** if Controller is not in `webflow_sync_scope` on production, the
-  rollout stops there and asks the owner. It is not changed without approval.
 - **Output Voltage (my call):** output = input is accepted for now, since all 7 controllers are
   constant-voltage decoders; revisit when a controller differs.
 - **The other 6 controllers:** the same generic calculation; their data (field values, option
@@ -143,6 +148,5 @@ ids (owner's Designer work).
 
 - Exact label strings, spec display order and group names.
 - Whether Output Voltage needs its own field.
-- How to get `5C` from the Channels code (data fix vs calculation).
 - Which existing controller rows (Dimming, Available Models) stay for the web listing.
 - Test layout, following the existing template_calculations tests.
