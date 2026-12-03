@@ -765,15 +765,16 @@ const mappingScript = `<script>
       gallerySection('bend-diameter', 'benddia-item', 'benddia-title', 'benddia-img', 'Bend Diameter(s)');
 
       // --- E3d2. PRODUCT OVERVIEW + WIRING DIAGRAM (controllers; owner, 2026-12-02 / 12-03) ---
-      // Each section holds one image. The first Spec Gallery row of its Section fills that image
-      // itself, so the template's #id styles (max-height) still apply; further rows are copies
-      // without the id. Images keep their own size (width/height auto) so a small image stays
-      // small under the max-height and the box shrinks to fit. No rows: the section is hidden.
-      [['product-overview', 'product-overview-img', 'Overview'],
-       ['wiring-diagram', 'wiring-diagram-img', 'Wiring Diagram']].forEach(([sectionId, imgId, sectionName]) => {
+      // Each section holds one image, found by its class (.overview-dims-img, .wiring-diagram-img;
+      // owner, 2026-12-03), with the id as a fallback. The first Spec Gallery row of its Section
+      // fills that image itself; further rows are copies (same class, no id). Images keep their
+      // own size (width/height auto) so a small image stays small under the template's
+      // max-height and the box shrinks to fit. No rows: the section is hidden.
+      [['product-overview', 'overview-dims-img', 'product-overview-img', 'Overview'],
+       ['wiring-diagram', 'wiring-diagram-img', 'wiring-diagram-img', 'Wiring Diagram']].forEach(([sectionId, imgClass, imgId, sectionName]) => {
           const section = document.getElementById(sectionId);
           if (!section) return;
-          const pattern = section.querySelector('#' + imgId);
+          const pattern = section.querySelector('.' + imgClass) || section.querySelector('#' + imgId);
           const rows = (Array.isArray(data.spec_gallery) ? data.spec_gallery : [])
               .filter(row => row.section === sectionName && row.image);
           if (!pattern || rows.length === 0) {

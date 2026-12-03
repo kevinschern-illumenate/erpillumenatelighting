@@ -159,7 +159,7 @@ function test_series_fields_do_not_change_other_product_types() {
 
 const OVERVIEW_PAGE =
   '<html><head></head><body><div id="product-overview" class="section-wrapper"><div class="spec-h2">Product overview</div>' +
-  '<img src="placeholder.svg" id="product-overview-img" class="spec-dims-img"/></div>' +
+  '<img src="placeholder.svg" id="product-overview-img" class="overview-dims-img"/></div>' +
   '<div id="dimensions" class="section-wrapper"><img src="placeholder.svg" id="spec-dims-img"/></div></body></html>';
 
 const overviewSection = (html) =>
