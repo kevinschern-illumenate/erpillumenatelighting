@@ -53,15 +53,24 @@ def thread(tid, *messages):
 class FakeSession:
 	"""Records Gmail calls; answers labels, thread lists and threads from canned data."""
 
-	def __init__(self, threads=(), labels=None, profile="sales@illumenate.example"):
+	def __init__(
+		self, threads=(), labels=None, profile="sales@illumenate.example", history=None, throttle=None
+	):
 		self.headers, self.calls = {}, []
 		self.threads = {t["id"]: t for t in threads}
 		self.labels = [{"name": n, "id": i} for n, i in (labels if labels is not None else LABEL_IDS).items()]
 		self.profile = profile
+		self.history = history or {}  # thread id -> historyId in thread lists
+		self.throttle = throttle  # (method, path) -> True to answer Gmail's per-user quota 403
 
 	def request(self, method, url, timeout=None, params=None, json=None):
 		path = url.replace(gmail.API, "")
 		self.calls.append((method, path, params, json))
+		if self.throttle and self.throttle(method, path):
+			text = "Quota exceeded for quota metric 'Total Query Cost' and limit 'Units per minute per user'"
+			return types.SimpleNamespace(
+				status_code=403, content=b"x", json=lambda: {}, text=text, headers={}
+			)
 		body = {}
 		if path == "/labels" and method == "GET":
 			body = {"labels": self.labels}
@@ -72,7 +81,7 @@ class FakeSession:
 		elif path == "/profile":
 			body = {"emailAddress": self.profile}
 		elif path == "/threads":
-			body = {"threads": [{"id": t} for t in self.threads]}
+			body = {"threads": [{"id": t, "historyId": self.history.get(t)} for t in self.threads]}
 		elif path.startswith("/threads/") and path.endswith("/modify"):
 			body = {}
 		elif path.startswith("/threads/"):
@@ -83,6 +92,9 @@ class FakeSession:
 
 	def modifies(self):
 		return {p.split("/")[2]: j for m, p, _, j in self.calls if p.endswith("/modify")}
+
+	def reads(self):
+		return [p.split("/")[2] for m, p, _, _j in self.calls if m == "GET" and p.count("/") == 2]
 
 
 class GmailClientLimits(unittest.TestCase):
@@ -487,6 +499,139 @@ class Ingest(unittest.TestCase):
 			out = mail.build(OWNER, TEAM, NOW, done={("sales@illumenate.example", "t"): "m1"})
 		self.assertEqual(out["threads"], [])
 		self.assertEqual(out["mailboxes"][0]["threads"], 0)
+
+
+class GmailQuota(unittest.TestCase):
+	"""Gmail meters each mailbox per minute: retry briefly, then stop, and only read what changed."""
+
+	def setUp(self):
+		self.sleeps = []
+		self._sleep, gmail.time.sleep = gmail.time.sleep, self.sleeps.append
+
+	def tearDown(self):
+		gmail.time.sleep = self._sleep
+
+	def test_a_throttled_call_waits_and_retries(self):
+		left = [2]
+
+		def throttle(method, path):
+			left[0] -= 1
+			return left[0] >= 0
+
+		gm = gmail.Gmail({}, session=FakeSession(throttle=throttle))
+		self.assertEqual(gm.call("GET", "/profile"), {"emailAddress": "sales@illumenate.example"})
+		self.assertEqual(self.sleeps, [2, 4])
+		self.assertFalse(gm.throttled)
+
+	def test_retry_after_is_honoured_but_capped(self):
+		r = types.SimpleNamespace(headers={"Retry-After": "120"})
+		self.assertEqual(gmail.retry_after(r, 0), gmail.MAX_WAIT)
+		self.assertEqual(gmail.retry_after(types.SimpleNamespace(headers={"Retry-After": "3"}), 0), 3)
+
+	def test_other_403s_are_not_retried(self):
+		def refuse(method, path):
+			return True
+
+		s = FakeSession(throttle=refuse)
+		s.request = lambda *a, **k: types.SimpleNamespace(status_code=403, content=b"x", text="forbidden")
+		gm = gmail.Gmail({}, session=s)
+		with self.assertRaises(gmail.GmailError) as e:
+			gm.call("GET", "/profile")
+		self.assertNotIsInstance(e.exception, gmail.GmailQuotaError)
+		self.assertEqual(self.sleeps, [])
+
+	def test_once_throttled_reads_stop(self):
+		s = FakeSession(
+			threads=[thread(t, msg("x@acme.example", 1)) for t in "abcdef"],
+			throttle=lambda m, p: p.startswith("/threads/"),
+		)
+		gm = gmail.Gmail({}, session=s)
+		with self.assertRaises(gmail.GmailQuotaError):
+			gm.call("GET", "/threads/z")
+		self.assertTrue(gm.throttled)
+		self.assertEqual(gm.threads(list("abcdef")), [])
+		self.assertEqual(gm.skipped, 6)
+		self.assertEqual(s.reads(), ["z", "z", "z"])  # the first call and its two retries, then nothing
+
+	def ingest(self, s, cache, stats=None):
+		with mail_module() as (mail, frappe, _mb):
+			frappe.cache = MagicMock(return_value=cache)
+			items, changed = mail.ingest(
+				gmail.Gmail({}, session=s),
+				"sales@illumenate.example",
+				ME,
+				OURS,
+				TEAM,
+				DIRECTORY,
+				NOW,
+				stats=stats,
+			)
+			return items, changed, frappe
+
+	def test_unchanged_threads_are_not_read_again(self):
+		cache = FakeCache()
+		threads = [thread("a", msg("buyer@acme.example", 1)), thread("b", msg("buyer@acme.example", 2))]
+		first = FakeSession(threads=threads, history={"a": "100", "b": "200"})
+		items, _, _ = self.ingest(first, cache)
+		self.assertEqual(sorted(first.reads()), ["a", "b"])
+		again = FakeSession(threads=threads, history={"a": "100", "b": "201"})
+		items2, _, _ = self.ingest(again, cache)
+		self.assertEqual(again.reads(), ["b"])  # only the thread whose history moved
+		self.assertEqual(sorted(i["name"] for i in items2), sorted(i["name"] for i in items))
+
+	def test_quota_while_labelling_stops_labelling_and_logs_once(self):
+		threads = [thread(t, msg("buyer@acme.example", 1)) for t in "abcd"]
+		s = FakeSession(threads=threads, throttle=lambda m, p: p.endswith("/modify"))
+		stats = {}
+		items, changed, frappe = self.ingest(s, FakeCache(), stats)
+		self.assertEqual(len(items), 4)  # the desk still shows everything
+		self.assertEqual(changed, 0)
+		self.assertEqual(len(s.modifies()), 1)  # one try (and its retries), then no more modifies
+		self.assertEqual(stats, {"stale": 0, "labels_pending": 4})
+		frappe.log_error.assert_called_once()
+		self.assertIn("rate limit", frappe.log_error.call_args.kwargs["title"])
+
+	def test_throttled_reads_fall_back_to_the_last_copy_and_leave_its_labels(self):
+		cache = FakeCache()
+		threads = [thread("a", msg("buyer@acme.example", 1, labels=("INBOX", "L1")))]
+		self.ingest(FakeSession(threads=threads, history={"a": "1"}), cache)
+		s = FakeSession(
+			threads=[thread("a", msg("buyer@acme.example", 1, labels=("INBOX",)))],
+			history={"a": "2"},
+			throttle=lambda m, p: p.startswith("/threads/"),
+		)
+		stats = {}
+		items, _changed, _ = self.ingest(s, cache, stats)
+		self.assertEqual([i["name"] for i in items], ["a"])
+		self.assertEqual(s.modifies(), {})
+		self.assertEqual(stats, {"stale": 1, "labels_pending": 0})
+
+	def test_a_throttled_mailbox_stays_connected_with_a_note(self):
+		rows = [{"mailbox": "sales@illumenate.example", "label": "sales@"}]
+		statuses = {"sales@illumenate.example": {"state": "connected", "auth_header": {}}}
+		with mail_module(rows, statuses) as (mail, _frappe, _mb):
+			s = FakeSession(
+				threads=[thread("t", msg("buyer@acme.example", 1))],
+				throttle=lambda m, p: p.endswith("/modify"),
+			)
+			mail.Gmail = lambda header: gmail.Gmail(header, session=s)
+			mail.load_directory = MagicMock(return_value=DIRECTORY)
+			out = mail.build(OWNER, TEAM, NOW)
+		box = out["mailboxes"][0]
+		self.assertEqual(box["state"], "connected")
+		self.assertEqual(box["threads"], 1)
+		self.assertIn("rate limit", box["note"])
+
+
+class FakeCache:
+	def __init__(self):
+		self.store = {}
+
+	def get_value(self, key):
+		return self.store.get(key)
+
+	def set_value(self, key, value, expires_in_sec=None):
+		self.store[key] = value
 
 
 class Scopes(unittest.TestCase):
