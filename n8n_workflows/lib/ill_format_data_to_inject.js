@@ -767,8 +767,10 @@ const mappingScript = `<script>
       // --- E3d2. PRODUCT OVERVIEW + WIRING DIAGRAM (controllers; owner, 2026-12-02 / 12-03) ---
       // Each section holds one image, copied once per Spec Gallery row of its Section and then
       // removed. No rows: the section is hidden.
-      [['product-overview', 'product-overview-img', 'Overview'],
-       ['wiring-diagram', 'wiring-diagram-img', 'Wiring Diagram']].forEach(([sectionId, imgId, sectionName]) => {
+      // naturalSize: the image keeps its own size (capped by the template's max-height) so the
+      // box shrinks to fit it (owner, 2026-12-03).
+      [['product-overview', 'product-overview-img', 'Overview', true],
+       ['wiring-diagram', 'wiring-diagram-img', 'Wiring Diagram', false]].forEach(([sectionId, imgId, sectionName, naturalSize]) => {
           const section = document.getElementById(sectionId);
           if (!section) return;
           const pattern = section.querySelector('#' + imgId);
@@ -785,6 +787,12 @@ const mappingScript = `<script>
               imgEl.src = row.image;
               imgEl.removeAttribute('srcset');
               imgEl.removeAttribute('loading');
+              if (naturalSize) {
+                  imgEl.removeAttribute('width');
+                  imgEl.removeAttribute('height');
+                  imgEl.style.width = 'auto';
+                  imgEl.style.height = 'auto';
+              }
               anchor.parentNode.insertBefore(imgEl, anchor.nextSibling);
               anchor = imgEl;
           });
