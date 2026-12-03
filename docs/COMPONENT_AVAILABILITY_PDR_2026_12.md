@@ -1,7 +1,8 @@
 # Component Availability ("Can We Build It?"): PDR and Implementation Plan
 
-2026-12-03 · branch `claude/epic-meitner-llpaj3` · status: **proposed, awaiting go-ahead** (nothing
-implemented yet)
+2026-12-03 · branch `claude/epic-meitner-llpaj3` · status: **WP 7.0–7.3 implemented** (decisions D1–D10
+approved as recommended). Stopped for desk testing before WP 7.4. See "Deviations from this plan" below
+and section 11 "As implemented".
 
 Audience: the engineer (or chat bot) who implements this, and Kevin for the decisions in section 10.
 Claims about current code were read at HEAD `1a6fa62`; file paths are repo-relative and the `api/`,
@@ -9,6 +10,84 @@ Claims about current code were read at HEAD `1a6fa62`; file paths are repo-relat
 live data were read (GET only) from production and staging on 2026-12-03. ERPNext behaviour was read
 from the `version-16` branch source, matching the sites (Frappe/ERPNext 16.61.0). No tests were run for
 this investigation.
+
+---
+
+## Deviations from this plan (WP 7.0–7.3)
+
+Sections 2–10 are the plan as approved. The build differs from it in these places; section 11 says what
+was built.
+
+### Spike results (WP 7.1)
+
+| # | Question | Result |
+|---|---|---|
+| a | `reserved_stock` vs `reserved_qty` on v16 | `reserved_stock` (Stock Reservation Entries) is a subset of `reserved_qty`, so it is not subtracted again. Production has no Stock Reservation Entries today. |
+| b | Native "Request for Raw Materials" and group bundles | `get_work_order_items(for_raw_material_request=1)` reads `packed_items`, so packed run Items are included. The MR rows carry `sales_order`. |
+| c | Calling it from our own button | `frm.cscript.make_raw_material_request()` works from a custom button; no fallback builder needed. |
+| d | Do quote rows carry `ill_bom`? | Yes for configured rows. One staging row (RA01) pins an RA04 BOM. The engine flags `pinned_bom_other_item` and uses the item's default BOM instead. |
+| e | Production shape | The largest open Sales Order checked has 70 lines. No performance budget test yet (WP 7.5). |
+
+### Design changes
+
+1. **Settings shape.** One child table, `availability_warehouses` (`ilL-Child-Availability-Warehouse`:
+   `warehouse` + `role` = Stock / Finished Goods), replaces the two Table MultiSelect fields. There is
+   no `availability_company` field. Settings rows name warehouses directly. The company, from site
+   config `ill_portal_stock_company` or "ilLumenate Lighting", is only used by the legacy `ilL-Stores`
+   fallback. The fields live in the doctype JSON. Patch `seed_availability_warehouses` fills Stores →
+   Stock and Finished Goods → Finished Goods when the table is empty.
+2. **Patches.** Two patches replace the planned `add_availability_settings` /
+   `add_availability_panel_fields`:
+   - `seed_availability_warehouses`.
+   - `add_availability_fields`: the panel, the kit fields and the 5.7 persisted fields, all in one.
+3. **Placement.** The panel is an "Availability" **section** directly under the line power panel, not
+   a Tab Break. It loads on form refresh rather than on tab show, cached per document version
+   (`modified`), and has a Refresh button.
+4. **Line statuses.**
+   - There is no `partial` status. Every line instead carries `units_ready` ("N of M ready now"), and
+     its status is that of its worst component.
+   - New line statuses: `in_production` (covered by a started Work Order) and `untracked` (nothing on
+     the line keeps stock).
+   - A **plain stock line** covered by its own free stock is `in_stock`, not only lines covered by
+     finished stock. A plain line that needs a sub-assembly made (e.g. black profile from silver)
+     stays `buildable`.
+5. **Work Orders.**
+   - Structure does not swap the BOM path for Work Order Item rows.
+   - For a composite node, started Work Orders (In Process, or with material transferred) for this
+     order cover demand first (status `in_production`).
+   - This order's Work Order component reservations are added back as own reservations.
+   - Open Work Orders (Not Started / In Process) for other orders are supply for their
+     `production_item`.
+6. **Sub-assemblies.** Every leaf with its own default BOM carries a `make_from` recipe, used only when
+   the leaf is short. The result is the same as the planned lazy explosion. The depth cap is 4, not 3
+   (group → run → profile → sub-assembly).
+7. **Own reservations are scope-checked.** Only rows (and Work Order component source warehouses) in a
+   Stock warehouse are added back. A line shipping from another warehouse can then never free stock
+   that other orders hold in Stores.
+8. **Pulled forward from WP 7.4.**
+   - The 5.7 persisted fields, written whenever a submitted Sales Order's panel loads (in `desk.py`;
+     there is no separate `persist.py`).
+   - The "Request missing materials" button (native, submitted SO only).
+9. **Deferred.**
+   - To WP 7.4: the `order_stage` 15-minute job, the `queue_refresh` hook and the SO dashboard
+     indicator.
+   - To WP 7.5: the `production_board.incoming_purchases` adapter, the `free + supply ≈ projected_qty`
+     reconciliation test and the `frappe.cache` BOM cache. Structure loads are batched per level
+     today.
+10. **Kit stamping.** Kit rows are stamped in two places, `create_kit_so_lines` and the desk catalog
+    dialog (`desk_configurator._build_catalog_line`). Both use `structure.kit_stamp`. The key is the
+    schedule line name or a random 10-hex string.
+11. **Supply filters.**
+    - MRs: status not Stopped/Cancelled, and only rows with `stock_qty − ordered_qty > 0`. This also
+      drops Ordered/Received rows and rows whose `ordered_qty` is in a different UOM.
+    - Work Orders: Not Started / In Process.
+12. **Release audit.** `portal/release_audit.inventory()` reports `availability_scope` next to the
+    legacy `ilL-Stores` check.
+13. **Tests.**
+    - Scope tests are in `tests/portal_unit/test_availability_scope.py` rather than extending
+      `test_portal_status_and_stock.py`.
+    - `test_migration_assets` patches the settings to empty so its legacy cases stay valid on sites
+      that have settings rows.
 
 ---
 
@@ -930,3 +1009,68 @@ Add a privacy test: unprivileged responses contain no `cover`, supplier, PO name
 | D8 | Dealer exposure | Statuses + ETA rounded to week + buffer; quantities only where they're shown today |
 | D9 | Non-stock raw items | Staff cleanup from the warning list; no automatic change |
 | D10 | Phase 0 first | Yes: ship the scope fix ahead of everything else so the portal stock comes back on |
+
+---
+
+## 11. As implemented (WP 7.0–7.3)
+
+**Code** (`api/availability/`):
+
+| File | Role |
+|---|---|
+| `scope.py` | Warehouses from settings (Stock / Finished Goods), legacy `ilL-Stores` fallback, `StockScopeUnavailable`, shared `FREE_QTY_SQL`. `pricing_utils` delegates to it, so portal stock uses the same scope and free formula. |
+| `eta.py` | `eta()` / `late_flags()` moved from `purchasing_board` (re-exported there). |
+| `structure.py` | `Catalog` (batched Items, Product Bundles, submitted active BOMs), `explode(doc)` into line trees, snapshot fallback, kit grouping by `ill_kit_key`, `kit_stamp()`. |
+| `supply.py` | `bins`, `free_stock`, `incoming` (POs), `requested` (MRs), `in_production` (WOs), `own_reservations`. |
+| `engine.py` | Pure allocation: finished → free → make-from → started WOs → PO (earmarked first, by ETA) → WO → MR (earmarked first). Line verdict, `units_ready`, shortages, summary and estimated ship. |
+| `document.py` | `evaluate(doc)`: Quotations use the free basis; submitted Sales Orders add back their own in-scope reservations and order lines by delivery date. |
+| `desk.py` | Whitelisted `get_document_availability(doctype, name)` (read permission checked); persists the result on submitted Sales Orders without touching `modified`. |
+
+**Schema.**
+
+- Settings: `ilL-Production-Settings` → Availability section, with `availability_warehouses`,
+  `availability_build_days` (3), `availability_portal_eta_buffer_days` (5) and
+  `availability_portal_enabled` (0).
+- New child doctype: `ilL-Child-Availability-Warehouse`.
+- Custom fields from `add_availability_fields`:
+  - Quotation and Sales Order: Availability section + HTML panel.
+  - Sales Order: `ill_avail_summary`, `ill_parts_eta`, `ill_avail_checked_on`.
+  - Quotation Item and Sales Order Item: `ill_kit_key`, `ill_kit_template`, `ill_kit_qty`.
+  - Sales Order Item: `ill_avail_status`, `ill_avail_eta`.
+
+**Desk.** `public/js/availability_panel.js` shows:
+
+- A summary line.
+- One row per line with status, units ready and ETA. Expanding a row shows its components: need, on
+  hand, free, short, and the PO/MR/WO links that cover them ("for this order", "overdue").
+- A document-wide shortage table.
+- Warnings, such as non-stock components and pinned BOMs for another item.
+- On submitted Sales Orders with uncovered shortages, a **Request missing materials** button that opens
+  ERPNext's own Request for Raw Materials.
+
+**Tests.**
+
+- 62 unit tests in `tests/portal_unit/test_availability_*.py`.
+- 8 jsdom tests in `tests/portal_ui/availability_panel.test.cjs`.
+- Bench test `api/test_availability_desk.py` (real Items, BOMs, bundle, Bins, PO and MR), added to
+  CI.
+- Before and after this change, the full unit suite has the same 8 failures and the jsdom suite the
+  same 94; none of them are in these files.
+
+**Checked against production data (read-only, 2026-12-03).** The engine was run over six open Sales
+Orders through the REST API, with settings `Stores - ilL` / `Finished Goods - ilL`:
+
+- `…Theater Design Company-00006`: the RA03 group is "buildable" (every profile, lens, endcap, inch
+  of tape and leader is free), and the power supply is "in stock".
+- `…Progressive…-00002-1`: 172.8 of 288 ft of neon is free, and the rest is on Material Request
+  `MAT-MR-2026-00031` (requested, not ordered).
+- Non-stock leader `FML-3C-GR` and lens kit `LNS-KIT-CRXX-OL` show up as "untracked" warnings, as
+  expected under R-a.
+
+**After deploy (`bench migrate`).**
+
+1. Open ilL-Production-Settings → Availability. Check that the table lists `Stores - ilL` (Stock) and
+   `Finished Goods - ilL` (Finished Goods). The seed patch adds them when they exist.
+2. Portal stock (fixture schedules, kits) now shows numbers again instead of "unavailable".
+3. Open a few real quotes and orders and compare the Availability section with what the shelf says.
+   Then go on to WP 7.4.

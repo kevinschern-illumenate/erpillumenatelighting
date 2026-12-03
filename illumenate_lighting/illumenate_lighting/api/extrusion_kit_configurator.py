@@ -870,6 +870,11 @@ def create_kit_so_lines(so, line, config_data: dict, qty_multiplier: float = 1) 
     kit_template = config_data.get("kit_template", {})
 
     qty_multiplier = flt(qty_multiplier) or 1
+    # One kit's rows share a key so availability reads them back as one kit (PDR 5.6).
+    from illumenate_lighting.illumenate_lighting.api.availability.structure import kit_stamp as _kit_stamp
+
+    line_name = line.get("name") if line is not None and hasattr(line, "get") else None
+    kit_stamp = _kit_stamp(line_name, (kit_template or {}).get("name"), qty_multiplier)
 
     items_added = 0
     messages = []
@@ -901,6 +906,8 @@ def create_kit_so_lines(so, line, config_data: dict, qty_multiplier: float = 1) 
         so_item = so.append("items", {})
         so_item.item_code = item_code
         so_item.qty = flt(qty) * qty_multiplier
+        for fieldname, value in kit_stamp.items():
+            setattr(so_item, fieldname, value)
 
         length_info = ""
         if comp.get("length_mm"):

@@ -115,6 +115,12 @@ for _name, _script in (("Work Order", "public/js/work_order_labels.js"), ("Sales
     _scripts = doctype_js.get(_name, [])
     _scripts = [_scripts] if isinstance(_scripts, str) else _scripts
     doctype_js[_name] = [*_scripts, _script]
+# Availability section under the Items: ship from stock / ready to build / waiting on parts,
+# from raw materials (api/availability, docs/COMPONENT_AVAILABILITY_PDR_2026_12.md).
+for _name in ("Quotation", "Sales Order"):
+    _scripts = doctype_js.get(_name, [])
+    _scripts = [_scripts] if isinstance(_scripts, str) else _scripts
+    doctype_js[_name] = [*_scripts, "public/js/availability_panel.js"]
 # doctype_tree_js = {"doctype" : "public/js/doctype_tree.js"}
 # doctype_calendar_js = {"doctype" : "public/js/doctype_calendar.js"}
 

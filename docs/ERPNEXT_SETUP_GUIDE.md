@@ -20,6 +20,7 @@ This guide walks you through setting up test data in ERPNext so the Webflow deve
 - [ ] Set up API user for n8n
 - [ ] Test API endpoints
 - [ ] Trigger first sync
+- [ ] Check Availability warehouses in ilL-Production-Settings
 
 ---
 
@@ -671,6 +672,31 @@ Before handing off to the Webflow developer, confirm:
 - [ ] Public endpoints tested and returning data
 - [ ] n8n credentials configured
 - [ ] First sync attempted (even if errors, provides useful debugging info)
+
+---
+
+## Availability settings (stock scope)
+
+Quotation and Sales Order availability, and the dealer portal's stock numbers, only count stock in the
+warehouses listed under **ilL-Production-Settings → Availability → Availability Warehouses**:
+
+| Warehouse | Role | Counts for |
+|---|---|---|
+| `Stores - ilL` | Stock | Raw materials and loose stock that may be promised |
+| `Finished Goods - ilL` | Finished Goods | Finished configured Items only ("ship from stock") |
+
+- `bench migrate` seeds these two rows when the table is empty and the warehouses exist.
+- Disabled or group warehouses are ignored.
+- Work in progress and goods in transit are never counted.
+- "Free" stock is on hand minus every ERPNext reservation (sales orders, work orders, production plans,
+  subcontracting). A submitted Sales Order gets back what it reserves itself.
+- With no Stock rows, the old rule applies: the warehouse named `ilL-Stores` in the portal stock
+  company. If neither exists, stock shows as **unknown** (never as zero).
+- **Build Days After Parts** (default 3) is added to "ready to build" for the estimated ship date.
+- **Portal ETA Buffer (days)** and **Show Build Availability on Portal** are reserved for the dealer portal
+  phase.
+
+Design and status: `docs/COMPONENT_AVAILABILITY_PDR_2026_12.md`.
 
 ---
 

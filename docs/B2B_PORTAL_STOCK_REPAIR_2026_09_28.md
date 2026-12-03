@@ -1,5 +1,11 @@
 # Schedule stock availability repair - September 28, 2026
 
+> **Update 2026-12-03:** The stock scope now comes from **ilL-Production-Settings → Availability**
+> (`Stores - ilL` as Stock), and `ilL-Stores` is only the fallback when that table is empty. Production
+> has no `ilL-Stores` warehouse, which is why portal stock showed "unavailable". Free stock now subtracts
+> every ERPNext reservation, not only `reserved_qty`. See `docs/COMPONENT_AVAILABILITY_PDR_2026_12.md`
+> (WP 7.0) and the "Availability settings" section of `docs/ERPNEXT_SETUP_GUIDE.md`.
+
 Opening a populated fixture schedule failed when the stock service could not find an enabled, non-group `ilL-Stores` warehouse for the selected company. The stock lookup raised a validation error during page rendering. It also inherited ERPNext's global default company unless a site override existed, which could select a different company from the one intended for the portal.
 
 ## Behavior

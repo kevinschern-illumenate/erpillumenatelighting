@@ -61,7 +61,13 @@
   "section_reels",
   "reels_enabled",
   "column_break_reels",
-  "reels_default_warehouse"
+  "reels_default_warehouse",
+  "section_availability",
+  "availability_warehouses",
+  "column_break_availability",
+  "availability_build_days",
+  "availability_portal_eta_buffer_days",
+  "availability_portal_enabled"
  ],
  "fields": [
   {
@@ -473,12 +479,53 @@
    "options": "Warehouse",
    "depends_on": "reels_enabled",
    "description": "Where counted reels are stocked unless a shelf names another warehouse."
+  },
+  {
+   "fieldname": "section_availability",
+   "fieldtype": "Section Break",
+   "label": "Availability",
+   "collapsible": 1,
+   "description": "Which warehouses count when quotes, orders and the portal say a line can ship or be built (Availability tab). Work in progress and transit never count."
+  },
+  {
+   "fieldname": "availability_warehouses",
+   "fieldtype": "Table",
+   "label": "Availability Warehouses",
+   "options": "ilL-Child-Availability-Warehouse",
+   "description": "With no Stock rows, the original portal rule is used: the ilL-Stores warehouse of the portal stock company."
+  },
+  {
+   "fieldname": "column_break_availability",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "availability_build_days",
+   "fieldtype": "Int",
+   "label": "Build Days After Parts",
+   "default": "3",
+   "non_negative": 1,
+   "description": "Business days added once every part is on hand, for the estimated ship date shown with Ready to build."
+  },
+  {
+   "fieldname": "availability_portal_eta_buffer_days",
+   "fieldtype": "Int",
+   "label": "Portal ETA Buffer (days)",
+   "default": "5",
+   "non_negative": 1,
+   "description": "Added to purchase ETAs before they are shown to dealers."
+  },
+  {
+   "fieldname": "availability_portal_enabled",
+   "fieldtype": "Check",
+   "label": "Show Build Availability on Portal",
+   "default": "0",
+   "description": "Dealers see statuses and week-rounded ETAs from component availability (no quantities, suppliers or PO numbers)."
   }
  ],
  "index_web_pages_for_search": 0,
  "issingle": 1,
  "links": [],
- "modified": "2026-11-23 12:00:00.000000",
+ "modified": "2026-12-03 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "ilLumenate Lighting",
  "name": "ilL-Production-Settings",

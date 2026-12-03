@@ -210,20 +210,19 @@ def _is_privileged_user() -> bool:
     return _is_dealer_user(user) or _is_internal_user(user)
 
 
-# Product decision: only this warehouse counts towards portal availability and
-# inter-warehouse stock is not promised. Matched on Warehouse.warehouse_name so
-# the company suffix ("ilL-Stores - ILL") does not matter.
-PORTAL_STOCK_WAREHOUSE_NAME = "ilL-Stores"
-PORTAL_STOCK_COMPANY = "ilLumenate Lighting"
+# Stock scope lives in availability.scope (settings on ilL-Production-Settings, with
+# the original "ilL-Stores" warehouse as the fallback). Re-exported here because
+# portal callers and tests import these names from pricing_utils.
+import illumenate_lighting.illumenate_lighting.api.availability.scope as _scope
+from illumenate_lighting.illumenate_lighting.api.availability.scope import StockScopeUnavailable
 
-
-class StockScopeUnavailable(frappe.ValidationError):
-    """The approved stock scope is not configured; optional views may continue."""
+PORTAL_STOCK_WAREHOUSE_NAME = _scope.LEGACY_WAREHOUSE_NAME
+PORTAL_STOCK_COMPANY = _scope.DEFAULT_COMPANY
 
 
 def portal_stock_company() -> str:
     """Use the approved company, independent of the ERP-wide default company."""
-    return frappe.conf.get("ill_portal_stock_company") or PORTAL_STOCK_COMPANY
+    return _scope.company()
 
 
 def unavailable_stock() -> dict[str, Any]:
@@ -233,19 +232,7 @@ def unavailable_stock() -> dict[str, Any]:
 
 def _eligible_warehouses() -> list[str]:
     """Warehouse names that count for portal availability (cached per request)."""
-    cached = getattr(frappe.local, "_ill_portal_warehouses", None)
-    if cached is not None:
-        return cached
-    company = portal_stock_company()
-    names = frappe.get_all(
-        "Warehouse",
-        filters={"warehouse_name": PORTAL_STOCK_WAREHOUSE_NAME, "company": company, "is_group": 0, "disabled": 0},
-        pluck="name",
-    )
-    if not names:
-        raise StockScopeUnavailable(_("Stock availability is unavailable: configure ilL-Stores for the portal stock company."))
-    frappe.local._ill_portal_warehouses = names
-    return names
+    return _scope.stock_warehouses()
 
 
 def stock_scope_info() -> dict[str, Any]:
@@ -261,14 +248,14 @@ def stock_scope_info() -> dict[str, Any]:
 
 
 def _available_qty_sql(item_placeholders: str) -> tuple[str, list[str]]:
-    """SQL summing available (actual - reserved) qty over eligible warehouses."""
+    """SQL summing free qty (on hand minus ERPNext reservations) over eligible warehouses."""
     warehouses = _eligible_warehouses()
     if not warehouses:
         raise StockScopeUnavailable(_("Stock availability is unavailable: no eligible warehouse."))
     where = f"item_code IN ({item_placeholders})"
     where += " AND warehouse IN (" + ", ".join(["%s"] * len(warehouses)) + ")"
     sql = f"""SELECT item_code,
-                    IFNULL(SUM(actual_qty - IFNULL(reserved_qty, 0)), 0) AS available_qty
+                    IFNULL(SUM({_scope.FREE_QTY_SQL}), 0) AS available_qty
                FROM `tabBin`
               WHERE {where}
               GROUP BY item_code"""
