@@ -275,7 +275,7 @@
      "is_required": 1,
      "option_description": null,
      "option_label": "Wireless Protocol",
-     "option_step": 6,
+     "option_step": 4,
      "option_type": "Wireless Protocol"
     }
    ],
@@ -2561,7 +2561,7 @@
       "idx": 4,
       "is_required": 1,
       "option_label": "Wireless Protocol",
-      "option_step": 6,
+      "option_step": 4,
       "option_type": "Wireless Protocol"
      }
     ],
