@@ -850,7 +850,8 @@
 			items.push({ label: __('Power Feed'), value: feed });
 		}
 		if (!this.$('#includePowerSupply').is(':checked')) items.push({ label: __('Power Supply'), value: __('Excluded') });
-		else if (this.powerAllocation()) items.push({ label: __('Power Supply Outputs'), value: __('Runs grouped onto shared outputs') });
+		else if (this.powerAllocation()) items.push({ label: __('Power Supply Outputs'),
+			value: this.powerAllocation() === 'per_run' ? __('One output per segment/run') : __('Runs grouped onto shared outputs') });
 		var override = this._getOverrideMaxRunFt();
 		if (override !== '') items.push({ label: __('Max Run Override'), value: override + ' ft' });
 		if (this._equalLengthRuns()) items.push({ label: __('Run Split'), value: __('Equal lengths') });
@@ -1334,7 +1335,7 @@
 			self.$name('endcap_color_code').val('');
 			self.$('#endcapColorDisplay').hide();
 			self.$('#includePowerSupply').prop('checked', true);
-			self.$name('power_allocation').val('');
+			self.$name('power_allocation').val('grouped');
 			self.$('#overrideMaxRunCheck').prop('checked', false);
 			self.$('#overrideMaxRunInput').val('');
 			self.$('#overrideMaxRunGroup, #overrideMaxRunWarning').hide();

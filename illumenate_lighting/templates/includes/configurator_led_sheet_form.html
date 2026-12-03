@@ -122,10 +122,10 @@ Context:
 <select id="sheetDimmingProtocol" name="dimming_protocol_code" class="form-control mb-2"><option value="">{{ _("Any compatible protocol") }}</option></select>
 <label for="sheetPowerAllocation">{{ _("Power supply outputs") }}</label>
 <select class="form-control mb-1" id="sheetPowerAllocation" name="power_allocation">
-	<option value="">{{ _("One output per segment/run") }}</option>
-	<option value="grouped">{{ _("Group runs onto shared outputs") }}</option>
+	<option value="grouped" selected>{{ _("Group runs onto shared outputs (recommended)") }}</option>
+	<option value="per_run">{{ _("One output per segment/run") }}</option>
 </select>
-<small class="text-muted d-block mb-3">{{ _("Grouping wires several runs to one output when their combined load fits its per-output and total limits, for fewer and smaller power supplies.") }}</small>
+<small class="text-muted d-block mb-3">{{ _("Grouping (the default) wires several runs to one output when their combined load fits its per-output and total limits, for fewer and smaller power supplies. Choose one output per segment/run only when each run must be powered separately.") }}</small>
 							<div class="custom-control custom-checkbox">
 								<input type="checkbox" class="custom-control-input" id="sheetIncludePowerSupply" name="include_power_supply" checked>
 								<label class="custom-control-label" for="sheetIncludePowerSupply">
