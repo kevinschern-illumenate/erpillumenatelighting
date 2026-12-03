@@ -204,19 +204,38 @@ def in_production(items, this_order=None):
 	return out
 
 
-def own_reservations(sales_order, warehouses=None):
-	"""``{item: qty}`` this submitted Sales Order holds in Bin reservations.
+# ERPNext's get_reserved_qty: On Hold and Closed orders reserve nothing.
+NOT_RESERVING = ("Closed", "Completed", "On Hold")
 
-	ERPNext reserves undelivered stock lines and packed items in ``reserved_qty``. It
-	reserves submitted Work Orders' unissued components in
-	``reserved_qty_for_production``. Both belong to this order, so they are added back
-	before it is checked.
+
+def reserving(sales_order):
+	"""True when ERPNext holds Bin reservations for this Sales Order."""
+	return bool(sales_order and sales_order.docstatus == 1 and sales_order.status not in NOT_RESERVING)
+
+
+def own_reservations(sales_order, warehouses=None):
+	"""``{item: qty}`` this submitted Sales Order holds in Bin reservations."""
+	return own_reservations_for([sales_order], warehouses)
+
+
+def own_reservations_for(sales_orders, warehouses=None):
+	"""``{item: qty}`` the given Sales Orders hold in Bin reservations, summed.
+
+	ERPNext reserves undelivered stock lines and packed items in ``reserved_qty``
+	(``stock_balance.get_reserved_qty``: not On Hold or Closed, not delivered by the
+	supplier). It reserves submitted Work Orders' unissued components in
+	``reserved_qty_for_production``. These belong to the orders being checked, so they
+	are added back before allocation.
+
+	Only Work Orders that have not started count: a started Work Order covers its whole
+	configured Item (``engine._started_here``), so its parts stay reserved for it.
 
 	A reservation sits on the row's own warehouse. With ``warehouses`` given, only
 	reservations in those warehouses count, so a line shipping from another warehouse
 	never frees stock that other orders hold in scope.
 	"""
-	if not sales_order or sales_order.docstatus != 1 or sales_order.status in ("Closed", "Completed"):
+	orders = [o for o in sales_orders or [] if reserving(o)]
+	if not orders:
 		return {}
 	own = {}
 	in_scope = set(warehouses) if warehouses is not None else None
@@ -227,24 +246,35 @@ def own_reservations(sales_order, warehouses=None):
 		if item and qty > 0:
 			own[item] = own.get(item, 0.0) + qty
 
-	delivered_share = {}
-	for row in sales_order.get("items") or []:
-		cf = _num(row.get("conversion_factor")) or 1.0
-		stock_qty = _num(row.get("stock_qty")) or _num(row.get("qty")) * cf
-		pending = stock_qty - _num(row.get("delivered_qty")) * cf
-		qty = _num(row.get("qty"))
-		delivered_share[row.get("name")] = (_num(row.get("delivered_qty")) / qty) if qty else 0.0
-		add(row.get("item_code"), pending, row.get("warehouse"))
-	for packed in sales_order.get("packed_items") or []:
-		share = delivered_share.get(packed.get("parent_detail_docname"), 0.0)
-		add(packed.get("item_code"), _num(packed.get("qty")) * (1 - share), packed.get("warehouse"))
+	for order in orders:
+		delivered_share = {}
+		for row in order.get("items") or []:
+			if row.get("delivered_by_supplier"):
+				continue
+			cf = _num(row.get("conversion_factor")) or 1.0
+			stock_qty = _num(row.get("stock_qty")) or _num(row.get("qty")) * cf
+			pending = stock_qty - _num(row.get("delivered_qty")) * cf
+			qty = _num(row.get("qty"))
+			delivered_share[row.get("name")] = (_num(row.get("delivered_qty")) / qty) if qty else 0.0
+			add(row.get("item_code"), pending, row.get("warehouse"))
+		for packed in order.get("packed_items") or []:
+			parent = packed.get("parent_detail_docname")
+			if parent not in delivered_share or packed.get("item_code") == packed.get("parent_item"):
+				continue
+			add(
+				packed.get("item_code"),
+				_num(packed.get("qty")) * (1 - delivered_share[parent]),
+				packed.get("warehouse"),
+			)
+	names = [o.name for o in orders]
 	rows = frappe.db.sql(
-		"""SELECT woi.item_code, woi.required_qty, woi.transferred_qty, woi.source_warehouse
+		f"""SELECT woi.item_code, woi.required_qty, woi.transferred_qty, woi.source_warehouse
 		     FROM `tabWork Order Item` woi
 		     JOIN `tabWork Order` wo ON wo.name = woi.parent
-		    WHERE wo.docstatus = 1 AND wo.sales_order = %s
-		      AND wo.status NOT IN ('Completed', 'Closed', 'Stopped', 'Cancelled')""",
-		(sales_order.name,),
+		    WHERE wo.docstatus = 1 AND wo.sales_order IN ({_placeholders(names)})
+		      AND wo.status = 'Not Started'
+		      AND IFNULL(wo.material_transferred_for_manufacturing, 0) = 0""",
+		tuple(names),
 		as_dict=True,
 	)
 	for r in rows:

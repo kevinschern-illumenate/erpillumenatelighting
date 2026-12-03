@@ -41,6 +41,10 @@
 		kit: __('kit'),
 		plain: ''
 	};
+	const BASIS = {
+		free: __('This document only'),
+		queue: __('After open orders')
+	};
 	const SHORT_DOCTYPE = { 'Purchase Order': 'PO', 'Material Request': 'MR', 'Work Order': 'WO' };
 	const state = {};
 
@@ -105,7 +109,18 @@
 		return parts.join(' · ');
 	}
 
-	function components_table(line) {
+	// On the queue basis "free" is what was left when this line's turn came.
+	function free_cell(c, queue) {
+		if (!queue || c.free_then === undefined || c.free_then === null) {
+			return esc(num(c.free));
+		}
+		const taken = Number(c.free || 0) - Number(c.free_then || 0);
+		const note = taken > 0
+			? `<div class="text-muted small">${__('{0} to earlier orders', [esc(num(taken))])}</div>` : '';
+		return `${esc(num(c.free_then))}${note}`;
+	}
+
+	function components_table(line, queue) {
 		const rows = (line.components || []).map(c => {
 			const made = c.made_from
 				? `<div class="text-muted small">${__('{0} can be made from {1}', [esc(num(c.made_from.qty)), c.made_from.items.map(i => esc(i.item_code)).join(', ')])}</div>`
@@ -118,7 +133,7 @@
 					<div class="text-muted small">${esc(c.item_name)}</div>${path}${made}</td>
 				<td class="text-right">${esc(num(c.need))} ${esc(c.uom || '')}</td>
 				<td class="text-right">${tracked ? esc(num(c.on_hand)) : '—'}</td>
-				<td class="text-right">${tracked ? esc(num(c.free)) : '—'}</td>
+				<td class="text-right">${tracked ? free_cell(c, queue) : '—'}</td>
 				<td class="text-right">${c.short ? `<b>${esc(num(c.short))}</b>` : ''}</td>
 				<td>${tracked ? cover_text(c.cover) : `<span class="text-muted">${__('not a stock item')}</span>`}</td>
 				<td>${pill(PART, c.status)}</td>
@@ -191,6 +206,7 @@
 				<div class="alert alert-warning small" style="margin: 0;">${__('Stock scope is not configured, so availability is unknown. List the stock warehouses under Availability in {0}.',
 					['<a href="/app/ill-production-settings">ilL-Production-Settings</a>'])}</div></div>`;
 		}
+		const queue = data.basis === 'queue';
 		const lines = (data.lines || []).map(line => {
 			const expandable = (line.components || []).length > 0 || (line.building || []).length > 0;
 			const is_open = !!open[line.key];
@@ -206,7 +222,7 @@
 				<td>${eta}</td>
 			</tr>`;
 			const body = is_open
-				? `<tr class="ill-av-detail"><td></td><td colspan="5">${building_text(line)}${components_table(line)}</td></tr>` : '';
+				? `<tr class="ill-av-detail"><td></td><td colspan="5">${building_text(line)}${components_table(line, queue)}</td></tr>` : '';
 			return head + body;
 		}).join('');
 		const shortages = (data.shortages || []).map(s => `<tr>
@@ -220,13 +236,21 @@
 		const request = opts.can_request && (data.shortages || []).some(s => s.uncovered > 0)
 			? `<button class="btn btn-xs btn-primary ill-av-request" style="margin-top: 6px;">${__('Request missing materials')}</button>` : '';
 		const scope = ((data.scope || {}).warehouses || []).join(', ');
+		const basis = `<select class="form-control input-xs ill-av-basis" style="width: auto; display: inline-block; height: 22px; padding: 0 4px;">
+			${Object.keys(BASIS).map(b => `<option value="${b}"${b === (data.basis || 'free') ? ' selected' : ''}>${esc(BASIS[b])}</option>`).join('')}
+		</select>`;
+		const ahead = queue && (data.ahead || []).length
+			? `<div class="text-muted small" style="margin-bottom: 4px;">${__('Checked after {0} open order(s) due earlier: {1}', [data.ahead.length, data.ahead.map(n => link('Sales Order', n)).join(', ')])}</div>`
+			: '';
 		return `<div class="ill-av-panel" style="margin-top: var(--margin-sm, 8px);">
 			<div class="small" style="margin-bottom: 4px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
 				<span class="text-muted">${__('Availability')}</span>
 				<span>${summary_text(data.summary || {})}</span>
 				<span style="margin-left: auto;" class="text-muted">${__('Free stock in {0}, as of {1}', [esc(scope), esc(day((data.as_of || '').slice(0, 10)))])}</span>
+				${basis}
 				${refresh}
 			</div>
+			${ahead}
 			<table class="table table-bordered table-sm" style="margin-bottom: 0; font-size: var(--text-sm, 12px);">
 				<thead><tr><th>#</th><th>${__('Item')}</th><th class="text-right">${__('Qty')}</th>
 				<th>${__('Status')}</th><th>${__('Build from')}</th><th>${__('ETA')}</th></tr></thead>
@@ -242,8 +266,8 @@
 		</div>`;
 	}
 
-	function key_of(frm) {
-		return `${frm.doctype}|${frm.doc.name}|${frm.doc.modified}`;
+	function key_of(frm, basis) {
+		return `${frm.doctype}|${frm.doc.name}|${frm.doc.modified}|${basis || ''}`;
 	}
 
 	function can_request(frm) {
@@ -267,6 +291,10 @@
 			draw(frm);
 		});
 		field.$wrapper.on('click.ill_av', '.ill-av-request', () => request_materials(frm));
+		field.$wrapper.on('change.ill_av', '.ill-av-basis', event => {
+			entry.basis = event.currentTarget.value;
+			load(frm, false);
+		});
 	}
 
 	function load(frm, force) {
@@ -278,8 +306,8 @@
 			field.$wrapper.html(`<div class="text-muted small">${__('Save to check availability.')}</div>`);
 			return;
 		}
-		const key = key_of(frm);
 		const entry = state[frm.doc.name] = state[frm.doc.name] || {};
+		const key = key_of(frm, entry.basis);
 		if (!force && entry.key === key && entry.data) {
 			draw(frm);
 			return;
@@ -292,7 +320,11 @@
 			entry.data = null;
 		}
 		draw(frm);
-		frappe.call({ method: METHOD, args: { doctype: frm.doctype, name: frm.doc.name } }).then(r => {
+		const args = { doctype: frm.doctype, name: frm.doc.name };
+		if (entry.basis) {
+			args.basis = entry.basis;
+		}
+		frappe.call({ method: METHOD, args }).then(r => {
 			entry.loading = null;
 			entry.key = key;
 			entry.data = (r && r.message) || null;
@@ -313,11 +345,40 @@
 		}
 	}
 
-	window.illumenate_availability = { render_html, load, LINE, PART };
+	// Sales Order dashboard: the status kept by the 15-minute refresh (queue basis).
+	function indicator(doc) {
+		if (!doc || doc.docstatus !== 1 || !doc.ill_avail_summary) {
+			return null;
+		}
+		const statuses = (doc.items || []).map(row => row.ill_avail_status).filter(Boolean);
+		let color = 'green';
+		if (statuses.includes('short')) {
+			color = 'red';
+		} else if (statuses.some(s => ['incoming', 'requested', 'in_production'].includes(s))) {
+			color = 'orange';
+		} else if (!statuses.length || statuses.includes('unknown')) {
+			color = 'gray';
+		}
+		return [__('Parts: {0}', [doc.ill_avail_summary]), color];
+	}
+
+	function show_indicator(frm) {
+		const value = indicator(frm.doc);
+		if (value && frm.dashboard && frm.dashboard.add_indicator) {
+			frm.dashboard.add_indicator(value[0], value[1]);
+		}
+	}
+
+	window.illumenate_availability = { render_html, load, indicator, LINE, PART };
 
 	['Quotation', 'Sales Order'].forEach(parent => {
 		frappe.ui.form.on(parent, {
-			refresh(frm) { load(frm, false); }
+			refresh(frm) {
+				if (parent === 'Sales Order') {
+					show_indicator(frm);
+				}
+				load(frm, false);
+			}
 		});
 	});
 })();

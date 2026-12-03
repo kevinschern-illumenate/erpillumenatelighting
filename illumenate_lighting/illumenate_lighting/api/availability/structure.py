@@ -307,15 +307,16 @@ def kind_of(row, tree, catalog):
 	return "stock" if tree.get("stock") else "other"
 
 
-def explode(doc):
+def explode(doc, catalog=None):
 	"""Lines for ``doc`` (Quotation or Sales Order) with their demand trees.
 
 	Returns ``(lines, catalog)``. Each line is shaped for ``engine.allocate_line``,
-	plus ``rows`` (the document row names it stands for) and ``delivery_date``.
+	plus ``rows`` (the document row names it stands for) and ``delivery_date``. Pass a
+	``catalog`` to share loaded Items, bundles and BOMs across documents.
 	"""
 	doctype = doc.doctype
 	rows = [r for r in (doc.get("items") or []) if r.get("item_code")]
-	catalog = Catalog()
+	catalog = catalog if catalog is not None else Catalog()
 	pinned = [r.get("ill_bom") or r.get("bom_no") for r in rows]
 	catalog.load([r.get("item_code") for r in rows], [p for p in pinned if p])
 

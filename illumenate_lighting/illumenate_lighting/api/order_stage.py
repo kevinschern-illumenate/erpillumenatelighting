@@ -86,6 +86,7 @@ QUOTE_FINAL = ("Won", "Lost", "Expired", "Cancelled")
 WON_STATUSES = ("Ordered", "Partially Ordered")
 DEFAULT_FOLLOW_UP_DAYS = 7
 JOB_ID = "ill-order-stage-refresh"
+AVAILABILITY_REFRESH = "illumenate_lighting.illumenate_lighting.api.availability.desk.refresh_open_orders"
 
 
 # ---------------------------------------------------------------------------
@@ -409,7 +410,20 @@ def refresh_quotations():
 
 def refresh_all():
 	"""Queue worker and cron sweep."""
-	return {"sales_orders": refresh_sales_orders(), "quotations": refresh_quotations()}
+	return {
+		"sales_orders": refresh_sales_orders(),
+		"quotations": refresh_quotations(),
+		"availability": refresh_availability(),
+	}
+
+
+def refresh_availability():
+	"""Keep every open Sales Order's Availability status current (never breaks the stage sweep)."""
+	try:
+		return frappe.get_attr(AVAILABILITY_REFRESH)()
+	except Exception:
+		frappe.log_error(title="Availability refresh failed", message=frappe.get_traceback())
+		return None
 
 
 # ---------------------------------------------------------------------------

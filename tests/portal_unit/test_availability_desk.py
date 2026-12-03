@@ -33,18 +33,61 @@ class Endpoint(unittest.TestCase):
 				patch.object(desk.document, "evaluate", return_value=result()) as evaluate,
 				patch.object(desk, "persist") as persist,
 			):
-				self.assertEqual(desk.get_document_availability("Quotation", "Q-1"), result())
+				response = desk.get_document_availability("Quotation", "Q-1")
 			doc.check_permission.assert_called_once_with("read")
-			evaluate.assert_called_once_with(doc)
+			evaluate.assert_called_once_with(doc, basis="free")
+			self.assertEqual(response["default_basis"], "free")
 			persist.assert_not_called()
 
-	def test_submitted_orders_keep_the_result(self):
+	def test_open_orders_default_to_the_queue_and_keep_the_result(self):
 		with load_service(DESK) as (desk, frappe):
-			doc = MagicMock(doctype="Sales Order", docstatus=1)
+			doc = MagicMock(doctype="Sales Order", docstatus=1, status="To Deliver and Bill")
 			frappe.get_doc.return_value = doc
-			with patch.object(desk.document, "evaluate", return_value=result()), patch.object(desk, "persist") as persist:
+			with (
+				patch.object(desk.document, "evaluate", return_value=result()) as evaluate,
+				patch.object(desk, "persist") as persist,
+			):
 				desk.get_document_availability("Sales Order", "SO-1")
+			evaluate.assert_called_once_with(doc, basis="queue")
 			persist.assert_called_once()
+
+	def test_free_basis_on_an_order_is_shown_but_not_kept(self):
+		with load_service(DESK) as (desk, frappe):
+			frappe.get_doc.return_value = MagicMock(doctype="Sales Order", docstatus=1, status="To Deliver")
+			with patch.object(desk.document, "evaluate", return_value=result()), patch.object(desk, "persist") as persist:
+				response = desk.get_document_availability("Sales Order", "SO-1", basis="free")
+			persist.assert_not_called()
+			self.assertEqual(response["default_basis"], "queue")
+
+	def test_held_orders_are_not_kept(self):
+		with load_service(DESK) as (desk, frappe):
+			frappe.get_doc.return_value = MagicMock(doctype="Sales Order", docstatus=1, status="On Hold")
+			with patch.object(desk.document, "evaluate", return_value=result()) as evaluate, patch.object(desk, "persist") as persist:
+				desk.get_document_availability("Sales Order", "SO-1")
+			evaluate.assert_called_once_with(frappe.get_doc.return_value, basis="free")
+			persist.assert_not_called()
+
+
+class Refresh(unittest.TestCase):
+	def test_every_open_order_is_kept_from_one_queue_evaluation(self):
+		with load_service(DESK) as (desk, frappe):
+			frappe.get_meta.return_value.has_field.return_value = True
+			a, b = MagicMock(name="SO-A"), MagicMock(name="SO-B")
+			results = {"SO-A": (a, result()), "SO-B": (b, result())}
+			with (
+				patch.object(desk.document, "evaluate_open_orders", return_value=results) as evaluate,
+				patch.object(desk, "persist") as persist,
+			):
+				self.assertEqual(desk.refresh_open_orders(), 2)
+			evaluate.assert_called_once_with()
+			self.assertEqual([c.args[0] for c in persist.call_args_list], [a, b])
+
+	def test_nothing_runs_before_migrate(self):
+		with load_service(DESK) as (desk, frappe):
+			frappe.get_meta.return_value.has_field.return_value = False
+			with patch.object(desk.document, "evaluate_open_orders") as evaluate:
+				self.assertEqual(desk.refresh_open_orders(), 0)
+			evaluate.assert_not_called()
 
 
 class Persist(unittest.TestCase):

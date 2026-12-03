@@ -239,3 +239,25 @@ class TestAvailabilityDocument(IntegrationTestCase):
 		):
 			result = document.evaluate(quote)
 		self.assertEqual(result["availability"], "unknown")
+
+	def test_queue_and_report_sql_run_on_the_real_schema(self):
+		"""Open-order, Work Order reservation and report queries are valid SQL here."""
+		from illumenate_lighting.illumenate_lighting.api.availability import supply
+		from illumenate_lighting.illumenate_lighting.report.order_buildability import order_buildability
+
+		self.assertIsInstance(document.open_orders(), list)
+		order = frappe._dict(
+			doctype="Sales Order",
+			name=self.prefix,
+			docstatus=1,
+			status="To Deliver",
+			items=[],
+			packed_items=[],
+		)
+		self.assertEqual(supply.own_reservations_for([order], ["Stores - X"]), {})
+		columns, data, _message, _chart, summary = order_buildability.execute(
+			{"hide_ready": 1, "from_date": "2026-01-01", "to_date": "2027-12-31"}
+		)
+		self.assertTrue(columns)
+		self.assertIsInstance(data, list)
+		self.assertEqual(len(summary), 4)

@@ -163,3 +163,45 @@ test('refresh asks the server again', async t => {
   await tick();
   assert.equal(calls.length, 2);
 });
+
+test('switching basis asks for the queue view and remembers each basis', async t => {
+  const queued = {
+    ...DATA, basis: 'queue', ahead: ['SO-EARLY'],
+    lines: [{ ...TAPE, components: [{ ...TAPE.components[0], free: 50, free_then: 10 }] }],
+  };
+  const { forms, calls, wrapper, frm } = load(t, args => (args.args.basis === 'queue' ? queued : { ...DATA, basis: 'free' }));
+  const form = frm('Quotation');
+  forms.Quotation.refresh(form);
+  await tick();
+  assert.equal(wrapper.find('.ill-av-basis').val(), 'free');
+  wrapper.find('.ill-av-basis').val('queue').trigger('change');
+  await tick();
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].args.basis, 'queue');
+  assert.match(wrapper.text(), /Checked after 1 open order\(s\) due earlier: SO-EARLY/);
+  assert.equal(wrapper.find('a[href="/app/sales-order/SO-EARLY"]').length, 1);
+  wrapper.find('.ill-av-toggle').first().trigger('click');
+  // Free when its turn came, and how much earlier orders took.
+  assert.match(wrapper.find('.ill-av-parts').text(), /10\s*40 to earlier orders/);
+  forms.Quotation.refresh(form);
+  await tick();
+  assert.equal(calls.length, 2);
+});
+
+test('Sales Order dashboard shows the kept status, coloured by the worst line', async t => {
+  const { w, forms, frm } = load(t);
+  const { indicator } = w.illumenate_availability;
+  const doc = status => ({ docstatus: 1, ill_avail_summary: '2 lines · 1 ready', items: [{ ill_avail_status: 'buildable' }, { ill_avail_status: status }] });
+  assert.deepEqual(JSON.parse(JSON.stringify(indicator(doc('short')))), ['Parts: 2 lines · 1 ready', 'red']);
+  assert.equal(indicator(doc('incoming'))[1], 'orange');
+  assert.equal(indicator(doc('in_stock'))[1], 'green');
+  assert.equal(indicator(doc('unknown'))[1], 'gray');
+  assert.equal(indicator({ docstatus: 0, ill_avail_summary: 'x' }), null);
+
+  const added = [];
+  const form = frm('Sales Order', doc('incoming'));
+  form.dashboard = { add_indicator: (text, color) => added.push([text, color]) };
+  forms['Sales Order'].refresh(form);
+  await tick();
+  assert.deepEqual(added, [['Parts: 2 lines · 1 ready', 'orange']]);
+});

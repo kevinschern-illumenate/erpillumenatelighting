@@ -215,10 +215,112 @@ class Evaluate(unittest.TestCase):
 			frappe.utils.getdate = lambda value=None: date.fromisoformat(str(value)[:10]) if value else date(2026, 12, 3)
 			document.getdate = frappe.utils.getdate
 			lines = [dict(key=r.name, idx=r.idx, delivery_date=r.delivery_date) for r in order["items"]]
-			self.assertEqual([line["idx"] for line in sorted(lines, key=document._priority(order))], [2, 1])
+			self.assertEqual([line["idx"] for line in sorted(lines, key=document._line_key(order, 0, "free"))], [2, 1])
+
+
+class QueueBasis(unittest.TestCase):
+	"""Every open order is allocated first, by due date; each claims its own earmarked supply."""
+
+	def run_basis(self, basis):
+		with load_service(DOCUMENT) as (document, frappe):
+			frappe._dict = Record
+			frappe.get_all.side_effect = fake_get_all([])
+			frappe.db.get_single_value.return_value = 0
+			frappe.db.sql.return_value = []
+			frappe.utils.getdate = lambda value=None: date.fromisoformat(str(value)[:10]) if value else date(2026, 12, 3)
+			document.getdate = frappe.utils.getdate
+			order = Doc(
+				doctype="Sales Order",
+				name="SO-A",
+				docstatus=1,
+				status="To Deliver",
+				delivery_date="2026-12-10",
+				items=[Record(name="a1", idx=1, item_code="OTHER", qty=3, stock_qty=3, delivered_qty=0, warehouse="Stores - ilL")],
+				packed_items=[],
+			)
+			quote = doc([dict(item_code="OTHER", qty=2, stock_qty=2)])
+			with (
+				patch.object(document, "open_orders", return_value=[order]),
+				patch.object(document.scope, "stock_warehouses", return_value=["Stores - ilL"]),
+				patch.object(document.scope, "finished_goods_warehouses", return_value=[]),
+				patch.object(
+					document.supply,
+					"bins",
+					return_value={"EC": {"actual": 4, "reserved": 0}, "OTHER": {"actual": 0, "reserved": 3}},
+				),
+				patch.object(
+					document.supply,
+					"incoming",
+					return_value={
+						"EC": [
+							{"doctype": "Purchase Order", "name": "PO-A", "qty": 10, "eta": "2026-12-08", "sales_order": "SO-A"},
+							{"doctype": "Purchase Order", "name": "PO-OPEN", "qty": 2, "eta": "2026-12-20"},
+						]
+					},
+				),
+				patch.object(document.supply, "requested", return_value={}),
+				patch.object(document.supply, "in_production", return_value={}),
+			):
+				if basis == "all":
+					return document.evaluate_open_orders(today=date(2026, 12, 3))
+				return document.evaluate(quote, today=date(2026, 12, 3), basis=basis)
+
+	def test_free_basis_ignores_demand_from_open_orders(self):
+		result = self.run_basis("free")
+		self.assertEqual(result["basis"], "free")
+		self.assertEqual(result["lines"][0]["status"], "buildable")
+		self.assertEqual(result["ahead"], [])
+
+	def test_queue_basis_lets_earlier_orders_take_parts_first(self):
+		result = self.run_basis("queue")
+		self.assertEqual((result["basis"], result["ahead"]), ("queue", ["SO-A"]))
+		line = result["lines"][0]
+		ec = line["components"][0]
+		# SO-A used the 4 free endcaps; its own PO-A is not ours to claim.
+		self.assertEqual((ec["free"], ec["free_then"], ec["from_stock"]), (4, 0, 0))
+		self.assertEqual([c["name"] for c in ec["cover"]], ["PO-OPEN"])
+		self.assertEqual(line["status"], "short")
+
+	def test_open_orders_claim_their_own_earmarked_supply(self):
+		results = self.run_basis("all")
+		_order, result = results["SO-A"]
+		ec = result["lines"][0]["components"][0]
+		self.assertEqual(ec["from_stock"], 4)
+		self.assertEqual([(c["name"], c["for_this_order"]) for c in ec["cover"]], [("PO-A", True)])
+		self.assertEqual(result["lines"][0]["status"], "incoming")
+
+	def test_unknown_basis_is_refused(self):
+		with load_service(DOCUMENT) as (document, frappe):
+			frappe.throw.side_effect = ValueError("bad basis")
+			with self.assertRaises(ValueError):
+				document.evaluate(doc([]), basis="everything")
 
 
 class OwnReservations(unittest.TestCase):
+	def test_held_orders_and_supplier_deliveries_reserve_nothing(self):
+		with load_service(ROOT + ".api.availability.supply") as (supply, frappe):
+			frappe.db.sql.return_value = []
+			held = Record(name="SO-H", docstatus=1, status="On Hold", items=[Record(name="h1", item_code="DRIVER", qty=1, stock_qty=1)])
+			drop = Record(
+				name="SO-D",
+				docstatus=1,
+				status="To Deliver",
+				items=[
+					Record(name="d1", item_code="DRIVER", qty=2, stock_qty=2, delivered_by_supplier=1),
+					Record(name="d2", item_code="GRP", qty=1, stock_qty=1),
+				],
+				packed_items=[
+					Record(parent_detail_docname="d1", item_code="RUN", qty=4),
+					Record(parent_detail_docname="d2", item_code="RUN", qty=12, parent_item="GRP"),
+				],
+			)
+			own = supply.own_reservations_for([held, drop])
+			sql, params = frappe.db.sql.call_args.args
+		self.assertEqual(own, {"GRP": 1, "RUN": 12})
+		self.assertEqual(params, ("SO-D",))
+		# Started Work Orders keep their parts: they already cover the configured Item.
+		self.assertIn("status = 'Not Started'", sql)
+
 	def test_submitted_order_adds_back_its_lines_packed_items_and_work_orders(self):
 		with load_service(ROOT + ".api.availability.supply") as (supply, frappe):
 			frappe.db.sql.return_value = [Record(item_code="TAPE", required_qty=566, transferred_qty=100)]

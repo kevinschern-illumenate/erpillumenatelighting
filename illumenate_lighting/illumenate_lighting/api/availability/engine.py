@@ -98,8 +98,19 @@ class Pools:
 	"""Free stock, finished stock and claimable supply, consumed as lines are allocated."""
 
 	def __init__(
-		self, free=None, finished=None, incoming=None, requested=None, in_production=None, today=None
+		self,
+		free=None,
+		finished=None,
+		incoming=None,
+		requested=None,
+		in_production=None,
+		today=None,
+		order=None,
 	):
+		# ``order`` is the Sales Order being allocated. Supply earmarked for it is claimed
+		# first; supply earmarked for another order is never claimed. A row may also say
+		# ``for_this_order`` directly (single-document callers).
+		self.order = order
 		self.free = {k: max(0.0, float(v or 0)) for k, v in (free or {}).items()}
 		self.finished = {k: max(0.0, float(v or 0)) for k, v in (finished or {}).items()}
 		self.today = as_date(today) or date.today()
@@ -112,14 +123,21 @@ class Pools:
 					entry["left"] = float(row.get("qty") or 0)
 					entry["eta"] = as_date(row.get("eta"))
 					self.supply.setdefault(item, []).append(entry)
-		for rows in self.supply.values():
-			rows.sort(key=self._priority)
+
+	def mine(self, row):
+		"""Supply earmarked for the order being allocated."""
+		return bool(row.get("for_this_order") or (self.order and row.get("sales_order") == self.order))
+
+	def foreign(self, row):
+		"""Supply earmarked for some other order: promised to that customer."""
+		return bool(row.get("sales_order")) and not self.mine(row)
 
 	def _priority(self, row):
+		mine = self.mine(row)
 		kind_rank = {"po": 0, "wo": 2, "mr": 3}[row["kind"]]
-		if row["kind"] == "po" and not row.get("for_this_order"):
+		if row["kind"] == "po" and not mine:
 			kind_rank = 1
-		if row["kind"] == "mr" and not row.get("for_this_order"):
+		if row["kind"] == "mr" and not mine:
 			kind_rank = 4
 		return (kind_rank, row["eta"] or date.max, row.get("name") or "")
 
@@ -133,14 +151,14 @@ class Pools:
 	def claim(self, item, qty, only=None):
 		"""Claim open supply for ``qty``; returns (covers, uncovered qty).
 
-		``only(row)`` limits which supply rows may be claimed.
+		``only(pools, row)`` limits which supply rows may be claimed.
 		"""
 		covers = []
 		left = qty
-		for row in self.supply.get(item, []):
+		for row in sorted(self.supply.get(item, []), key=self._priority):
 			if left <= EPS:
 				break
-			if row["left"] <= EPS or (only and not only(row)):
+			if row["left"] <= EPS or self.foreign(row) or (only and not only(self, row)):
 				continue
 			took = min(left, row["left"])
 			row["left"] -= took
@@ -155,7 +173,7 @@ class Pools:
 					"qty": rnd(took),
 					"eta": iso(row["eta"]),
 					"eta_source": row.get("eta_source"),
-					"for_this_order": bool(row.get("for_this_order")),
+					"for_this_order": self.mine(row),
 					"overdue": overdue,
 				}
 			)
@@ -182,6 +200,8 @@ def _component(node, need, path, pools, notes):
 		row["status"] = "untracked"
 		notes.append({"code": "untracked_component", "item_code": item})
 		return row
+	# Free stock left when this line's turn came (after earlier lines and orders).
+	row["free_then"] = rnd(pools.free.get(item, 0.0))
 	took = pools.take(pools.free, item, need)
 	row["from_stock"] = rnd(took)
 	short = need - took
@@ -221,8 +241,8 @@ def _make_from(node, short, pools):
 	}
 
 
-def _started_here(row):
-	return row["kind"] == "wo" and row.get("for_this_order") and row.get("started")
+def _started_here(pools, row):
+	return row["kind"] == "wo" and pools.mine(row) and row.get("started")
 
 
 def _walk(node, factor, path, pools, rows, notes, finished, building):
@@ -296,6 +316,8 @@ def allocate_line(line, pools):
 			"building": [],
 			"notes": [],
 		}
+	if "order" in line:
+		pools.order = line["order"]
 	rows, notes, finished, building = [], [], [], []
 	_walk(tree, 1.0, [], pools, rows, notes, finished, building)
 	tree_qty = float(tree.get("qty") or 0)

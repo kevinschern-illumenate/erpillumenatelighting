@@ -1,8 +1,8 @@
 # Component Availability ("Can We Build It?"): PDR and Implementation Plan
 
-2026-12-03 · branch `claude/epic-meitner-llpaj3` · status: **WP 7.0–7.3 implemented** (decisions D1–D10
-approved as recommended). Stopped for desk testing before WP 7.4. See "Deviations from this plan" below
-and section 11 "As implemented".
+2026-12-03 · branch `claude/epic-meitner-llpaj3` · status: **WP 7.0–7.4 implemented** (decisions D1–D10
+approved as recommended). Next: WP 7.5 (converge the boards). See "Deviations from this plan" below and
+sections 11–12 "As implemented".
 
 Audience: the engineer (or chat bot) who implements this, and Kevin for the decisions in section 10.
 Claims about current code were read at HEAD `1a6fa62`; file paths are repo-relative and the `api/`,
@@ -13,7 +13,7 @@ this investigation.
 
 ---
 
-## Deviations from this plan (WP 7.0–7.3)
+## Deviations from this plan (WP 7.0–7.4)
 
 Sections 2–10 are the plan as approved. The build differs from it in these places; section 11 says what
 was built.
@@ -55,7 +55,8 @@ was built.
    - Structure does not swap the BOM path for Work Order Item rows.
    - For a composite node, started Work Orders (In Process, or with material transferred) for this
      order cover demand first (status `in_production`).
-   - This order's Work Order component reservations are added back as own reservations.
+   - This order's **not-started** Work Orders' component reservations are added back as own
+     reservations. A started Work Order keeps its parts, because it already covers its Item.
    - Open Work Orders (Not Started / In Process) for other orders are supply for their
      `production_item`.
 6. **Sub-assemblies.** Every leaf with its own default BOM carries a `make_from` recipe, used only when
@@ -69,8 +70,6 @@ was built.
      there is no separate `persist.py`).
    - The "Request missing materials" button (native, submitted SO only).
 9. **Deferred.**
-   - To WP 7.4: the `order_stage` 15-minute job, the `queue_refresh` hook and the SO dashboard
-     indicator.
    - To WP 7.5: the `production_board.incoming_purchases` adapter, the `free + supply ≈ projected_qty`
      reconciliation test and the `frappe.cache` BOM cache. Structure loads are batched per level
      today.
@@ -83,7 +82,25 @@ was built.
     - Work Orders: Not Started / In Process.
 12. **Release audit.** `portal/release_audit.inventory()` reports `availability_scope` next to the
     legacy `ilL-Stores` check.
-13. **Tests.**
+13. **Reservation add-back follows ERPNext exactly** (`stock_balance.get_reserved_qty`, v16):
+    - On Hold and Closed orders reserve nothing, so nothing is added back for them.
+    - Rows delivered by the supplier are skipped.
+    - Packed items whose code equals their parent are skipped.
+14. **The "after open orders" basis is called `queue`** and covers *every* open order, not only those
+    due earlier.
+    - Lines from all open orders are allocated together by line due date, so a target order's
+      result is identical whether it comes from the panel or the 15-minute job.
+    - Quotes, drafts and held orders go after every open order.
+    - Each order claims the POs, MRs and Work Orders earmarked for it, and never another order's.
+15. **Open Sales Orders default to the queue basis** in the panel, and only queue results are kept on
+    the order. Quotations and drafts default to `free`. A switch in the panel changes basis. This way
+    the kept status, the report, the dashboard indicator and the panel's first view always agree.
+16. **Refresh triggers.** Beyond the planned ones, `Material Request` and `Stock Reconciliation`
+    changes now queue `order_stage.refresh_all`. An availability failure is logged and never stops
+    the stage sweep.
+17. **The report shows no short-parts column.** It reads only the kept fields (one query); the parts
+    are on the order's Availability panel.
+18. **Tests.**
     - Scope tests are in `tests/portal_unit/test_availability_scope.py` rather than extending
       `test_portal_status_and_stock.py`.
     - `test_migration_assets` patches the settings to empty so its legacy cases stay valid on sites
@@ -1074,3 +1091,66 @@ Orders through the REST API, with settings `Stores - ilL` / `Finished Goods - il
 2. Portal stock (fixture schedules, kits) now shows numbers again instead of "unavailable".
 3. Open a few real quotes and orders and compare the Availability section with what the shelf says.
    Then go on to WP 7.4.
+
+---
+
+## 12. As implemented (WP 7.4)
+
+**Queue basis** (`document.evaluate_many`, `document.evaluate(doc, basis="queue")`):
+
+- Open orders: submitted Sales Orders not On Hold, Closed or Completed, and less than 100% delivered.
+- All their lines and the target's share one catalog and one set of pools.
+- Each order's own in-scope reservations are added back (`supply.own_reservations_for`, one Work
+  Order query for all orders).
+- Lines are allocated by line due date (then order, then row). Each line sets the pools' current
+  order, so earmarked supply goes to its own order first and never to another
+  (`engine.Pools.mine` / `foreign`).
+- Every component also reports `free_then`, the free stock left when its turn came. The panel shows
+  this and how much earlier orders took.
+- The result lists the orders allocated `ahead` of the document.
+
+**Kept status and refresh** (`desk.py`):
+
+- `refresh_open_orders()` evaluates every open order once on the queue basis and keeps each result.
+- `order_stage.refresh_all` calls it every 15 minutes and after any change that queues it: Sales
+  Order, Work Order, Purchase Order, Purchase Receipt, Stock Entry, Delivery Note, Sales Invoice,
+  Payment Entry, and now Material Request and Stock Reconciliation.
+- Opening an open order's panel on the queue basis keeps the result too; the free basis is shown
+  but not kept.
+
+**Desk.**
+
+- **Basis switch** on the panel: "This document only" or "After open orders". When the queue basis
+  is shown, the panel lists the earlier orders, linked.
+- **Sales Order dashboard indicator**: "Parts: 10 lines · 8 ready · 2 waiting on parts (parts ETA
+  …)", coloured by the worst line (red no supply, orange waiting, green ready, grey unknown).
+
+**Report: Order Buildability** (Script Report, ref Sales Order).
+
+- One row per open, undelivered order line, showing the kept status, parts ETA, order summary and
+  when it was checked.
+- Filters: status, hide ready lines (on by default), customer, and ship-by range.
+- Summary cards: Ready, Waiting on parts, No supply, Unknown / not checked.
+
+**Tests.**
+
+- 76 unit tests in `tests/portal_unit/test_availability_*.py` (queue basis, per-order earmarks,
+  ERPNext reservation rules, endpoint basis and keeping, refresh, report).
+- 2 new `test_order_stage` tests: the sweep includes availability, and a failure never breaks it.
+- 10 jsdom tests: basis switch, queue "free" column, dashboard indicator.
+- The bench test now also runs the open-order, Work Order reservation and report SQL on the real
+  schema.
+
+**Checked against production data (read-only, 2026-12-03).**
+
+- The queue basis was run over all 10 open, undelivered orders.
+- Today the queue and free bases agree on every order. Nearly all open demand is plain stock lines
+  that ERPNext already reserves, so the free basis already nets them. The bases only diverge when
+  orders compete for the components of configured items, which the unit tests cover.
+- `…Progressive…-00002-1` now shows both lines waiting on parts (parts ETA 2027-01-04), the neon
+  from `MAT-MR-2026-00031`, instead of short.
+
+**After deploy.**
+
+- Open **Order Buildability**. Lines fill in within 15 minutes of deploy, or straight away from any
+  order's Availability panel.

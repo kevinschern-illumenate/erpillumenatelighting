@@ -8,6 +8,7 @@ from frappe import _
 from frappe.utils import now_datetime
 
 import illumenate_lighting.illumenate_lighting.api.availability.document as document
+import illumenate_lighting.illumenate_lighting.api.availability.supply as supply
 
 DOCTYPES = ("Quotation", "Sales Order")
 LABELS = {
@@ -22,17 +23,43 @@ LABELS = {
 }
 
 
+def default_basis(doc):
+	"""Open Sales Orders default to the queue (what is kept on the order); the rest to free."""
+	return "queue" if doc.doctype == "Sales Order" and supply.reserving(doc) else "free"
+
+
 @frappe.whitelist()
-def get_document_availability(doctype: str, name: str) -> dict:
-	"""Availability of a saved Quotation or Sales Order (free-stock basis)."""
+def get_document_availability(doctype: str, name: str, basis: str | None = None) -> dict:
+	"""Availability of a saved Quotation or Sales Order.
+
+	``basis`` is ``free`` (this document alone) or ``queue`` (after every open order
+	due earlier). Only the queue result is kept on a Sales Order, so the stored status,
+	the report and the 15-minute refresh all agree.
+	"""
 	if doctype not in DOCTYPES:
 		frappe.throw(_("Availability is only checked for Quotations and Sales Orders."))
 	doc = frappe.get_doc(doctype, name)
 	doc.check_permission("read")
-	result = document.evaluate(doc)
-	if doctype == "Sales Order" and doc.docstatus == 1:
+	basis = basis or default_basis(doc)
+	result = document.evaluate(doc, basis=basis)
+	result["default_basis"] = default_basis(doc)
+	if basis == "queue" and supply.reserving(doc):
 		persist(doc, result)
 	return result
+
+
+def refresh_open_orders():
+	"""Evaluate every open Sales Order on the queue basis and keep the results.
+
+	Run by ``order_stage.refresh_all`` (every 15 minutes, and after receipts, stock
+	entries, Work Order, Purchase Order and Material Request changes).
+	"""
+	if not frappe.get_meta("Sales Order").has_field("ill_avail_summary"):
+		return 0
+	results = document.evaluate_open_orders()
+	for doc, result in results.values():
+		persist(doc, result)
+	return len(results)
 
 
 def summary_text(summary):
