@@ -28,7 +28,7 @@ from email.utils import getaddresses, parseaddr
 import frappe
 
 from illumenate_lighting.kevins_desk import mailboxes
-from illumenate_lighting.kevins_desk.gmail import Gmail, GmailError
+from illumenate_lighting.kevins_desk.gmail import Gmail, GmailError, GmailQuotaError
 from illumenate_lighting.kevins_desk.pipeline import desk_url
 from illumenate_lighting.kevins_desk.ranking import thread_stack
 
@@ -105,6 +105,7 @@ WAIT_DAYS = 3
 LATE = {"reply": 2, "waiting": 7}  # days before an item is flagged late
 PER_QUERY = 50
 DIRECTORY_TTL = 3600
+THREAD_CACHE_TTL = 6 * 3600  # read threads, kept by historyId so only changed threads are read again
 
 
 def domain(address):
@@ -326,20 +327,71 @@ def wanted_labels(info, topic):
 	return want
 
 
-def ingest(gm, mailbox, me, ours, team, directory, now, scope=DEFAULT_SCOPE, done=None):
+def thread_cache_key(mailbox):
+	return f"kevins_desk:threads:{mailbox}"
+
+
+def fetch_threads(gm, mailbox, listed):
+	"""Threads for listed ids ({id: historyId}, in order), reading from Gmail only what changed.
+
+	A thread whose historyId matches the cached copy is not read again (Gmail bumps historyId on any new
+	message or label change). A thread Gmail would not return (throttled, or gone) falls back to its last
+	cached copy; those ids come back as ``stale`` so their labels are left alone this run.
+	"""
+	cache = frappe.cache()
+	saved = cache.get_value(thread_cache_key(mailbox))
+	saved = saved if isinstance(saved, dict) else {}
+	keep, need = {}, []
+	for tid, history in listed.items():
+		hit = saved.get(tid)
+		if history and isinstance(hit, dict) and hit.get("h") == history:
+			keep[tid] = hit
+		else:
+			need.append(tid)
+	for t in gm.threads(need):
+		keep[t["id"]] = {"h": listed.get(t["id"]), "t": t}
+	stale = set()
+	for tid in need:
+		if tid not in keep and isinstance(saved.get(tid), dict):
+			keep[tid] = saved[tid]
+			stale.add(tid)
+	cache.set_value(
+		thread_cache_key(mailbox),
+		{k: v for k, v in keep.items() if v.get("h")},
+		expires_in_sec=THREAD_CACHE_TTL,
+	)
+	return [keep[tid]["t"] for tid in listed if tid in keep], stale
+
+
+def list_ids(gm, mailbox, label_ids, scope):
+	"""{thread id: historyId} for the inbox slice, sent mail and the desk's labels; the cached ids if throttled."""
+	inbox_q, inbox_limit = SCOPES.get(scope) or SCOPES[DEFAULT_SCOPE]
+	try:
+		found = gm.list_threads(inbox_q, limit=inbox_limit) + gm.list_threads(SENT_Q, limit=PER_QUERY)
+		for name in ("@Action", "@Waiting"):
+			found += gm.list_threads(label_ids=[label_ids[name]], limit=PER_QUERY)
+	except GmailQuotaError:
+		saved = frappe.cache().get_value(thread_cache_key(mailbox))
+		return dict.fromkeys(saved if isinstance(saved, dict) else ())
+	listed = {}
+	for t in found:
+		listed[t["id"]] = listed.get(t["id"]) or t.get("historyId")
+	return listed
+
+
+def ingest(gm, mailbox, me, ours, team, directory, now, scope=DEFAULT_SCOPE, done=None, stats=None):
 	"""Items for one mailbox, and how many threads had labels changed.
 
 	done: {(mailbox, thread_id): message_id} of threads marked done (done.marks()).
+	stats: a dict to fill with "stale" (threads shown from the last read) and "labels_pending" (label
+	changes left for the next run) when Gmail throttles.
 	"""
 	done = done or {}
 	label_ids = gm.ensure_labels()
 	names = {v: k for k, v in label_ids.items()}
-	inbox_q, inbox_limit = SCOPES.get(scope) or SCOPES[DEFAULT_SCOPE]
-	ids = gm.thread_ids(inbox_q, limit=inbox_limit) + gm.thread_ids(SENT_Q, limit=PER_QUERY)
-	for name in ("@Action", "@Waiting"):
-		ids += gm.thread_ids(label_ids=[label_ids[name]], limit=PER_QUERY)
-	items, changed = [], 0
-	for thread in gm.threads(ids):
+	threads, stale = fetch_threads(gm, mailbox, list_ids(gm, mailbox, label_ids, scope))
+	items, changed, pending = [], 0, 0
+	for thread in threads:
 		info = read_thread(thread, me, ours, now, team)
 		if not info:
 			continue
@@ -356,14 +408,28 @@ def ingest(gm, mailbox, me, ours, team, directory, now, scope=DEFAULT_SCOPE, don
 		want = wanted_labels(info, item and item["topic"])
 		add = sorted(want - have)
 		remove = sorted(({"@Action", "@Waiting"} - want) & have)
-		if add or remove:
+		if (add or remove) and (gm.throttled or info["id"] in stale):
+			pending += 1  # Gmail is throttling (or this copy is old): the next run catches up
+		elif add or remove:
 			try:
 				gm.modify_thread(info["id"], add=add, remove=remove)
 				changed += 1
+			except GmailQuotaError:
+				pending += 1
 			except GmailError:
 				frappe.log_error(title=f"Kevin's Desk: labelling a {mailbox} thread failed")
 		if item:
 			items.append(item)
+	if gm.throttled:
+		frappe.log_error(
+			title=f"Kevin's Desk: Gmail rate limit for {mailbox}",
+			message=(
+				f"Gmail throttled {mailbox} (quota per user per minute). {len(stale)} thread(s) shown from the "
+				f"last read and {pending} label change(s) left for the next run; nothing is lost."
+			),
+		)
+	if stats is not None:
+		stats.update(stale=len(stale), labels_pending=pending)
 	return items, changed
 
 
@@ -404,6 +470,13 @@ def build(owner, team, now=None, done=None):
 					)
 					out["threads"] += threads
 					entry.update(threads=len(threads), labels_changed=changed)
+					if gm.throttled:
+						entry["note"] = (
+							"Gmail rate limit: some threads from the last read; labels catch up next run"
+						)
+			except GmailQuotaError:
+				# throttled before anything could be read: still connected, nothing to reconnect
+				entry.update(threads=0, note="Gmail rate limit: skipped this run, retrying in 10 minutes")
 			except Exception as e:
 				frappe.log_error(title=f"Kevin's Desk: Gmail {row['mailbox']} failed")
 				entry.update(state="error", error=str(e)[:200])
