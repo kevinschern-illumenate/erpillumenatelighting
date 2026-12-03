@@ -1,8 +1,9 @@
 # Component Availability ("Can We Build It?"): PDR and Implementation Plan
 
-2026-12-03 · branch `claude/epic-meitner-llpaj3` · status: **WP 7.0–7.4 implemented** (decisions D1–D10
-approved as recommended). Next: WP 7.5 (converge the boards). See "Deviations from this plan" below and
-sections 11–12 "As implemented".
+2026-12-03 · branch `claude/epic-meitner-llpaj3` · status: **WP 7.0–7.4 and the WP 7.6 schedule adapter
+implemented** (decisions D1–D10 approved as recommended). WP 7.5 (converge the boards) is still open:
+it changes numbers staff use daily, so it ships as separate changes with the staging parallel run in
+section 8. See "Deviations from this plan" below and sections 11–13 "As implemented".
 
 Audience: the engineer (or chat bot) who implements this, and Kevin for the decisions in section 10.
 Claims about current code were read at HEAD `1a6fa62`; file paths are repo-relative and the `api/`,
@@ -13,7 +14,7 @@ this investigation.
 
 ---
 
-## Deviations from this plan (WP 7.0–7.4)
+## Deviations from this plan (WP 7.0–7.6)
 
 Sections 2–10 are the plan as approved. The build differs from it in these places; section 11 says what
 was built.
@@ -100,7 +101,21 @@ was built.
     the stage sweep.
 17. **The report shows no short-parts column.** It reads only the kept fields (one query); the parts
     are on the order's Availability panel.
-18. **Tests.**
+18. **WP 7.6 went ahead of WP 7.5.**
+    - The portal adapter is behind `availability_portal_enabled` (off by default), so it is safe to
+      deploy.
+    - The board convergence changes live numbers and needs the parallel run.
+19. **Portal scope (WP 7.6).**
+    - Only the schedule stock (`batch_stock_for_schedule_lines`, which also feeds compare) is
+      annotated. It keeps its own component lists, free-stock numbers and existing keys, and the
+      engine only adds which open supply covers the rest.
+    - Not yet done: bundle recursion inside those component lists, kit lines joining the shared
+      allocation, the "N business days" wording for ready lines, lead-time-class wording for short
+      lines, and moving Webflow stock to the scope.
+    - Short or requested lines say "we will confirm the lead time / date" instead.
+20. **Schedules never count earmarked supply.** A PO or MR linked to any Sales Order is not offered
+    to a schedule, because those parts are promised to that customer.
+21. **Tests.**
     - Scope tests are in `tests/portal_unit/test_availability_scope.py` rather than extending
       `test_portal_status_and_stock.py`.
     - `test_migration_assets` patches the settings to empty so its legacy cases stay valid on sites
@@ -1154,3 +1169,45 @@ Orders through the REST API, with settings `Stores - ilL` / `Finished Goods - il
 
 - Open **Order Buildability**. Lines fill in within 15 minutes of deploy, or straight away from any
   order's Availability panel.
+
+---
+
+## 13. As implemented (WP 7.6, schedule adapter)
+
+`api/availability/portal.py`:
+
+- **Gate.** It runs only when **ilL-Production-Settings → Availability → Show Build Availability on
+  Portal** is ticked. `pricing_utils.batch_stock_for_schedule_lines` calls it last. Any failure is
+  logged, and the schedule keeps its existing stock view.
+- **Supply.** The existing result's free stock is reused. Open POs and MRs that are **not earmarked
+  for any Sales Order** are claimed in line order, so a later line only gets what earlier lines left.
+- **Keys added (and nothing else):**
+  - On each line: `status`, `eta` (the Monday of the week) and `eta_label`.
+  - On each short component and each schedule shortage: `status` and `eta_label`.
+  - On the result: `parts_eta_label`, when every waiting line has a date.
+- **Dates.** The ETA plus **Portal ETA Buffer (days)** (default 5), rounded down to its Monday, and
+  never earlier than the current week. Labels:
+  - "Parts expected week of Dec 14"
+  - "Parts requested; we will confirm the date"
+  - "Parts not yet on order; we will confirm the lead time"
+- **Never shown:** supplier, PO/MR names, earmarks or quantities beyond what dealers already see.
+  The privacy test walks the whole result for this.
+- **Schedule page.** A "Parts expected week of …" badge next to the stock summary, the label under
+  each line that is not fully in stock, and labels on short components and in the "Short across the
+  schedule" strip.
+
+**Tests.** 8 unit tests in `tests/portal_unit/test_availability_portal.py` cover:
+
+- the gate;
+- week rounding and the buffer;
+- earmarked supply hidden;
+- line order;
+- overdue dates;
+- privacy;
+- the wiring (off leaves the result alone; a failure keeps the old view).
+
+The full unit and jsdom suites keep their baseline failures (8 and 94), all in unrelated label and
+print-format tests.
+
+**To turn it on:** tick the setting, then open a schedule with a short line that has an open
+(un-earmarked) PO.

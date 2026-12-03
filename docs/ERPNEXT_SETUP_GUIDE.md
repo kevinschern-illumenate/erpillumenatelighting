@@ -693,8 +693,13 @@ warehouses listed under **ilL-Production-Settings → Availability → Availabil
 - With no Stock rows, the old rule applies: the warehouse named `ilL-Stores` in the portal stock
   company. If neither exists, stock shows as **unknown** (never as zero).
 - **Build Days After Parts** (default 3) is added to "ready to build" for the estimated ship date.
-- **Portal ETA Buffer (days)** and **Show Build Availability on Portal** are reserved for the dealer portal
-  phase.
+- **Show Build Availability on Portal** (off by default) adds "Parts expected week of …" labels to
+  dealer schedules, from open Purchase Orders and Material Requests that are not linked to any Sales
+  Order.
+- **Portal ETA Buffer (days)** (default 5) is added to those dates before they are rounded to the
+  week. Dealers never see suppliers, PO/MR names or other customers' orders.
+- **Order Buildability** (report) lists open order lines by Availability status. The status is
+  refreshed every 15 minutes.
 
 Design and status: `docs/COMPONENT_AVAILABILITY_PDR_2026_12.md`.
 

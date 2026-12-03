@@ -727,7 +727,21 @@ def batch_stock_for_schedule_lines(line_specs: list[dict[str, Any]]) -> dict[str
                 shortage.update({"required": required, "available": available, "shortage": required - available})
             shortages.append(shortage)
 
-    return {"lines": lines, "shortages": shortages, "scope": scope}
+    result = {"lines": lines, "shortages": shortages, "scope": scope}
+    _annotate_for_portal(line_specs, stock_map, result)
+    return result
+
+
+def _annotate_for_portal(line_specs, stock_map, result) -> None:
+    """Dealer status and week-rounded ETAs when the portal switch is on (adds keys only)."""
+    import illumenate_lighting.illumenate_lighting.api.availability.portal as portal_availability
+
+    try:
+        if portal_availability.enabled():
+            portal_availability.annotate_schedule(line_specs, stock_map, result)
+    except Exception:
+        # Optional detail: the schedule keeps its existing stock view.
+        frappe.log_error(title="Portal availability ETA failed", message=frappe.get_traceback())
 
 
 def batch_stock_for_fixtures(configured_fixture_ids: list[str]) -> dict[str, dict[str, Any]]:
