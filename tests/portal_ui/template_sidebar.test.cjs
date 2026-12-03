@@ -86,3 +86,12 @@ test("the link follows the field when it changes", (t) => {
     "/app/ill-webflow-product/ill-ra01-fs"
   );
 });
+
+test("Frappe's own record-name row in the sidebar is hidden", (t) => {
+  const { $, frm, events } = render(t, {});
+  $(".layout-side-section").append("<div><span>ILL-RA01-SW</span></div>");
+  events["ilL-Fixture-Template"].refresh(frm);
+  const stray = $(".layout-side-section > div:not(.ill-template-header) span");
+  assert.equal(stray.length, 1);
+  assert.equal(stray.css("display"), "none");
+});
