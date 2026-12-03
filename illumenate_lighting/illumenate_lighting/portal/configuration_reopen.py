@@ -9,7 +9,7 @@ from illumenate_lighting.illumenate_lighting.api.configuration_contract import (
 	TAPE_NEON_CATEGORIES,
 	display_length,
 )
-from illumenate_lighting.illumenate_lighting.api.power_planner import GROUPED
+from illumenate_lighting.illumenate_lighting.api.power_planner import GROUPED, PER_RUN
 from illumenate_lighting.illumenate_lighting.portal.configuration import (
 	FAMILIES,
 	resolve_line,
@@ -18,6 +18,30 @@ from illumenate_lighting.illumenate_lighting.portal.configuration import (
 
 
 def for_line(line):
+	return _pin_allocation(_request_for_line(line))
+
+
+def _pin_allocation(request):
+	"""Name per-run supply planning explicitly on a reopened request.
+
+	Saved work records only the grouped mode; a request or build without it was planned with one
+	supply output per run. The configurator starts new work grouped onto shared outputs, so a
+	reopened line must say it is per-run instead of silently taking that default when re-saved.
+	"""
+	selections = (request or {}).get("selections")
+	if not isinstance(selections, dict):
+		return request
+	group = selections.get("group_request")
+	if isinstance(group, dict):
+		power = group.get("power")
+		if isinstance(power, dict) and not power.get("power_allocation"):
+			group["power"] = {**power, "power_allocation": PER_RUN}
+	elif request.get("family") in FAMILIES and not selections.get("power_allocation"):
+		selections["power_allocation"] = PER_RUN
+	return request
+
+
+def _request_for_line(line):
 	if line.get("kit_template") and line.get("variant_selections"):
 		stored = json.loads(line.variant_selections) if isinstance(line.variant_selections, str) else line.variant_selections
 		return {"family": "Extrusion Kit", "template": line.kit_template, "selections": stored.get("selections") or {}}

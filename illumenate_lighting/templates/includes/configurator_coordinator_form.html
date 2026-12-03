@@ -48,10 +48,10 @@
 					<div class="form-group mt-2">
 						<label for="coordinatorPowerAllocation">{{ _("Power supply outputs") }}</label>
 						<select class="form-control mb-1" id="coordinatorPowerAllocation" name="power_allocation">
-							<option value="">{{ _("One output per segment/run") }}</option>
-							<option value="grouped">{{ _("Group runs onto shared outputs") }}</option>
+							<option value="grouped" selected>{{ _("Group runs onto shared outputs (recommended)") }}</option>
+							<option value="per_run">{{ _("One output per segment/run") }}</option>
 						</select>
-						<small class="text-muted d-block mb-0">{{ _("Grouping wires several runs to one output when their combined load fits its per-output and total limits, for fewer and smaller power supplies.") }}</small>
+						<small class="text-muted d-block mb-0">{{ _("Grouping (the default) wires several runs to one output when their combined load fits its per-output and total limits, for fewer and smaller power supplies. Choose one output per segment/run only when each run must be powered separately.") }}</small>
 					</div>
 					{% if not is_tape_neon %}
 					<!-- Equal-length run splitting (linear fixtures) -->

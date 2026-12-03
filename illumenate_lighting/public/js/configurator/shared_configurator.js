@@ -265,14 +265,18 @@
 			'#overrideMaxRunInput': selections.override_max_run_ft || '',
 			'#equalRunsCheck': !!selections.equal_length_runs,
 			'[name="dimming_protocol_code"]': selections.dimming_protocol_code || '',
-			'[name="power_allocation"]': selections.power_allocation === 'grouped' ? 'grouped' : ''
+			// Saved per-run work reopens as "per_run"; anything else starts grouped, the default.
+			'[name="power_allocation"]': selections.power_allocation === 'per_run' ? 'per_run' : 'grouped'
 		};
 		this.queueRestoreFields(fields);
 	};
 
-	// "grouped" lets runs share supply outputs; null keeps the default of one output per run.
+	// Runs share supply outputs ("grouped") by default; "per_run" gives each run its own output.
+	// Without the selector there is no choice to send, so the engine's own default applies.
 	Base.prototype.powerAllocation = function () {
-		return this.$name('power_allocation').val() === 'grouped' ? 'grouped' : null;
+		var $select = this.$name('power_allocation');
+		if (!$select.length) return null;
+		return $select.val() === 'per_run' ? 'per_run' : 'grouped';
 	};
 
 	Base.prototype.restoreSegment = function ($card, segment, family) {
