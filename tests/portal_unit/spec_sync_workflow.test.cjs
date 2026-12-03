@@ -183,6 +183,9 @@ function test_overview_rows_fill_the_overview_image() {
     [...section.matchAll(/<img[^>]*src="([^"]+)"/g)].map((match) => match[1]),
     ["https://x/one.png", "https://x/two.png"]
   );
+  // The first image keeps the id so the template's #product-overview-img styles apply.
+  assert.equal((section.match(/id="product-overview-img"/g) || []).length, 1);
+  assert.ok(/<img[^>]*id="product-overview-img"[^>]*src="https:\/\/x\/one.png"|<img[^>]*src="https:\/\/x\/one.png"[^>]*id="product-overview-img"/.test(section));
   assert.ok(html.includes('src="https://x/dims.png"'), "dimensions image lands under Dimensions");
 }
 

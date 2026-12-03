@@ -765,12 +765,12 @@ const mappingScript = `<script>
       gallerySection('bend-diameter', 'benddia-item', 'benddia-title', 'benddia-img', 'Bend Diameter(s)');
 
       // --- E3d2. PRODUCT OVERVIEW + WIRING DIAGRAM (controllers; owner, 2026-12-02 / 12-03) ---
-      // Each section holds one image, copied once per Spec Gallery row of its Section and then
-      // removed. No rows: the section is hidden.
-      // naturalSize: the image keeps its own size (capped by the template's max-height) so the
-      // box shrinks to fit it (owner, 2026-12-03).
-      [['product-overview', 'product-overview-img', 'Overview', true],
-       ['wiring-diagram', 'wiring-diagram-img', 'Wiring Diagram', false]].forEach(([sectionId, imgId, sectionName, naturalSize]) => {
+      // Each section holds one image. The first Spec Gallery row of its Section fills that image
+      // itself, so the template's #id styles (max-height) still apply; further rows are copies
+      // without the id. Images keep their own size (width/height auto) so a small image stays
+      // small under the max-height and the box shrinks to fit. No rows: the section is hidden.
+      [['product-overview', 'product-overview-img', 'Overview'],
+       ['wiring-diagram', 'wiring-diagram-img', 'Wiring Diagram']].forEach(([sectionId, imgId, sectionName]) => {
           const section = document.getElementById(sectionId);
           if (!section) return;
           const pattern = section.querySelector('#' + imgId);
@@ -780,23 +780,23 @@ const mappingScript = `<script>
               section.style.display = 'none';
               return;
           }
+          const copy = pattern.cloneNode(false);
+          copy.removeAttribute('id');
           let anchor = pattern;
-          rows.forEach(row => {
-              const imgEl = pattern.cloneNode(false);
-              imgEl.removeAttribute('id');
+          rows.forEach((row, i) => {
+              const imgEl = i === 0 ? pattern : copy.cloneNode(false);
               imgEl.src = row.image;
               imgEl.removeAttribute('srcset');
               imgEl.removeAttribute('loading');
-              if (naturalSize) {
-                  imgEl.removeAttribute('width');
-                  imgEl.removeAttribute('height');
-                  imgEl.style.width = 'auto';
-                  imgEl.style.height = 'auto';
+              imgEl.removeAttribute('width');
+              imgEl.removeAttribute('height');
+              imgEl.style.width = 'auto';
+              imgEl.style.height = 'auto';
+              if (i > 0) {
+                  anchor.parentNode.insertBefore(imgEl, anchor.nextSibling);
+                  anchor = imgEl;
               }
-              anchor.parentNode.insertBefore(imgEl, anchor.nextSibling);
-              anchor = imgEl;
           });
-          pattern.remove();
       });
 
       // --- E3e. MOUNTING ACCESSORIES (LED Neon; owner, 2026-11-19) ---
