@@ -23,7 +23,7 @@ CONTROLLER_VARIANT_AXES = {
 }
 
 #: Option types stored as scalars rather than attribute links.
-CONTROLLER_SCALAR_OPTION_TYPES = ("Channels", "Zones", "Wireless Protocol")
+CONTROLLER_SCALAR_OPTION_TYPES = ("Channels", "Zones", "Wireless Protocol", "Output Count")
 
 
 class ilLControllerTemplate(Document):

@@ -23,6 +23,7 @@
   "control_section",
   "channels",
   "zones",
+  "scenes",
   "column_break_control",
   "input_protocols",
   "output_protocols",
@@ -161,6 +162,12 @@
    "fieldname": "zones",
    "fieldtype": "Int",
    "label": "Zones"
+  },
+  {
+   "description": "Number of scenes the controller stores",
+   "fieldname": "scenes",
+   "fieldtype": "Int",
+   "label": "Scenes"
   },
   {
    "fieldname": "column_break_control",

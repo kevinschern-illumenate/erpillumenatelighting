@@ -486,3 +486,63 @@ class ControllerSteps(unittest.TestCase):
 			)
 		]
 		self.assertEqual(labels, ["Controller Type", "Zones", "Wireless Protocol"])
+
+	def test_steps_follow_the_row_order_of_the_allowed_options(self):
+		options = [
+			option("Controller Type", attribute_link="SPLIT", option_code="SPLIT"),
+			option("Output Count", option_value="2", option_code="2"),
+			option("Finish", attribute_link="Black", attribute_doctype="ilL-Attribute-Finish", option_code="BK"),
+			option("Mounting Type", attribute_link="DIN Rail", option_code="DIN"),
+		]
+		self.assertEqual(
+			self.steps(options),
+			[
+				("Controller Type", ["SPLIT"]),
+				("Output Count", ["2"]),
+				("Finish", ["BK"]),
+				("Mounting Type", ["DIN"]),
+			],
+		)
+		self.assertEqual([label for label, _ in self.steps(list(reversed(options)))], [
+			"Mounting Type", "Finish", "Output Count", "Controller Type",
+		])
+
+	def test_step_numbers_count_the_rows_in_order_and_skip_empty_types(self):
+		with site():
+			calculations = load(CALCULATIONS)
+			template = controller_template(
+				allowed_options=rows(
+					*[
+						option("Controller Type", attribute_link="PWM", option_code="PWM"),
+						option("Zones", option_value="1", option_code="1Z", is_active=0),
+						option("Finish", attribute_link="Black", attribute_doctype="ilL-Attribute-Finish", option_code="BK"),
+						option("Mounting Type", attribute_link="Surface Mount", option_code="SF"),
+					]
+				)
+			)
+			calculator = calculations.TemplateCalculator.for_template(template)
+			calculator.populate_controller_configurator_options()
+			self.assertEqual(
+				[(row.option_step, row.option_label) for row in calculator.configurator_options],
+				[(1, "Controller Type"), (2, "Finish"), (3, "Mounting Type")],
+			)
+
+	def test_channels_and_zones_depend_on_the_controller_type_step(self):
+		with site():
+			calculations = load(CALCULATIONS)
+			template = controller_template(
+				allowed_options=rows(
+					*[
+						option("Finish", attribute_link="Black", attribute_doctype="ilL-Attribute-Finish", option_code="BK"),
+						option("Controller Type", attribute_link="PWM", option_code="PWM"),
+						option("Channels", option_value="5", option_code="5C"),
+					]
+				)
+			)
+			calculator = calculations.TemplateCalculator.for_template(template)
+			calculator.populate_controller_configurator_options()
+			self.assertEqual(
+				[(row.option_label, row.option_step, row.depends_on_step) for row in calculator.configurator_options],
+				[("Finish", 1, 0), ("Controller Type", 2, 0), ("Channels", 3, 2)],
+			)
+

@@ -23,15 +23,15 @@
    "fieldtype": "Select",
    "in_list_view": 1,
    "label": "Option Type",
-   "options": "Controller Type\nChannels\nZones\nInput Protocol\nOutput Protocol\nWireless Protocol\nMounting Type",
+   "options": "Controller Type\nChannels\nZones\nInput Protocol\nOutput Protocol\nWireless Protocol\nMounting Type\nFinish\nOutput Count",
    "reqd": 1
   },
   {
-   "depends_on": "eval:['Controller Type','Input Protocol','Output Protocol','Mounting Type'].includes(doc.option_type)",
+   "depends_on": "eval:['Controller Type','Input Protocol','Output Protocol','Mounting Type','Finish'].includes(doc.option_type)",
    "fieldname": "attribute_doctype",
    "fieldtype": "Select",
    "label": "Attribute DocType",
-   "options": "\nilL-Attribute-Controller Type\nilL-Attribute-Dimming Protocol\nilL-Attribute-Mounting Type"
+   "options": "\nilL-Attribute-Controller Type\nilL-Attribute-Dimming Protocol\nilL-Attribute-Mounting Type\nilL-Attribute-Finish"
   },
   {
    "depends_on": "attribute_doctype",
@@ -42,8 +42,8 @@
    "options": "attribute_doctype"
   },
   {
-   "depends_on": "eval:['Channels','Zones','Wireless Protocol'].includes(doc.option_type)",
-   "description": "Scalar value for non-attribute option types (e.g. '4' for Channels, 'Zigbee' for Wireless Protocol).",
+   "depends_on": "eval:['Channels','Zones','Wireless Protocol','Output Count'].includes(doc.option_type)",
+   "description": "Scalar value for non-attribute option types (e.g. '4' for Channels, '2' for Output Count, 'Zigbee' for Wireless Protocol).",
    "fieldname": "option_value",
    "fieldtype": "Data",
    "in_list_view": 1,

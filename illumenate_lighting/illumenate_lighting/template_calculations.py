@@ -113,13 +113,23 @@ MANAGED_LABELS = (
 	"Max Assembled Length",
 	"Cuttable",
 	"Lens Interface",
-	# Controller spec sheet rows (owner, 2026-12-02); "Available Models" is dropped for
+	# Controller spec sheet rows (owner, 2026-12-02 and 2026-12-03); "Available Models" is dropped for
 	# controllers (SKIPPED_LINKED_ROWS), so an old calculated row is rebuilt away.
 	"Input Signal",
 	"Output Protocol",
+	"Input Protocols",
+	"Output Protocols",
+	"Amp Max Load",
+	"Wattage Max Load",
+	"Current Load",
+	"Power per Channel",
 	"Output Power",
+	"Wireless Protocols",
+	"Zones",
+	"Scenes",
 	"Dimming Range",
 	"Protection",
+	"Weight",
 	"Available Models",
 )
 
@@ -1942,19 +1952,21 @@ class TemplateCalculator:
 	def populate_controller_configurator_options(self):
 		"""Populate configurator options from the linked Controller template.
 
-		Controller flow: Controller Type → Channels → Zones → Input Protocol →
-		Output Protocol → Wireless Protocol → Mounting Type. Channels and Zones
-		depend on Controller Type; the rest are independent.
+		The steps follow the row order of the template's Allowed Options (owner, 2026-12-03), one
+		step per option type with active values, numbered 1, 2, 3...: the part number reads in the
+		order the rows are listed. Channels and Zones depend on the Controller Type step when the
+		template has one.
 		"""
 		template = self._template_doc("ilL-Controller-Template", self.controller_template)
+		order = []
+		for row in template.allowed_options or []:
+			option_type = getattr(row, "option_type", None)
+			if option_type and option_type not in order and self._get_variant_allowed_values(template, option_type):
+				order.append(option_type)
+		type_step = order.index("Controller Type") + 1 if "Controller Type" in order else 0
 		option_flow = [
-			(1, "Controller Type", "Controller Type", 0),
-			(2, "Channels", "Channels", 1),
-			(3, "Zones", "Zones", 1),
-			(4, "Input Protocol", "Input Protocol", 0),
-			(5, "Output Protocol", "Output Protocol", 0),
-			(6, "Wireless Protocol", "Wireless Protocol", 0),
-			(7, "Mounting Type", "Mounting Type", 0),
+			(step, option_type, option_type, type_step if option_type in ("Channels", "Zones") else 0)
+			for step, option_type in enumerate(order, start=1)
 		]
 		self._populate_variant_configurator_options(template, option_flow)
 
