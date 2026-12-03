@@ -16,7 +16,7 @@
    "fieldtype": "Select",
    "in_list_view": 1,
    "label": "Section",
-   "options": "Dimensions\nAccessories Dimensions\nBend Diameter(s)\nOverview\nEmission Angle",
+   "options": "Dimensions\nAccessories Dimensions\nBend Diameter(s)\nOverview\nWiring Diagram\nEmission Angle",
    "reqd": 1,
    "description": "The spec sheet section the image goes into."
   },
