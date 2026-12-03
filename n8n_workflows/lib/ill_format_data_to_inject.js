@@ -764,30 +764,32 @@ const mappingScript = `<script>
       gallerySection('emission-angle', 'emission-item', 'emission-title', 'emission-img', 'Emission Angle');
       gallerySection('bend-diameter', 'benddia-item', 'benddia-title', 'benddia-img', 'Bend Diameter(s)');
 
-      // --- E3d2. PRODUCT OVERVIEW (controllers; owner, 2026-12-02) ---
-      // #product-overview holds one image (#product-overview-img), copied once per Spec Gallery
-      // row of the Section "Overview" and then removed. No rows: the section is hidden.
-      const overviewSection = document.getElementById('product-overview');
-      if (overviewSection) {
-          const pattern = overviewSection.querySelector('#product-overview-img');
+      // --- E3d2. PRODUCT OVERVIEW + WIRING DIAGRAM (controllers; owner, 2026-12-02 / 12-03) ---
+      // Each section holds one image, copied once per Spec Gallery row of its Section and then
+      // removed. No rows: the section is hidden.
+      [['product-overview', 'product-overview-img', 'Overview'],
+       ['wiring-diagram', 'wiring-diagram-img', 'Wiring Diagram']].forEach(([sectionId, imgId, sectionName]) => {
+          const section = document.getElementById(sectionId);
+          if (!section) return;
+          const pattern = section.querySelector('#' + imgId);
           const rows = (Array.isArray(data.spec_gallery) ? data.spec_gallery : [])
-              .filter(row => row.section === 'Overview' && row.image);
+              .filter(row => row.section === sectionName && row.image);
           if (!pattern || rows.length === 0) {
-              overviewSection.style.display = 'none';
-          } else {
-              let anchor = pattern;
-              rows.forEach(row => {
-                  const imgEl = pattern.cloneNode(false);
-                  imgEl.removeAttribute('id');
-                  imgEl.src = row.image;
-                  imgEl.removeAttribute('srcset');
-                  imgEl.removeAttribute('loading');
-                  anchor.parentNode.insertBefore(imgEl, anchor.nextSibling);
-                  anchor = imgEl;
-              });
-              pattern.remove();
+              section.style.display = 'none';
+              return;
           }
-      }
+          let anchor = pattern;
+          rows.forEach(row => {
+              const imgEl = pattern.cloneNode(false);
+              imgEl.removeAttribute('id');
+              imgEl.src = row.image;
+              imgEl.removeAttribute('srcset');
+              imgEl.removeAttribute('loading');
+              anchor.parentNode.insertBefore(imgEl, anchor.nextSibling);
+              anchor = imgEl;
+          });
+          pattern.remove();
+      });
 
       // --- E3e. MOUNTING ACCESSORIES (LED Neon; owner, 2026-11-19) ---
       // #mounting-acc: the first .component-option is the row pattern, copied once per accessory
