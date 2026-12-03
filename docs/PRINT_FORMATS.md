@@ -128,6 +128,11 @@ pages when site config `generated_spec_submittals` is on. The older HTML layout
   dealer discount), or the selling rate when that is higher. There are no discounts,
   freight, tax, billing address or payment terms. The dealer is shown as the contact, and
   the short `ilL Retail Terms` apply.
+- **MSRP - Lot** (`ilL Quotation - MSRP - Lot`, `ilL Quotation Image - MSRP - Lot`): the MSRP
+  quote layout for a quote priced as one lot. Lines show quantities only (no unit price,
+  amount or section subtotals). The bottom shows the quote's own subtotal as "Lot price",
+  then any discount, shipping and tax rows, then the grand total, so line rates can be
+  adjusted without revealing what each line costs.
 
 ## Outlines
 
@@ -135,6 +140,7 @@ pages when site config `generated_spec_submittals` is on. The older HTML layout
 |---|---|---|---|---|
 | ilL Quotation | Quotation | Quote date, valid until, project, fixture schedule, prepared by, payment terms, shipping, quote request | Dealer pricing | Savings, payment schedule; sales terms; acceptance signature (signature, name, date, PO no.) |
 | ilL Quotation - MSRP | Quotation | Quote date, valid until, project, fixture schedule | MSRP | "About these prices"; retail terms |
+| ilL Quotation - MSRP - Lot (and Image - MSRP - Lot, with item images) | Quotation | As ilL Quotation - MSRP | Qty only | Lot price, discount, shipping and tax, grand total; "About this price"; retail terms |
 | ilL Sales Order | Sales Order | Order date, your PO (+date), requested delivery, confirmed / estimated ship date, project, schedule, quotation, prepared by, payment terms, shipping, will call | Dealer pricing | Hold reason, shipping / receiving instructions; progress (shipped / billed %), advance paid and balance; "Please review" box; sales terms |
 | ilL Sales Order - MSRP | Sales Order | Order date, estimated ship date, project, schedule | MSRP | Retail terms |
 | ilL Sales Invoice | Sales Invoice (Credit Note when a return) | Invoice and due dates, your PO, payment terms, sales orders, shipments, project, schedule, tax IDs | Dealer pricing | Payments received; paid and balance due; "How to pay" box (schedule, past-due days, QuickBooks pay link, Company remittance instructions); sales terms |

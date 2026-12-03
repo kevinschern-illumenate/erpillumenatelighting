@@ -337,6 +337,8 @@ SAMPLES = {
 	"ill_quotation___msrp": lambda: sales_doc(),
 	"ill_quotation_image": lambda: sales_doc(),
 	"ill_quotation_image__msrp": lambda: sales_doc(),
+	"ill_quotation___msrp___lot": lambda: sales_doc(),
+	"ill_quotation_image___msrp___lot": lambda: sales_doc(),
 	"ill_sales_order": lambda: sales_doc(
 		doctype="Sales Order", status="On Hold", po_no="PO-77", advance_paid=100.0
 	),
@@ -531,6 +533,35 @@ class Formats(unittest.TestCase):
 				self.assertNotIn("FedEx", retail)
 				self.assertIn("$0.85", retail)
 				self.assertIn("Total (MSRP)", retail)
+
+	def test_lot_quotes_show_quantities_and_only_the_bottom_line_totals(self):
+		doc = sales_doc(
+			items=[
+				line(),
+				line(name="row2", idx=2, item_code="PS-24V", qty=2, uom="Ea", rate=72.0, amount=144.0),
+			],
+			taxes=[
+				Doc(description="FedEx Ground", charge_type="Actual", tax_amount=30.0),
+				Doc(description="WA Sales Tax", charge_type="On Net Total", rate=10.1, tax_amount=55.34),
+			],
+			grand_total=633.26,
+		)
+		for folder, columns in (("ill_quotation___msrp___lot", 3), ("ill_quotation_image___msrp___lot", 4)):
+			with self.subTest(folder=folder):
+				html = render(folder, doc)
+				head = html[html.index("<thead>") : html.index("</thead>")]
+				self.assertEqual(re.findall(r"<th[^>]*>([^<]*)</th>", head)[-3:], ["#", "Item", "Qty"])
+				self.assertEqual(len(re.findall(r"<th[ >]", head)), columns)
+				body = html[html.index("</thead>") : html.index('<table class="ill-totals">')]
+				self.assertNotRegex(body, r"\$\s?\d")
+				self.assertNotIn("ill-section-total", body)
+				self.assertIn("792 in", body)
+				self.assertIn(f'<tr class="ill-section"><td colspan="{columns}">', body)
+				totals = html[html.index('<table class="ill-totals">') :]
+				labels = re.findall(r'<td class="ill-total-label">([^<]*)</td>', totals)
+				self.assertEqual(labels, ["Lot price", "FedEx Ground", "WA Sales Tax (10.1%)", "Grand total"])
+				self.assertIn("$547.92", totals)
+				self.assertIn("$633.26", totals)
 
 	def test_quotation_images_use_the_row_then_the_item_master(self):
 		doc = sales_doc(
