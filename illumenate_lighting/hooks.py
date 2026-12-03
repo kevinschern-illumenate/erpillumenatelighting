@@ -509,6 +509,9 @@ doc_events = {
 			"illumenate_lighting.illumenate_lighting.api.order_stage.quotation_on_cancel"],
 	},
 	"Sales Order": {
+		# Before ERPNext's own check: payment rows copied from an older Quotation can be due
+		# before the order date; move them forward (by their Payment Term, else to today).
+		"before_validate": "illumenate_lighting.illumenate_lighting.api.payment_schedule_dates.fix_past_due_dates",
 		"validate": [
 			"illumenate_lighting.illumenate_lighting.api.build_links.follow_items",
 			"illumenate_lighting.illumenate_lighting.portal.order_review.validate_order",
