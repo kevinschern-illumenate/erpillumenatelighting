@@ -793,14 +793,17 @@ const mappingScript = `<script>
       gallerySection('emission-angle', 'emission-item', 'emission-title', 'emission-img', 'Emission Angle');
       gallerySection('bend-diameter', 'benddia-item', 'benddia-title', 'benddia-img', 'Bend Diameter(s)');
 
-      // --- E3d2. PRODUCT OVERVIEW + WIRING DIAGRAM (controllers; owner, 2026-12-02 / 12-03) ---
-      // Each section holds one image, found by its class (.overview-dims-img, .wiring-diagram-img;
+      // Wiring diagrams (controllers; owner, 2026-12-04): #wiring-diagram-item is the pattern,
+      // one per Spec Gallery row of the Section "Wiring Diagram" (title in #wiring-diagram-title).
+      gallerySection('wiring-diagram', 'wiring-diagram-item', 'wiring-diagram-title', 'wiring-diagram-img', 'Wiring Diagram');
+
+      // --- E3d2. PRODUCT OVERVIEW (controllers; owner, 2026-12-02 / 12-03) ---
+      // The section holds one image, found by its class (.overview-dims-img;
       // owner, 2026-12-03), with the id as a fallback. The first Spec Gallery row of its Section
       // fills that image itself; further rows are copies (same class, no id). Images keep their
       // own size (width/height auto) so a small image stays small under the template's
       // max-height and the box shrinks to fit. No rows: the section is hidden.
-      [['product-overview', 'overview-dims-img', 'product-overview-img', 'Overview'],
-       ['wiring-diagram', 'wiring-diagram-img', 'wiring-diagram-img', 'Wiring Diagram']].forEach(([sectionId, imgClass, imgId, sectionName]) => {
+      [['product-overview', 'overview-dims-img', 'product-overview-img', 'Overview']].forEach(([sectionId, imgClass, imgId, sectionName]) => {
           const section = document.getElementById(sectionId);
           if (!section) return;
           const pattern = section.querySelector('.' + imgClass) || section.querySelector('#' + imgId);
