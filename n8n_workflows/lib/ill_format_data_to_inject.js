@@ -803,9 +803,8 @@ const mappingScript = `<script>
       // --- E3d2. PRODUCT OVERVIEW (controllers; owner, 2026-12-02 / 12-03) ---
       // The section holds one image, found by its class (.overview-dims-img;
       // owner, 2026-12-03), with the id as a fallback. The first Spec Gallery row of its Section
-      // fills that image itself; further rows are copies (same class, no id). Images keep their
-      // own size (width/height auto) so a small image stays small under the template's
-      // max-height and the box shrinks to fit. No rows: the section is hidden.
+      // fills that image itself; further rows are copies (same class, no id). Image
+      // size comes from the template's CSS only (owner, 2026-12-04). No rows: the section is hidden.
       [['product-overview', 'overview-dims-img', 'product-overview-img', 'Overview']].forEach(([sectionId, imgClass, imgId, sectionName]) => {
           const section = document.getElementById(sectionId);
           if (!section) return;
@@ -826,13 +825,6 @@ const mappingScript = `<script>
               imgEl.removeAttribute('loading');
               imgEl.removeAttribute('width');
               imgEl.removeAttribute('height');
-              imgEl.style.width = 'auto';
-              imgEl.style.height = 'auto';
-              // The sections are flex columns that stretch a width:auto image to the full width,
-              // leaving a tall empty box under a short image. flex-start keeps the image's own
-              // width (max 100%), so the box is only as tall as the image (owner, 2026-12-03).
-              imgEl.style.alignSelf = 'flex-start';
-              imgEl.style.maxWidth = '100%';
               if (i > 0) {
                   anchor.parentNode.insertBefore(imgEl, anchor.nextSibling);
                   anchor = imgEl;
