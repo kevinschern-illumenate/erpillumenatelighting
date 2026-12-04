@@ -72,6 +72,28 @@ class Arg(unittest.TestCase):
 		self.assertEqual(self.frappe.throw.call_count, 2)
 
 
+class ProductScope(unittest.TestCase):
+	def setUp(self):
+		context = load_service(ROOT + ".web_listing_schema")
+		_module, self.frappe = context.__enter__()
+		self.addCleanup(context.__exit__, None, None, None)
+		self.n8n_config = importlib.import_module(ROOT + ".api.n8n_config")
+		patcher = patch.object(self.n8n_config, "frappe", self.frappe)
+		patcher.start()
+		self.addCleanup(patcher.stop)
+		self.addCleanup(self.frappe.conf.pop, "webflow_sync_scope", None)
+		self.frappe.conf["webflow_sync_scope"] = {"doctypes": [FIXTURE]}
+
+	def test_untemplated_product_is_refused_unless_archived(self):
+		refusal = self.n8n_config.product_scope_refusal
+		self.assertIn("no product template", refusal({"name": "dmxd", "webflow_status": "Published"}))
+		self.assertIsNone(refusal({"name": "dmxd", "webflow_status": "Archived"}))
+
+	def test_archived_product_with_a_template_still_needs_its_type_enabled(self):
+		product = {"name": "p", "webflow_status": "Archived", "tape_neon_template": "T1"}
+		self.assertIn(TAPE, self.n8n_config.product_scope_refusal(product))
+
+
 class Refresh(Base):
 	module_name = "template_listing"
 
