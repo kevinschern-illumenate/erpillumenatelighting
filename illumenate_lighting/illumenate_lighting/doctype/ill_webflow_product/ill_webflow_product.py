@@ -226,23 +226,19 @@ class ilLWebflowProduct(Document):
 		self.validate_no_duplicate_compatible_products()
 
 	def validate_no_duplicate_compatible_products(self):
-		"""Block the same related product + relationship type appearing twice."""
+		"""Block the same related product appearing twice, whatever its relationship type."""
 		seen = {}
 		for row in self.get("compatible_products") or []:
 			if not row.related_product:
 				continue
-			key = (row.related_product, row.relationship_type)
-			if key in seen:
+			if row.related_product in seen:
 				frappe.throw(
-					_("Compatible Products: row {0} duplicates row {1} ({2}{3}).").format(
-						row.idx,
-						seen[key],
-						row.related_product,
-						f", {row.relationship_type}" if row.relationship_type else "",
+					_("Compatible Products: row {0} duplicates row {1} ({2}).").format(
+						row.idx, seen[row.related_product], row.related_product
 					),
 					title=_("Duplicate Compatible Product"),
 				)
-			seen[key] = row.idx
+			seen[row.related_product] = row.idx
 
 	def onload(self):
 		pass
