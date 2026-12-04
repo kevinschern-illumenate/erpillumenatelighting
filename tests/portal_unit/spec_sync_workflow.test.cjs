@@ -159,7 +159,7 @@ function test_series_fields_do_not_change_other_product_types() {
 
 const OVERVIEW_PAGE =
   '<html><head></head><body><div id="product-overview" class="section-wrapper"><div class="spec-h2">Product overview</div>' +
-  '<img src="placeholder.svg" id="product-overview-img" class="spec-dims-img"/></div>' +
+  '<img src="placeholder.svg" id="product-overview-img" class="overview-dims-img"/></div>' +
   '<div id="dimensions" class="section-wrapper"><img src="placeholder.svg" id="spec-dims-img"/></div></body></html>';
 
 const overviewSection = (html) =>
@@ -183,6 +183,9 @@ function test_overview_rows_fill_the_overview_image() {
     [...section.matchAll(/<img[^>]*src="([^"]+)"/g)].map((match) => match[1]),
     ["https://x/one.png", "https://x/two.png"]
   );
+  // The first image keeps the id so the template's #product-overview-img styles apply.
+  assert.equal((section.match(/id="product-overview-img"/g) || []).length, 1);
+  assert.ok(/<img[^>]*id="product-overview-img"[^>]*src="https:\/\/x\/one.png"|<img[^>]*src="https:\/\/x\/one.png"[^>]*id="product-overview-img"/.test(section));
   assert.ok(html.includes('src="https://x/dims.png"'), "dimensions image lands under Dimensions");
 }
 
