@@ -175,11 +175,12 @@ def product_scope_refusal(product, brand=None):
 	scope = sync_scope()
 	if scope["doctypes"] is not None:
 		doctype = product_template_doctype(product)
-		if doctype is None:
+		# Archiving only takes a page down, so a product that lost its template (replaced by another) may still do it.
+		if doctype is None and product.get("webflow_status") != "Archived":
 			return _(
 				"{0} has no product template, so it is not enabled for Webflow sync on this site."
 			).format(product.get("name"))
-		if doctype not in scope["doctypes"]:
+		if doctype is not None and doctype not in scope["doctypes"]:
 			return doctype_refusal(doctype)
 	if brand is not None and scope["brands"] is not None and brand not in scope["brands"]:
 		return brand_refusal(brand)
