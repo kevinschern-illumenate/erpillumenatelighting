@@ -1,6 +1,9 @@
 """The template part of the Webflow sync payload (plan 4.16, 4.19)."""
 
+import sys
+import types
 import unittest
+from unittest.mock import MagicMock
 
 from test_services import ROOT, load_service
 
@@ -77,6 +80,33 @@ class Shapes(unittest.TestCase):
 			self.assertEqual(module.price_per_foot({"price_per_ft_msrp": 12.5, "base_price_msrp": 99}), 12.5)
 			self.assertEqual(module.price_per_foot({"price_per_ft_msrp": 0, "base_price_msrp": 99}), 99.0)
 			self.assertIsNone(module.price_per_foot({}))
+
+	def test_controller_template_section_carries_the_series_code(self):
+		rules = types.ModuleType(ROOT + ".webflow_product_rules")
+		with load_service(MODULE) as (module, frappe):
+			frappe.db.exists.return_value = True
+			frappe.get_all.return_value = []
+			frappe.db.get_value.side_effect = lambda doctype, name, field: {
+				"series_name": "DMX Decoder",
+				"code": "DMXD-PWM-5-SF",
+			}[field]
+			template = MagicMock()
+			template.get.side_effect = {"series": "DMXD", "display_name": "Decoder"}.get
+			frappe.get_doc.return_value = template
+			original = sys.modules.get(rules.__name__)
+			sys.modules[rules.__name__] = rules
+			try:
+				rules.linked_template = lambda product: ("ilL-Controller-Template", "T1")
+				controller = module.template_section({})
+				rules.linked_template = lambda product: ("ilL-Driver-Template", "T2")
+				driver = module.template_section({})
+			finally:
+				if original is None:
+					del sys.modules[rules.__name__]
+				else:
+					sys.modules[rules.__name__] = original
+		self.assertEqual(controller["series_code"], "DMXD-PWM-5-SF")
+		self.assertNotIn("series_code", driver)
 
 
 if __name__ == "__main__":
