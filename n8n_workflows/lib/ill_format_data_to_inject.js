@@ -624,6 +624,9 @@ const mappingScript = `<script>
       // #dimension-title, then one #spec-dims-img-other copy per drawing; a row without a title
       // goes under the title before it (owner, 2026-11-25: one item per drawing, then per title,
       // sat side by side in the list wrapper's wrapping row). No rows: the item stays hidden.
+      // The page may hold several #dimension-item boxes (owner, 2026-12-04, for the Designer
+      // layout): the first is the pattern, the rest would print their placeholders.
+      document.querySelectorAll('[id="dimension-item"]').forEach((el, i) => { if (i) el.remove(); });
       const dimItem = document.getElementById('dimension-item');
       if (dimItem) {
           const rows = (Array.isArray(data.spec_gallery) ? data.spec_gallery : [])
