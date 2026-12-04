@@ -632,6 +632,35 @@ const mappingScript = `<script>
           const imgPattern = dimItem.querySelector('#spec-dims-img-other');
           if (!rows.length || !imgPattern) {
               dimItem.style.display = 'none';
+          } else if (data.product_type === 'Controller') {
+              // Controllers (owner, 2026-12-03): one .dimension-item.other per title, so the
+              // list wrapper's wrapping row puts Top View and Bottom View side by side. A drawing
+              // without a title goes under the title before it. Fixtures keep the one stacked item.
+              let item = null;
+              let lastTitle = null;
+              rows.forEach(row => {
+                  const title = String(row.title || '').trim();
+                  if (!item || (title && title !== lastTitle)) {
+                      item = dimItem.cloneNode(true);
+                      item.removeAttribute('id');
+                      const titleEl = item.querySelector('#dimension-title');
+                      if (titleEl) {
+                          if (title) { titleEl.removeAttribute('id'); titleEl.innerText = title; }
+                          else titleEl.remove();
+                      }
+                      const patternImg = item.querySelector('#spec-dims-img-other');
+                      if (patternImg) patternImg.remove();
+                      dimItem.parentNode.insertBefore(item, dimItem);
+                  }
+                  if (title) lastTitle = title;
+                  const imgEl = imgPattern.cloneNode(false);
+                  imgEl.removeAttribute('id');
+                  imgEl.src = row.image;
+                  imgEl.removeAttribute('srcset');
+                  imgEl.removeAttribute('loading');
+                  item.appendChild(imgEl);
+              });
+              dimItem.remove();
           } else {
               let lastTitle = null;
               rows.forEach(row => {
