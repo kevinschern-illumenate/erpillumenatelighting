@@ -65,6 +65,19 @@ const generatedSlug = product.product_slug || String(product.name || '').toLower
 const pt = new Date(new Date().toLocaleString('en-US', {timeZone: 'America/Los_Angeles'}));
 const finalSyncDate = `${pt.getFullYear()}-${String(pt.getMonth() + 1).padStart(2, '0')}-${String(pt.getDate()).padStart(2, '0')}T12:00:00.000Z`;
 
+// A controller's Series step (owner, 2026-12-04): the page's Series card takes its code from the
+// template's Series (ilL-Attribute-Series code), not the product slug, and a step 0 "Series" entry
+// is what makes the page do that. No Series on the template: no entry, the page keeps the slug.
+const seriesStep = tpl && tpl.doctype === 'ilL-Controller-Template' && tpl.series_code
+  ? [{
+      option_step: 0, option_type: 'Series', option_label: 'Series', is_required: 1, depends_on_step: 0,
+      allowed_values_json: JSON.stringify([{
+        value: tpl.series_code, code: tpl.series_code, is_default: true,
+        label: tpl.display_name || product.product_name || product.name,
+      }]),
+    }]
+  : [];
+
 const fieldData = {
   // 1, 2, 12, 14
   name: (tpl && tpl.display_name) || product.product_name || product.name,
@@ -95,7 +108,7 @@ const fieldData = {
   'web-badge': product.webflow_badge || '',
   // 16, 18, 22, 23 (template)
   'certifications-json': json(((tpl && tpl.certifications) || []).map(row => ({...row, badge_image: fullUrl(row.badge_image)}))),
-  'configurator-options-json': json(tpl ? tpl.configurator : []),
+  'configurator-options-json': json([...seriesStep, ...((tpl && tpl.configurator) || [])]),
   'kit-components-json': json(kitGroups(tpl ? tpl.kit_components : [])),
   'specifications-json': json(tpl ? tpl.specifications : []),
   // Not synced any more; sent empty so old rows on the item can't override the configurator
