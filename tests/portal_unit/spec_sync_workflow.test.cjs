@@ -416,6 +416,28 @@ function test_transform_product_type_and_draft() {
   assert.equal(draft.fieldData["feed-lengths-json"], "");
 }
 
+// A controller's configurator JSON leads with a Series step whose code is the template's
+// Series code, not the product slug (owner, 2026-12-04); other products and series-less
+// controllers send none.
+function test_transform_controller_series_step() {
+  const code = fs.readFileSync("n8n_workflows/lib/ill_transform_to_webflow.js", "utf8");
+  const run = (tpl) => {
+    const input = { payload: { template: tpl }, enriched_product: { product_type: "Controller", product_slug: "dmxd-pwm-5c-sf" } };
+    const $ = () => ({ first: () => ({ json: input }) });
+    const json = new Function("$", code)($).json.webflowData.fieldData["configurator-options-json"];
+    return json ? JSON.parse(json) : [];
+  };
+  const step = { option_step: 1, option_type: "Controller Type" };
+  const withSeries = run({ doctype: "ilL-Controller-Template", series_code: "DMXD", display_name: "DMX512 Decoder", configurator: [step] });
+  assert.equal(withSeries.length, 2);
+  assert.equal(withSeries[0].option_step, 0);
+  assert.equal(withSeries[0].option_type, "Series");
+  assert.equal(JSON.parse(withSeries[0].allowed_values_json)[0].code, "DMXD");
+  assert.deepEqual(withSeries[1], step);
+  assert.deepEqual(run({ doctype: "ilL-Controller-Template", configurator: [step] }), [step]);
+  assert.deepEqual(run({ doctype: "ilL-Driver-Template", series_code: "DMXD", configurator: [step] }), [step]);
+}
+
 function test_template_fetch_reads_main_site() {
   const url = node(production(), "(ilL) Fetch Webflow Template").parameters.url;
   assert.ok(
@@ -455,6 +477,7 @@ const tests = [
   test_production_has_no_missing_node_refs,
   test_transform_fails_closed_and_knows_published,
   test_transform_product_type_and_draft,
+  test_transform_controller_series_step,
   test_template_fetch_reads_main_site,
   test_build_is_reproducible,
 ];
