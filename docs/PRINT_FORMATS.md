@@ -20,6 +20,10 @@ has a value.
 Frappe reads each format's `.html` from disk at print time, so a deploy (migrate) updates
 every format. Edits made to the HTML in Desk are ignored for these formats.
 
+The folder and its files must be named after the record's name as Frappe scrubs it:
+lowercase, spaces and hyphens to underscores. "ilL Fixture Schedule - MSRP" lives in
+`ill_fixture_schedule___msrp/`; any other folder prints "No template found" (417).
+
 ## Design template
 
 The ilLumenate Design System, kept light on ink.
