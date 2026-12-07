@@ -96,7 +96,7 @@ const gwReply = b => {
   if (b.action === 'save') { saves.push(b); return { name: b.name, changed: Object.keys(b.values).length }; }
   if (b.action === 'assign') { assigns.push(b); return { name: b.name, added: b.add, removed: b.remove }; }
   if (b.action === 'get' && b.dt === 'ilL-Project-Fixture-Schedule') return { doc: { name: b.name, status: 'READY', lines: [ { idx:1, line_id:'L1', qty:4, location:'Lobby', manufacturer_type:'ILLUMENATE', ill_item_code:'ILL-TAPE-1', configuration_status:'Configured' } ] }, audit: [], editable: false };
-  if (b.action === 'get' && b.dt === 'HD Ticket') return { doc: { name: b.name, subject: 'Quote', status: 'Open', priority: 'Medium', ticket_type: 'Quotation', raised_by: 'dealer@a.com', _assign: '[]', ill_quotation: null, ill_fixture_schedule: 'SCH-3', docstatus: 0 }, audit: [ { creation: '2026-11-17 09:00:00', content: 'Command Center: assigned jay@x.com by kevins@x.com' } ], editable: true };
+  if (b.action === 'get' && b.dt === 'HD Ticket') return { doc: { name: b.name, subject: 'Quote', status: 'Open', priority: 'Medium', ticket_type: 'Quotation', raised_by: 'dealer@a.com', _assign: '[]', ill_quotation: null, ill_fixture_schedule: 'SCH-3', docstatus: 0 }, audit: [ { creation: '2026-11-17 09:00:00', content: 'Command Center: assigned jay@x.com by kevins@x.com (Open -&gt; Replied)' } ], editable: true };
   if (b.action === 'meta' && b.dt === 'HD Ticket') return { dt: b.dt, fields: ['status','priority','ticket_type','agent_group','ill_quotation','ill_sales_order','ill_project','ill_fixture_schedule'].map(f => ({ fieldname: f, label: f, type: 'Data' })), required_tables: [], can_edit: true };
   if (b.action === 'get' && b.dt === 'Sales Order' && /-F/.test(b.name)) return { doc: { name: b.name, status: 'To Deliver', docstatus: 1, customer: 'Flow Co', ill_floor_notes: 'old note', ill_estimated_ship_date: '2026-11-25' }, audit: [], tables: [], editable: true, after_submit: ['ill_estimated_ship_date', 'ill_floor_notes'] };
   if (b.action === 'get') return { doc: { name: b.name, status: 'Open', docstatus: 0, grand_total: 1200 }, audit: [], editable: true };
@@ -104,7 +104,7 @@ const gwReply = b => {
   if (b.action === 'meta' && b.dt === 'Sales Order') return { dt: b.dt, fields: [{ fieldname: 'customer', label: 'Customer', type: 'Link', reqd: 1 }, { fieldname: 'po_no', label: 'PO', type: 'Data' }, { fieldname: 'ill_estimated_ship_date', label: 'Estimated Ship Date', type: 'Date' }, { fieldname: 'ill_floor_notes', label: 'Floor Notes', type: 'Small Text' }], required_tables: [], can_edit: true, after_submit: ['ill_estimated_ship_date', 'ill_floor_notes'] };
   if (b.action === 'meta') return { dt: b.dt, fields: [], required_tables: [], can_edit: true };
   if (b.action === 'feed' && feedFail) throw new Error('feed down');
-  if (b.action === 'feed') return { rows:[{creation:'2026-11-17 10:00:00',owner:'kevins@x.com',content:'Command Center: edited by kevins (status: Open -> Working)',reference_doctype:'Task',reference_name:'TASK-2'}] };
+  if (b.action === 'feed') return { rows:[{creation:'2026-11-17 10:00:00',owner:'kevins@x.com',content:'Command Center: edited by kevins (status: Open -&gt; Working) &amp; noted &lt;img src=x onerror=alert(1)&gt;',reference_doctype:'Task',reference_name:'TASK-2'}] };
   throw new Error('unknown ' + b.action);
 };
 const cnt = o => Object.assign({ runs_2c:0, runs_3c:0, runs_4c:0, runs_5c:0, runs_6c:0, loose:0, wet:0, fmc:0, assembly:0 }, o);
@@ -203,6 +203,7 @@ const FLOW = { today: TODAY, step_labels: {},
 let flowCalls = 0, flowFail = false;
 let boardMoney = true, boardCalls = 0;
 let appCalls = 0, lastTok = null;
+const inserts = []; let insertFail = () => false;
 w.fetch = async (url, opt) => { const ok = (m) => ({ ok:true, status:200, json: async () => ({ message: m }) });
   if (opt && opt.headers && opt.headers['X-Frappe-CSRF-Token']) lastTok = opt.headers['X-Frappe-CSRF-Token'];
   if (url === '/app') { appCalls++; return { ok:true, status:200, text: async () => '<script>frappe.csrf_token = "a1b2c3d4e5f60718";</script>' }; }
@@ -212,6 +213,8 @@ w.fetch = async (url, opt) => { const ok = (m) => ({ ok:true, status:200, json: 
   if (url.endsWith('warehouse_flow.get_flow')) { flowCalls++; if (flowFail) return { ok:false, status:500, json: async () => ({ exception: 'flow down' }) }; return ok(JSON.parse(JSON.stringify(FLOW))); }
   if (url.endsWith('production_board.get_board')) { boardCalls++; return ok(boardMoney ? BOARD : Object.assign({}, BOARD, { money:false })); }
   if (url.startsWith('/api/method/ill_command_center')) return ok(D);
+  if (url === '/api/method/frappe.client.insert') { const d = JSON.parse(opt.body).doc; if (insertFail(d)) return { ok:false, status:403, json: async () => ({ exception: 'not permitted' }) };
+    inserts.push(d); return ok(Object.assign({ name: 'TD-' + inserts.length }, d)); }
   if (url === '/api/method/ill_cc_gateway') { try { return ok(gwReply(JSON.parse(opt.body))); } catch (e) { return { ok:false, status:417, json: async () => ({ exception: e.message }) }; } }
   return { ok:false, status:404, json: async () => ({}) }; };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -240,6 +243,7 @@ const closeAll = () => { const x = w.document.querySelector('#ccsheet2 [data-clo
   check('exec finance shown when allowed', /Invoiced this month/.test(txt()) && /\$8,000/.test(txt()));
   check('exec decisions + link w/ status', /Decisions this week/.test(txt()) && !!w.document.querySelector('a.dec[href="#wb/Quotation/Open"]'));
   check('exec feed', /edited by kevins/.test(txt()));
+  check('exec feed decodes escaped comment text once (->, &) and stays escaped', /\(status: Open -> Working\) & noted <img src=x onerror=alert\(1\)>/.test(txt()) && !/&gt;|&amp;/.test(txt()) && !w.document.querySelector('#ccmain .wb-audit img'));
   check('exec pipeline bar links', !!w.document.querySelector('a[href="#wb/Quotation/Open"]'));
   finOK = false; w.document.querySelector('#exrefresh').click(); await sleep(200);
   check('exec finance fails closed when locked', !/\$8,000/.test(txt()) && /Finance role/.test(txt()));
@@ -491,7 +495,7 @@ const closeAll = () => { const x = w.document.querySelector('#ccsheet2 [data-clo
   check('inbox: routing assigns through the gateway', assigns.some(a => a.name === 'HD-2' && a.add.join() === 'jay@x.com'));
   w.document.querySelector('[data-ibmode="triage"]').click(); await sleep(100);
   w.document.querySelector('button[data-tksheet="HD-1"]').click(); await sleep(300);
-  check('ticket sheet: links, owners, audit, Reply in Helpdesk', !!sheet().querySelector('input[name="ill_quotation"]') && !!sheet().querySelector('input[name="own"]') && /assigned jay/.test(sheet().textContent) && /Reply in Helpdesk/.test(sheet().textContent));
+  check('ticket sheet: links, owners, audit, Reply in Helpdesk', !!sheet().querySelector('input[name="ill_quotation"]') && !!sheet().querySelector('input[name="own"]') && /assigned jay/.test(sheet().textContent) && /\(Open -> Replied\)/.test(sheet().textContent) && !/-&gt;/.test(sheet().textContent) && /Reply in Helpdesk/.test(sheet().textContent));
   sheet().querySelector('input[name="ill_quotation"]').value = 'Q-1'; sheet().querySelector('select[name="status"]').value = 'Replied';
   sheet().querySelector('input[name="own"][value="ryanb@x.com"]').checked = true; sheet().querySelector('[data-unlink="ill_fixture_schedule"]').click();
   submit(sheet().querySelector('#sform')); await sleep(400);
@@ -640,6 +644,28 @@ const closeAll = () => { const x = w.document.querySelector('#ccsheet2 [data-clo
   const sgt = sheet().querySelector('[data-agtab="suggested"]'); if (sgt) { sgt.click(); await sleep(150); }
   check('agenda suggestions include overdue POs and shipments waiting for landed cost', pk && /Purchase orders overdue/.test(sheet().textContent) && /PO-partly_received/.test(sheet().textContent));
   closeAll();
+  // ---- to-dos for several owners: one ERPNext ToDo each, and the toast says who got one ----
+  const tT = () => w.document.querySelector('#cctoast').textContent;
+  inserts.length = 0; w.document.querySelector('#ccadd').click(); await sleep(80);
+  w.document.querySelectorAll('#tOwners input').forEach(i => { i.checked = i.value !== 'ryanb@x.com'; });
+  w.document.querySelector('#tTitle').value = 'Call A'; submit(w.document.querySelector('#tform')); await sleep(400);
+  check('add task: one ToDo per selected owner, same description', inserts.length === 2 && inserts.map(d => d.allocated_to).join() === 'kevins@x.com,jay@x.com'
+    && inserts[0].description === inserts[1].description && /\[ad-hoc\] Owners: kevins@x.com, jay@x.com/.test(inserts[0].description));
+  check('add task: toast names both owners', /2 to-dos for kevins, jay/.test(tT()) && !w.document.querySelector('#ccmodal').classList.contains('on'));
+  inserts.length = 0; insertFail = d => d.allocated_to === 'ryanb@x.com';
+  await go('so-ilL-SAL-ORD-1'); await sleep(150); w.document.querySelector('[data-sotodo]').click(); await sleep(80);
+  sheet().querySelectorAll('input[name="own"]').forEach(i => { i.checked = true; });
+  sheet().querySelector('input[name="tt"]').value = 'Confirm ship date'; submit(sheet().querySelector('#sform')); await sleep(400);
+  check('order to-do: one ToDo per owner on the sales order', inserts.length === 2 && inserts.every(d => d.reference_type === 'Sales Order' && d.reference_name === 'ilL-SAL-ORD-1'));
+  check('order to-do: partial failure is reported, sheet closes (no duplicate retry)', /2 to-dos for kevins, jay/.test(tT()) && /not saved for ryanb/.test(tT()) && !sheet().classList.contains('on'));
+  inserts.length = 0; insertFail = () => true;
+  await go('design'); await sleep(200); const ptd = w.document.querySelector('[data-pltodo]');
+  if (ptd) { ptd.click(); await sleep(80); sheet().querySelectorAll('input[name="own"]').forEach(i => { i.checked = true; });
+    sheet().querySelector('input[name="tt"]').value = 'Chase drawing'; submit(sheet().querySelector('#sform')); await sleep(400); }
+  check('record to-do: nothing saved keeps the sheet open with the error', ptd && !inserts.length && sheet().classList.contains('on') && /Not saved: not permitted/.test(sheet().textContent));
+  insertFail = d => d.allocated_to === 'ryanb@x.com'; submit(sheet().querySelector('#sform')); await sleep(400);
+  check('record to-do: retry saves one per owner on the record', inserts.length === 2 && inserts.every(d => d.reference_name === ptd.dataset.pltodo.split('|')[1]));
+  insertFail = () => false; closeAll();
   // A session that opened the page before the desk has no CSRF token here: read it from the desk once.
   w.frappe.csrf_token = 'None'; lastTok = null;
   w.document.querySelector('#ccrefresh').click(); await sleep(400);

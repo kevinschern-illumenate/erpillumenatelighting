@@ -1050,7 +1050,7 @@
     });
   };
   // Manufacturing and Shipping: a click on a document link opens its side sheet (details, child tables, the fields
-  // that can change, + To-do, + Add to agenda, Open in ERPNext) instead of a new tab. Ctrl/⌘/Shift-click still opens
+  // that can change, + Add to agenda, Open in ERPNext) instead of a new tab. Ctrl/⌘/Shift-click still opens
   // ERPNext, and doctypes the Workbench doesn't cover (or before its config has loaded) open ERPNext as before.
   const FL_SHEET_VIEWS = ['mfg', 'ship'];
   const flDt = slugged => slugged.split('-').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
@@ -1634,6 +1634,22 @@
   const sel = (name, opts, cur) => `<select name="${name}">${opts.map(o => { const [v, l] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(l)}</option>`; }).join('')}</select>`;
   const val = (el, n) => (el.querySelector(`[name="${n}"]`) || {}).value || '';
   const checked = el => [...el.querySelectorAll('input[name=own]:checked')].map(i => i.value);
+  // A ToDo has a single allocated_to, so a to-do for several owners is one ToDo per owner (as the desk's
+  // assign_to does). They share the "[ad-hoc] Owners:" line, so prep() folds them back into one task row.
+  // Throws only if none was saved (the form stays open and a retry makes no duplicates); a partial save
+  // is reported by todoToast instead.
+  async function addTodos(base, owners) {
+    const made = [], failed = []; let err = null;
+    for (const o of owners) {
+      try { await call('frappe.client.insert', { doc: Object.assign({}, base, { allocated_to: o }) }); made.push(o); }
+      catch (e) { failed.push(o); err = err || e; }
+    }
+    if (!made.length) throw err;
+    return { made, failed, err };
+  }
+  const ownerNames = list => list.map(o => esc(SHORT[o] || o)).join(', ');
+  const todoToast = (lead, r) => `${lead} · ${r.made.length} to-do${r.made.length === 1 ? '' : 's'} for ${ownerNames(r.made)}` +
+    (r.failed.length ? ` · <b>not saved for ${ownerNames(r.failed)}</b>: ${esc(r.err.message)}` : '');
 
   function newProject() {
     sheet('New project', 'Creates an ERPNext Project. Add tasks to it right after.', `
@@ -1999,10 +2015,10 @@
     sheet('Add a to-do for this order', esc(short(so)), `${fld('To-do', '<input type="text" name="tt" placeholder="What needs to happen?">')}<div class="cc-field"><span>Owners</span>${ownerChips()}</div>
       <div class="cc-row2">${fld('Due', '<input type="date" name="td">')}${fld('Priority', sel('tp', ['Medium', 'High', 'Low'], 'Medium'))}</div>${fld('Notes', '<textarea name="tn" rows="2"></textarea>')}`, async el => {
       const title = val(el, 'tt').trim(), own = checked(el); if (!title || !own.length) throw new Error('add a title and at least one owner');
-      const doc = { doctype: 'ToDo', status: 'Open', allocated_to: own[0], priority: val(el, 'tp'), assigned_by: USER, reference_type: 'Sales Order', reference_name: so,
+      const doc = { doctype: 'ToDo', status: 'Open', priority: val(el, 'tp'), assigned_by: USER, reference_type: 'Sales Order', reference_name: so,
         description: `<p><b>${esc(title)}</b></p>${val(el, 'tn').trim() ? `<p>${esc(val(el, 'tn').trim())}</p>` : ''}<p>[ad-hoc] Owners: ${own.join(', ')}</p>` };
       if (val(el, 'td')) doc.date = val(el, 'td');
-      await call('frappe.client.insert', { doc }); toast('To-do added · ' + own.length + ' notified');
+      toast(todoToast('Saved to ERPNext', await addTodos(doc, own)));
     }, 'Add to-do');
   }
   function bindPipe() {
@@ -2135,10 +2151,10 @@
     sheet('Add a to-do', `${esc(wbLabel(dt))} ${esc(name)}`, `${fld('To-do', '<input type="text" name="tt" placeholder="What needs to happen?">')}<div class="cc-field"><span>Owners</span>${ownerChips()}</div>
       <div class="cc-row2">${fld('Due', '<input type="date" name="td">')}${fld('Priority', sel('tp', ['Medium', 'High', 'Low'], 'Medium'))}</div>${fld('Notes', '<textarea name="tn" rows="2"></textarea>')}`, async el => {
       const title = val(el, 'tt').trim(), own = checked(el); if (!title || !own.length) throw new Error('add a title and at least one owner');
-      const doc = { doctype: 'ToDo', status: 'Open', allocated_to: own[0], priority: val(el, 'tp'), assigned_by: USER, reference_type: dt, reference_name: name,
+      const doc = { doctype: 'ToDo', status: 'Open', priority: val(el, 'tp'), assigned_by: USER, reference_type: dt, reference_name: name,
         description: `<p><b>${esc(title)}</b></p>${val(el, 'tn').trim() ? `<p>${esc(val(el, 'tn').trim())}</p>` : ''}<p>[ad-hoc] Owners: ${own.join(', ')}</p>` };
       if (val(el, 'td')) doc.date = val(el, 'td');
-      await call('frappe.client.insert', { doc }); toast('To-do added · ' + own.length + ' notified');
+      toast(todoToast('Saved to ERPNext', await addTodos(doc, own)));
     }, 'Add to-do');
   }
   async function plDetail(dt, name) { if (!WB.cfg) { try { WB.cfg = await gw('config'); } catch (e) { toast('Could not open: ' + esc(e.message)); return; } } if (!WB.cfg.doctypes[dt]) { window.open(docUrl(dt, name), '_blank'); return; } wbOpen(dt, name); }
@@ -2594,11 +2610,11 @@
     const title = $('#tTitle').value.trim(), owners = [...root.querySelectorAll('#tOwners input:checked')].map(i => i.value), msg = $('#tMsg');
     if (!title || !owners.length) { msg.textContent = 'Add a title and at least one owner.'; return; }
     const due = $('#tDue').value || null, pri = $('#tPri').value, proj = $('#tProj').value, notes = $('#tNotes').value.trim();
-    const doc = { doctype: 'ToDo', status: 'Open', allocated_to: owners[0], priority: pri, assigned_by: USER,
+    const doc = { doctype: 'ToDo', status: 'Open', priority: pri, assigned_by: USER,
       description: `<p><b>${esc(title)}</b></p>${notes ? `<p>${esc(notes)}</p>` : ''}<p>[ad-hoc] Owners: ${owners.join(', ')}</p>` };
     if (due) doc.date = due; if (proj) { doc.reference_type = 'Project'; doc.reference_name = proj; }
     const b = $('#tSave'); b.disabled = true; b.textContent = 'Saving…';
-    try { await call('frappe.client.insert', { doc }); closeModal(); toast(`Saved to ERPNext · ${owners.length} owner${owners.length > 1 ? 's' : ''} notified`); location.hash = 'tasks'; await load(); }
+    try { const r = await addTodos(doc, owners); closeModal(); toast(todoToast('Saved to ERPNext', r)); location.hash = 'tasks'; await load(); }
     catch (err) { msg.textContent = 'Not saved: ' + err.message; }
     finally { b.disabled = false; b.textContent = 'Save to ERPNext'; }
   }
@@ -2625,7 +2641,13 @@
   const wbAreaOf = v => { const p = String(v || '').split('/')[1]; return p === '~ill' ? 'ill' : p === '~pipeline' ? 'pipeline' : null; };
   const wbSecs = info => (info && (info.sections || [info.section])) || [];
   const wbLabel = dt => String(dt).replace(/^ilL-/, '').replace(/-/g, ' ');
-  const wbPlain = v => String(v == null ? '' : v).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  // Plain text from stored HTML: drop tags, then decode entities once (Comment content from the gateway is
+  // already escaped, so "->" arrives as "-&gt;"). Callers still esc() the result. A detached <textarea>
+  // parses its content as text only: no elements are made, nothing runs or loads.
+  const wbDecoder = document.createElement('textarea');
+  const wbPlain = v => { const s = String(v == null ? '' : v).replace(/<[^>]+>/g, ' ');
+    if (s.includes('&')) { wbDecoder.innerHTML = s; return wbDecoder.value.replace(/\s+/g, ' ').trim(); }
+    return s.replace(/\s+/g, ' ').trim(); };
   const wbKind = s => {
     s = String(s || '');
     if (/^inactive$/i.test(s)) return 'mute';
