@@ -20,6 +20,7 @@ This guide walks you through setting up test data in ERPNext so the Webflow deve
 - [ ] Set up API user for n8n
 - [ ] Test API endpoints
 - [ ] Trigger first sync
+- [ ] Check Availability warehouses in ilL-Production-Settings
 
 ---
 
@@ -671,6 +672,41 @@ Before handing off to the Webflow developer, confirm:
 - [ ] Public endpoints tested and returning data
 - [ ] n8n credentials configured
 - [ ] First sync attempted (even if errors, provides useful debugging info)
+
+---
+
+## Availability settings (stock scope)
+
+Quotation and Sales Order availability, and the dealer portal's stock numbers, only count stock in the
+warehouses listed under **ilL-Production-Settings → Availability → Availability Warehouses**:
+
+| Warehouse | Role | Counts for |
+|---|---|---|
+| `Stores - ilL` | Stock | Raw materials and loose stock that may be promised |
+| `Finished Goods - ilL` | Finished Goods | Finished configured Items only ("ship from stock") |
+
+- `bench migrate` seeds these two rows when the table is empty and the warehouses exist.
+- Disabled or group warehouses are ignored.
+- Work in progress and goods in transit are never counted.
+- "Free" stock is on hand minus every ERPNext reservation (sales orders, work orders, production plans,
+  subcontracting). A submitted Sales Order gets back what it reserves itself.
+- With no Stock rows, the old rule applies: the warehouse named `ilL-Stores` in the portal stock
+  company. If neither exists, stock shows as **unknown** (never as zero).
+- **Build Days After Parts** (default 3) is added to "ready to build" for the estimated ship date.
+- **Show Build Availability on Portal** (off by default) adds "Parts expected week of …" labels to
+  dealer schedules, from open Purchase Orders and Material Requests that are not linked to any Sales
+  Order.
+- **Portal ETA Buffer (days)** (default 5) is added to those dates before they are rounded to the
+  week. Dealers never see suppliers, PO/MR names or other customers' orders.
+- **Order Buildability** (report) lists open order lines by Availability status. The status is
+  refreshed every 15 minutes.
+- **Production Board Shortages** (default **Current**) decides what drives "Waiting for parts" and
+  the parts ETA on the Production Board and the Sales Order stage. **Availability engine** uses the
+  Availability rule. It also checks stock lines and kits, so an order with nothing left to build but
+  short stock shows **Waiting for parts** instead of Pend-Ship. Before switching, check the
+  **Production Board Comparison** report daily for a week. Switching back is instant.
+
+Design and status: `docs/COMPONENT_AVAILABILITY_PDR_2026_12.md`.
 
 ---
 

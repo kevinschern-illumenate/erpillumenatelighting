@@ -1,5 +1,6 @@
 /* Template form extras (owner, 2026-11-04):
-   - the brand pill, the record name and the Template Name at the top of the sidebar;
+   - the brand pill, the record name and the Template Name at the top of the sidebar, then a
+     "Go to ilL-Webflow-Product" link when a Webflow Product is linked (owner, 2026-11-25);
    - Actions > Apply Calculations, which recalculates the saved template (specifications,
      configurator, component and badge images) and saves its Webflow Product. */
 ['ilL-Fixture-Template', 'ilL-Tape-Neon-Template', 'ilL-LED-Sheet-Template', 'ilL-Driver-Template',
@@ -26,6 +27,9 @@
             }, __('Actions'));
         },
         template_name(frm) {
+            showTemplateName(frm);
+        },
+        webflow_product(frm) {
             showTemplateName(frm);
         },
     });
@@ -65,17 +69,26 @@ function showTemplateName(frm) {
         $('<div class="text-muted"></div>').text(frm.doc.template_name)
             .css({'word-break': 'break-word', 'margin-top': '2px'}).appendTo($block);
     }
+    // Under the Template Name: a link to the linked Webflow Product, only when one is linked.
+    if (frm.doc.webflow_product) {
+        $('<a class="ill-template-webflow-link"></a>')
+            .text(__('Go to ilL-Webflow-Product'))
+            .attr('href', `/app/ill-webflow-product/${encodeURIComponent(frm.doc.webflow_product)}`)
+            .attr('title', frm.doc.webflow_product)
+            .css({display: 'block', 'margin-top': '4px'})
+            .appendTo($block);
+    }
     $side.prepend($block);
     hideTitleText(frm, $side);
 }
 
 function hideTitleText(frm, $side) {
-    // Hide the record title in Frappe's title row (the print and like icons stay): the block
-    // above already shows the Template Name (owner, 2026-11-04).
-    const titles = [frm.doc.template_name, frm.get_title && frm.get_title()]
+    // Hide Frappe's own title rows (the print and like icons stay): the block above already
+    // shows the Template Name and the record name (owner, 2026-11-04 / 12-03).
+    const titles = [frm.doc.template_name, frm.doc.name, frm.get_title && frm.get_title()]
         .filter(Boolean).map(t => String(t).trim());
     if (!titles.length) return;
     $side.find('*').not('.ill-template-header, .ill-template-header *').filter(function () {
         return this.children.length === 0 && titles.includes($(this).text().trim());
-    }).first().hide();
+    }).hide();
 }

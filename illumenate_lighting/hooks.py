@@ -104,6 +104,23 @@ for _name in ("Purchase Order", "Request for Quotation", "Material Request", "Wo
     _scripts = doctype_js.get(_name, [])
     _scripts = [_scripts] if isinstance(_scripts, str) else _scripts
     doctype_js[_name] = [*_scripts, "public/js/configured_build_docs.js"]
+# "Supplier Parts" button on more documents; it edits the Items only (api/supplier_parts.py).
+for _name in ("Material Request", "Quotation", "Sales Order", "Supplier Quotation", "Purchase Receipt", "Purchase Invoice"):
+    _scripts = doctype_js.get(_name, [])
+    _scripts = [_scripts] if isinstance(_scripts, str) else _scripts
+    doctype_js[_name] = [*_scripts, "public/js/supplier_parts.js"]
+# Label queue buttons (labels plan Phase 1): Print / Regenerate / Preview on the Work Order,
+# Labels and Generate labels on the Sales Order. Hidden while labels are off.
+for _name, _script in (("Work Order", "public/js/work_order_labels.js"), ("Sales Order", "public/js/sales_order_labels.js")):
+    _scripts = doctype_js.get(_name, [])
+    _scripts = [_scripts] if isinstance(_scripts, str) else _scripts
+    doctype_js[_name] = [*_scripts, _script]
+# Availability section under the Items: ship from stock / ready to build / waiting on parts,
+# from raw materials (api/availability, docs/COMPONENT_AVAILABILITY_PDR_2026_12.md).
+for _name in ("Quotation", "Sales Order"):
+    _scripts = doctype_js.get(_name, [])
+    _scripts = [_scripts] if isinstance(_scripts, str) else _scripts
+    doctype_js[_name] = [*_scripts, "public/js/availability_panel.js"]
 # doctype_tree_js = {"doctype" : "public/js/doctype_tree.js"}
 # doctype_calendar_js = {"doctype" : "public/js/doctype_calendar.js"}
 
@@ -185,6 +202,7 @@ website_route_rules = [
 
 	# Resources
 	{"from_route": "/portal/resources", "to_route": "resources"},
+	{"from_route": "/portal/fixture-types", "to_route": "fixture_types"},
 
 	# Support
 	{"from_route": "/portal/support", "to_route": "ill_support"},
@@ -235,6 +253,7 @@ jinja = {
 		"illumenate_lighting.illumenate_lighting.printing.ill_print_company",
 		"illumenate_lighting.illumenate_lighting.printing.ill_print_contact",
 		"illumenate_lighting.illumenate_lighting.printing.ill_print_discount",
+		"illumenate_lighting.illumenate_lighting.printing.ill_print_item_images",
 		"illumenate_lighting.illumenate_lighting.printing.ill_print_msrp",
 		"illumenate_lighting.illumenate_lighting.printing.ill_print_note",
 		"illumenate_lighting.illumenate_lighting.printing.ill_print_order_line",
@@ -248,6 +267,7 @@ jinja = {
 		"illumenate_lighting.illumenate_lighting.printing.ill_print_qty_parts",
 		"illumenate_lighting.illumenate_lighting.printing.ill_print_references",
 		"illumenate_lighting.illumenate_lighting.printing.ill_print_schedule",
+		"illumenate_lighting.illumenate_lighting.printing.ill_print_schedule_prices",
 		"illumenate_lighting.illumenate_lighting.printing.ill_print_sections",
 		"illumenate_lighting.illumenate_lighting.printing.ill_print_specs",
 		"illumenate_lighting.illumenate_lighting.printing.ill_print_supplier_parts",
@@ -434,6 +454,12 @@ doc_events = {
 		"before_submit": "illumenate_lighting.illumenate_lighting.portal.drawing_review.before_work_order_submit",
 		# Sales Order Stage (Needs Work Orders / Pend-Prod / In-Prod / Pend-Ship).
 		"on_change": "illumenate_lighting.illumenate_lighting.api.order_stage.queue_refresh",
+		# Label queue (labels plan Phase 1): queue on create, re-plan when qty/item/order/date
+		# change, cancel or void on cancel and delete. Flag-gated, never raises.
+		"after_insert": "illumenate_lighting.illumenate_lighting.api.labels.on_work_order_insert",
+		"on_update": "illumenate_lighting.illumenate_lighting.api.labels.on_work_order_update",
+		"on_cancel": "illumenate_lighting.illumenate_lighting.api.labels.on_work_order_cancel",
+		"on_trash": "illumenate_lighting.illumenate_lighting.api.labels.on_work_order_trash",
 	},
 	# Count each new BOM's pinned build (conductors, wet runs, jumpers, assembly).
 	"BOM": {"on_submit": "illumenate_lighting.illumenate_lighting.api.build_points.on_bom_submit"},
@@ -451,6 +477,8 @@ doc_events = {
 	"Purchase Receipt": {"on_submit": "illumenate_lighting.illumenate_lighting.api.purchasing.on_receipt_submit", "on_change": "illumenate_lighting.illumenate_lighting.api.order_stage.queue_refresh"},
 	# Material transfers and manufacture entries move Sales Orders into In-Prod and Pend-Ship.
 	"Stock Entry": {"on_change": "illumenate_lighting.illumenate_lighting.api.order_stage.queue_refresh"},
+	# Counted stock changes what is free for the Availability refresh.
+	"Stock Reconciliation": {"on_change": "illumenate_lighting.illumenate_lighting.api.order_stage.queue_refresh"},
 	# A paid Proforma order leaves Proforma - Awaiting Payment.
 	"Payment Entry": {"on_change": "illumenate_lighting.illumenate_lighting.api.order_stage.queue_refresh"},
 	"Communication": {
@@ -462,7 +490,10 @@ doc_events = {
 	},
 	# A blank Purchasing Email takes the primary contact's email.
 	"Supplier": {"validate": "illumenate_lighting.illumenate_lighting.email_templates.recipients.fill_supplier_purchasing_email"},
-	"Material Request": {"before_insert": "illumenate_lighting.illumenate_lighting.api.material_planning.validate_material_request"},
+	# Tables that Quill would break (email_templates/blocks.py rules) get a warning on save.
+	"Email Template": {"validate": "illumenate_lighting.illumenate_lighting.email_templates.editor_check.warn_if_not_editor_safe"},
+	# A submitted or ordered Material Request changes availability ("requested" vs "short").
+	"Material Request": {"before_insert": "illumenate_lighting.illumenate_lighting.api.material_planning.validate_material_request", "on_change": "illumenate_lighting.illumenate_lighting.api.order_stage.queue_refresh"},
 	"Quotation": {
 		# Configured rows follow their Item's build, then a draft linked to a Fixture
 		# Schedule pushes its row changes onto the schedule.
@@ -487,6 +518,9 @@ doc_events = {
 			"illumenate_lighting.illumenate_lighting.api.order_stage.quotation_on_cancel"],
 	},
 	"Sales Order": {
+		# Before ERPNext's own check: payment rows copied from an older Quotation can be due
+		# before the order date; move them forward (by their Payment Term, else to today).
+		"before_validate": "illumenate_lighting.illumenate_lighting.api.payment_schedule_dates.fix_past_due_dates",
 		"validate": [
 			"illumenate_lighting.illumenate_lighting.api.build_links.follow_items",
 			"illumenate_lighting.illumenate_lighting.portal.order_review.validate_order",
@@ -741,7 +775,9 @@ override_doctype_dashboards = {
 # rejected or withdrawn draft Sales Order could never be deleted once its
 # decision email was queued.
 # A waiting automatic Webflow push never blocks deleting its product; the tick drops it.
-ignore_links_on_delete = ["ilL-Portal-Event", "ilL-Webflow-Auto-Push"]
+# Label print jobs keep their history (voided on delete), so they never block deleting a
+# draft Work Order or Sales Order.
+ignore_links_on_delete = ["ilL-Portal-Event", "ilL-Webflow-Auto-Push", "ilL-Label-Print-Job"]
 
 # Request Events
 # ----------------

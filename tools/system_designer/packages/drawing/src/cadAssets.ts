@@ -81,14 +81,24 @@ export function planBlocks(): BlockData[] {
   const square = (size: number): number[] => [-size, -size, size, -size, size, size, -size, size];
   return [
     {
+      // Drawings from toolkit 0.6.1 and earlier: ILCAB now draws a real-size outline labelled by IL-CABTAG.
       name: 'IL-CABINET',
-      description: 'Power supply cabinet or location',
+      description: 'Power supply cabinet or location (toolkit 0.6.1 and earlier)',
       items: [
         ['PLINE', [-0.5, -0.3, 0.5, -0.3, 0.5, 0.3, -0.5, 0.3], true, 'E-POWR-CABN'],
-        ['LINE', -0.5, -0.3, 0.5, 0.3, 'E-POWR-CABN'],
         tag('TAG', 0, 0.38, 0.125, 'E-ANNO-TAGS'),
         tag('RATING', 0, -0.5, 0.09375, 'E-ANNO-TAGS'),
         tag('ACCESS', 0, -0.65, 0.09375, 'E-ANNO-TAGS', false),
+      ],
+    },
+    {
+      // Label of a real-size cabinet outline, inserted at the middle of its top edge (no outline of its own).
+      name: 'IL-CABTAG',
+      description: 'Cabinet label: tag and rating above the outline',
+      items: [
+        tag('TAG', 0, 0.22, 0.125, 'E-ANNO-TAGS'),
+        tag('RATING', 0, 0.06, 0.09375, 'E-ANNO-TAGS'),
+        tag('ACCESS', 0, 0.4, 0.09375, 'E-ANNO-TAGS', false),
       ],
     },
     {
@@ -131,6 +141,18 @@ export function planBlocks(): BlockData[] {
         tag('TAG', 0, -0.047, 0.09375, 'E-ANNO-TAGS'),
         tag('LOAD', 0, -0.33, 0.09375, 'E-ANNO-TAGS'),
         tag('MODEL', 0, -0.48, 0.09375, 'E-ANNO-TAGS', false),
+      ],
+    },
+    {
+      name: 'IL-GROUPTAG',
+      description: 'Multi-run group tag: id, Type and run count',
+      items: [
+        ['PLINE', [-0.34, -0.12, 0.34, -0.12, 0.34, 0.12, -0.34, 0.12], true, 'E-ANNO-TAGS'],
+        ['LINE', -0.28, -0.12, -0.28, 0.12, 'E-ANNO-TAGS'],
+        ['LINE', 0.28, -0.12, 0.28, 0.12, 'E-ANNO-TAGS'],
+        tag('TAG', 0, -0.047, 0.09375, 'E-ANNO-TAGS'),
+        tag('RUNS', 0, -0.27, 0.09375, 'E-ANNO-TAGS'),
+        tag('PART', 0, -0.42, 0.09375, 'E-ANNO-TAGS', false),
       ],
     },
     {

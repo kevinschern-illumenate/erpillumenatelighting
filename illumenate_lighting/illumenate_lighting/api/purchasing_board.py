@@ -253,29 +253,8 @@ def bill_lane(bill, today):
 	return "unpaid"
 
 
-def eta(po_row, header, lead):
-	"""(date, source): line ETA -> header ETA -> Required By -> order date + lead time."""
-	po_row, header = po_row or {}, header or {}
-	for value, source in (
-		(po_row.get("ill_eta"), "line"),
-		(header.get("ill_eta"), "po"),
-		(po_row.get("schedule_date"), "required by"),
-		(header.get("schedule_date"), "required by"),
-	):
-		if value:
-			return as_date(value), source
-	start = as_date(header.get("transaction_date"))
-	if start and lead:
-		return start + timedelta(days=int(lead)), "lead time"
-	return None, "none"
-
-
-def late_flags(eta_date, need_by, today, received=False):
-	eta_date, need_by, today = as_date(eta_date), as_date(need_by), as_date(today)
-	return {
-		"overdue": bool(eta_date and not received and eta_date < today),
-		"will_miss": bool(eta_date and need_by and not received and eta_date > need_by),
-	}
+# One ETA rule for every board and the availability tab (moved to availability.eta).
+from illumenate_lighting.illumenate_lighting.api.availability.eta import eta, late_flags
 
 
 def shortages(demand, stock, incoming, lead_fn, today, safety, open_docs=None):
@@ -460,11 +439,14 @@ def scrub(value):
 	return value
 
 
-def lcv_plan(costs, receipts, allow_estimate=False):
-	"""Taxes rows and distribution basis for a Landed Cost Voucher, or raise ValueError.
+def lcv_plan(costs, receipts, allow_estimate=False, zero_bills=()):
+	"""Landed Cost Vouchers to draft for a shipment, or raise ValueError.
 
-	``costs``: shipment cost lines; ``receipts``: [{name, docstatus}]. One taxes row per
-	included cost type (amount = actual; estimates only with ``allow_estimate``).
+	``costs``: shipment cost lines; ``receipts``: [{name, docstatus}]; ``zero_bills``: see
+	``purchasing.is_billed``. A voucher has one distribution basis, so the included costs
+	are split into one voucher per allocation basis: [{basis, taxes, bills}], By value
+	first. One taxes row per included cost type (amount = actual; estimates only with
+	``allow_estimate``); ``bills`` are the purchase invoices those lines link.
 	"""
 	if not receipts:
 		raise ValueError(_("This shipment has no purchase receipts yet."))
@@ -477,41 +459,46 @@ def lcv_plan(costs, receipts, allow_estimate=False):
 	no_account = sorted({c.get("cost_type") for c in lines if not c.get("expense_account")})
 	if no_account:
 		raise ValueError(_("Set an expense account on: {0}").format(", ".join(no_account)))
-	unbilled = sorted({c.get("cost_type") for c in lines if c.get("actual_amount") in (None, "")})
+	billed = [purchasing.is_billed(c, zero_bills) for c in lines]
+	unbilled = sorted({c.get("cost_type") for c, done in zip(lines, billed, strict=True) if not done})
 	if unbilled and not allow_estimate:
 		raise ValueError(
 			_("No actual amount yet for: {0}. Link the bills, or draft it from estimates.").format(
 				", ".join(unbilled)
 			)
 		)
-	bases = {c.get("allocation") or "By value" for c in lines}
-	if len(bases) > 1:
-		raise ValueError(
-			_(
-				"These costs use different allocation bases ({0}). A Landed Cost Voucher has one basis: "
-				"split them into two vouchers or set them all to Manual."
-			).format(", ".join(sorted(bases)))
-		)
-	grouped = {}
+	accounts = {}
 	for c in lines:
-		amount = (
-			_num(c.get("actual_amount"))
-			if c.get("actual_amount") not in (None, "")
-			else _num(c.get("estimated_amount"))
-		)
+		account = accounts.setdefault(c.get("cost_type"), c.get("expense_account"))
+		if account != c.get("expense_account"):
+			raise ValueError(
+				_("{0} lines post to different accounts; use one account per cost type.").format(
+					c.get("cost_type")
+				)
+			)
+	by_basis = {}
+	for c, done in zip(lines, billed, strict=True):
+		allocation = c.get("allocation") if c.get("allocation") in ALLOCATION_BASIS else "By value"
+		grouped, bills = by_basis.setdefault(allocation, ({}, set()))
+		amount = _num(c.get("actual_amount")) if done else _num(c.get("estimated_amount"))
 		key = c.get("cost_type")
 		row = grouped.setdefault(
 			key, {"expense_account": c.get("expense_account"), "description": key, "amount": 0.0}
 		)
-		if row["expense_account"] != c.get("expense_account"):
-			raise ValueError(
-				_("{0} lines post to different accounts; use one account per cost type.").format(key)
-			)
 		row["amount"] += amount
-	taxes = [dict(r, amount=round(r["amount"], 2)) for r in grouped.values() if r["amount"]]
-	if not taxes:
+		if c.get("purchase_invoice"):
+			bills.add(c.get("purchase_invoice"))
+	vouchers = []
+	for allocation in ALLOCATION_BASIS:
+		if allocation not in by_basis:
+			continue
+		grouped, bills = by_basis[allocation]
+		taxes = [dict(r, amount=round(r["amount"], 2)) for r in grouped.values() if round(r["amount"], 2)]
+		if taxes:
+			vouchers.append({"basis": ALLOCATION_BASIS[allocation], "taxes": taxes, "bills": sorted(bills)})
+	if not vouchers:
 		raise ValueError(_("The included costs add up to zero."))
-	return {"taxes": taxes, "basis": ALLOCATION_BASIS[bases.pop()]}
+	return vouchers
 
 
 # ---------------------------------------------------------------------------
@@ -710,6 +697,7 @@ def assemble(raw, settings, today, lead_fn, money=True, can_edit=False):
 		)
 	receipt_docstatus = {r["name"]: int(r.get("docstatus") or 0) for r in raw.get("receipts") or []}
 	shipments, po_shipments, receipt_shipment = [], {}, {}
+	zero_bills = set(raw.get("zero_bills") or ())
 	for s in raw.get("shipments") or []:
 		lane = shipment_lane(s.get("status"))
 		if not lane:
@@ -726,9 +714,9 @@ def assemble(raw, settings, today, lead_fn, money=True, can_edit=False):
 			for v in lcv_by_receipt.get(r, []):
 				if v["name"] not in {x["name"] for x in lcvs}:
 					lcvs.append(dict(v))
-		totals = purchasing.shipment_totals(s.get("purchase_orders") or [], costs)
+		totals = purchasing.shipment_totals(s.get("purchase_orders") or [], costs, zero_bills)
 		included = [c for c in costs if int(c.get("include_in_landed_cost") or 0)]
-		landed_basis = sum(purchasing.cost_basis_amount(c) for c in included)
+		landed_basis = sum(purchasing.cost_basis_amount(c, zero_bills) for c in included)
 		landed = any(v["docstatus"] == 1 for v in lcvs)
 		needs_lcv = bool(
 			landed_basis > 0
@@ -775,9 +763,9 @@ def assemble(raw, settings, today, lead_fn, money=True, can_edit=False):
 						"cost_type": c.get("cost_type"),
 						"description": c.get("description"),
 						"est": _num(c.get("estimated_amount")),
-						"actual": None
-						if c.get("actual_amount") in (None, "")
-						else _num(c.get("actual_amount")),
+						"actual": _num(c.get("actual_amount"))
+						if purchasing.is_billed(c, zero_bills)
+						else None,
 						"vendor": c.get("vendor"),
 						"pi": c.get("purchase_invoice"),
 						"in_lc": bool(int(c.get("include_in_landed_cost") or 0)),
@@ -1788,6 +1776,9 @@ def load(today, settings):
 		reader.with_children(
 			shipments, "ilL-Child-Shipment-Cost", "costs", ["name", *COST_FIELDS], purchasing.SHIPMENT
 		)
+		raw["zero_bills"] = sorted(
+			purchasing.zero_bills([c for s in shipments for c in s.get("costs") or []])
+		)
 		reader.with_children(
 			shipments,
 			"ilL-Child-Shipment-LCV",
@@ -2261,6 +2252,53 @@ def make_receipt(po, shipment=None):
 	return result
 
 
+SCHEDULE_AMOUNTS = (
+	"invoice_portion",
+	"payment_amount",
+	"base_payment_amount",
+	"outstanding",
+	"base_outstanding",
+	"paid_amount",
+	"base_paid_amount",
+)
+
+
+def refresh_due_dates(doc):
+	"""Move lapsed payment-schedule due dates up to the bill's date so the draft validates.
+
+	With Accounts Settings "Automatically Fetch Payment Terms from Order" on, ERPNext copies
+	the purchase order's payment schedule into the bill. A row from a PO without a payment
+	terms template has no ``due_date_based_on``, so it keeps the PO's own due date (the PO
+	date), and on insert ``validate_due_date`` refuses it: "Due Date cannot be before
+	Supplier Invoice Date" (it compares against ``bill_date or posting_date``). Rows
+	recalculated from a template are already on or after that date and are left alone.
+
+	A lapsed row is due now, as on a bill drafted without terms. Rows that land on the same
+	day are merged, because ERPNext also refuses duplicate due dates. Returns the new date
+	when it moved anything, else None.
+	"""
+	base = as_date(doc.get("bill_date") or doc.get("posting_date"))
+	rows = list(doc.get("payment_schedule") or [])
+	if not base or not any(r.due_date and as_date(r.due_date) < base for r in rows):
+		return None
+	kept = {}
+	for row in rows:
+		due = as_date(row.due_date) if row.due_date else None
+		if due and due < base:
+			row.due_date = base
+		key = as_date(row.due_date) if row.due_date else None
+		if key is not None and key in kept:
+			into = kept[key]
+			for field in SCHEDULE_AMOUNTS:
+				if row.get(field) or into.get(field):
+					into.set(field, (into.get(field) or 0) + (row.get(field) or 0))
+			doc.remove(row)
+		elif key is not None:
+			kept[key] = row
+	doc.due_date = max(kept) if kept else base
+	return base
+
+
 @frappe.whitelist(methods=["POST"])
 def make_invoice(po=None, purchase_receipt=None):
 	_need_edit()
@@ -2279,7 +2317,12 @@ def make_invoice(po=None, purchase_receipt=None):
 		doc = make_purchase_invoice(po)
 	else:
 		frappe.throw(_("Start from a purchase order or a receipt."))
-	return _insert(doc, f"purchase invoice from {purchase_receipt or po}")
+	label = f"purchase invoice from {purchase_receipt or po}"
+	moved = refresh_due_dates(doc)
+	if moved:
+		label += f" (lapsed order payment terms now due {moved.isoformat()})"
+	# A draft: the accountant sets the supplier invoice number and date before submitting.
+	return _insert(doc, label)
 
 
 def _hts_lines(po_names):
@@ -2439,49 +2482,51 @@ def make_landed_cost_voucher(shipment, allow_estimate=0):
 		frappe.throw(_("You can't read these receipts: {0}").format(", ".join(sorted(missing))))
 	costs = [{k: c.get(k) for k in COST_FIELDS} for c in ship.get("costs") or []]
 	try:
-		plan = lcv_plan(costs, receipts, allow_estimate=bool(int(allow_estimate or 0)))
+		plans = lcv_plan(
+			costs,
+			receipts,
+			allow_estimate=bool(int(allow_estimate or 0)),
+			zero_bills=set(purchasing.zero_bills(costs)),
+		)
 	except ValueError as error:
 		frappe.throw(str(error))
 	settings = purchasing.read_settings()
-	doc = frappe.get_doc(
-		{
-			"doctype": "Landed Cost Voucher",
-			"company": receipts[0].company or settings.get("company"),
-			"posting_date": frappe.utils.nowdate(),
-			"distribute_charges_based_on": plan["basis"],
-			"purchase_receipts": [
-				{
-					"receipt_document_type": "Purchase Receipt",
-					"receipt_document": r.name,
-					"supplier": r.supplier,
-					"posting_date": r.posting_date,
-					"grand_total": r.base_grand_total,
-				}
-				for r in receipts
-			],
-			"taxes": plan["taxes"],
-		}
-	)
-	doc.get_items_from_purchase_receipts()
 	table, link = _vendor_invoice_table(frappe.get_meta("Landed Cost Voucher"))
-	if table:
-		for bill in sorted(
+	names = []
+	for plan in plans:  # one voucher per allocation basis
+		doc = frappe.get_doc(
 			{
-				c.get("purchase_invoice")
-				for c in costs
-				if c.get("purchase_invoice") and int(c.get("include_in_landed_cost") or 0)
+				"doctype": "Landed Cost Voucher",
+				"company": receipts[0].company or settings.get("company"),
+				"posting_date": frappe.utils.nowdate(),
+				"distribute_charges_based_on": plan["basis"],
+				"purchase_receipts": [
+					{
+						"receipt_document_type": "Purchase Receipt",
+						"receipt_document": r.name,
+						"supplier": r.supplier,
+						"posting_date": r.posting_date,
+						"grand_total": r.base_grand_total,
+					}
+					for r in receipts
+				],
+				"taxes": plan["taxes"],
 			}
-		):
-			doc.append(table, {link: bill})
-	result = _insert(doc, f"landed cost voucher for {shipment}")
-	ship.append("landed_cost_vouchers", {"landed_cost_voucher": result["name"], "lcv_docstatus": 0})
+		)
+		doc.get_items_from_purchase_receipts()
+		if table:
+			for bill in plan["bills"]:
+				doc.append(table, {link: bill})
+		result = _insert(doc, f"landed cost voucher for {shipment}")
+		names.append(result["name"])
+		ship.append("landed_cost_vouchers", {"landed_cost_voucher": result["name"], "lcv_docstatus": 0})
 	ship.save()
 	purchasing.comment(
 		purchasing.SHIPMENT,
 		shipment,
-		f"draft landed cost voucher {result['name']} created by {frappe.session.user}",
+		f"draft landed cost voucher {', '.join(names)} created by {frappe.session.user}",
 	)
-	return result
+	return {"name": names[0], "names": names, "doctype": "Landed Cost Voucher"}
 
 
 @frappe.whitelist(methods=["POST"])

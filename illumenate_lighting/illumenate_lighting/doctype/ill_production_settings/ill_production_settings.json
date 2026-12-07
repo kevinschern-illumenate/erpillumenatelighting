@@ -52,7 +52,23 @@
   "section_fulfillment",
   "fixture_fulfillment_split",
   "section_stages",
-  "quote_follow_up_days"
+  "quote_follow_up_days",
+  "section_labels",
+  "labels_enabled",
+  "labels_auto_work_order",
+  "column_break_labels",
+  "labels_logo",
+  "section_reels",
+  "reels_enabled",
+  "column_break_reels",
+  "reels_default_warehouse",
+  "section_availability",
+  "availability_warehouses",
+  "column_break_availability",
+  "availability_build_days",
+  "availability_portal_eta_buffer_days",
+  "availability_portal_enabled",
+  "availability_production_board"
  ],
  "fields": [
   {
@@ -409,12 +425,116 @@
    "fieldtype": "Int",
    "label": "Quote Follow Up After (Days)",
    "description": "A sent quote with no reply moves to Follow Up after this many days."
+  },
+  {
+   "fieldname": "section_labels",
+   "fieldtype": "Section Break",
+   "label": "Labels (Dymo 1.5 x 2.5 + Rollo 4 x 6)"
+  },
+  {
+   "fieldname": "labels_enabled",
+   "fieldtype": "Check",
+   "label": "Labels Enabled",
+   "default": "0",
+   "description": "On: new and changed work orders queue their labels, and the Labels tab shows in Command Center. Off: no label hooks run."
+  },
+  {
+   "fieldname": "labels_auto_work_order",
+   "fieldtype": "Check",
+   "label": "Queue on Work Order Creation",
+   "default": "1",
+   "depends_on": "labels_enabled",
+   "description": "Off: labels are only made by Generate on the Work Order."
+  },
+  {
+   "fieldname": "column_break_labels",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "labels_logo",
+   "fieldtype": "Attach Image",
+   "label": "Label Logo",
+   "depends_on": "labels_enabled",
+   "description": "Black on white. Blank uses /files/ilLumenate%20Logo_DW_Black_Main.png, as the print formats do."
+  },
+  {
+   "fieldname": "section_reels",
+   "fieldtype": "Section Break",
+   "label": "Reels (tape and neon)"
+  },
+  {
+   "fieldname": "reels_enabled",
+   "fieldtype": "Check",
+   "label": "Reels Enabled",
+   "default": "0",
+   "description": "On: the Reel count screen shows in Command Center and reel, tag and shelf labels can be printed."
+  },
+  {
+   "fieldname": "column_break_reels",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "reels_default_warehouse",
+   "fieldtype": "Link",
+   "label": "Reel Warehouse",
+   "options": "Warehouse",
+   "depends_on": "reels_enabled",
+   "description": "Where counted reels are stocked unless a shelf names another warehouse."
+  },
+  {
+   "fieldname": "section_availability",
+   "fieldtype": "Section Break",
+   "label": "Availability",
+   "collapsible": 1,
+   "description": "Which warehouses count when quotes, orders and the portal say a line can ship or be built (Availability tab). Work in progress and transit never count."
+  },
+  {
+   "fieldname": "availability_warehouses",
+   "fieldtype": "Table",
+   "label": "Availability Warehouses",
+   "options": "ilL-Child-Availability-Warehouse",
+   "description": "With no Stock rows, the original portal rule is used: the ilL-Stores warehouse of the portal stock company."
+  },
+  {
+   "fieldname": "column_break_availability",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "availability_build_days",
+   "fieldtype": "Int",
+   "label": "Build Days After Parts",
+   "default": "3",
+   "non_negative": 1,
+   "description": "Business days added once every part is on hand, for the estimated ship date shown with Ready to build."
+  },
+  {
+   "fieldname": "availability_portal_eta_buffer_days",
+   "fieldtype": "Int",
+   "label": "Portal ETA Buffer (days)",
+   "default": "5",
+   "non_negative": 1,
+   "description": "Added to purchase ETAs before they are shown to dealers."
+  },
+  {
+   "fieldname": "availability_portal_enabled",
+   "fieldtype": "Check",
+   "label": "Show Build Availability on Portal",
+   "default": "0",
+   "description": "Dealers see statuses and week-rounded ETAs from component availability (no quantities, suppliers or PO numbers)."
+  },
+  {
+   "fieldname": "availability_production_board",
+   "fieldtype": "Select",
+   "label": "Production Board Shortages",
+   "options": "Current\nAvailability engine",
+   "default": "Current",
+   "description": "Which rule decides Waiting for parts and the parts ETA on the Production Board and Sales Order stages. Current: unissued Work Order parts against on-hand stock in every warehouse. Availability engine: the Availability section's rule (stock warehouses above, pinned BOMs, bundles, POs, MRs, Work Orders); it also checks stock lines and kits, so an order with nothing left to build but short stock shows Waiting for parts. Compare them with the Production Board Comparison report before switching."
   }
  ],
  "index_web_pages_for_search": 0,
  "issingle": 1,
  "links": [],
- "modified": "2026-11-21 12:00:00.000000",
+ "modified": "2026-12-07 15:00:00.000000",
  "modified_by": "Administrator",
  "module": "ilLumenate Lighting",
  "name": "ilL-Production-Settings",

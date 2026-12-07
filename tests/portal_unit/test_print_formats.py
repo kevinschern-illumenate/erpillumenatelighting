@@ -21,6 +21,7 @@ from jinja2.sandbox import SandboxedEnvironment
 REPO = Path(__file__).resolve().parents[2]
 APP = REPO / "illumenate_lighting"
 MODULE = APP / "illumenate_lighting"
+ROOT_PACKAGE = "illumenate_lighting.illumenate_lighting"
 FORMATS = MODULE / "print_format"
 
 
@@ -334,6 +335,10 @@ class Helpers(unittest.TestCase):
 SAMPLES = {
 	"ill_quotation": lambda: sales_doc(),
 	"ill_quotation___msrp": lambda: sales_doc(),
+	"ill_quotation_image": lambda: sales_doc(),
+	"ill_quotation_image__msrp": lambda: sales_doc(),
+	"ill_quotation___msrp___lot": lambda: sales_doc(),
+	"ill_quotation_image___msrp___lot": lambda: sales_doc(),
 	"ill_sales_order": lambda: sales_doc(
 		doctype="Sales Order", status="On Hold", po_no="PO-77", advance_paid=100.0
 	),
@@ -452,6 +457,35 @@ SAMPLES = {
 }
 
 
+SAMPLES["ill_fixture_schedule___msrp"] = lambda: Doc(
+	name="SCHED-1",
+	schedule_name="Main Schedule",
+	version=2,
+	status="DRAFT",
+	lines=[
+		Doc(
+			name="ROW-1",
+			line_id="A1",
+			qty=4,
+			location="Kitchen",
+			manufacturer_type="OTHER",
+			manufacturer_name="Acme",
+			fixture_model_number="DL-4",
+			notes="Trim to match",
+		),
+		Doc(
+			name="ROW-2",
+			line_id="B1",
+			qty=2,
+			location="Kitchen",
+			manufacturer_type="OTHER",
+			manufacturer_name="Acme",
+			fixture_model_number="DL-6",
+		),
+	],
+)
+
+
 class Formats(unittest.TestCase):
 	def test_every_format_folder_has_a_matching_record_and_sample(self):
 		folders = sorted(p.name for p in FORMATS.iterdir() if p.is_dir() and not p.name.startswith("__"))
@@ -485,15 +519,79 @@ class Formats(unittest.TestCase):
 						self.assertRegex(expression, r"\selse\s", expression.strip()[:80])
 
 	def test_dealer_formats_show_discounts_and_msrp_formats_do_not(self):
-		dealer = render("ill_quotation", sales_doc())
-		self.assertIn(">Disc<", dealer)
-		self.assertIn("$0.51", dealer)
-		retail = render("ill_quotation___msrp", sales_doc())
-		self.assertNotIn(">Disc<", retail)
-		self.assertNotIn("$0.51", retail)
-		self.assertNotIn("FedEx", retail)
-		self.assertIn("$0.85", retail)
-		self.assertIn("Total (MSRP)", retail)
+		for dealer_format, msrp_format in (
+			("ill_quotation", "ill_quotation___msrp"),
+			("ill_quotation_image", "ill_quotation_image__msrp"),
+		):
+			with self.subTest(format=dealer_format):
+				dealer = render(dealer_format, sales_doc())
+				self.assertIn(">Disc<", dealer)
+				self.assertIn("$0.51", dealer)
+				retail = render(msrp_format, sales_doc())
+				self.assertNotIn(">Disc<", retail)
+				self.assertNotIn("$0.51", retail)
+				self.assertNotIn("FedEx", retail)
+				self.assertIn("$0.85", retail)
+				self.assertIn("Total (MSRP)", retail)
+
+	def test_lot_quotes_show_quantities_and_only_the_bottom_line_totals(self):
+		doc = sales_doc(
+			items=[
+				line(),
+				line(name="row2", idx=2, item_code="PS-24V", qty=2, uom="Ea", rate=72.0, amount=144.0),
+			],
+			taxes=[
+				Doc(description="FedEx Ground", charge_type="Actual", tax_amount=30.0),
+				Doc(description="WA Sales Tax", charge_type="On Net Total", rate=10.1, tax_amount=55.34),
+			],
+			grand_total=633.26,
+		)
+		for folder, columns in (("ill_quotation___msrp___lot", 3), ("ill_quotation_image___msrp___lot", 4)):
+			with self.subTest(folder=folder):
+				html = render(folder, doc)
+				head = html[html.index("<thead>") : html.index("</thead>")]
+				self.assertEqual(re.findall(r"<th[^>]*>([^<]*)</th>", head)[-3:], ["#", "Item", "Qty"])
+				self.assertEqual(len(re.findall(r"<th[ >]", head)), columns)
+				body = html[html.index("</thead>") : html.index('<table class="ill-totals">')]
+				self.assertNotRegex(body, r"\$\s?\d")
+				self.assertNotIn("ill-section-total", body)
+				self.assertIn("792 in", body)
+				self.assertIn(f'<tr class="ill-section"><td colspan="{columns}">', body)
+				totals = html[html.index('<table class="ill-totals">') :]
+				labels = re.findall(r'<td class="ill-total-label">([^<]*)</td>', totals)
+				self.assertEqual(labels, ["Lot price", "FedEx Ground", "WA Sales Tax (10.1%)", "Grand total"])
+				self.assertIn("$547.92", totals)
+				self.assertIn("$633.26", totals)
+
+	def test_quotation_images_use_the_row_then_the_item_master(self):
+		doc = sales_doc(
+			items=[
+				line(image="/files/line.png?size=full&v=1", page_break=1),
+				line(name="row2", idx=2, item_code="PS-24V", ill_section_label="Bath", image=" "),
+				line(name="row3", idx=3, item_code="PS-24V", ill_section_label="Bath"),
+				line(name="row4", idx=4, item_code="NO-IMAGE", ill_section_label="Bath"),
+			],
+		)
+		for folder, columns in (("ill_quotation_image", 8), ("ill_quotation_image__msrp", 6)):
+			with self.subTest(folder=folder), patch.object(
+				FRAPPE, "get_all", return_value=[Doc(name="PS-24V", image="/files/item.png")]
+			) as get_all:
+				html = render(folder, doc)
+				get_all.assert_called_once_with(
+					"Item", filters={"name": ["in", ["NO-IMAGE", "PS-24V"]]}, fields=["name", "image"]
+				)
+				self.assertEqual(html.count('<th class="ill-item-image">Image</th>'), 2)
+				self.assertIn(f'<tr class="ill-section"><td colspan="{columns}">', html)
+				self.assertIn(f'<tr class="ill-section-total"><td colspan="{columns - 1}"', html)
+				rows = re.findall(r'<tr class="ill-line-row[^"]*">(.*?)</tr>', html, re.S)
+				self.assertEqual(len(rows), 4)
+				for row in rows:
+					self.assertTrue(row.lstrip().startswith('<td class="ill-item-image">'))
+					self.assertEqual(row.count("<td"), columns)
+				self.assertIn('src="/files/line.png?size=full&amp;v=1"', rows[0])
+				self.assertIn('src="/files/item.png"', rows[1])
+				self.assertIn('src="/files/item.png"', rows[2])
+				self.assertIn('<td class="ill-item-image"></td>', rows[3])
 
 	def test_shipping_and_shop_documents_carry_no_prices(self):
 		for folder in (
@@ -579,7 +677,9 @@ class LineLayout(unittest.TestCase):
 		doc = sales_doc(
 			items=[
 				line(additional_notes="Power supply for L1", ill_lp_summary=summary, ill_lp_watts=197.3),
-				line(name="row2", idx=2, ill_lp_summary="24VDC · 10 W/ft", ill_lp_watts=50.0, is_alternative=1),
+				line(
+					name="row2", idx=2, ill_lp_summary="24VDC · 10 W/ft", ill_lp_watts=50.0, is_alternative=1
+				),
 				line(name="row3", idx=3, ill_lp_summary="24VDC · 1 W/ft", ill_lp_watts=10.0),
 			]
 		)
@@ -587,9 +687,15 @@ class LineLayout(unittest.TestCase):
 			with self.subTest(folder=folder):
 				html = render(folder, doc)
 				self.assertNotIn("{{", html)
-				row = html[html.index('<tr class="ill-line-row') : html.index("</tr>", html.index('<tr class="ill-line-row'))]
-				self.assert_order(row, "LED Tape - 2700K", 'class="ill-specs ill-power"', summary, "Power supply for L1")
-				self.assertIn("Connected load (tape / neon / sheet)", html)
+				row = html[
+					html.index('<tr class="ill-line-row') : html.index(
+						"</tr>", html.index('<tr class="ill-line-row')
+					)
+				]
+				self.assert_order(
+					row, "LED Tape - 2700K", 'class="ill-specs ill-power"', summary, "Power supply for L1"
+				)
+				self.assertIn("Connected load (LED)", html)
 				self.assertIn("207.3 W", html)  # the alternative line is left out
 
 	def test_documents_without_line_power_print_no_spec_or_load(self):
@@ -885,7 +991,7 @@ class LineLayout(unittest.TestCase):
 			for folder, sample in SAMPLES.items():
 				with self.subTest(folder=folder):
 					html = render(folder, sample())
-					if folder == "ill_fixture_schedule":
+					if folder in ("ill_fixture_schedule", "ill_fixture_schedule___msrp"):
 						self.assertIn("@font-face", html)
 						self.assertIn('class="ill-doc ill-brand"', html)
 					else:
@@ -893,6 +999,66 @@ class LineLayout(unittest.TestCase):
 						self.assertNotIn("ilL Poppins", html)
 						self.assertNotIn("ilL Manrope", html)
 						self.assertIn('"Helvetica Neue", Helvetica, Arial, sans-serif', html)
+
+	def test_msrp_schedule_prices_each_line_and_says_it_is_msrp(self):
+		prices = {
+			"lines": {"ROW-1": {"unit": 125.5, "amount": 502.0}},
+			"total": 502.0,
+			"unpriced": 1,
+			"allowed": True,
+		}
+		with patch.object(PRINTING, "ill_print_schedule_prices", lambda doc: prices):
+			html = render("ill_fixture_schedule___msrp", SAMPLES["ill_fixture_schedule___msrp"]())
+		self.assertIn("Fixture Schedule (MSRP)", html)
+		self.assertIn(">MSRP Unit<", html)
+		self.assertIn(">MSRP Amount<", html)
+		self.assertIn("$125.50", html)
+		self.assertIn("$502.00", html)
+		self.assertIn("MSRP total", html)
+		self.assertIn("All prices are MSRP", html)
+		self.assertIn("1 line is not priced", html)
+		self.assert_order(html, "DL-4", "$502.00", "DL-6", "&mdash;")
+
+	def test_msrp_schedule_shows_no_prices_without_pricing_permission(self):
+		prices = {"lines": {}, "total": 0.0, "unpriced": 0, "allowed": False}
+		with patch.object(PRINTING, "ill_print_schedule_prices", lambda doc: prices):
+			html = render("ill_fixture_schedule___msrp", SAMPLES["ill_fixture_schedule___msrp"]())
+		self.assertNotIn("$125", html)
+		self.assertIn("shown only to users who can view pricing", html)
+
+	def test_schedule_prices_need_pricing_permission(self):
+		exports = types.ModuleType("exports")
+		exports._check_pricing_permission = lambda: False
+		exports._get_schedule_data = MagicMock()
+		with patch.dict(sys.modules, {ROOT_PACKAGE + ".api.exports": exports}):
+			info = PRINTING.ill_print_schedule_prices(Doc(name="SCHED-1"))
+		self.assertFalse(info["allowed"])
+		self.assertEqual(info["lines"], {})
+		exports._get_schedule_data.assert_not_called()
+
+	def test_schedule_prices_add_power_supply_sub_lines_to_the_total(self):
+		exports = types.ModuleType("exports")
+		exports._check_pricing_permission = lambda: True
+		exports._get_schedule_data = MagicMock(
+			return_value={
+				"lines": [
+					{
+						"line_name": "R1",
+						"qty": 2,
+						"unit_price": 100.0,
+						"line_total": 200.0,
+						"driver_unit_price": 40.0,
+						"driver_line_total": 80.0,
+					},
+					{"line_name": "R2", "qty": 1},
+				]
+			}
+		)
+		with patch.dict(sys.modules, {ROOT_PACKAGE + ".api.exports": exports}):
+			info = PRINTING.ill_print_schedule_prices(Doc(name="SCHED-1"))
+		self.assertEqual(info["total"], 280.0)
+		self.assertEqual(info["unpriced"], 1)
+		self.assertEqual(info["lines"]["R1"]["driver_amount"], 80.0)
 
 	def test_fixture_schedule_uses_the_same_rows(self):
 		html = render("ill_fixture_schedule", SAMPLES["ill_fixture_schedule"]())

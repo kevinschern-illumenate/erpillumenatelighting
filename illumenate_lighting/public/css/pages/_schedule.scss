@@ -1167,6 +1167,10 @@
 	.ill-compare-form select { min-width: 14rem; }
 	.ill-compare-table th[scope="row"] { width: 12rem; white-space: nowrap; }
 	.ill-compare-table tr.ill-compare-differs td { background: var(--ill-accent-bg); }
+	/* Lines drawn from a CAD fixture type: the count by sheet and room keeps its line breaks. */
+	.ill-count-detail { white-space: pre-line; overflow-wrap: anywhere; }
+	.ill-from-drawing { font-size: .75rem; font-style: italic; }
+	#addLineLibraryResults { max-height: 14rem; overflow-y: auto; }
 }
 
 // Plan 8.1: repeated inline styles moved here. The extra .ill-page--schedule keeps them

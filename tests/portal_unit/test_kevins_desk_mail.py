@@ -53,15 +53,24 @@ def thread(tid, *messages):
 class FakeSession:
 	"""Records Gmail calls; answers labels, thread lists and threads from canned data."""
 
-	def __init__(self, threads=(), labels=None, profile="sales@illumenate.example"):
+	def __init__(
+		self, threads=(), labels=None, profile="sales@illumenate.example", history=None, throttle=None
+	):
 		self.headers, self.calls = {}, []
 		self.threads = {t["id"]: t for t in threads}
 		self.labels = [{"name": n, "id": i} for n, i in (labels if labels is not None else LABEL_IDS).items()]
 		self.profile = profile
+		self.history = history or {}  # thread id -> historyId in thread lists
+		self.throttle = throttle  # (method, path) -> True to answer Gmail's per-user quota 403
 
 	def request(self, method, url, timeout=None, params=None, json=None):
 		path = url.replace(gmail.API, "")
 		self.calls.append((method, path, params, json))
+		if self.throttle and self.throttle(method, path):
+			text = "Quota exceeded for quota metric 'Total Query Cost' and limit 'Units per minute per user'"
+			return types.SimpleNamespace(
+				status_code=403, content=b"x", json=lambda: {}, text=text, headers={}
+			)
 		body = {}
 		if path == "/labels" and method == "GET":
 			body = {"labels": self.labels}
@@ -72,7 +81,7 @@ class FakeSession:
 		elif path == "/profile":
 			body = {"emailAddress": self.profile}
 		elif path == "/threads":
-			body = {"threads": [{"id": t} for t in self.threads]}
+			body = {"threads": [{"id": t, "historyId": self.history.get(t)} for t in self.threads]}
 		elif path.startswith("/threads/") and path.endswith("/modify"):
 			body = {}
 		elif path.startswith("/threads/"):
@@ -83,6 +92,9 @@ class FakeSession:
 
 	def modifies(self):
 		return {p.split("/")[2]: j for m, p, _, j in self.calls if p.endswith("/modify")}
+
+	def reads(self):
+		return [p.split("/")[2] for m, p, _, _j in self.calls if m == "GET" and p.count("/") == 2]
 
 
 class GmailClientLimits(unittest.TestCase):
@@ -150,7 +162,7 @@ def mail_module(rows=(), statuses=None):
 class ThreadState(unittest.TestCase):
 	def read(self, t):
 		with mail_module() as (mail, _, _mb):
-			return mail.read_thread(t, ME, OURS, NOW)
+			return mail.read_thread(t, ME, OURS, NOW, TEAM)
 
 	def test_customer_wrote_last_in_the_inbox_needs_a_reply(self):
 		info = self.read(
@@ -218,6 +230,155 @@ class ThreadState(unittest.TestCase):
 			with self.subTest(label):
 				self.assertTrue(self.read(thread("t", m))["automated"])
 		self.assertFalse(self.read(thread("t", msg("Auto Parts <sales@autoparts.example>", 1)))["automated"])
+
+
+def said(message, snippet):
+	message["snippet"] = snippet
+	return message
+
+
+class NoiseRules(unittest.TestCase):
+	"""Real shapes from the first live run (Nov 23): what is owed, and what is noise."""
+
+	def read(self, t, team=TEAM):
+		with mail_module() as (mail, _, _mb):
+			return mail.read_thread(t, ME, OURS, NOW, team)
+
+	def test_jay_writing_to_a_customer_from_sales_is_waiting_on_the_customer(self):
+		info = self.read(
+			thread(
+				"t", msg("Jay <jay@illumenate.example>", 1, to="kelly@life.example, sales@illumenate.example")
+			)
+		)
+		self.assertEqual(
+			(info["state"], info["counterpart"], info["automated"]), ("recent", "kelly@life.example", False)
+		)
+		info = self.read(thread("t", msg("jay@illumenate.example", 5, to="kelly@life.example")))
+		self.assertEqual(info["state"], "waiting")
+
+	def test_company_system_senders_owe_nothing(self):
+		for sender in (
+			"info@illumenate.example",
+			"Jared Payne <info@illumenate.example>",
+			"notifications@illumenate.example",
+		):
+			with self.subTest(sender=sender):
+				info = self.read(thread("t", msg(sender, 0.5, subject="Ticket 0185 reopened")))
+				self.assertTrue(info["automated"])
+
+	def test_accounting_alias_is_charlotte_not_a_system(self):
+		team = dict(TEAM, **{"accounting@illumenate.example": {"key": "charlotte", "name": "Charlotte"}})
+		info = self.read(
+			thread(
+				"t", said(msg("accounting@illumenate.example", 1), "What is the project name for invoice 24?")
+			),
+			team,
+		)
+		self.assertEqual((info["state"], info["automated"]), ("reply", False))
+
+	def test_a_thank_you_owes_nothing_but_a_thanks_with_a_request_does(self):
+		acks = {
+			"esther": (
+				"Esther <esther@gl.example>",
+				"Thank you so much, Kevin! ------------- Thanks&amp;Best regards! Esther Guo International Sales",
+			),
+			"lenny": (
+				"Lenny Halvorsen <lenny@desco.example>",
+				"Thank you, Kevin. -Lenny Sent from my iPhone On Nov 18, 2026, at 5:26 PM",
+			),
+			"shine": (
+				"shine@blueview.example",
+				"Hi Kevin, Thank you so much! Best regards. Shine Quick Holiday Reminder No orders",
+			),
+			"britian": (
+				"Britian Whitley <b@backcountry.example>",
+				"Awesome, thank you all for making this happen? Britian Whitley | Backcountry Electric",
+			),
+		}
+		for key, (sender, snippet) in acks.items():
+			with self.subTest(key):
+				self.assertEqual(self.read(thread("t", said(msg(sender, 1), snippet)))["state"], "none")
+		owed = {
+			"benj": (
+				"Benjamin Dunn <benj@sound.example>",
+				"Thanks Kevin! Here is what I am up against. See attached. Half moon cabinet toe kick light has to be Lutron",
+			),
+			"kelly": (
+				"Kelly <kelly@life.example>",
+				"Thanks for that Jay. What does shipping time look like from time of order? Reach out anytime",
+			),
+			"ron": (
+				"Ron <ron@tda.example>",
+				"This is fine for short term Kevin and thank you for the help getting us something",
+			),
+		}
+		for key, (sender, snippet) in owed.items():
+			with self.subTest(key):
+				self.assertEqual(self.read(thread("t", said(msg(sender, 1), snippet)))["state"], "reply")
+
+	def test_vendor_system_subdomains_are_automated(self):
+		for sender in ("feedback@service.alibaba.com", "credit@notice.alibaba.com"):
+			with self.subTest(sender=sender):
+				self.assertTrue(self.read(thread("t", msg(sender, 1)))["automated"])
+
+	def test_waiting_more_than_30_days_is_stale(self):
+		info = self.read(
+			thread("t", msg("kevins@illumenate.example", 31, to="buyer@acme.example", labels=("SENT", "L2")))
+		)
+		self.assertEqual(info["state"], "stale")
+
+	def test_cold_pitches_from_unknown_senders_are_dropped_and_unlabelled(self):
+		s_ = FakeSession(
+			threads=[
+				thread(
+					"kent",
+					said(
+						msg(
+							"kent@woojong.example",
+							1,
+							subject="Special Promotion - Great Price",
+							labels=("INBOX", "L1"),
+						),
+						"Hope you are doing well! We are running a special promotion",
+					),
+				),
+				thread(
+					"fair",
+					said(
+						msg("us01@lumiland.example", 1, subject="ilLumenate x Lumiland"),
+						"We would like to invite you to the Hong Kong International Lighting Fair",
+					),
+				),
+				thread(
+					"acme",
+					said(
+						msg("buyer@acme.example", 1, subject="New products for the lobby?"),
+						"Can you quote your new products for the lobby?",
+					),
+				),
+			]
+		)
+		with mail_module() as (mail, _, _mb):
+			items, _changed = mail.ingest(
+				gmail.Gmail({}, session=s_), "sales@illumenate.example", ME, OURS, TEAM, DIRECTORY, NOW
+			)
+		self.assertEqual(
+			[i["name"] for i in items], ["acme"]
+		)  # a known customer saying "new products" is still owed
+		self.assertEqual(s_.modifies()["kent"], {"addLabelIds": [], "removeLabelIds": ["L1"]})
+
+
+class TeamAliases(unittest.TestCase):
+	def test_accounting_resolves_to_charlotte(self):
+		with load_service(PKG + ".team") as (team, frappe):
+			frappe.db.get_value.side_effect = lambda dt, filters, field: {
+				"jay@%": "jay@illumenate.example",
+				"charlotte@%": "charlotte@illumenate.example",
+			}.get(filters["name"][1])
+			out = team.resolve()
+		self.assertEqual(out["accounting@illumenate.example"]["name"], "Charlotte")
+		self.assertIs(out["accounting@illumenate.example"], out["charlotte@illumenate.example"])
+		self.assertNotIn("ryanb@illumenate.example", out)
 
 
 class Ingest(unittest.TestCase):
@@ -296,6 +457,181 @@ class Ingest(unittest.TestCase):
 		self.assertEqual(
 			(got["late"]["who"], got["late"]["stack"], got["late"]["topic"]), ("lead", 1, "risk")
 		)
+
+	def test_a_thread_marked_done_stays_hidden_until_a_new_message(self):
+		threads = [
+			thread("seen", msg("buyer@acme.example", 2, subject="Lobby", labels=("INBOX", "L1"), mid="m1")),
+			thread(
+				"moved",
+				msg("kevins@illumenate.example", 5, to="buyer@acme.example", labels=("SENT", "L2"), mid="m2"),
+				msg("buyer@acme.example", 1, subject="Re: Lobby", labels=("INBOX",), mid="m3"),
+			),
+			thread("open", msg("buyer@acme.example", 2, subject="Coves", labels=("INBOX",), mid="m4")),
+		]
+		done = {
+			("sales@illumenate.example", "seen"): "m1",  # still the last message: hidden
+			("sales@illumenate.example", "moved"): "m2",  # they wrote since: back on the list
+			("kevins@illumenate.example", "open"): "m4",  # another mailbox's thread with the same id
+		}
+		s = FakeSession(threads=threads)
+		with mail_module() as (mail, _, _mb):
+			items, _changed = mail.ingest(
+				gmail.Gmail({}, session=s),
+				"sales@illumenate.example",
+				ME,
+				OURS,
+				TEAM,
+				DIRECTORY,
+				NOW,
+				done=done,
+			)
+		self.assertEqual(sorted(i["name"] for i in items), ["moved", "open"])
+		self.assertEqual(s.modifies()["seen"], {"addLabelIds": [], "removeLabelIds": ["L1"]})
+		self.assertEqual(s.modifies()["moved"], {"addLabelIds": ["L1"], "removeLabelIds": ["L2"]})
+
+	def test_build_passes_the_done_threads_to_every_mailbox(self):
+		rows = [{"mailbox": "sales@illumenate.example", "label": "sales@"}]
+		statuses = {"sales@illumenate.example": {"state": "connected", "auth_header": {"Authorization": "B"}}}
+		s = FakeSession(threads=[thread("t", msg("buyer@acme.example", 1, mid="m1"))])
+		with mail_module(rows, statuses) as (mail, _frappe, _mb):
+			mail.Gmail = lambda header: gmail.Gmail(header, session=s)
+			mail.load_directory = MagicMock(return_value=DIRECTORY)
+			out = mail.build(OWNER, TEAM, NOW, done={("sales@illumenate.example", "t"): "m1"})
+		self.assertEqual(out["threads"], [])
+		self.assertEqual(out["mailboxes"][0]["threads"], 0)
+
+
+class GmailQuota(unittest.TestCase):
+	"""Gmail meters each mailbox per minute: retry briefly, then stop, and only read what changed."""
+
+	def setUp(self):
+		self.sleeps = []
+		self._sleep, gmail.time.sleep = gmail.time.sleep, self.sleeps.append
+
+	def tearDown(self):
+		gmail.time.sleep = self._sleep
+
+	def test_a_throttled_call_waits_and_retries(self):
+		left = [2]
+
+		def throttle(method, path):
+			left[0] -= 1
+			return left[0] >= 0
+
+		gm = gmail.Gmail({}, session=FakeSession(throttle=throttle))
+		self.assertEqual(gm.call("GET", "/profile"), {"emailAddress": "sales@illumenate.example"})
+		self.assertEqual(self.sleeps, [2, 4])
+		self.assertFalse(gm.throttled)
+
+	def test_retry_after_is_honoured_but_capped(self):
+		r = types.SimpleNamespace(headers={"Retry-After": "120"})
+		self.assertEqual(gmail.retry_after(r, 0), gmail.MAX_WAIT)
+		self.assertEqual(gmail.retry_after(types.SimpleNamespace(headers={"Retry-After": "3"}), 0), 3)
+
+	def test_other_403s_are_not_retried(self):
+		def refuse(method, path):
+			return True
+
+		s = FakeSession(throttle=refuse)
+		s.request = lambda *a, **k: types.SimpleNamespace(status_code=403, content=b"x", text="forbidden")
+		gm = gmail.Gmail({}, session=s)
+		with self.assertRaises(gmail.GmailError) as e:
+			gm.call("GET", "/profile")
+		self.assertNotIsInstance(e.exception, gmail.GmailQuotaError)
+		self.assertEqual(self.sleeps, [])
+
+	def test_once_throttled_reads_stop(self):
+		s = FakeSession(
+			threads=[thread(t, msg("x@acme.example", 1)) for t in "abcdef"],
+			throttle=lambda m, p: p.startswith("/threads/"),
+		)
+		gm = gmail.Gmail({}, session=s)
+		with self.assertRaises(gmail.GmailQuotaError):
+			gm.call("GET", "/threads/z")
+		self.assertTrue(gm.throttled)
+		self.assertEqual(gm.threads(list("abcdef")), [])
+		self.assertEqual(gm.skipped, 6)
+		self.assertEqual(s.reads(), ["z", "z", "z"])  # the first call and its two retries, then nothing
+
+	def ingest(self, s, cache, stats=None):
+		with mail_module() as (mail, frappe, _mb):
+			frappe.cache = MagicMock(return_value=cache)
+			items, changed = mail.ingest(
+				gmail.Gmail({}, session=s),
+				"sales@illumenate.example",
+				ME,
+				OURS,
+				TEAM,
+				DIRECTORY,
+				NOW,
+				stats=stats,
+			)
+			return items, changed, frappe
+
+	def test_unchanged_threads_are_not_read_again(self):
+		cache = FakeCache()
+		threads = [thread("a", msg("buyer@acme.example", 1)), thread("b", msg("buyer@acme.example", 2))]
+		first = FakeSession(threads=threads, history={"a": "100", "b": "200"})
+		items, _, _ = self.ingest(first, cache)
+		self.assertEqual(sorted(first.reads()), ["a", "b"])
+		again = FakeSession(threads=threads, history={"a": "100", "b": "201"})
+		items2, _, _ = self.ingest(again, cache)
+		self.assertEqual(again.reads(), ["b"])  # only the thread whose history moved
+		self.assertEqual(sorted(i["name"] for i in items2), sorted(i["name"] for i in items))
+
+	def test_quota_while_labelling_stops_labelling_and_logs_once(self):
+		threads = [thread(t, msg("buyer@acme.example", 1)) for t in "abcd"]
+		s = FakeSession(threads=threads, throttle=lambda m, p: p.endswith("/modify"))
+		stats = {}
+		items, changed, frappe = self.ingest(s, FakeCache(), stats)
+		self.assertEqual(len(items), 4)  # the desk still shows everything
+		self.assertEqual(changed, 0)
+		self.assertEqual(len(s.modifies()), 1)  # one try (and its retries), then no more modifies
+		self.assertEqual(stats, {"stale": 0, "labels_pending": 4})
+		frappe.log_error.assert_called_once()
+		self.assertIn("rate limit", frappe.log_error.call_args.kwargs["title"])
+
+	def test_throttled_reads_fall_back_to_the_last_copy_and_leave_its_labels(self):
+		cache = FakeCache()
+		threads = [thread("a", msg("buyer@acme.example", 1, labels=("INBOX", "L1")))]
+		self.ingest(FakeSession(threads=threads, history={"a": "1"}), cache)
+		s = FakeSession(
+			threads=[thread("a", msg("buyer@acme.example", 1, labels=("INBOX",)))],
+			history={"a": "2"},
+			throttle=lambda m, p: p.startswith("/threads/"),
+		)
+		stats = {}
+		items, _changed, _ = self.ingest(s, cache, stats)
+		self.assertEqual([i["name"] for i in items], ["a"])
+		self.assertEqual(s.modifies(), {})
+		self.assertEqual(stats, {"stale": 1, "labels_pending": 0})
+
+	def test_a_throttled_mailbox_stays_connected_with_a_note(self):
+		rows = [{"mailbox": "sales@illumenate.example", "label": "sales@"}]
+		statuses = {"sales@illumenate.example": {"state": "connected", "auth_header": {}}}
+		with mail_module(rows, statuses) as (mail, _frappe, _mb):
+			s = FakeSession(
+				threads=[thread("t", msg("buyer@acme.example", 1))],
+				throttle=lambda m, p: p.endswith("/modify"),
+			)
+			mail.Gmail = lambda header: gmail.Gmail(header, session=s)
+			mail.load_directory = MagicMock(return_value=DIRECTORY)
+			out = mail.build(OWNER, TEAM, NOW)
+		box = out["mailboxes"][0]
+		self.assertEqual(box["state"], "connected")
+		self.assertEqual(box["threads"], 1)
+		self.assertIn("rate limit", box["note"])
+
+
+class FakeCache:
+	def __init__(self):
+		self.store = {}
+
+	def get_value(self, key):
+		return self.store.get(key)
+
+	def set_value(self, key, value, expires_in_sec=None):
+		self.store[key] = value
 
 
 class Scopes(unittest.TestCase):
@@ -466,10 +802,66 @@ class Mailboxes(unittest.TestCase):
 			token = MagicMock()
 			token.get_password.return_value = "at"
 			token.get_auth_header.return_value = {"Authorization": "Bearer at"}
+			token.get_expires_in.return_value = 3000
 			app.get_active_token.return_value = token
 			st = mb.status(row, OWNER)
 		self.assertEqual((st["state"], st["auth_header"]), ("connected", {"Authorization": "Bearer at"}))
 		app.get_active_token.assert_called_with(OWNER)
+		app.get_oauth2_session.assert_not_called()  # plenty of time left: no refresh
+
+	def token_status(self, seconds_left, after_reload=None, refresh_error=None):
+		"""status() for a token with seconds_left; returns (status, app, token, locks taken)."""
+		row = {"mailbox": "sales@illumenate.example", "label": "sales@"}
+		left = [seconds_left]
+		token = MagicMock()
+		token.name = "kevins-desk-sales-" + OWNER
+		token.get_password.return_value = "at"
+		token.get_auth_header.return_value = {"Authorization": "Bearer at"}
+		token.get_expires_in.side_effect = lambda: left[0]
+		token.reload.side_effect = lambda: after_reload is not None and left.__setitem__(0, after_reload)
+		token.update_data.side_effect = lambda data: left.__setitem__(0, data["expires_in"])
+		app = MagicMock()
+		app.get_active_token.return_value = token
+		app.get_oauth2_session.return_value.refresh_token.side_effect = refresh_error
+		app.get_oauth2_session.return_value.refresh_token.return_value = {
+			"access_token": "new",
+			"expires_in": 3599,
+		}
+		locks = []
+
+		@contextmanager
+		def lock(name):
+			locks.append(name)
+			yield
+
+		with mailboxes_module() as (mb, frappe):
+			frappe.db.exists.return_value = True
+			frappe.get_doc.return_value = app
+			frappe.log_error = MagicMock()
+			mb.token_lock = lock
+			st = mb.status(row, OWNER)
+		return st, app, token, locks
+
+	def test_a_token_close_to_expiry_is_refreshed_before_gmail_sees_it(self):
+		st, app, token, locks = self.token_status(25)
+		self.assertEqual(st["state"], "connected")
+		token.update_data.assert_called_once_with({"access_token": "new", "expires_in": 3599})
+		app.get_oauth2_session.assert_called_once_with(OWNER)
+		self.assertEqual(locks, [token.name])  # under the same lock Frappe refreshes with
+
+	def test_no_second_refresh_when_another_worker_just_refreshed(self):
+		_st, app, token, _locks = self.token_status(25, after_reload=3500)
+		app.get_oauth2_session.assert_not_called()
+		token.update_data.assert_not_called()
+
+	def test_a_failed_early_refresh_keeps_a_token_with_time_left(self):
+		st, _app, _token, _locks = self.token_status(300, refresh_error=RuntimeError("Google down"))
+		self.assertEqual(st["state"], "connected")
+
+	def test_a_failed_refresh_of_an_expiring_token_asks_to_reconnect(self):
+		st, _app, _token, _locks = self.token_status(20, refresh_error=RuntimeError("invalid_grant"))
+		self.assertEqual((st["state"], st["error"]), ("error", "Token refresh failed; reconnect"))
+		self.assertNotIn("auth_header", st)
 
 
 class Ranking(unittest.TestCase):
@@ -492,6 +884,12 @@ class Ranking(unittest.TestCase):
 			ranking.todo_stack({"title": "Customer says coves arrived damaged"}, team), (1, "sales")
 		)
 		self.assertEqual(ranking.todo_stack({"title": "Renew domain"}, team), (7, None))
+		self.assertEqual(
+			ranking.todo_stack({"title": "Frappe Cloud reported Bench Deploy Failed"}, team), (6, "systems")
+		)
+		self.assertEqual(
+			ranking.todo_stack({"title": "Re-run failed QBO bill-payment syncs"}, team), (6, "systems")
+		)
 
 	def test_merge_ranks_by_stack_owed_before_waiting_then_late_then_oldest(self):
 		def it(i, stack, hat, date, flag=None):

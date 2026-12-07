@@ -17,7 +17,7 @@ ILRECEIPT <- receipt            keeps package + receipt (ilL-CAD-Import)      ho
 | --- | --- |
 | `lisp/il-util.lsp`, `il-json.lsp`, `il-math.lsp`, `il-sha256.lsp`, `il-catalog.lsp`, `il-model.lsp`, `il-controls.lsp` | Pure AutoLISP: helpers, JSON, hint math, SHA-256, catalog lookups, model, ILCHECK rules, `ilq/2` writer, receipt. CI runs them. |
 | `lisp/il-assets.lsp` | **Generated** layers, linetypes and blocks (riser symbols, plan symbols, title blocks): `npm run cad:export --prefix tools/system_designer`. |
-| `lisp/il-core.lsp`, `il-blocks.lsp`, `il-commands.lsp` | AutoCAD side: command wrapper (undo, sysvars, `*error*`), XData (`ILLUMENATE`, schema version and migration), drawing dictionary, `entmake` blocks, the `IL*` commands. |
+| `lisp/il-core.lsp`, `il-blocks.lsp`, `il-types.lsp`, `il-commands.lsp` | AutoCAD side: command wrapper (undo, sysvars, `*error*`), XData (`ILLUMENATE`, schema version and migration), drawing dictionary, `entmake` blocks, fixture types (ILTYPE, ILAMEND), the `IL*` commands. |
 | `reference/cad_subset.py` | Python reference for the hint math, tested against the configurator's own functions. |
 | `test/mini_lisp.py` | A small AutoLISP interpreter so CI can run the pure files (`tests/portal_unit/test_cad_lisp.py`). |
 | `test/il-tests.lsp`, `run_tests.scr`, `run_tests.bat` | The golden-case runner for real AutoCAD (`accoreconsole`), plan 3.10. |
@@ -65,17 +65,164 @@ Golden cases and fixtures live with the System Designer's so Python, TypeScript 
   sheet's scale is `verified` after ILSCALE, else `declared` (AutoCAD drawings always have units), so it
   always agrees with `drawing.scale_verified`. The content hash (`il-package-content`) leaves source,
   sheets and layouts out, so hashes match 0.4.x for an unchanged drawing.
+- **Multi-run groups (0.6.0).** A group is runs quoted as one multi-run group line (the portal's
+  `ilL-Configured-Group`): one schedule Type, room, style and power plan, shared supplies on their own
+  lines. `ILGROUP` gathers drawn runs under a group tag (`IL-GROUPTAG`, XData kind `GROUP`, run ids in
+  `runs`); `ILSTACK` makes one drawn run stand for N identical runs (`copies`, label stem `label`), for
+  shelves stacked above each other, and gives it a group when it has none. The package writes `groups`
+  and a run's `copies`/`label` only when used, so drawings without groups keep their 0.5.x content
+  hash. ILCHECK adds `GROUP_*` and `COPIES_NOT_IN_GROUP`; PSU loads count every stacked copy. ILUPDATE
+  gives a stacked run in no group its own group, drops deleted runs from group lists and keeps a
+  group's room with its first run. A copied group tag lists the nearest copy of each of its runs, so
+  ARRAY of a whole bay (runs and tag) makes independent groups. ILRECEIPT stamps each group's line key
+  and part number; ILOUT lists each group's runs and shared supplies.
+- **Linear fixture styles (0.7.0).** ILSTYLE "New linear fixture style" configures any linear template
+  the catalog offers the way the portal's linear configurator does: LED package, environment, CCT, lens
+  (with its transmission %), delivered output, mounting, finish, feed type and direction. The catalog
+  carries each template's cascade (`fixture_templates[].linear`, built by `cad_catalog.linear_options`
+  with the configurator's rules); only combinations that deliver an output are listed. The style keeps
+  the configurator's own selection keys (`led_package_code`, `delivered_output_value`, ...), and the feed
+  defaults go on its segments, so the import builds it as a fixture configured in the portal (the tape
+  is picked from the output). Pure helpers: `il-linear-combos`, `il-linear-choices`,
+  `il-linear-outputs`, `il-linear-style` in `il-catalog.lsp`.
 - **Minimum toolkit version.** A catalog's optional `settings.min_toolkit_version` (dotted integers,
   `il-version<`) newer than `*il-version*` prints a warning on ILCATALOG and the first catalog load (and in
   ILVERSION) to download the current toolkit from the portal Resources page; ILCHECK adds the warning
   `TOOLKIT_OUTDATED` (ref `drawing`).
+- **Custom styles (0.8.0).** For a product with no catalog template, ILSTYLE offers "Custom style (no
+  template)" (no presets needed; the catalog is still loaded). It asks, Enter skipping the optional ones:
+  name (required), what it is (LED Tape, COB Tape, LED Neon, Linear Fixture, Extrusion Kit, Other), colour
+  (AutoCAD colour 1-255; defaults by family keep off the red, yellow and green ILCHECK uses: tape 30, COB 40,
+  neon 6, linear 4, kit 5, other 7), watts per foot, voltage, cut increment in inches (none: cuts anywhere),
+  max run from one feed in feet, part number and option notes. The style's code is the name as an upper-case
+  slug (letters, digits and dashes, at most 24 characters), made unique in the drawing (`-2`, `-3`, ...);
+  the style is stored as `custom:<CODE>`, family `Custom`, template `<CODE>`, with a `custom` object
+  (`il-custom-style`). Picking a custom style under "Recent style in this drawing" offers Use or Edit; Edit
+  asks again with the current answers as defaults (`-` clears one), keeps the code, retags the style's runs
+  and repaints the ones showing its old colour. Its runs draw in the style's colour when they are fine or
+  imported (red and yellow still mark errors and warnings). Hints, cut snap, the run split and the PSU load
+  use a variant made from its own numbers (`il-custom-variant`: W/ft, `cut_in` x 25.4 mm or free cut, and
+  its max run as an override that always wins, over the 85 W per run rule too; with no max run the 85 W
+  rule decides). ILCHECK skips the template,
+  bend radius, profile and tape width rules for it and adds the info `CUSTOM_STYLE`. In the package the run's
+  style is `{family: "Custom", template: <CODE>, selections: {}, custom: {code, label, family, color,
+  w_per_ft?, voltage_v?, cut_in?, max_run_ft?, part_number?, notes?}}`. On import the preview lists each
+  custom style with a preset picker: mapped to a saved preset, its runs are built from that preset;
+  otherwise each run becomes a custom schedule line for Sales to price. Servers older than this release
+  reject packages with custom styles.
+- **Cabinets (0.8.0).** A cabinet is a closed outline on `E-POWR-CABN` at true size in drawing inches (not
+  the symbol scale), so PSUs and controls go inside it. ILCAB asks `First corner of the cabinet, or
+  [Size/Point/Edit] <Point>:` -- a corner then `Opposite corner:` (rubber band); Size: width and depth
+  (`getdist`: inches, feet with `'`, or two points; Enter keeps the last) then the centre; Point or Enter: the
+  centre of a cabinet of the last size (settings `cabinet_w_in`/`cabinet_d_in`, 24 x 18 in at first) -- then
+  tag, rating and access note. Its label `IL-CABTAG` (tag, rating, access note hidden) is owned by the outline
+  and sits on the middle of its top edge at the symbol scale; ILUPDATE redraws it, so grips and STRETCH just
+  work (the centre is the middle of the outline's bounding box), and erases labels, run tags, markers and wire
+  tags whose owner was erased. ILSETUP resizes labels, never outlines. Edit (pick inside a cabinet, on its
+  outline or its label) changes rating, access note (`-` clears) and size about the centre; Enter keeps each
+  and the id stays. A PSU or control placed inside an outline (or on it) is in that cabinet (`il-cabinet-for`;
+  the smallest when outlines nest), and ILWIRE ends picked inside one, on it or on its label are that cabinet.
+  Cabinets placed before 0.8.0 are `IL-CABINET` blocks and keep working (within 1.5 symbol sizes counts as
+  at one); Edit turns one into an outline centred on its insertion point at the last size. Blocks already
+  defined in a drawing are not redefined, so an old drawing's `IL-CABINET` keeps its cross line until Edit
+  converts it.
+- **Fixture types (0.9.0).** Another manufacturer's fixture (downlight, pendant, sconce) is drawn as a
+  symbol block and counted: one schedule line per type, the portal counts its instances (no quantity, no
+  price). A type is the block `ILX-<CODE>` (`IL-*` never matches it). Its definition -- the ilq fixture
+  type keys (code, description, base, library, size_rule, line_key, spec_sheet_url and every field of the
+  portal's other-manufacturer line) plus the toolkit's `cleared` (fields cleared with `-` since the last
+  receipt, written as `null` so the import clears them), `stamped` (fixtures counted at the last receipt),
+  `unit_scale` and `show_tag` -- is JSON in a hidden POINT (the carrier, `60 = 1`) inside the block
+  definition, XData kind `TYPE`, cut into `j1..jN` strings of 250 characters (`n` says how many; a type is
+  a few KB, far under the 16 KB XData limit). So a type travels with COPYCLIP/PASTECLIP, WBLOCK and INSERT
+  of drawings. The drawing also keeps an index (XRECORD `TYPES`, code -> definition) that ILUPDATE
+  rebuilds from the carriers (the carrier wins) and uses to put back a carrier a block lost (BEDIT). Two
+  blocks whose carriers claim one code with different data are `TYPE_CONFLICT`. The block's base point is
+  the picked base point, so geometry keeps its drawing coordinates and every kind copies unchanged; the
+  package's `symbol` is made relative to it. Selected geometry goes on layer 0 (an adopted block keeps
+  its layers), so a fixture shows its own layer.
+  Instances are inserts of `ILX-<CODE>` on `E-LITE-FIXT`, XData kind `FIXTURE`: `id` (`FX-0001`, the next
+  free), `type`, `self`, `room` (point in polygon), `label`, `mount`, `aim`, `circuit`, `zone`, `note`.
+  COPY, ARRAY, MIRROR and paste are renumbered by the copy pass; a bare INSERT of an `ILX-` block (no
+  XData) becomes a fixture of its type on ILUPDATE (and ILCHECK, ILQUOTE, ILTYPE, ILAMEND, ILOUT, which
+  run it). An `ILX-` insert nested in another block (or an associative array) is not counted
+  (`FIXTURE_NESTED`). Size rule: a **symbol** type's block is in `unit_scale` drawing units per paper inch
+  (the symbol scale when it was drawn; 1 for a library symbol, which is in paper inches) and is inserted
+  at the symbol scale over it, so ILSETUP resizes it with the other symbols; a **real** type is true size
+  and never scales. `ILTYPE`:
+  `New` (select lines, arcs, circles, polylines, text, MTEXT, hatch, points, ellipses or splines -- other
+  kinds are refused by name -- pick the base point, Symbol/Real, the code, then the fields; the geometry
+  becomes the block, is erased unless `Keep`, and the first fixture goes on the base point), `Place`
+  (points and rotations until Enter), `Edit` (fields again, current answers as defaults, `-` clears; the
+  code stays), `Symbol` (new geometry for the block, carrier kept), `Variant` (a copy under a new code,
+  suggested `<CODE>-EM`, base = the original, asking only the fields that differ, selected fixtures move
+  to it), `Library` (a catalog `library_types` item: its symbol entities, or a circle and cross, stamped
+  `library {id, version}`), `Adopt` (pick an insert of any other block: the type's symbol is a copy of it,
+  and every insert of it can become a fixture), `List` (maker, model, count by sheet and room), `Delete`
+  (a type with fixtures: erase them or move them to another type; the carrier is retired and the block
+  purged). The fields, in order: description, manufacturer (required; the last 10 used are offered by
+  number), model number (required), trim, housing, driver, lamp, finish, dimming protocol (picked from the
+  catalog's `dimming_protocols` when it has them, which also sets `third_party_dimming`; else typed), input
+  voltage (12/24/48/120/208/240/277: sets the text, the volts and the voltage class, 48 V or less Low
+  Voltage), watts each (over 0, at most 2000), drive (CV, CC with its mA 1-10000, or Integral Driver), spec
+  sheet URL (http/https), notes (1000 characters; other text 140). Codes match
+  `^[A-Z0-9][A-Z0-9-]{0,19}$` and share one space with runs', groups' and ILOTHER lines' Types.
+  `ILAMEND` takes a selection (a window, or what QSELECT left selected) or every fixture of a type, then
+  `Placement` (label, mount, aim, circuit, zone, note: Enter keeps each fixture's own, `-` clears),
+  `Variant`, `Type` (move them to another type) or `Clear` (placement details). ILOTHER keeps
+  schedule-only lines (a quantity, nothing drawn) with the same prompts; the manufacturer is required now.
+  ILCHECK adds `TYPE_MISSING_FIELDS`, `TYPE_DEALER_DATA` (the portal's dealer-data rules), `TYPE_NO_LOAD_DATA`
+  and `FIXTURE_NO_ROOM` (the portal checks these too: `check-cases.json`), and toolkit-only
+  `TYPE_CODE_CLASH`, `TYPE_CONFLICT`, `FIXTURE_UNKNOWN_TYPE` (errors), `TYPE_UNUSED`,
+  `FIXTURE_COUNT_DROPPED` (warnings) and `FIXTURE_NESTED` (info). The package writes `fixture_types` (types
+  with fixtures, sorted by code, with `symbol: {entities}` from the block: LINE, CIRCLE, ARC, LWPOLYLINE
+  (points, closed) and TEXT) and `fixtures` (sorted by id: id, type, handle, sheet, room, at, rotation in
+  degrees, placement details) only when there are fixtures, so older drawings keep their content hash; a
+  layout that owns a fixture is a sheet. ILRECEIPT reads the receipt's `fixture_types: {code: line_key}`,
+  stamps the line key into the carrier, empties `cleared` and remembers the count (`stamped`). ILOUT draws
+  a fixture type schedule (Type, Manufacturer, Model, Description, Count) beside the run schedule, with or
+  without a receipt.
+- **Extrusion kit styles and the template catalog (0.10.0).** The catalog carries every kit template's choices
+  (`kit_templates[].kit`, built by `cad_catalog.kit_options` with the kit configurator's rules): the finishes
+  (each with the profile it builds and its endcap colour), lenses (with transmission) and mountings
+  (`no_accessory` marks methods that ship none) the kit can resolve, its defaults, per-kit counts and the tape
+  templates listed as compatible (`tapes`, default first; `tapes_verified` false when the kit lists none).
+  ILSTYLE "New extrusion kit style" asks kit, finish, lens and mounting, then "Tape for the kit": a compatible
+  tape template configured on the spot (every LED and COB template when the kit lists none; never neon) or a
+  tape style already in the drawing or a preset, then a name (default `<KIT> <finish> <lens> + <tape> <CCT>
+  <output>`). The style is `{id "kit:<name>", family "Extrusion Kit", template, selections {finish,
+  lens_appearance, mounting_method}, tape {family, template, selections}}`, so the import builds it as a kit
+  line (one kit per profile stick) plus a tape build; no `ilq/2` change. A kit run's profile is its finish's
+  (`il-style-profile`), and its run tag adds the kit count (`il-kit-quantity`, golden cases `kit_quantity`).
+  ILCHECK adds `KIT_OPTION_GONE` (error: a chosen finish, lens or mounting the kit no longer offers),
+  `KIT_TAPE_NOT_LISTED` (warning) and `KIT_TAPE_UNVERIFIED` (info) for tape compatibility,
+  `PROFILE_OVER_WATTS` (warning: tape W/ft over the profile's `max_w_per_ft`) and `RUN_UNDER_MIN_LENGTH` /
+  `RUN_OVER_MAX_LENGTH` (warnings: a lit piece outside the template's length limits); the server ports them
+  (`drawing_checks.py`, parity cases in `check-cases.json`). Every template also carries `series`,
+  `spec_sheet_url`, length limits, `top_bend_radius_in`, `feed_lengths`, `compatible_psus` and `updated_on`:
+  ILCATALOG summarises the catalog and lists templates changed since the drawing's last catalog
+  (`catalog_generated_at`), ILFEED offers the template's standard leads, ILPSU lists the current style's
+  supplies first and ILOUT adds a spec sheet table. Neon styles ask their IP rating (a template option the
+  import copies onto every segment). ILRECEIPT reads the receipt's `styles` (drawn styles the import saved as
+  presets) and marks the drawing's styles with them (`preset_name`, label, code), so the next package names the
+  preset. The catalog lists `features` (`kit_options`, `kit_tapes`, ...) so an old catalog gets a "download the
+  current catalog" message rather than an empty list.
+- **Editing kit styles and exporting styles (0.10.0).** "Recent style in this drawing" offers Use or Edit for a
+  kit style built in CAD (`il-kit-editable-p`; a saved preset is edited in the portal): finish, lens and
+  mounting are asked again with the style's own as defaults (the kit's default when one is gone), the tape is
+  kept or chosen again, then the name; the id stays (`il-kit-style-edit`), so its runs keep the style and are
+  retagged, and an edited style is no longer the preset it was saved as. `ILSTYLEOUT` writes the drawing's
+  catalog styles (custom ones are left out) to `<drawing>-styles.json` (`ilstyles/1`: `toolkit`, `drawing`,
+  `styles`, each the package style plus `label` and `code`; `il-styles-export`). Upload it on the portal
+  Resources page ("Save styles from AutoCAD", `portal.style_file`) to keep the styles as presets without
+  importing a drawing.
 - **AutoLISP shares one namespace** for variables and functions: no local may be named after a function
   (CI checks it), and every call must be AutoLISP or defined in the toolkit (CI checks that too).
 
 ## Commands
 
-`ILSETUP` `ILCATALOG` `ILSTYLE` `ILTAPE` `ILCONVERT` `ILJUMPER` `ILFEED` `ILSCALE` `ILROOM` `ILCAB` `ILPSU`
-`ILCONNECT` `ILCTRL` `ILZONE` `ILDMX` `ILWIRE` `ILOTHER` `ILOVERRIDE` `ILUPDATE` `ILCHECK` `ILQUOTE` `ILRECEIPT` `ILOUT` `ILRISER`
+`ILSETUP` `ILCATALOG` `ILSTYLE` `ILSTYLEOUT` `ILTAPE` `ILCONVERT` `ILJUMPER` `ILFEED` `ILSCALE` `ILROOM` `ILCAB` `ILPSU`
+`ILCONNECT` `ILGROUP` `ILSTACK` `ILCTRL` `ILZONE` `ILDMX` `ILWIRE` `ILTYPE` `ILAMEND` `ILOTHER` `ILOVERRIDE` `ILUPDATE` `ILCHECK` `ILQUOTE` `ILRECEIPT` `ILOUT` `ILRISER`
 `ILSTRIP` `ILVERSION` `ILHELP` (see `ILHELP` in AutoCAD).
 
 ## Release checklist

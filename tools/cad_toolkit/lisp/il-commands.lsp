@@ -1,7 +1,7 @@
 ;;; il-commands.lsp -- ilLumenate CAD toolkit commands (draw-to-quote plan 3.3-3.9, 4.1-4.5).
 ;;;
 ;;; AutoCAD draws the geometry; the portal builds the products. Runs are LWPOLYLINEs with XData; rooms
-;;; are closed polylines; cabinets, PSUs and tags are blocks. Hints (snap, % of max run, PSU load) come
+;;; and cabinets are closed polylines (cabinets placed before 0.6.2 are blocks); PSUs and tags are blocks. Hints (snap, % of max run, PSU load) come
 ;;; from il-math and are only hints: the import's server numbers win. No PSU sizing, voltage drop,
 ;;; stick packing or BOM math happens here. Command line only, so LT 2024+ and Mac work too.
 
@@ -61,7 +61,7 @@
 
 ;; --- ILCATALOG, ILSETUP --------------------------------------------------------------------------
 
-(defun c:ILCATALOG (/ path catalog)
+(defun c:ILCATALOG (/ path catalog since updated)
   (il-begin)
   (setq path (getfiled "ilLumenate CAD catalog" (if *il-catalog-path* *il-catalog-path* "") "json" 0))
   (cond
@@ -69,14 +69,19 @@
     ((null (setq catalog (il-catalog-read path)))
       (princ (strcat "\nCould not read the catalog: " (il-str *il-jr-error*))))
     (T
+      (setq since (il-setting "catalog_generated_at"))
       (setq *il-catalog* catalog *il-catalog-path* path)
       (setenv "ILLUMENATE_CATALOG" path)
       (il-set-setting "catalog_path" path)
       (il-set-setting "snapshot_hash" (il-j catalog "snapshot_hash"))
       (il-set-setting "catalog_hash" (il-j catalog "hash"))
-      (princ (strcat "\nCatalog " (substr (il-str (il-j catalog "hash")) 1 8) " loaded: "
-                     (itoa (length (il-items (il-j catalog "templates")))) " tape and neon templates, "
-                     (itoa (length (il-items (il-j catalog "styles")))) " run styles."))
+      (il-set-setting "catalog_generated_at" (il-j catalog "generated_at"))
+      (princ (strcat "\nCatalog " (substr (il-str (il-j catalog "hash")) 1 8) " loaded: " (il-catalog-summary catalog) "."))
+      ;; What changed since the catalog this drawing used before.
+      (if (setq updated (il-catalog-updated catalog (il-str since)))
+        (princ (strcat "\n" (itoa (length updated)) " templates changed since the last catalog: "
+                       (il-join (if (> (length updated) 8) (append (il-first-n updated 8) '("...")) updated) ", ") "."))
+      )
       (il-catalog-warnings catalog)
     )
   )
@@ -129,37 +134,301 @@
 
 ;; --- ILSTYLE ----------------------------------------------------------------------------------
 
-(defun il-new-tape-style (catalog family / templates names template selections option value label choice values at)
+(defun il-new-tape-style (catalog family / templates template selections label)
   (foreach item (il-items (il-j catalog "templates"))
     (if (= (il-j item "family") family) (setq templates (cons item templates)))
   )
-  (setq templates (reverse templates) names (mapcar '(lambda (item) (strcat (il-str (il-j item "code")) "  " (il-str (il-j item "name")))) templates))
   (if (null templates) (progn (princ (strcat "\nThe catalog has no " family " templates.")) (exit)))
-  (if (null (setq choice (il-choose (strcat family " template") names 1))) (exit))
-  (setq template (nth (vl-position choice names) templates))
+  (setq template (il-pick-tape-template (reverse templates) (strcat family " template")))
+  (setq selections (il-tape-selections template))
+  (setq label (il-trim (il-ask "Style name" (strcat (il-j template "code") " " (il-join (mapcar 'cdr selections) " ")))))
+  ;; Custom styles (no template) own their "custom:<CODE>" ids; this one must not replace one.
+  (il-obj (list (cons "id" (strcat (if (il-custom-p (il-style-by-id (strcat "custom:" label))) "tape:" "custom:") label))
+                (cons "label" label) (cons "family" family)
+                (cons "template" (il-j template "code")) (cons "selections" (il-obj selections))))
+)
+
+;; One of ENTRIES (catalog {value, label} objects); DEFAULT is a value. A single entry is taken and
+;; shown without asking. nil when there are none or the user cancels.
+(defun il-choose-entry (title entries default / labels values at choice)
+  (cond
+    ((null entries) nil)
+    ((null (cdr entries))
+      (princ (strcat "\n" title ": " (il-str (il-j (car entries) "label"))))
+      (car entries)
+    )
+    (T
+      (setq labels (mapcar '(lambda (e) (il-str (il-j e "label"))) entries)
+            values (mapcar '(lambda (e) (il-j e "value")) entries)
+            at (vl-position default values))
+      (if (setq choice (il-choose title labels (if at (1+ at) 1)))
+        (nth (vl-position choice labels) entries)
+      )
+    )
+  )
+)
+
+;; A new linear fixture style, chosen like the portal's linear configurator: template, LED package,
+;; environment, CCT, lens, delivered output, mounting, finish, feed type and direction.
+(defun il-new-linear-style (catalog / templates names choice template linear defaults choices entry label)
+  (setq templates (vl-remove-if-not '(lambda (item) (il-j item "linear")) (il-items (il-j catalog "fixture_templates"))))
+  (if (null templates)
+    (progn (princ "\nThe catalog has no linear templates to configure. Download the current catalog, or pick a saved preset.") (exit))
+  )
+  (setq names (mapcar '(lambda (item) (strcat (il-str (il-j item "code")) "  " (il-str (il-j item "name")))) templates))
+  (if (null (setq choice (il-choose "Linear fixture template" names 1))) (exit))
+  (setq template (nth (vl-position choice names) templates) linear (il-j template "linear") defaults (il-j linear "defaults"))
+  (foreach step (list (list "package" "LED package" "led_packages" "led_package" nil)
+                      (list "environment" "Environment" "environments" "environment" "environment")
+                      (list "cct" "CCT" "ccts" "cct" nil))
+    (setq entry (il-choose-entry (cadr step)
+                                 (il-linear-choices linear (caddr step) (cadddr step)
+                                                    (il-get "package" choices) (il-get "environment" choices) (il-get "cct" choices))
+                                 (if (nth 4 step) (il-j defaults (nth 4 step)))))
+    (if (null entry) (exit))
+    (setq choices (append choices (list (cons (car step) (il-j entry "value")))))
+  )
+  (setq entry (il-choose-entry "Lens"
+                               (mapcar 'il-linear-lens-entry
+                                       (vl-remove-if-not
+                                         '(lambda (lens) (il-linear-combos linear (il-get "package" choices) (il-get "environment" choices)
+                                                                           (il-get "cct" choices) (il-j lens "value")))
+                                         (il-items (il-j linear "lenses"))))
+                               (il-j defaults "lens")))
+  (if (null entry) (exit))
+  (setq choices (append choices (list (cons "lens" (il-j entry "value")))))
+  (setq entry (il-choose-entry "Delivered output (after the lens)"
+                               (il-linear-outputs linear (il-get "package" choices) (il-get "environment" choices)
+                                                  (il-get "cct" choices) (il-get "lens" choices))
+                               nil))
+  (if (null entry) (exit))
+  (setq choices (append choices (list (cons "output" (il-j entry "value")))))
+  (foreach step '(("mounting" "Mounting" "mountings" "mounting") ("finish" "Finish" "finishes" "finish")
+                  ("feed_type" "Feed type" "feed_types" "feed_type") ("feed_direction" "Feed direction" "feed_directions" nil))
+    (setq entry (il-choose-entry (cadr step) (il-items (il-j linear (caddr step))) (if (cadddr step) (il-j defaults (cadddr step)))))
+    (if entry (setq choices (append choices (list (cons (car step) (il-j entry "value"))))))
+  )
+  (setq label (il-trim (il-ask "Style name" (il-linear-style-name template choices))))
+  (il-linear-style template choices label)
+)
+
+;; One of TEMPLATES (tape catalog templates) picked by code and name; exits when cancelled.
+(defun il-pick-tape-template (templates title / names choice)
+  (setq names (mapcar '(lambda (item) (strcat (il-str (il-j item "code")) "  " (il-str (il-j item "name")))) templates))
+  (if (null (setq choice (il-choose title names 1))) (exit))
+  (nth (vl-position choice names) templates)
+)
+
+;; A tape template's options, asked in catalog order with the template's defaults: (("key" . value) ...).
+(defun il-tape-selections (template / selections values at value)
   (foreach option (il-items (il-j template "options"))
     (setq values (il-items (il-j option "values")) at (vl-position (il-j option "default") values))
     (setq value (il-choose (il-str (il-j option "label")) values (if at (1+ at) 1)))
     (if value (setq selections (append selections (list (cons (il-j option "key") value)))))
   )
-  (setq label (il-trim (il-ask "Style name" (strcat (il-j template "code") " " (il-join (mapcar 'cdr selections) " ")))))
-  (il-obj (list (cons "id" (strcat "custom:" label)) (cons "label" label) (cons "family" family)
-                (cons "template" (il-j template "code")) (cons "selections" (il-obj selections))))
+  selections
+)
+
+;; The tape built into a kit: a compatible tape template configured here (the kit's list, default first;
+;; every LED and COB template when the kit lists none), or a tape style already in the drawing or a
+;; preset. Returns a tape style object (family, template, selections), or exits when cancelled.
+(defun il-kit-tape (catalog template / tapes existing sources source picked)
+  (setq tapes (il-kit-tapes catalog template))
+  (setq existing (vl-remove-if-not '(lambda (item) (member (il-j item "family") *il-kit-tape-families*))
+                                   (append (il-styles) (il-items (il-j catalog "styles")))))
+  (setq sources (append (if tapes (list (if (il-true-p (il-j (il-j template "kit") "tapes_verified"))
+                                          "Compatible tape template"
+                                          "Tape template (this kit lists no compatible tapes)")))
+                        (if existing (list "Tape style in this drawing or a preset"))))
+  (if (null sources) (progn (princ "\nThe catalog has no LED or COB tape templates.") (exit)))
+  (setq source (if (cdr sources) (il-choose "Tape for the kit" sources 1) (car sources)))
+  (cond
+    ((null source) (exit))
+    ((= source "Tape style in this drawing or a preset")
+      (if (null (setq picked (il-pick-style existing "Tape styles"))) (exit))
+      (il-obj (list (cons "family" (il-j picked "family")) (cons "template" (il-j picked "template"))
+                    (cons "selections" (il-j picked "selections"))))
+    )
+    (T
+      (setq picked (il-pick-tape-template tapes "Tape template"))
+      (il-obj (list (cons "family" (il-j picked "family")) (cons "template" (il-j picked "code"))
+                    (cons "selections" (il-obj (il-tape-selections picked)))))
+    )
+  )
+)
+
+;; A new extrusion kit style, chosen like the portal's kit configurator: kit template, finish (its
+;; profile shown), lens (its transmission shown), mounting (no-accessory methods marked), then the tape
+;; that goes in it and a name. The import saves a kit line and the tape build.
+(defun il-new-kit-style (catalog / templates names choice template choices tape default-name label)
+  (setq templates (vl-remove-if-not '(lambda (item) (il-j item "kit")) (il-items (il-j catalog "kit_templates"))))
+  (if (null templates)
+    (progn
+      (princ (if (member "kit_options" (il-items (il-j catalog "features")))
+               "\nNo extrusion kit in the catalog has a full set of options yet. Pick a saved preset, or ask ilLumenate."
+               "\nThis catalog has no kit options. Download the current catalog from the portal, or pick a saved preset."))
+      (exit)
+    )
+  )
+  (setq names (mapcar '(lambda (item) (strcat (il-str (il-j item "code")) "  " (il-str (il-j item "name")))) templates))
+  (if (null (setq choice (il-choose "Extrusion kit template" names 1))) (exit))
+  (setq template (nth (vl-position choice names) templates))
+  (setq choices (il-ask-kit-choices template nil))
+  (setq tape (il-kit-tape catalog template))
+  (setq default-name (il-kit-style-name template choices tape))
+  (setq label (il-trim (il-ask "Style name" default-name)))
+  (il-kit-style template choices tape (if (= label "") default-name label))
+)
+
+;; A kit's finish, lens and mounting asked in turn: (("finish" . v) ("lens_appearance" . v) ("mounting_method" . v)).
+;; CURRENT (a style's selections, when editing) gives each default when the kit still offers it, else the
+;; kit's own default. Exits when cancelled.
+(defun il-ask-kit-choices (template current / defaults choices entry)
+  (setq defaults (il-j (il-j template "kit") "defaults"))
+  (foreach step (list (list "finish" "Finish" "finishes" 'il-kit-finish-entry)
+                      (list "lens_appearance" "Lens" "lenses" 'il-linear-lens-entry)
+                      (list "mounting_method" "Mounting" "mountings" 'il-kit-mounting-entry))
+    (setq entry (il-choose-entry (cadr step) (mapcar (cadddr step) (il-kit-choices template (caddr step)))
+                                 (if (il-kit-entry template (caddr step) (il-j current (car step)))
+                                   (il-j current (car step))
+                                   (il-j defaults (car step)))))
+    (if (null entry) (exit))
+    (setq choices (append choices (list (cons (car step) (il-j entry "value")))))
+  )
+  choices
+)
+
+;; Edit a kit style of this drawing (OLD): its finish, lens and mounting again with the current ones as
+;; defaults, keep or change its tape, and its name. The id stays, so its runs keep the style; a style that
+;; was a saved preset is one no longer (it differs now). Exits when the catalog cannot configure the kit.
+(defun il-edit-kit-style (catalog old / template choices tape label)
+  (setq template (il-cat-template catalog "Extrusion Kit" (il-j old "template")))
+  (if (null (il-j template "kit"))
+    (progn
+      (princ (strcat "\n" (il-str (il-j old "template")) " has no kit choices in this catalog. Download the current catalog, or make a new style."))
+      (exit)
+    )
+  )
+  (setq choices (il-ask-kit-choices template (il-j old "selections")))
+  (setq tape (if (and (il-j old "tape")
+                      (= (il-choose (strcat "Tape for the kit (now " (il-str (il-j (il-j old "tape") "template")) ")")
+                                    '("Keep this tape" "Choose another tape") 1)
+                         "Keep this tape"))
+               (il-j old "tape")
+               (il-kit-tape catalog template)))
+  (setq label (il-trim (il-ask "Style name" (il-style-label old))))
+  (il-kit-style-edit old template choices tape (if (= label "") (il-style-label old) label))
 )
 
 (defun il-pick-style (styles title / names choice)
-  (setq names (mapcar '(lambda (style) (strcat (il-style-label style) "  [" (il-j style "family") "]")) styles))
+  (setq names (mapcar '(lambda (style)
+                         (strcat (il-style-label style) "  [" (il-style-family style)
+                                 (if (il-custom-p style) (strcat " " (il-str (il-j style "template"))) "") "]"))
+                      styles))
   (if (setq choice (il-choose title names 1)) (nth (vl-position choice names) styles))
 )
 
-(defun c:ILSTYLE (/ catalog source family style tape presets kits)
+;; --- Custom styles (no catalog template) ---
+
+;; A number for KEY (one of *il-custom-numbers*): Enter keeps DEFAULT, "-" clears it; asks again until
+;; the answer is a number in the schema's range.
+(defun il-ask-custom-number (key message default / answer value done)
+  (while (not done)
+    (setq answer (il-trim (getstring (strcat "\n" message
+                                             (if default (strcat " <" (il-num->str default 4) ">, - clears") " (Enter skips)")
+                                             ": "))))
+    (cond
+      ((= answer "") (setq value default done T))
+      ((= answer "-") (setq value nil done T))
+      ((il-custom-number-ok key (setq value (il-parse-number answer))) (setq done T))
+      (T (princ (strcat "\nType a number up to " (itoa (caddr (assoc key *il-custom-numbers*)))
+                        (if (cadddr (assoc key *il-custom-numbers*)) "" " (more than 0)")
+                        ", Enter to keep, or - to clear.")))
+    )
+  )
+  value
+)
+
+;; Free text: Enter keeps DEFAULT, "-" clears it.
+(defun il-ask-custom-text (message default / answer)
+  (setq answer (il-trim (getstring T (strcat "\n" message
+                                             (if (and default (/= default "")) (strcat " <" default ">, - clears") " (Enter skips)")
+                                             ": "))))
+  (cond ((= answer "") default) ((= answer "-") nil) (T answer))
+)
+
+(defun il-ask-custom-color (default / answer value done)
+  (while (not done)
+    (setq answer (il-trim (getstring (strcat "\nColour (AutoCAD colour number 1-255) <" (itoa default) ">: "))))
+    (setq value (if (= answer "") default (il-parse-number answer)))
+    (if (il-custom-color-ok value) (setq done T) (princ "\nType a colour number from 1 to 255."))
+  )
+  (fix value)
+)
+
+;; Ask for a custom style: name, what it is, colour, W/ft, voltage, cut increment, max run, part number
+;; and notes (Enter skips the optional ones). OLD (a custom style) gives the answers' defaults and keeps
+;; its code; a new style's code comes from its name, unique among STYLES.
+(defun il-ask-custom-style (old styles / custom label family at color answers)
+  (setq custom (if old (il-j old "custom")) label "")
+  (while (= label "")
+    (setq label (il-trim (il-ask "Style name (for example Cove 24V 4.4 W/ft)" (if old (il-custom-label old) ""))))
+  )
+  (setq at (vl-position (il-j custom "family") *il-custom-families*))
+  (setq family (il-choose "What it is" *il-custom-families* (if at (1+ at) 1)))
+  (if (null family) (setq family (if at (nth at *il-custom-families*) "LED Tape")))
+  ;; The old colour stays unless it was the old family's default and the family changed.
+  (setq color (il-j custom "color"))
+  (if (or (not (il-custom-color-ok color))
+          (and (/= family (il-j custom "family")) (= color (il-custom-default-color (il-j custom "family")))))
+    (setq color (il-custom-default-color family))
+  )
+  (setq answers (list (cons "label" label) (cons "family" family) (cons "color" (il-ask-custom-color (fix color)))))
+  (foreach row '(("w_per_ft" "Watts per foot") ("voltage_v" "Voltage (V)")
+                 ("cut_in" "Cut increment in inches (none: cut anywhere)") ("max_run_ft" "Max run from one feed, in feet"))
+    (setq answers (append answers (list (cons (car row) (il-ask-custom-number (car row) (cadr row) (il-j custom (car row)))))))
+  )
+  (setq answers (append answers (list (cons "part_number" (il-ask-custom-text "Part number" (il-j custom "part_number")))
+                                      (cons "notes" (il-ask-custom-text "Option notes (CCT, CRI, finish...)" (il-j custom "notes"))))))
+  (il-custom-style (if old (il-str (il-j old "template")) (il-custom-new-code label styles)) answers)
+)
+
+;; After a custom style ID changed: retag its runs and repaint the ones showing its old colour.
+(defun il-refresh-style-runs (id old-color new-color / count)
+  (setq count 0)
+  (foreach ename (il-entities "RUN")
+    (if (= (il-get "style" (il-xget ename)) id)
+      (progn
+        (if (and (/= old-color new-color) (equal (cdr (assoc 62 (entget ename))) old-color)) (il-color-run ename "ok"))
+        (il-tag-run ename)
+        (setq count (1+ count))
+      )
+    )
+  )
+  count
+)
+
+(defun c:ILSTYLE (/ catalog source family style tape presets kits old)
   (il-begin)
   (setq catalog (il-require-catalog))
   (setq source (il-choose "Run style"
-                 (append (if (il-styles) '("Recent style in this drawing")) '("Saved preset" "New tape or neon style"))
+                 (append (if (il-styles) '("Recent style in this drawing"))
+                         '("Saved preset" "New tape or neon style" "New linear fixture style" "New extrusion kit style"
+                           "Custom style (no template)"))
                  1))
   (cond
-    ((= source "Recent style in this drawing") (setq style (il-pick-style (il-styles) "Styles in this drawing")))
+    ((= source "Recent style in this drawing")
+      (setq style (il-pick-style (il-styles) "Styles in this drawing"))
+      (cond
+        ((and (il-custom-p style) (= (il-choose (il-style-label style) '("Use" "Edit") 1) "Edit"))
+          (setq old style style (il-ask-custom-style style (il-styles)))
+        )
+        ((and (il-kit-editable-p style) (= (il-choose (il-style-label style) '("Use" "Edit") 1) "Edit"))
+          (setq old style style (il-edit-kit-style catalog style))
+        )
+      )
+    )
+    ((= source "Custom style (no template)") (setq style (il-ask-custom-style nil (il-styles))))
     ((= source "Saved preset")
       (setq presets (il-items (il-j catalog "styles")))
       (if (null presets)
@@ -171,6 +440,8 @@
       (setq family (il-choose "Family" '("LED Tape" "COB Tape" "LED Neon") 1))
       (if family (setq style (il-new-tape-style catalog family)))
     )
+    ((= source "New linear fixture style") (setq style (il-new-linear-style catalog)))
+    ((= source "New extrusion kit style") (setq style (il-new-kit-style catalog)))
   )
   (if (and style (= (il-j style "family") "Extrusion Kit") (null (il-j style "tape")))
     (progn
@@ -193,7 +464,14 @@
       (il-save-style style)
       (setq *il-style* (il-j style "id"))
       (il-set-setting "current_style" *il-style*)
-      (princ (strcat "\nCurrent style: " (il-style-label style)))
+      (if old
+        (princ (strcat "\n" (itoa (il-refresh-style-runs *il-style* (il-run-color "ok" old) (il-run-color "ok" style)))
+                       " runs of this style updated."))
+      )
+      (princ (strcat "\nCurrent style: " (il-style-label style)
+                     (if (il-custom-p style)
+                       (strcat " [" (il-str (il-j style "template")) "]. On import it is mapped to a saved preset, or priced by Sales.")
+                       "")))
     )
   )
   (il-end)
@@ -202,7 +480,7 @@
 ;; --- Runs: ILTAPE, ILCONVERT, ILJUMPER -------------------------------------------------------------
 
 (defun il-run-layer (style)
-  (if (member (il-j style "family") '("Linear Fixture" "Extrusion Kit")) "E-LITE-EXTR" "E-LITE-TAPE")
+  (if (member (il-style-family style) '("Linear Fixture" "Extrusion Kit")) "E-LITE-EXTR" "E-LITE-TAPE")
 )
 
 ;; The run as the model sees it, from its polyline and XData.
@@ -233,13 +511,16 @@
     (cons "config_hash" (il-get "config_hash" x))
     (cons "part_number" (il-get "part_number" x))
     (cons "server_in" (il-number (il-get "server_in" x)))
+    (cons "copies" (il-number (il-get "copies" x)))
+    (cons "label" (il-get "label" x))
     (cons "layout" (cdr (assoc 410 (entget ename))))
   )
 )
 
-;; Colour by state: green ok, yellow a hint to look at, red an error (ByLayer once imported).
+;; Colour by state: green ok, yellow a hint to look at, red an error (ByLayer once imported); a custom
+;; style's run shows the style's colour when ok or imported (il-run-color).
 (defun il-color-run (ename severity / data color)
-  (setq color (cond ((= severity "error") 1) ((= severity "warning") 2) ((= severity "imported") 256) (T 3)))
+  (setq color (il-run-color severity (il-style-by-id (il-get "style" (il-xget ename)))))
   (setq data (entget ename))
   (entmod (if (assoc 62 data) (subst (cons 62 color) (assoc 62 data) data) (append data (list (cons 62 color)))))
 )
@@ -442,7 +723,7 @@
 
 ;; ILFEED: pick the run near the end where power comes in. The run is turned round if it was drawn
 ;; from the other end (the feed is always its first vertex), then the feed details are asked.
-(defun c:ILFEED (/ point ename x vertices lead feed method)
+(defun c:ILFEED (/ point ename x vertices lead feed method leads names choice)
   (il-begin)
   (setq point (getpoint "\nPoint at the run's feed end (snap to its Endpoint): "))
   (cond
@@ -462,8 +743,25 @@
       (setq x (il-xget ename))
       (setq feed (il-choose "Start feed direction (where the lead leaves the tape)" *il-feed-directions*
                             (1+ (if (vl-position (il-get "start_feed" x) *il-feed-directions*) (vl-position (il-get "start_feed" x) *il-feed-directions*) 0))))
-      (initget 4)
-      (setq lead (getreal (strcat "\nLead cable from the run to its power supply, inches <" (il-str (il-get "lead_in" x)) ">: ")))
+      ;; The template's standard leads first, when it has them; else (or "Type a length") inches as before.
+      (setq leads (if *il-catalog* (il-style-feed-lengths *il-catalog* (il-style-by-id (il-get "style" x)))))
+      (if leads
+        (progn
+          (setq names (cons "Type a length" (mapcar '(lambda (entry) (strcat (il-str (il-j entry "label")) " ("
+                                                                             (il-num->str (* 12 (il-j entry "ft")) 0) " in)"))
+                                                    leads)))
+          (setq choice (il-choose "Lead cable from the run to its power supply" names 1))
+          (if (and choice (/= choice "Type a length"))
+            (setq lead (* 12.0 (il-j (nth (1- (vl-position choice names)) leads) "ft")))
+          )
+        )
+      )
+      (if (null lead)
+        (progn
+          (initget 4)
+          (setq lead (getreal (strcat "\nLead cable from the run to its power supply, inches <" (il-str (il-get "lead_in" x)) ">: ")))
+        )
+      )
       (initget "End Double Center Multi")
       (setq method (getkword (strcat "\nFeed method [End/Double-end/Center/Multi-feed] <" (il-str (il-get "feed" x)) ">: ")))
       (il-xupdate ename (list (cons "start_feed" (if feed feed (il-get "start_feed" x)))
@@ -701,11 +999,12 @@
   (il-delete-tags (il-handle ename))
   (il-run-markers run (il-handle ename))
   (setq tag (il-insert "IL-RUNTAG" (il-run-anchor run) (il-symbol-scale) "E-ANNO-TAGS"
-              (list (cons "TAG" (il-get "id" run))
+              (list (cons "TAG" (strcat (il-get "id" run) (if (> (il-run-copies run) 1) (strcat " x" (itoa (il-run-copies run))) "")))
                     (cons "STYLE" (if style (il-style-label style) "no style"))
-                    (cons "LENGTH" (if (il-get "server_in" run)
-                                     (strcat (il-num->str (il-get "server_in" run) 2) " in built")
-                                     (il-hint-text hint)))
+                    (cons "LENGTH" (strcat (if (il-get "server_in" run)
+                                             (strcat (il-num->str (il-get "server_in" run) 2) " in built")
+                                             (il-hint-text hint))
+                                           (il-kits-text (il-style-kits (il-catalog) style (il-get "length_in" hint)))))
                     (cons "PART" (il-get "part_number" run)))))
   (il-xset tag (list (cons "kind" "TAG") (cons "owner" (il-handle ename))))
   (setq *il-layout* nil)
@@ -716,19 +1015,27 @@
 
 ;; Kinds that carry an id, and the attribute that shows it (on the entity when it is a block, else
 ;; on the tag it owns). Run tags are redrawn by il-tag-run, so runs need none.
-(setq *il-copy-kinds* '(("RUN" nil) ("ROOM" "ID") ("WIRE" "TAG") ("CABINET" "TAG") ("PSU" "TAG") ("CONTROL" "TAG")))
+(setq *il-copy-kinds* '(("RUN" nil) ("GROUP" "TAG") ("ROOM" "ID") ("WIRE" "TAG") ("CABINET" "TAG") ("PSU" "TAG") ("CONTROL" "TAG")
+                        ("FIXTURE" nil)))
 
 ;; What a copy must not inherit: the portal line its original was imported as, the runs a PSU
-;; feeds, a fixed DMX address.
+;; feeds, a fixed DMX address. A copied group keeps its run list until il-relink-group-copies swaps
+;; it for the copies of those runs.
 (setq *il-copy-resets*
   '(("RUN" ("line_key") ("configured_name") ("config_hash") ("part_number") ("server_in") ("feed_handles"))
+    ("GROUP" ("line_key") ("configured_name") ("config_hash") ("part_number"))
     ("PSU" ("runs"))
     ("CONTROL" ("start" . "auto"))))
 
-;; Where an entity sits: a block's insertion point, a polyline's centroid.
+;; Where an entity sits: a block's insertion point, a cabinet outline's centre (the middle of its
+;; bounding box, so a stretched outline still has one), another polyline's centroid.
 (defun il-ref-point (ename / data)
   (setq data (entget ename))
-  (if (= (cdr (assoc 0 data)) "INSERT") (cdr (assoc 10 data)) (il-centroid (il-lw-vertices ename)))
+  (cond
+    ((= (cdr (assoc 0 data)) "INSERT") (cdr (assoc 10 data)))
+    ((= (il-kind ename) "CABINET") (il-bbox-center (il-lw-vertices ename)))
+    (T (il-centroid (il-lw-vertices ename)))
+  )
 )
 
 (defun il-owned-tags (owner-handle / ss index ename result)
@@ -764,8 +1071,10 @@
 )
 
 ;; COPY, ARRAY and paste duplicate XData, id included. Give every copy its own id, drop what it must
-;; not inherit, and record each entity's own handle ("self") so later copies are told apart.
-(defun il-fix-copies (verbose / kind attribute enames x records copy original old id block-p)
+;; not inherit, and record each entity's own handle ("self") so later copies are told apart. A copied
+;; fixture takes the next free FX- number.
+(defun il-fix-copies (verbose / kind attribute enames x records copy original old id block-p copied)
+  (setq *il-fixture-ids* nil)
   (foreach row *il-copy-kinds*
     (setq kind (car row) attribute (cadr row) enames (il-entities kind) records nil)
     (foreach ename enames
@@ -774,11 +1083,13 @@
     )
     (foreach pair (il-copies (reverse records))
       (setq copy (car pair) original (handent (cdr pair)) old (il-get "id" (il-xget copy)))
-      (setq id (il-next-id kind (il-id-prefix old)) block-p (= (cdr (assoc 0 (entget copy))) "INSERT"))
+      (setq id (if (= kind "FIXTURE") (il-take-fixture-id) (il-next-id kind (il-id-prefix old)))
+            block-p (= (cdr (assoc 0 (entget copy))) "INSERT"))
       (il-xupdate copy (cons (cons "id" id) (cdr (assoc kind *il-copy-resets*))))
       (if (and attribute block-p) (il-set-attribute copy attribute id))
       (if original (il-adopt-tags original copy (if block-p nil attribute) id))
       (if verbose (princ (strcat "\nCopy of " old " is now " id ".")))
+      (setq copied (cons (list kind old id copy) copied))
     )
     (foreach ename enames
       (if (/= (il-get "self" (il-xget ename)) (il-handle ename))
@@ -786,9 +1097,37 @@
       )
     )
   )
+  (il-relink-group-copies copied)
 )
 
-;; Resize every placed toolkit symbol by FACTOR about its insertion point; title blocks stay 1:1.
+;; A group tag copied with its runs (COPY or ARRAY of a whole shelving bay) lists those runs' copies:
+;; for each run of the original, its copy nearest the new tag. Runs not copied with it are left out.
+(defun il-relink-group-copies (copied / runs x point kept best best-d d)
+  (setq runs (vl-remove-if-not '(lambda (row) (= (car row) "RUN")) copied))
+  (foreach row copied
+    (if (= (car row) "GROUP")
+      (progn
+        (setq x (il-xget (cadddr row)) point (il-xy (il-ref-point (cadddr row))) kept nil)
+        (foreach old (il-id-list (il-get "runs" x))
+          (setq best nil best-d nil)
+          (foreach candidate runs
+            (if (= (cadr candidate) old)
+              (progn
+                (setq d (distance point (il-xy (il-ref-point (cadddr candidate)))))
+                (if (or (null best-d) (< d best-d)) (setq best candidate best-d d))
+              )
+            )
+          )
+          (if best (setq kept (append kept (list (caddr best))) runs (vl-remove best runs)))
+        )
+        (il-xupdate (cadddr row) (list (cons "runs" (if kept (il-join kept ",")))))
+      )
+    )
+  )
+)
+
+;; Resize every placed toolkit symbol by FACTOR about its insertion point; title blocks stay 1:1, and
+;; fixtures of a symbol-size type resize too (il-rescale-fixtures; real-size ones never do).
 (defun il-rescale-symbols (factor / ss index ename data base next count)
   (setq count 0)
   (if (setq ss (ssget "_X" '((0 . "INSERT") (2 . "IL-*"))))
@@ -820,7 +1159,7 @@
       )
     )
   )
-  count
+  (+ count (il-rescale-fixtures factor))
 )
 
 (defun il-num-or-0 (value) (if (numberp value) value 0))
@@ -917,31 +1256,238 @@
   found
 )
 
-(defun c:ILCAB (/ point id rating note insert)
-  (il-begin)
-  (il-assets-ensure)
-  (if (setq point (getpoint "\nCabinet or PSU location: "))
-    (progn
-      (setq id (il-ask-id "CABINET" "Cabinet tag" "CAB-"))
-      (initget "Dry Damp Wet")
-      (setq rating (getkword "\nLocation rating [Dry/Damp/Wet] <Dry>: "))
-      (setq note (il-ask "Access note" ""))
-      (setq insert (il-insert "IL-CABINET" point (il-symbol-scale) "E-POWR-CABN"
-                     (list (cons "TAG" id) (cons "RATING" (if rating rating "Dry")) (cons "ACCESS" note))))
-      (il-xset insert (list (cons "kind" "CABINET") (cons "id" id) (cons "room" (il-room-at point))
-                            (cons "rating" (if rating rating "Dry")) (cons "access" note) (cons "self" (il-handle insert))))
-      (princ (strcat "\nCabinet " id "."))
-    )
-  )
-  (il-end)
+;; --- Cabinets (0.6.2): a real-size outline with a label above its top edge ---
+;;
+;; A cabinet is a closed LWPOLYLINE on E-POWR-CABN, drawn at true size in drawing inches (not at the
+;; symbol scale) so PSUs and controls can be placed inside it. Its label (IL-CABTAG: tag, rating,
+;; access note) is owned by the outline and redrawn by ILUPDATE. Everything reads the outline's own
+;; geometry, so grips and STRETCH just work. Cabinets placed before 0.6.2 are IL-CABINET blocks; they
+;; keep working, and ILCAB Edit turns one into an outline.
+
+;; The last cabinet size drawn, (width depth) in inches; 24 x 18 at first.
+(defun il-cabinet-size (/ w d)
+  (setq w (il-number (il-setting "cabinet_w_in")) d (il-number (il-setting "cabinet_d_in")))
+  (list (if (and w (> w 0)) (float w) 24.0) (if (and d (> d 0)) (float d) 18.0))
 )
 
-(defun il-nearest (kind point / best best-distance d)
-  (foreach ename (il-entities kind)
-    (setq d (distance (cdr (assoc 10 (entget ename))) point))
+(defun il-remember-cabinet-size (size)
+  (il-set-setting "cabinet_w_in" (car size))
+  (il-set-setting "cabinet_d_in" (cadr size))
+)
+
+(defun il-size-text (size) (strcat (il-num->str (car size) 2) " x " (il-num->str (cadr size) 2) " in"))
+
+;; True for a cabinet drawn as an outline; one placed before 0.6.2 is an IL-CABINET block.
+(defun il-cabinet-outline-p (ename) (= (cdr (assoc 0 (entget ename))) "LWPOLYLINE"))
+
+;; Width and depth of a cabinet: an outline's bounding box, else the last size drawn.
+(defun il-cabinet-dims (ename)
+  (if (il-cabinet-outline-p ename) (il-bbox-size (il-lw-vertices ename)) (il-cabinet-size))
+)
+
+;; Width and depth typed (inches, or feet with ') or measured with two points; Enter keeps SIZE's.
+(defun il-ask-cabinet-size (size / w d)
+  (initget 6)
+  (setq w (getdist (strcat "\nCabinet width, left to right on the plan (inches, or feet with ') <" (il-num->str (car size) 2) ">: ")))
+  (initget 6)
+  (setq d (getdist (strcat "\nCabinet depth, bottom to top on the plan <" (il-num->str (cadr size) 2) ">: ")))
+  (list (if w (float w) (car size)) (if d (float d) (cadr size)))
+)
+
+;; A closed outline through VERTICES on the cabinet layer (on *il-layout* when set, else the current space).
+(defun il-make-outline (vertices)
+  (entmake (append (list '(0 . "LWPOLYLINE") '(100 . "AcDbEntity") '(8 . "E-POWR-CABN"))
+                   (if *il-layout* (list (cons 410 *il-layout*)))
+                   (list '(100 . "AcDbPolyline") (cons 90 (length vertices)) '(70 . 1))
+                   (mapcar '(lambda (v) (list 10 (car v) (cadr v))) vertices)))
+  (entlast)
+)
+
+;; (Re)place an outline cabinet's label, centred on the middle of its top edge at the symbol scale and
+;; owned by the outline, so ILUPDATE follows a stretched outline. An old cabinet block has its own
+;; attributes and gets none.
+(defun il-tag-cabinet (ename / x box tag)
+  (if (il-cabinet-outline-p ename)
+    (progn
+      (setq x (il-xget ename) box (il-bbox (il-lw-vertices ename)))
+      (setq *il-layout* (cdr (assoc 410 (entget ename))))
+      (il-delete-tags (il-handle ename))
+      (setq tag (il-insert "IL-CABTAG" (list (/ (+ (car box) (caddr box)) 2.0) (cadddr box) 0.0) (il-symbol-scale) "E-ANNO-TAGS"
+                  (list (cons "TAG" (il-get "id" x)) (cons "RATING" (il-get "rating" x)) (cons "ACCESS" (il-get "access" x)))))
+      (il-xset tag (list (cons "kind" "TAG") (cons "owner" (il-handle ename))))
+      (setq *il-layout* nil)
+      tag
+    )
+  )
+)
+
+;; The entity HANDLE names, or nil when there is none or it was erased.
+(defun il-live (handle / ename)
+  (if (and handle (setq ename (handent handle)) (entget ename)) ename)
+)
+
+;; A tag's owner (run, room, wire or cabinet) when it still exists; anything else is itself.
+(defun il-tag-owner (ename / owner)
+  (if (and (= (il-kind ename) "TAG") (setq owner (il-live (il-get "owner" (il-xget ename))))) owner ename)
+)
+
+;; The cabinet ENAME is or labels, else nil.
+(defun il-cabinet-of (ename)
+  (if ename (setq ename (il-tag-owner ename)))
+  (if (and ename (= (il-kind ename) "CABINET")) ename)
+)
+
+;; The toolkit entity picked at POINT (within the pickbox; a tag stands for its owner), or nil.
+(defun il-hit (point / ss)
+  (if (setq ss (ssget point (list (list -3 (list *il-app*))))) (il-tag-owner (ssname ss 0)))
+)
+
+;; The cabinet outline POINT is inside or on (the smallest one when outlines nest).
+(defun il-cabinet-containing (point / tolerance best best-area vertices d size)
+  (setq tolerance (il-pick-tolerance))
+  (foreach ename (il-entities "CABINET")
+    (if (il-cabinet-outline-p ename)
+      (progn
+        (setq vertices (il-lw-vertices ename) d (il-distance-to-path vertices T point) size (il-bbox-size vertices))
+        (if (and (or (il-point-in-polygon point vertices) (and d (<= d tolerance)))
+                 (or (null best-area) (< (* (car size) (cadr size)) best-area)))
+          (setq best ename best-area (* (car size) (cadr size)))
+        )
+      )
+    )
+  )
+  best
+)
+
+;; The entity of ENAMES whose reference point (il-ref-point) is nearest POINT.
+(defun il-nearest (enames point / best best-distance d)
+  (foreach ename enames
+    (setq d (distance (il-xy (il-ref-point ename)) (il-xy point)))
     (if (or (null best-distance) (< d best-distance)) (setq best ename best-distance d))
   )
   best
+)
+
+;; The cabinet at POINT: the outline it is inside or on, else an old cabinet block within 1.5 symbol sizes.
+(defun il-cabinet-near (point / near)
+  (cond
+    ((il-cabinet-containing point))
+    ((and (setq near (il-nearest (vl-remove-if 'il-cabinet-outline-p (il-entities "CABINET")) point))
+          (<= (distance (il-xy (il-ref-point near)) (il-xy point)) (* 1.5 (il-symbol-scale))))
+      near)
+  )
+)
+
+;; Labels and markers ILUPDATE redraws for their owner (run tags, feed and jumper markers, wire tags,
+;; cabinet labels): erase the ones whose owner was erased. Returns how many.
+(defun il-clear-orphan-tags (/ ss index ename owner count)
+  (setq count 0)
+  (if (setq ss (ssget "_X" '((0 . "INSERT") (2 . "IL-RUNTAG,IL-FEED,IL-JUMPER,IL-WIRETAG,IL-CABTAG"))))
+    (progn
+      (setq index 0)
+      (repeat (sslength ss)
+        (setq ename (ssname ss index) index (1+ index) owner (il-get "owner" (il-xget ename)))
+        (if (and owner (not (il-live owner))) (progn (entdel ename) (setq count (1+ count))))
+      )
+    )
+  )
+  count
+)
+
+;; Draw the cabinet outline VERTICES, then ask its tag, rating and access note; returns the outline.
+(defun il-place-cabinet (vertices / id rating note outline room)
+  (setq id (il-ask-id "CABINET" "Cabinet tag" "CAB-"))
+  (initget "Dry Damp Wet")
+  (setq rating (getkword "\nLocation rating [Dry/Damp/Wet] <Dry>: "))
+  (if (null rating) (setq rating "Dry"))
+  (setq note (il-ask "Access note" ""))
+  (setq outline (il-make-outline vertices) room (il-room-at (il-bbox-center vertices)))
+  (il-xset outline (list (cons "kind" "CABINET") (cons "id" id) (cons "room" room) (cons "rating" rating)
+                         (cons "access" note) (cons "self" (il-handle outline))))
+  (il-remember-cabinet-size (il-bbox-size vertices))
+  (il-tag-cabinet outline)
+  (princ (strcat "\nCabinet " id ", " (il-size-text (il-bbox-size vertices)) (if room (strcat " in " room) "")
+                 ". PSUs and controls placed inside it go in it (ILPSU, ILCTRL)."))
+  outline
+)
+
+;; ILCAB Edit: pick a cabinet (inside it, its outline or its label), then its rating, access note and
+;; size about its centre; Enter keeps each, and the id stays. An old cabinet block becomes an outline
+;; centred on its insertion point (the last size drawn unless another is typed), keeping its id, room,
+;; rating and access note.
+(defun il-edit-cabinet (/ point cabinet x block-p size new rating note center outline)
+  (setq point (getpoint "\nPick the cabinet to edit (inside it, its outline or its label): "))
+  (if point
+    (setq cabinet (cond ((il-cabinet-of (il-hit point))) ((il-cabinet-near point))))
+  )
+  (if (null cabinet)
+    (if point (princ "\nNo ilLumenate cabinet there."))
+    (progn
+      (setq x (il-xget cabinet) block-p (not (il-cabinet-outline-p cabinet)))
+      (setq center (il-ref-point cabinet) size (il-cabinet-dims cabinet))
+      (princ (strcat "\nCabinet " (il-str (il-get "id" x)) ": " (il-size-text size)
+                     (if block-p ". It is an old cabinet symbol and becomes an outline of this size." ".")))
+      (initget "Dry Damp Wet")
+      (setq rating (getkword (strcat "\nLocation rating [Dry/Damp/Wet] <" (if (il-get "rating" x) (il-get "rating" x) "Dry") ">: ")))
+      (setq note (il-ask-custom-text "Access note" (il-get "access" x)))
+      (setq new (il-ask-cabinet-size size))
+      (setq x (il-put "access" note (il-put "rating" (cond (rating) ((il-get "rating" x)) (T "Dry")) x)))
+      (cond
+        (block-p
+          (setq *il-layout* (cdr (assoc 410 (entget cabinet))))
+          (setq outline (il-make-outline (il-rect-around center new)))
+          (setq *il-layout* nil)
+          (il-xset outline (il-put "self" (il-handle outline) x))
+          (il-delete-tags (il-handle cabinet))
+          (entdel cabinet)
+          (setq cabinet outline)
+        )
+        (T
+          (if (not (equal new size 1e-6)) (il-lw-set-vertices cabinet (il-rect-around center new)))
+          (il-xset cabinet x)
+        )
+      )
+      (if (or block-p (not (equal new size 1e-6))) (il-remember-cabinet-size new))
+      (il-tag-cabinet cabinet)
+      (princ (strcat "\nCabinet " (il-str (il-get "id" x)) ": " (il-size-text new) ", " (il-get "rating" x)
+                     (if block-p "; the old symbol was replaced by its outline." ".")))
+    )
+  )
+)
+
+;; ILCAB: a cabinet outline at real size from two corners, from a typed size and its centre (Size), or
+;; at the last size from its centre (Point, or Enter); then its tag, rating and access note. Edit
+;; changes a placed cabinet.
+(defun c:ILCAB (/ first corner size center vertices)
+  (il-begin)
+  (il-assets-ensure)
+  (setq size (il-cabinet-size))
+  (initget "Size Point Edit")
+  (setq first (getpoint "\nFirst corner of the cabinet, or [Size/Point/Edit] <Point>: "))
+  (cond
+    ((= first "Edit") (il-edit-cabinet))
+    ((= first "Size")
+      (setq size (il-ask-cabinet-size size))
+      (if (setq center (getpoint (strcat "\nCentre of the " (il-size-text size) " cabinet: ")))
+        (setq vertices (il-rect-around center size))
+      )
+    )
+    ((and first (listp first))
+      (if (setq corner (getcorner first "\nOpposite corner: ")) (setq vertices (il-rect-corners first corner)))
+    )
+    (T
+      (if (setq center (getpoint (strcat "\nCentre of the cabinet (" (il-size-text size) "): ")))
+        (setq vertices (il-rect-around center size))
+      )
+    )
+  )
+  (cond
+    ((null vertices))
+    ((< (apply 'min (il-bbox-size vertices)) 1.0)
+      (princ "\nA cabinet needs both sides at least 1 in. Pick opposite corners, or use Size."))
+    (T (il-place-cabinet vertices))
+  )
+  (il-end)
 )
 
 (defun c:ILPSU (/ point id cabinet drivers names model insert)
@@ -951,7 +1497,8 @@
     (progn
       (setq id (il-ask-id "PSU" "PSU tag" "PS-"))
       (setq cabinet (il-cabinet-for point))
-      (setq drivers (if (il-catalog) (il-items (il-j (il-catalog) "drivers"))))
+      ;; The current style's listed power supplies first.
+      (setq drivers (if (il-catalog) (il-drivers-for-style (il-catalog) (il-style-by-id *il-style*))))
       (setq names (cons "Choose in the System Designer"
                         (mapcar '(lambda (d) (strcat (il-str (il-j d "code")) "  "
                                                      (if (il-number (il-j d "rated_w")) (strcat (il-num->str (il-number (il-j d "rated_w")) 0) " W") "rating unknown")))
@@ -1014,15 +1561,26 @@
   (il-end)
 )
 
+;; The id of ENAME when a wire can end there (a tag stands for its owner: a cabinet label is the cabinet).
 (defun il-end-id (ename / kind)
-  (setq kind (il-kind ename))
+  (setq ename (il-tag-owner ename) kind (il-kind ename))
   (if (member kind '("RUN" "PSU" "CABINET" "CONTROL")) (il-get "id" (il-xget ename)))
+)
+
+;; The wire end at POINT: the PSU, cabinet, control or run (or its tag) picked there, else a run within
+;; the pickbox, else the cabinet the point is inside.
+(defun il-end-at (point / hit id)
+  (cond
+    ((and (setq hit (il-hit point)) (setq id (il-end-id hit))) id)
+    ((setq hit (il-run-at point)) (il-get "id" (il-xget hit)))
+    ((setq hit (il-cabinet-near point)) (il-get "id" (il-xget hit)))
+  )
 )
 
 (defun c:ILWIRE (/ from to kind before ename id layer wire-length)
   (il-begin)
   (il-assets-ensure)
-  (if (setq from (il-pick-end "\nPick where the wire starts (PSU, cabinet, control or run): "))
+  (if (setq from (il-pick-end "\nWhere the wire starts: a PSU, control or run, or in a cabinet (object snaps work): "))
     (progn
       (initget "Lv Line Data")
       (setq kind (getkword "\nWire [Lv class 2/Line voltage/Data] <Lv>: "))
@@ -1036,7 +1594,7 @@
       (setq ename (entlast))
       (cond
         ((or (equal before ename) (/= (cdr (assoc 0 (entget ename))) "LWPOLYLINE")) (princ "\nNo wire drawn."))
-        ((null (setq to (il-pick-end "\nPick where the wire ends (PSU, cabinet, control or run): ")))
+        ((null (setq to (il-pick-end "\nWhere the wire ends: a PSU, control or run, or in a cabinet (object snaps work): ")))
           (princ "\nThe path is drawn but not recorded as a wire. Erase it, or run ILWIRE again and draw over it."))
         (T
           (setq id (il-next-id "WIRE" "W-"))
@@ -1052,23 +1610,26 @@
   (il-end)
 )
 
-(defun il-cabinet-for (point / near picked)
-  (setq near (il-nearest "CABINET" point))
+;; The cabinet a PSU or control at POINT goes in: the cabinet outline it is inside (or on), else an old
+;; cabinet block within 1.5 symbol sizes, else the one picked (outline or label; Enter for none).
+(defun il-cabinet-for (point / picked)
   (cond
-    ((and near (<= (distance (il-xy (cdr (assoc 10 (entget near)))) (il-xy point)) (* 1.5 (il-symbol-scale)))) near)
+    ((il-cabinet-near point))
     ((il-entities "CABINET")
-      (setq picked (entsel "\nNot at a cabinet. Pick the cabinet it goes in, or press Enter for none: "))
-      (if (and picked (= (il-kind (car picked)) "CABINET")) (car picked)))
+      (setq picked (entsel "\nNot in a cabinet. Pick the cabinet it goes in (outline or label), or press Enter for none: "))
+      (if picked (il-cabinet-of (car picked))))
   )
 )
 
-(defun il-pick-end (message / picked id done)
+;; A point where a wire ends (object snaps work; inside a cabinet outline is that cabinet); Enter stops.
+;; Returns the id there.
+(defun il-pick-end (message / point id done)
   (while (not done)
-    (setq picked (entsel message))
+    (setq point (getpoint message))
     (cond
-      ((null picked) (setq done T))
-      ((setq id (il-end-id (car picked))) (setq done T))
-      (T (princ "\nThat is not a PSU, cabinet, control or run; pick again, or press Enter to stop."))
+      ((null point) (setq done T))
+      ((setq id (il-end-at point)) (setq done T))
+      (T (princ "\nNo PSU, cabinet, control or run there; pick again, or press Enter to stop."))
     )
   )
   id
@@ -1094,7 +1655,7 @@
   (foreach run (il-get "runs" model)
     (if (member (il-get "id" run) (if (il-get "runs" x) (il-split (il-get "runs" x) ",")))
       (if (il-get "watts" (setq hint (il-run-hint run (il-model-style model (il-get "style" run)) (il-catalog))))
-        (setq loads (cons (il-get "watts" hint) loads))
+        (setq loads (cons (il-copies-load (il-get "watts" hint) run) loads))
       )
     )
   )
@@ -1133,6 +1694,15 @@
       )
     )
   )
+  (foreach group (il-entities "GROUP")
+    (setq x (il-xget group))
+    (if (il-get "runs" x)
+      (progn
+        (setq kept (vl-remove-if-not '(lambda (id) (member id ids)) (il-id-list (il-get "runs" x))))
+        (if (/= (length kept) (length (il-id-list (il-get "runs" x)))) (il-xupdate group (list (cons "runs" (if kept (il-join kept ","))))))
+      )
+    )
+  )
   (setq zones (mapcar '(lambda (zone / runs)
                          (setq runs (il-items (il-j zone "runs")))
                          (if (vl-some '(lambda (id) (not (member id ids))) runs) (setq changed T))
@@ -1163,35 +1733,44 @@
 
 ;; --- Other lines and overrides ----------------------------------------------------------------
 
-(defun c:ILOTHER (/ others fixture-type qty maker model watts action)
+(defun c:ILOTHER (/ others fixture-type old action qty holders answers)
   (il-begin)
   (setq others (il-items (il-fetch-json "OTHERS")))
   (if others
     (princ (strcat "\nOther-manufacturer lines: " (il-join (mapcar '(lambda (o) (strcat (il-str (il-j o "fixture_type")) " x" (il-str (il-j o "qty")))) others) ", ")))
   )
   (setq fixture-type (il-trim (il-ask "Schedule Type of the other manufacturer's fixture" "X1")))
-  (if (vl-some '(lambda (o) (= (il-j o "fixture_type") fixture-type)) others)
-    (progn
-      (initget "Replace Delete")
-      (setq action (getkword (strcat "\n" fixture-type " is already in this drawing. [Replace/Delete] <Replace>: ")))
+  ;; One code space: an other line's Type is not a run's, group's or fixture type's.
+  (setq holders (vl-remove "an other line" (il-code-holders (il-model) fixture-type))
+        old (car (vl-remove-if-not '(lambda (o) (= (il-code-key (il-j o "fixture_type")) (il-code-key fixture-type))) others)))
+  (cond
+    ((= fixture-type "") (princ "\nNo Type given; nothing changed."))
+    ((> (strlen fixture-type) 140) (princ "\nA Type is at most 140 characters; nothing changed."))
+    (holders
+      (princ (strcat "\n" fixture-type " is already used by " (il-join holders " and ")
+                     ". An other line needs its own Type (a placed fixture type is counted from the drawing: ILTYPE).")))
+    (T
+      (if old
+        (progn
+          (initget "Replace Delete")
+          (setq action (getkword (strcat "\n" fixture-type " is already in this drawing. [Replace/Delete] <Replace>: ")))
+        )
+      )
+      (setq others (vl-remove-if '(lambda (o) (equal o old)) others))
+      (if (= action "Delete")
+        (princ (strcat "\n" fixture-type " removed."))
+        (progn
+          (initget (if old 6 7))
+          (setq qty (getint (strcat "\nQuantity" (if old (strcat " <" (il-str (il-j old "qty")) ">") "") ": ")))
+          (if (null qty) (setq qty (il-j old "qty")))
+          (setq answers (il-ask-fields (il-other-defaults old) *il-other-ask-keys* (il-catalog) nil))
+          (setq others (append others (list (il-other-line (if old (il-j old "fixture_type") fixture-type) qty old answers))))
+        )
+      )
+      (il-store-json "OTHERS" (il-arr others))
+      (princ (strcat "\n" (itoa (length others)) " other-manufacturer lines in this drawing."))
     )
   )
-  (setq others (vl-remove-if '(lambda (o) (= (il-j o "fixture_type") fixture-type)) others))
-  (if (= action "Delete")
-    (princ (strcat "\n" fixture-type " removed."))
-    (progn
-      (initget 7)
-      (setq qty (getint "\nQuantity: "))
-      (setq maker (il-ask "Manufacturer" "") model (il-ask "Model" ""))
-      (initget 4)
-      (setq watts (getreal "\nWatts each (for the System Designer, Enter to skip): "))
-      (setq others (append others (list (il-obj (append (list (cons "fixture_type" fixture-type) (cons "qty" qty) (cons "manufacturer_name" maker))
-                                                        (if (/= model "") (list (cons "fixture_model_number" model)))
-                                                        (if watts (list (cons "watts_each" watts))))))))
-    )
-  )
-  (il-store-json "OTHERS" (il-arr others))
-  (princ (strcat "\n" (itoa (length others)) " other-manufacturer lines in this drawing."))
   (il-end)
 )
 
@@ -1255,7 +1834,7 @@
   (if value (fix value) 0)
 )
 
-(defun il-model (/ runs rooms cabinets psus wires controls x drawing)
+(defun il-model (/ runs rooms cabinets psus wires controls x drawing groups)
   (foreach ename (il-entities "ROOM")
     (setq x (il-xget ename))
     (setq rooms (cons (list (cons "id" (il-get "id" x)) (cons "name" (il-get "name" x)) (cons "level" (il-get "level" x)) (cons "env" (il-get "env" x))
@@ -1263,6 +1842,7 @@
                       rooms))
   )
   (foreach ename (il-entities "RUN") (setq runs (cons (il-run-from-entity ename) runs)))
+  (foreach ename (il-entities "GROUP") (setq groups (cons (il-group-from-entity ename) groups)))
   (foreach ename (il-entities "CABINET")
     (setq x (il-xget ename))
     (setq cabinets (cons (list (cons "id" (il-get "id" x)) (cons "room" (il-get "room" x)) (cons "location_rating" (il-get "rating" x)) (cons "access_note" (il-get "access" x))) cabinets))
@@ -1307,8 +1887,12 @@
                                    (cons "control" (il-j zone "control")) (cons "port" (il-j zone "port"))
                                    (cons "runs" (il-items (il-j zone "runs")))))
                           (il-zones)))
+    (cons "groups" (vl-sort (reverse groups) '(lambda (a b) (< (il-str (il-get "id" a)) (il-str (il-get "id" b))))))
     (cons "others" (il-items (il-fetch-json "OTHERS")))
     (cons "overrides" (mapcar '(lambda (o) (list (cons "code" (il-j o "code")) (cons "ref" (il-j o "ref")) (cons "note" (il-j o "note")))) (il-overrides)))
+    (cons "fixture_types" (il-model-fixture-types))
+    (cons "fixtures" (il-model-fixtures))
+    (cons "type_conflicts" (il-type-conflicts))
   )
 )
 
@@ -1316,10 +1900,12 @@
 
 (defun c:ILUPDATE () (il-begin) (il-update-all T) (il-end))
 
-;; New ids for copies and runs without one, rooms by position, tags and PSU loads.
+;; New ids for copies and runs without one, rooms by position, tags and PSU loads; fixture types and
+;; their fixtures (il-update-fixtures).
 (defun il-update-all (verbose / x id room count moved model rooms)
   (il-fix-copies verbose)
   (il-clear-loose-markers)
+  (il-clear-orphan-tags)
   (setq moved (il-recenter-tags))
   (if (and verbose (> moved 0)) (princ (strcat "\n" (itoa moved) " tag labels centred.")))
   (setq *il-tag-index* (il-tag-index) rooms (il-rooms-index) count 0)
@@ -1337,14 +1923,18 @@
   )
   (foreach kind '("CABINET" "CONTROL")
     (foreach ename (il-entities kind)
-      (setq room (il-room-in rooms (cdr (assoc 10 (entget ename)))))
+      (setq room (il-room-in rooms (il-ref-point ename)))
       (if (/= (car room) (il-get "room" (il-xget ename))) (il-xupdate ename (list (cons "room" (car room)))))
     )
   )
+  (foreach ename (il-entities "CABINET") (il-tag-cabinet ename))
+  (il-update-fixtures verbose)
   (il-prune-links)
+  (il-group-stacked-runs verbose)
   (foreach ename (il-entities "WIRE") (il-tag-wire ename))
   (setq model (il-model))
   (foreach psu (il-entities "PSU") (il-update-psu-tag-in psu model))
+  (il-update-groups model)
   (setq *il-tag-index* nil)
   (if verbose (princ (strcat "\n" (itoa count) " runs updated.")))
   count
@@ -1356,11 +1946,11 @@
   )
 )
 
-(defun c:ILCHECK (/ model issues counts ename overrides last-hash x)
+(defun c:ILCHECK (/ model issues counts ename overrides last-hash x group)
   (il-begin)
   (il-assets-ensure)
   (il-update-all nil)
-  (setq model (il-model) overrides (il-get "overrides" model))
+  (setq model (il-put "nested_fixtures" (il-nested-fixtures) (il-model)) overrides (il-get "overrides" model))
   (setq issues (il-check model (il-catalog) (il-today)))
   (setq last-hash (il-setting "receipt_hash"))
   (if (and last-hash (il-catalog) (/= last-hash (il-model-hash model (il-catalog))))
@@ -1370,10 +1960,16 @@
   (foreach issue issues
     (princ (strcat "\n" (strcase (il-get "severity" issue)) " " (il-get "code" issue) " " (il-str (il-get "ref" issue)) ": " (il-get "text" issue)
                    (if (il-overridden-p issue overrides) " [overridden]" "")))
-    (if (and (/= (il-get "severity" issue) "info") (setq ename (il-find-id "RUN" (il-get "ref" issue))))
-      (progn
+    (cond
+      ((= (il-get "severity" issue) "info"))
+      ((setq ename (il-find-id "RUN" (il-get "ref" issue)))
         (setq *il-layout* (cdr (assoc 410 (entget ename))))
         (il-insert "IL-ISSUE" (il-run-anchor (il-run-from-entity ename)) (il-symbol-scale) "E-ANNO-ISSU" (list (cons "CODE" (il-get "code" issue))))
+        (setq *il-layout* nil)
+      )
+      ((or (setq ename (il-find-id "GROUP" (il-get "ref" issue))) (setq ename (il-find-id "FIXTURE" (il-get "ref" issue))))
+        (setq *il-layout* (cdr (assoc 410 (entget ename))))
+        (il-insert "IL-ISSUE" (cdr (assoc 10 (entget ename))) (il-symbol-scale) "E-ANNO-ISSU" (list (cons "CODE" (il-get "code" issue))))
         (setq *il-layout* nil)
       )
     )
@@ -1381,13 +1977,326 @@
   ;; Red for an open error, yellow for a warning, green when clean (ByLayer once imported).
   (foreach ename (il-entities "RUN")
     (setq x (il-xget ename))
+    (setq group (il-group-entity-of (il-get "id" x)))
     (il-color-run ename (cond ((il-worst-severity issues (il-get "id" x) overrides))
+                              ((and group (il-worst-severity issues (il-get "id" (il-xget group)) overrides)))
                               ((il-get "line_key" x) "imported")
                               (T "ok")))
   )
   (setq counts (il-issue-counts issues overrides))
   (princ (strcat "\nILCHECK: " (itoa (car counts)) " errors, " (itoa (cadr counts)) " warnings"
                  (if (> (car counts) 0) ". Fix or override (ILOVERRIDE) the errors before ILQUOTE." ".")))
+  (il-end)
+)
+
+;; --- Groups: ILGROUP, ILSTACK -----------------------------------------------------------------
+;; A group is runs quoted as one multi-run group line (one schedule Type, room, style and power plan).
+;; Its tag (IL-GROUPTAG) carries the run ids; a run stacked with ILSTACK is one drawn path standing
+;; for several identical runs (shelves above each other), each a member of its group.
+
+(defun il-id-list (text) (if (and text (/= (il-trim text) "")) (il-split text ",")))
+
+;; The group as the model sees it, from its tag and XData.
+(defun il-group-from-entity (ename / x)
+  (setq x (il-xget ename))
+  (list
+    (cons "ename" ename)
+    (cons "id" (il-get "id" x))
+    (cons "handle" (il-handle ename))
+    (cons "fixture_type" (il-get "type" x))
+    (cons "room" (il-get "room" x))
+    (cons "location" (il-get "location" x))
+    (cons "runs" (il-id-list (il-get "runs" x)))
+    (cons "include" (il-get "include" x))
+    (cons "allocation" (il-get "allocation" x))
+    (cons "override" (il-number (il-get "override" x)))
+    (cons "notes" (il-get "notes" x))
+    (cons "line_key" (il-get "line_key" x))
+    (cons "configured_name" (il-get "configured_name" x))
+    (cons "config_hash" (il-get "config_hash" x))
+    (cons "part_number" (il-get "part_number" x))
+    (cons "layout" (cdr (assoc 410 (entget ename))))
+  )
+)
+
+;; The GROUP entity that lists RUN-ID, or nil.
+(defun il-group-entity-of (run-id / found)
+  (foreach ename (il-entities "GROUP")
+    (if (and (null found) (member run-id (il-id-list (il-get "runs" (il-xget ename))))) (setq found ename))
+  )
+  found
+)
+
+(defun il-xcopies (x / copies)
+  (setq copies (il-number (il-get "copies" x)))
+  (if (and copies (> copies 1)) (fix copies) 1)
+)
+
+;; Runs in GROUP (a model group), stacked copies included.
+(defun il-group-count (group model / total)
+  (setq total 0)
+  (foreach run (il-get "runs" model)
+    (if (member (il-get "id" run) (il-get "runs" group)) (setq total (+ total (il-run-copies run))))
+  )
+  total
+)
+
+(defun il-update-group-tag-in (ename model / group)
+  (setq group (il-group-from-entity ename))
+  (il-set-attribute ename "RUNS" (strcat (il-str (il-get "fixture_type" group)) "  " (itoa (il-group-count group model)) " runs"
+                                         (if (il-group-include-p group) "" "  no PSU")))
+  (il-set-attribute ename "PART" (il-str (il-get "part_number" group)))
+)
+
+;; A group's room and location follow its first run; every tag shows Type, run count and part number.
+(defun il-update-groups (model / x lead)
+  (foreach ename (il-entities "GROUP")
+    (setq x (il-xget ename))
+    (setq lead (car (vl-remove-if-not '(lambda (run) (member (il-get "id" run) (il-id-list (il-get "runs" x)))) (il-get "runs" model))))
+    (if (and lead (or (/= (il-str (il-get "room" lead)) (il-str (il-get "room" x)))
+                      (/= (il-str (il-get "location" lead)) (il-str (il-get "location" x)))))
+      (il-xupdate ename (list (cons "room" (il-get "room" lead)) (cons "location" (il-get "location" lead))))
+    )
+    (il-update-group-tag-in ename model)
+  )
+)
+
+;; Where a run's own group tag goes: just under the run tag.
+(defun il-group-tag-point (ename / point)
+  (setq point (il-run-anchor (il-run-from-entity ename)))
+  (list (car point) (- (cadr point) (* 0.9 (il-symbol-scale))) 0.0)
+)
+
+;; A new group tag at POINT for the runs ENAMES, with their room and location and FIXTURE-TYPE (the
+;; runs take it too). POWER: (("include" . "1"/"0") ("allocation" . "grouped"/"per_run")).
+(defun il-make-group (enames point id fixture-type power / lead insert)
+  (setq lead (il-xget (car enames)))
+  (setq *il-layout* (cdr (assoc 410 (entget (car enames)))))
+  (setq insert (il-insert "IL-GROUPTAG" point (il-symbol-scale) "E-ANNO-TAGS" (list (cons "TAG" id))))
+  (setq *il-layout* nil)
+  (il-xset insert (append (list (cons "kind" "GROUP") (cons "id" id) (cons "type" fixture-type)
+                                (cons "runs" (il-join (mapcar '(lambda (e) (il-get "id" (il-xget e))) enames) ","))
+                                (cons "room" (il-get "room" lead)) (cons "location" (il-get "location" lead))
+                                (cons "self" (il-handle insert)))
+                          power))
+  (foreach e enames
+    (if (/= (il-str (il-get "type" (il-xget e))) fixture-type) (il-xupdate e (list (cons "type" fixture-type))))
+  )
+  insert
+)
+
+;; Stacked runs no group lists (copied on their own, or taken off a group) get a group each.
+(defun il-group-stacked-runs (verbose / x id insert)
+  (foreach ename (il-entities "RUN")
+    (setq x (il-xget ename) id (il-get "id" x))
+    (if (and id (> (il-xcopies x) 1) (null (il-group-entity-of id)))
+      (progn
+        (setq insert (il-make-group (list ename) (il-group-tag-point ename) (il-next-id "GROUP" "G-") (il-str (il-get "type" x))
+                                    (list (cons "include" "1") (cons "allocation" "grouped"))))
+        (if verbose (princ (strcat "\nStacked run " id " is now group " (il-get "id" (il-xget insert)) ".")))
+      )
+    )
+  )
+)
+
+;; Takes RUN-IDS off every group but KEEP (a group entity, or nil): a run is in one group.
+(defun il-ungroup-runs (run-ids keep / x listed)
+  (foreach ename (il-entities "GROUP")
+    (if (not (equal ename keep))
+      (progn
+        (setq x (il-xget ename) listed (il-id-list (il-get "runs" x)))
+        (if (vl-some '(lambda (id) (member id run-ids)) listed)
+          (il-xupdate ename (list (cons "runs" (il-join (vl-remove-if '(lambda (id) (member id run-ids)) listed) ","))))
+        )
+      )
+    )
+  )
+)
+
+;; The run entities the user selects.
+(defun il-select-runs (message / ss index ename result)
+  (princ message)
+  (if (setq ss (ssget '((0 . "LWPOLYLINE"))))
+    (progn
+      (setq index 0)
+      (repeat (sslength ss)
+        (setq ename (ssname ss index) index (1+ index))
+        (if (= (il-kind ename) "RUN") (setq result (cons ename result)))
+      )
+    )
+  )
+  (reverse result)
+)
+
+;; Why the runs ENAMES cannot share a group, or nil. Runs with another style are offered the first
+;; run's style (a group has one).
+(defun il-group-runs-problem (enames / lead style family rooms answer)
+  (setq lead (il-xget (car enames)) style (il-get "style" lead))
+  (setq family (if style (il-j (il-style-by-id style) "family")))
+  (setq rooms (il-unique-sorted (vl-remove-if '(lambda (room) (or (null room) (= room "")))
+                                              (mapcar '(lambda (e) (il-get "room" (il-xget e))) enames))))
+  (cond
+    ((null style) "\nGive the runs a style first (ILSTYLE).")
+    ((not (member family *il-group-families*)) (strcat "\n" (il-str family) " runs cannot be grouped."))
+    ((> (length rooms) 1) (strcat "\nThe runs are in rooms " (il-join rooms ", ") "; a group is in one room."))
+    ((vl-some '(lambda (e) (/= (il-get "style" (il-xget e)) style)) enames)
+      (initget "Yes No")
+      (setq answer (getkword (strcat "\nThe runs have different styles. Give them all " (il-style-label (il-style-by-id style)) "? [Yes/No] <Yes>: ")))
+      (if (= answer "No")
+        "\nRuns in a group need one style."
+        (progn
+          (foreach e enames
+            (if (/= (il-get "style" (il-xget e)) style) (il-xupdate e (list (cons "style" style))))
+          )
+          nil
+        )
+      )
+    )
+  )
+)
+
+;; The power policy answered at the prompt; DEFAULTS is a group's XData (or nil for a new group).
+(defun il-group-power-ask (defaults / include allocation)
+  (initget "Yes No")
+  (setq include (getkword (strcat "\nInclude the shared power supplies on the quote? [Yes/No] <"
+                                  (if (= (il-get "include" defaults) "0") "No" "Yes") ">: ")))
+  (setq include (cond ((= include "No") "0") ((= include "Yes") "1") ((= (il-get "include" defaults) "0") "0") (T "1")))
+  (initget "Shared Separate")
+  (setq allocation (getkword (strcat "\nRuns share a supply output when the load fits, or one output each? [Shared/Separate] <"
+                                     (if (= (il-get "allocation" defaults) "per_run") "Separate" "Shared") ">: ")))
+  (setq allocation (cond ((= allocation "Separate") "per_run") ((= allocation "Shared") "grouped")
+                         ((= (il-get "allocation" defaults) "per_run") "per_run") (T "grouped")))
+  (list (cons "include" include) (cons "allocation" allocation))
+)
+
+;; The group picked by its tag, by one of its runs or by a run's tag; nil otherwise.
+(defun il-pick-group (message / picked ename owner)
+  (if (setq picked (entsel message))
+    (progn
+      (setq ename (car picked))
+      (if (and (= (il-kind ename) "TAG") (setq owner (handent (il-str (il-get "owner" (il-xget ename))))))
+        (setq ename owner)
+      )
+      (cond
+        ((= (il-kind ename) "GROUP") ename)
+        ((= (il-kind ename) "RUN") (il-group-entity-of (il-get "id" (il-xget ename))))
+      )
+    )
+  )
+)
+
+(defun c:ILGROUP (/ action enames problem point id fixture-type power ids group x listed members ename)
+  (il-begin)
+  (il-assets-ensure)
+  (initget "New Add Remove Power Delete")
+  (setq action (getkword "\nMulti-run group (one schedule line, shared supplies) [New/Add runs/Remove runs/Power/Delete] <New>: "))
+  (cond
+    ((or (null action) (= action "New"))
+      (setq enames (il-select-runs "\nSelect the runs to quote as one group."))
+      (cond
+        ((null enames) (princ "\nNo runs selected."))
+        ((setq problem (il-group-runs-problem enames)) (princ problem))
+        ((setq point (getpoint "\nGroup tag location: "))
+          (setq id (il-ask-id "GROUP" "Group tag" "G-"))
+          (setq fixture-type (il-ask "Schedule Type" (il-str (il-get "type" (il-xget (car enames))))))
+          (setq power (il-group-power-ask nil))
+          (setq ids (mapcar '(lambda (e) (il-get "id" (il-xget e))) enames))
+          (il-ungroup-runs ids nil)
+          (il-make-group enames point id fixture-type power)
+          (il-update-all nil)
+          (princ (strcat "\n" id ": " (il-join ids ", ") " quote as one " fixture-type " line"
+                         (if (= (il-get "include" power) "0") ", supplies not included." " with shared supplies.")))
+        )
+      )
+    )
+    ((setq group (il-pick-group "\nPick the group tag (or one of its runs): "))
+      (setq x (il-xget group) listed (il-id-list (il-get "runs" x)))
+      (cond
+        ((= action "Delete")
+          (initget "Yes No")
+          (if (/= (getkword (strcat "\nDelete group " (il-get "id" x) "? Its runs become separate lines and stacked runs are unstacked. [Yes/No] <No>: ")) "Yes")
+            (princ "\nNothing changed.")
+            (progn
+              (foreach run-id listed
+                (if (setq ename (il-find-id "RUN" run-id)) (il-xupdate ename (list (cons "copies" "1"))))
+              )
+              (entdel group)
+              (il-update-all nil)
+              (princ (strcat "\nGroup " (il-get "id" x) " deleted."))
+            )
+          )
+        )
+        ((= action "Power")
+          (il-xupdate group (il-group-power-ask x))
+          (il-update-all nil)
+          (princ (strcat "\nGroup " (il-get "id" x) " power updated."))
+        )
+        ((= action "Add")
+          (setq enames (il-select-runs "\nSelect the runs to add."))
+          (setq members (vl-remove nil (mapcar '(lambda (run-id) (il-find-id "RUN" run-id)) listed)))
+          (cond
+            ((null enames) (princ "\nNo runs selected."))
+            ((setq problem (il-group-runs-problem (append members enames))) (princ problem))
+            (T
+              (setq ids (mapcar '(lambda (e) (il-get "id" (il-xget e))) enames))
+              (il-ungroup-runs ids group)
+              (il-xupdate group (list (cons "runs" (il-join (append listed (vl-remove-if '(lambda (run-id) (member run-id listed)) ids)) ","))))
+              (foreach e enames
+                (if (/= (il-str (il-get "type" (il-xget e))) (il-str (il-get "type" x))) (il-xupdate e (list (cons "type" (il-get "type" x)))))
+              )
+              (il-update-all nil)
+              (princ (strcat "\n" (il-get "id" x) ": " (il-join (il-id-list (il-get "runs" (il-xget group))) ", ") "."))
+            )
+          )
+        )
+        ((= action "Remove")
+          (setq enames (il-select-runs "\nSelect the runs to take off the group."))
+          (setq ids (mapcar '(lambda (e) (il-get "id" (il-xget e))) enames))
+          (il-xupdate group (list (cons "runs" (il-join (vl-remove-if '(lambda (run-id) (member run-id ids)) listed) ","))))
+          (il-update-all T)
+          (princ (strcat "\n" (il-get "id" x) ": " (il-str (il-join (il-id-list (il-get "runs" (il-xget group))) ", "))
+                         ". A stacked run taken off a group gets a group of its own."))
+        )
+      )
+    )
+    (T (princ "\nThat is not an ilLumenate group or a run in one."))
+  )
+  (il-end)
+)
+
+(defun c:ILSTACK (/ picked ename x id copies answer label group)
+  (il-begin)
+  (il-assets-ensure)
+  (if (and (setq picked (entsel "\nPick the run that stands for stacked runs (shelves above each other): "))
+           (= (il-kind (setq ename (car picked))) "RUN"))
+    (progn
+      (setq x (il-xget ename) id (il-get "id" x) copies (il-xcopies x))
+      (initget 6)
+      (setq answer (getint (strcat "\nIdentical runs on " id ", 1 to " (itoa *il-max-group-members*) " (1 unstacks) <" (itoa (max copies 2)) ">: ")))
+      (if (null answer) (setq answer (max copies 2)))
+      (if (> answer *il-max-group-members*)
+        (princ (strcat "\nA group holds at most " (itoa *il-max-group-members*) " runs."))
+        (progn
+          (setq label (if (> answer 1) (il-trim (il-ask "Label each run as (Shelf gives Shelf 1, Shelf 2...; Enter for the run id)" (il-str (il-get "label" x)))) ""))
+          (il-xupdate ename (list (cons "copies" (itoa answer)) (cons "label" label)))
+          (setq group (il-group-entity-of id))
+          (if (and (> answer 1) (null group))
+            (setq group (il-make-group (list ename) (il-group-tag-point ename) (il-next-id "GROUP" "G-") (il-str (il-get "type" x))
+                                       (il-group-power-ask nil)))
+          )
+          (il-update-all nil)
+          (princ (strcat "\n" id
+                         (if (> answer 1)
+                           (strcat " is " (itoa answer) " stacked runs in group " (il-get "id" (il-xget group)) " (one schedule line).")
+                           " is one run again.")))
+          (if (and (= answer 1) group)
+            (princ (strcat " It stays in group " (il-get "id" (il-xget group)) "; ILGROUP Remove takes it off."))
+          )
+        )
+      )
+    )
+    (princ "\nThat is not an ilLumenate run.")
+  )
   (il-end)
 )
 
@@ -1410,6 +2319,12 @@
       (il-set-setting "rev" rev)
       (il-set-setting "last_package_hash" hash)
       (princ (strcat "\nWrote " path " (revision " (itoa rev) "): " (itoa (length (il-get "runs" model))) " runs, "
+                     (if (il-get "groups" model) (strcat (itoa (length (il-get "groups" model))) " groups, ") "")
+                     (if (il-get "fixtures" model)
+                       (strcat (itoa (length (il-get "fixtures" model))) " fixtures of "
+                               (itoa (length (vl-remove-if '(lambda (defn) (= 0 (il-type-count model (il-j defn "code")))) (il-get "fixture_types" model))))
+                               " fixture types, ")
+                       "")
                      (itoa (length (il-get "rooms" model))) " rooms, " (itoa (length (il-get "psus" model))) " PSUs, "
                      (itoa (length (il-get "wires" model))) " wires; " (itoa (car counts)) " errors, " (itoa (cadr counts)) " warnings."))
       (if (> (car counts) 0) (princ "\nThe portal refuses packages with errors: run ILCHECK, then fix or override them."))
@@ -1419,37 +2334,95 @@
   (il-end)
 )
 
-(defun c:ILRECEIPT (/ path receipt index count ename run)
+;; Write the drawing's run styles to a style file: upload it on the portal's Resources page to keep
+;; them as presets (in every CAD catalog after that) without importing a drawing.
+(defun c:ILSTYLEOUT (/ styles custom path)
+  (il-begin)
+  (setq styles (il-styles) custom (vl-remove-if-not 'il-custom-p styles))
+  (cond
+    ((null styles) (princ "\nThis drawing has no run styles yet (ILSTYLE)."))
+    ((= (length custom) (length styles))
+      (princ "\nOnly custom styles here: they have no template to save as a preset. Build them from a template with ILSTYLE."))
+    ((null (setq path (getfiled "Save the drawing's styles" (strcat (getvar "DWGPREFIX") (vl-filename-base (getvar "DWGNAME")) "-styles") "json" 1))))
+    ((not (il-json-write-file (il-styles-export styles (getvar "DWGNAME")) path))
+      (princ (strcat "\nCould not write " path ". Is it open in another program, or the folder read-only?")))
+    (T
+      (princ (strcat "\n" (itoa (- (length styles) (length custom))) " styles written to " path
+                     (if custom (strcat " (" (itoa (length custom)) " custom styles left out)") "")
+                     ". Upload the file on the portal Resources page to save them as presets."))
+    )
+  )
+  (il-end)
+)
+
+(defun c:ILRECEIPT (/ path receipt index count ename run groups group stamped types defn style marked)
   (il-begin)
   (setq path (getfiled "Import receipt from the portal" (getvar "DWGPREFIX") "json" 0))
   (cond
     ((null path))
     ((null (setq receipt (il-json-read-file path))) (princ (strcat "\nCould not read the receipt: " (il-str *il-jr-error*))))
-    ((null (setq index (il-receipt-index receipt))) (princ "\nThis is not an ilLumenate import receipt."))
+    ((/= (il-j receipt "schema") "ilq-receipt/1") (princ "\nThis is not an ilLumenate import receipt."))
     (T
-      (setq count 0)
+      (setq index (il-receipt-index receipt) count 0)
       (foreach ename (il-entities "RUN")
         (setq run (il-run-with-receipt (il-run-from-entity ename) index))
         (if (il-get "line_key" run)
           (progn
             (il-xupdate ename (mapcar '(lambda (key) (cons key (il-str (il-get key run))))
                                       '("line_key" "configured_name" "config_hash" "part_number" "server_in")))
-            (entmod (subst '(62 . 256) (assoc 62 (entget ename)) (entget ename)))
+            (il-color-run ename "imported")
             (il-tag-run ename)
             (setq count (1+ count))
           )
         )
       )
+      ;; Styles the import saved as presets: the drawing's style now names its preset.
+      (setq marked 0)
+      (foreach pair (il-receipt-styles receipt)
+        (if (and (setq ename (il-find-id "RUN" (car pair)))
+                 (setq style (il-style-by-id (il-get "style" (il-xget ename))))
+                 (/= (il-j style "preset_name") (il-j (cdr pair) "preset")))
+          (progn (il-save-style (il-style-with-preset style (cdr pair))) (setq marked (1+ marked)))
+        )
+      )
+      (setq groups (il-receipt-groups receipt) stamped 0)
+      (foreach ename (il-entities "GROUP")
+        (setq group (il-group-with-receipt (il-group-from-entity ename) groups))
+        (if (il-get "line_key" group)
+          (progn
+            (il-xupdate ename (mapcar '(lambda (key) (cons key (il-str (il-get key group))))
+                                      '("line_key" "configured_name" "config_hash" "part_number")))
+            (setq stamped (1+ stamped))
+          )
+        )
+      )
+      (if (> stamped 0) (il-update-groups (il-model)))
       (foreach pair (il-receipt-controls receipt)
         (if (and (cdr pair) (setq ename (il-find-id "CONTROL" (car pair))))
           (il-xupdate ename (list (cons "line_key" (cdr pair))))
+        )
+      )
+      ;; Fixture types: the schedule line each became, and how many fixtures were imported.
+      (il-update-fixtures nil)
+      (setq types 0)
+      (foreach pair (il-receipt-types receipt)
+        (if (setq defn (il-type-def (car pair)))
+          (progn
+            (il-type-save (il-type-with-receipt defn (cdr pair) (length (il-type-instances (car pair)))))
+            (setq types (1+ types))
+          )
         )
       )
       (il-set-setting "schedule" (il-j receipt "schedule"))
       (il-set-setting "schedule_version" (il-j receipt "schedule_version"))
       (il-set-setting "receipt_hash" (substr (il-str (il-jp receipt '("drawing" "hash"))) 8))
       (il-store-json "RECEIPT" receipt)
-      (princ (strcat "\n" (itoa count) " runs stamped with their schedule lines (" (il-str (il-j receipt "import")) ")."))
+      (princ (strcat "\n" (itoa count) " runs" (if (> stamped 0) (strcat ", " (itoa stamped) " groups") "")
+                     (if (> types 0) (strcat ", " (itoa types) " fixture types") "")
+                     " stamped with their schedule lines (" (il-str (il-j receipt "import")) ")."))
+      (if (> marked 0)
+        (princ (strcat "\n" (itoa marked) " styles saved as presets; download the CAD catalog again to use them in other drawings."))
+      )
     )
   )
   (il-end)
@@ -1617,24 +2590,61 @@
   y
 )
 
-(defun c:ILOUT (/ point receipt rows scale cuts)
+(defun c:ILOUT (/ point receipt rows scale cuts members supplies widths at types sheets)
   (il-begin)
   (il-assets-ensure)
-  (setq receipt (il-fetch-json "RECEIPT"))
-  (if (null receipt)
-    (princ "\nRun ILRECEIPT first: the run schedule and cut list show the server's numbers, not the drawing's.")
-    (if (setq point (getpoint "\nTop-left corner of the run schedule: "))
-      (progn
-        (setq scale (if (il-paper-space-p) 1.0 (il-symbol-scale)))
-        (setq rows (list '("RUN" "TYPE" "PART NUMBER" "DRAWN IN" "BUILT IN" "CUT LIST (IN)")))
-        (foreach run (il-items (il-j receipt "runs"))
-          (setq cuts (il-join (mapcar '(lambda (x) (il-num-text x 2)) (il-items (il-j run "cut_list_in"))) " + "))
-          (setq rows (append rows (list (list (il-str (il-j run "id")) (il-str (il-j run "fixture_type")) (il-str (il-j run "part_number"))
-                                              (il-num-text (il-j run "drawn_length_in") 2)
-                                              (il-num-text (il-j run "server_length_in") 2) cuts))))
+  (il-update-fixtures nil)
+  (setq receipt (il-fetch-json "RECEIPT") types (il-fixture-types))
+  (cond
+    ((and (null receipt) (null types))
+      (princ "\nRun ILRECEIPT first: the run schedule and cut list show the server's numbers, not the drawing's."))
+    ((setq point (getpoint (if receipt "\nTop-left corner of the run schedule: " "\nTop-left corner of the fixture type schedule: ")))
+      (setq scale (if (il-paper-space-p) 1.0 (il-symbol-scale)) at point)
+      (if receipt
+        (progn
+          (setq rows (list '("RUN" "TYPE" "PART NUMBER" "DRAWN IN" "BUILT IN" "CUT LIST (IN)")))
+          (foreach run (il-items (il-j receipt "runs"))
+            (setq cuts (il-join (mapcar '(lambda (x) (il-num-text x 2)) (il-items (il-j run "cut_list_in"))) " + "))
+            (setq rows (append rows (list (list (il-str (il-j run "id")) (il-str (il-j run "fixture_type")) (il-str (il-j run "part_number"))
+                                                (il-num-text (il-j run "drawn_length_in") 2)
+                                                (il-num-text (il-j run "server_length_in") 2) cuts))))
+          )
+          ;; Each group is one schedule line: its runs (stacked copies each), then its shared supplies.
+          (foreach group (il-items (il-j receipt "groups"))
+            (setq members (il-join (mapcar '(lambda (m) (strcat (il-str (il-j m "label")) " " (il-num-text (il-j m "server_length_in") 2)))
+                                           (il-items (il-j group "members")))
+                                   ", "))
+            (setq supplies (il-join (mapcar '(lambda (s) (strcat (il-str (il-j s "qty")) " x " (il-str (il-j s "item_code"))))
+                                            (il-items (il-j group "supplies")))
+                                    ", "))
+            (setq rows (append rows (list (list (il-str (il-j group "id")) (il-str (il-j group "fixture_type")) (il-str (il-j group "part_number"))
+                                                "" (il-num-text (il-j group "server_length_in") 2) members))))
+            (if (/= supplies "")
+              (setq rows (append rows (list (list "" "" "Shared supplies" "" "" supplies))))
+            )
+          )
+          (setq widths (mapcar '(lambda (w) (* w scale)) '(0.8 0.6 2.6 0.9 0.9 2.4)))
+          (il-table point rows widths (* 0.09375 scale))
+          (setq at (list (+ (car point) (il-sum widths) (* 0.5 scale)) (cadr point) 0.0))
+          ;; The spec sheets of the templates the drawing's styles use (catalog links), beside it.
+          (if (and (il-catalog) (setq sheets (il-spec-sheet-rows (il-catalog) (il-styles))))
+            (progn
+              (setq widths (mapcar '(lambda (w) (* w scale)) '(1.4 5.0)))
+              (il-table at sheets widths (* 0.09375 scale))
+              (setq at (list (+ (car at) (il-sum widths) (* 0.5 scale)) (cadr at) 0.0))
+            )
+          )
+          (princ (strcat "\nRun schedule from import " (il-str (il-j receipt "import")) ". Production builds from the BOM, not this table."))
         )
-        (il-table point rows (mapcar '(lambda (w) (* w scale)) '(0.8 0.6 2.6 0.9 0.9 2.4)) (* 0.09375 scale))
-        (princ (strcat "\nRun schedule from import " (il-str (il-j receipt "import")) ". Production builds from the BOM, not this table."))
+        (princ "\nNo import receipt yet: the fixture type schedule only (ILRECEIPT adds the run schedule).")
+      )
+      ;; Other makers' fixture types beside it: counted from the drawing, no receipt needed.
+      (if types
+        (progn
+          (il-table at (il-type-schedule-rows (list (cons "fixture_types" types) (cons "fixtures" (il-model-fixtures))))
+                    (mapcar '(lambda (w) (* w scale)) '(0.8 1.6 1.8 2.4 0.6)) (* 0.09375 scale))
+          (princ (strcat "\nFixture type schedule: " (itoa (length types)) " types, counted in this drawing."))
+        )
       )
     )
   )
@@ -1700,20 +2710,31 @@
   (foreach line
     '("ilLumenate CAD toolkit: draw, check, upload. The portal builds the products and the quote."
       "  ILSETUP     layers, blocks, schedule name, symbol scale, title block"
-      "  ILCATALOG   load the CAD catalog downloaded from the portal"
-      "  ILSTYLE     choose a run style (saved preset or template and options)"
+      "  ILCATALOG   load the CAD catalog downloaded from the portal; lists the templates changed since the last one"
+      "  ILSTYLE     choose a run style: saved preset, tape or neon template, a linear fixture configured like the portal,"
+      "              an extrusion kit with its tape (finish, lens, mounting, then a compatible tape), or your own custom"
+      "              style (no template)"
       "  ILTAPE      draw runs from the feed end, one after another; ILCONVERT turns lines, arcs and polylines into runs"
       "  ILJUMPER    jumper at a snapped point on a run (again to remove); Span marks a gap between two snapped points"
-      "  ILFEED      snap to the feed end; feed direction, lead length and feed method"
-      "  ILSCALE     calibrate an underlay; ILROOM rooms; ILCAB cabinets; ILPSU supplies"
-      "  ILCONNECT   add or remove runs on a PSU; ILWIRE draw a wire path"
+      "  ILFEED      snap to the feed end; feed direction, lead length (the template's standard leads) and feed method"
+      "  ILSCALE     calibrate an underlay; ILROOM rooms"
+      "  ILCAB       cabinet outline at real size: two corners, Size (width, depth, centre) or Point (last size);"
+      "              Edit changes rating, access note and size, and turns an old cabinet symbol into an outline"
+      "  ILPSU       place a PSU (the current style's listed supplies first); inside a cabinet outline it goes in that cabinet"
+      "  ILCONNECT   add or remove runs on a PSU; ILWIRE draw a wire path (ends: PSU, control, run, or in a cabinet)"
+      "  ILSTACK     one drawn run is several identical runs (shelves above each other): one group line"
+      "  ILGROUP     quote runs as one multi-run group line with shared supplies; add, remove, power, delete"
       "  ILCTRL      place a controller or decoder; ILZONE add, change or delete a zone; ILDMX patch"
-      "  ILOTHER     add, replace or delete another manufacturer's fixture"
+      "  ILTYPE      another maker's fixture drawn as a symbol and counted: New (from drawn geometry), Place, Edit,"
+      "              Symbol, Variant (D1-EM), Library (from the catalog), Adopt (an existing block), List, Delete"
+      "  ILAMEND     selected fixtures (or every one of a type): placement details, Variant, Type, Clear"
+      "  ILOTHER     add, replace or delete another manufacturer's line that is not drawn (a quantity)"
       "  ILOVERRIDE  accept a check with a reason, or remove an override"
       "  ILUPDATE    ids (renumbers copies), rooms, tags and links; ILCHECK checks and colours runs"
       "  ILQUOTE     write the .ilq.json package; upload it with Import Drawing on the schedule page"
-      "  ILRECEIPT   stamp line keys and part numbers from the import receipt"
-      "  ILOUT       run schedule and cut list from the receipt; ILRISER attach the designer's riser"
+      "  ILSTYLEOUT  write the drawing's run styles to a file; upload it on the portal Resources page as presets"
+      "  ILRECEIPT   stamp line keys and part numbers from the import receipt; styles saved as presets name them"
+      "  ILOUT       run schedule and cut list from the receipt, spec sheet links, fixture type schedule; ILRISER riser"
       "  ILSTRIP     save a copy without ilLumenate data; ILVERSION version and capabilities")
     (princ (strcat "\n" line))
   )

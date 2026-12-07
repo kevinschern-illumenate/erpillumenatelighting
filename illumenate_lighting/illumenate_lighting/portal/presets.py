@@ -14,6 +14,12 @@ only through this module.
 A preset can also be a CAD run style (CAD plan WP 1.2): ``cad_code`` is a short code a drafter puts in
 a layer name (``ILM-STYLE-<code>``), unique within the company (or the user's own presets when there
 is no company), and ``cad_enabled`` offers the preset in the CAD catalog and to code lookups.
+
+An Extrusion Kit preset may keep the tape built into the kit (``tape``: LED or COB tape family, template
+and selections), as AutoCAD kit styles carry it; a tape no longer offered is dropped and reported. Staff
+may make a preset **global** (``is_global``): every configurator user sees it and the CAD catalog lists it
+for everyone (CAD catalog plan WP5). Global drawing codes are unique among global presets; a company's own
+code wins over a global one for that company's users (O4), and staff are warned when they clash.
 """
 
 import json
@@ -29,7 +35,7 @@ DOCTYPE = "ilL-Configuration-Preset"
 MAX_REQUEST_BYTES = 64 * 1024
 MAX_PRESETS_PER_USER = 200
 MAX_LABEL = 140
-REQUEST_KEYS = ("schema_version", "family", "template", "selections", "segments")
+REQUEST_KEYS = ("schema_version", "family", "template", "selections", "segments", "tape")
 FIELDS = [
 	"name",
 	"label",
@@ -42,6 +48,10 @@ FIELDS = [
 	"cad_enabled",
 	"modified",
 ]
+GLOBAL = "is_global"
+KIT = "Extrusion Kit"
+# The tape families a kit preset may hold (neon is not built into an extrusion).
+KIT_TAPE_FAMILIES = ("LED Tape", "COB Tape")
 MAX_CAD_CODE = 24
 CAD_CODE = re.compile(r"^[A-Z0-9][A-Z0-9-]{0,23}$")
 TAPE_NEON = "ilL-Tape-Neon-Template"
@@ -84,6 +94,33 @@ def _family(value):
 	return family
 
 
+def global_supported():
+	"""Whether the site has the ``is_global`` column yet (it arrives by migration)."""
+	return bool(frappe.db.has_column(DOCTYPE, GLOBAL))
+
+
+def _fields():
+	return [*FIELDS, GLOBAL] if global_supported() else list(FIELDS)
+
+
+def _tape(value):
+	"""A kit preset's tape as ``{family, template, selections}``, or a user-facing error."""
+	from illumenate_lighting.illumenate_lighting.api.configuration_contract import FAMILY_ALIASES
+
+	if not isinstance(value, dict):
+		frappe.throw(_("A kit preset's tape must be an object"))
+	family = FAMILY_ALIASES.get(str(value.get("family") or "").strip())
+	if family not in KIT_TAPE_FAMILIES:
+		frappe.throw(_("A kit holds LED or COB tape"))
+	template = str(value.get("template") or "").strip()
+	if not template:
+		frappe.throw(_("Choose the tape template for this kit"))
+	selections = value.get("selections") or {}
+	if not isinstance(selections, dict):
+		frappe.throw(_("Tape selections must be an object"))
+	return {"family": family, "template": template, "selections": selections}
+
+
 def _request(value):
 	"""The canonical, price-free request to keep, or a user-facing error."""
 	from illumenate_lighting.illumenate_lighting.api.configuration_contract import canonical_json
@@ -105,6 +142,11 @@ def _request(value):
 	request["selections"] = selections
 	if "segments" in request and not isinstance(request["segments"], list):
 		frappe.throw(_("Preset segments must be a list"))
+	if "tape" in request:
+		if request["family"] == KIT:
+			request["tape"] = _tape(request["tape"])
+		else:
+			request.pop("tape")
 	request = strip_prices(request)
 	encoded = canonical_json(request)
 	if len(encoded.encode()) > MAX_REQUEST_BYTES:
@@ -174,6 +216,18 @@ def revalidate(request):
 		return None, [problem]
 	if family == "Linear Fixture" and request.get("template"):
 		return request, _linear_problems(request)
+	tape = request.get("tape")
+	if family == KIT and isinstance(tape, dict):
+		tape_family = tape.get("family")
+		problem = (
+			template_problem(tape_family, tape.get("template"))
+			if tape_family in KIT_TAPE_FAMILIES
+			else _("{0} cannot go in a kit").format(tape_family)
+		)
+		if problem:
+			# The kit is still usable; the drafter picks its tape again.
+			request = {key: value for key, value in request.items() if key != "tape"}
+			return request, [_("Tape {0} is no longer offered; choose it again").format(tape.get("template"))]
 	return request, []
 
 
@@ -202,21 +256,34 @@ def is_cad_enabled(value):
 		return bool(value)
 
 
-def _code_scope(customer, user):
-	"""Presets a drawing code must be unique among: the company's, else the user's own."""
+def _code_scope(customer, user, is_global=False):
+	"""Presets a drawing code must be unique among: global presets', the company's, else the user's own."""
+	if is_global:
+		return {GLOBAL: 1}
 	return {"customer": customer} if customer else {"user": user}
 
 
-def _require_unique_code(code, customer, user, name=None):
+def _require_unique_code(code, customer, user, name=None, is_global=False):
 	if not code:
 		return
-	taken = frappe.get_all(DOCTYPE, filters={**_code_scope(customer, user), "cad_code": code}, pluck="name")
+	taken = frappe.get_all(
+		DOCTYPE, filters={**_code_scope(customer, user, is_global), "cad_code": code}, pluck="name"
+	)
 	if any(other != name for other in taken or []):
 		frappe.throw(
 			_("Drawing code {0} is already used by another preset{1}").format(
-				code, _(" in your company") if customer else ""
+				code,
+				_(" made global") if is_global else _(" in your company") if customer else "",
 			)
 		)
+
+
+def code_clashes(code):
+	"""The companies whose own presets use drawing code ``code`` (they keep theirs over a global one)."""
+	if not code:
+		return []
+	rows = frappe.get_all(DOCTYPE, filters={"cad_code": code, "customer": ["is", "set"]}, pluck="customer")
+	return sorted({row for row in rows or [] if row})
 
 
 def find_by_cad_code(code, user=None):
@@ -238,6 +305,9 @@ def find_by_cad_code(code, user=None):
 	scopes = [{"user": actor.user}]
 	if actor.customer and not actor.is_internal:
 		scopes.append({"customer": actor.customer, "shared_with_company": 1})
+	if global_supported():
+		# Global presets last: a company's own code wins for its users (O4).
+		scopes.append({GLOBAL: 1})
 	for scope in scopes:
 		rows = frappe.get_all(
 			DOCTYPE,
@@ -252,7 +322,7 @@ def find_by_cad_code(code, user=None):
 
 
 def _visible(row, actor):
-	if row.user == actor.user:
+	if row.user == actor.user or row.get(GLOBAL):
 		return True
 	return bool(
 		row.shared_with_company
@@ -263,7 +333,7 @@ def _visible(row, actor):
 
 
 def _row(name, actor, *, owned=False):
-	row = frappe.db.get_value(DOCTYPE, name, [*FIELDS, "request_json"], as_dict=True) if name else None
+	row = frappe.db.get_value(DOCTYPE, name, [*_fields(), "request_json"], as_dict=True) if name else None
 	if not row or not _visible(row, actor) or (owned and row.user != actor.user):
 		frappe.throw(_("Preset not found"), frappe.DoesNotExistError)
 	return row
@@ -278,6 +348,7 @@ def _summary(row, actor, available=None):
 		"shared": bool(row.shared_with_company),
 		"cad_code": row.cad_code or "",
 		"cad_enabled": is_cad_enabled(row.cad_enabled),
+		"global": bool(row.get(GLOBAL)),
 		"mine": row.user == actor.user,
 		"modified": str(row.modified or ""),
 	}
@@ -292,12 +363,22 @@ def _flag(value):
 	return parse_bool(value, default=False)
 
 
-def prepare(actor, label, request, shared_with_company=None, preset=None, cad_code=None, cad_enabled=None):
+def prepare(
+	actor,
+	label,
+	request,
+	shared_with_company=None,
+	preset=None,
+	cad_code=None,
+	cad_enabled=None,
+	is_global=None,
+):
 	"""Check a save for ``actor`` without writing: ``(name of the preset it replaces or None, values)``.
 
 	The one validation path of :func:`save_preset` and the starter preset seed script. A preset of the
-	same label is replaced. ``cad_code``/``cad_enabled`` left ``None`` keep what a replaced preset has
-	(a new preset starts with no code, offered to CAD).
+	same label is replaced. ``cad_code``/``cad_enabled``/``is_global`` left ``None`` keep what a replaced
+	preset has (a new preset starts with no code, offered to CAD, not global). Only staff make a preset
+	global, and a global preset is not also shared with one company.
 	"""
 	label = " ".join(str(label or "").split())
 	if not label or len(label) > MAX_LABEL:
@@ -306,9 +387,19 @@ def prepare(actor, label, request, shared_with_company=None, preset=None, cad_co
 	problem = template_problem(request["family"], request["template"])
 	if problem:
 		frappe.throw(problem)
+	tape = request.get("tape")
+	if tape:
+		problem = template_problem(tape["family"], tape["template"])
+		if problem:
+			frappe.throw(problem)
 	shared = _flag(shared_with_company)
 	if shared and not (actor.customer and actor.is_dealer and not actor.is_internal):
 		frappe.throw(_("Only dealer company users can share presets"))
+	made_global = None if is_global is None else _flag(is_global)
+	if made_global and not actor.is_internal:
+		frappe.throw(_("Only ilLumenate staff can make a preset global"))
+	if made_global and shared:
+		frappe.throw(_("A global preset is for everyone; it is not also shared with one company"))
 	customer = actor.customer if actor.customer and not actor.is_internal else None
 	values = {
 		"label": label,
@@ -322,14 +413,27 @@ def prepare(actor, label, request, shared_with_company=None, preset=None, cad_co
 	name = _row(preset, actor, owned=True).name if preset else None
 	if not name:
 		name = frappe.db.get_value(DOCTYPE, {"user": actor.user, "label": label}, "name")
+	kept = {}
+	if name:
+		kept = (
+			frappe.db.get_value(
+				DOCTYPE,
+				name,
+				["cad_code", "customer", *([GLOBAL] if global_supported() else [])],
+				as_dict=True,
+			)
+			or {}
+		)
+	if made_global is not None and global_supported():
+		values[GLOBAL] = 1 if made_global else 0
+	glob = bool(made_global) if made_global is not None else bool(kept.get(GLOBAL))
 	if cad_code is not None:
 		values["cad_code"] = normalize_cad_code(cad_code)
-		_require_unique_code(values["cad_code"], customer, actor.user, name)
+		_require_unique_code(values["cad_code"], customer, actor.user, name, glob)
 	elif name:
-		kept = frappe.db.get_value(DOCTYPE, name, ["cad_code", "customer"], as_dict=True) or {}
-		if kept.get("cad_code") and kept.get("customer") != customer:
-			# The company changed: the kept code must still be unique where the preset now lives.
-			_require_unique_code(kept.get("cad_code"), customer, actor.user, name)
+		if kept.get("cad_code") and (kept.get("customer") != customer or made_global is not None):
+			# The company or scope changed: the kept code must still be unique where the preset now lives.
+			_require_unique_code(kept.get("cad_code"), customer, actor.user, name, glob)
 	if cad_enabled is not None:
 		values["cad_enabled"] = 1 if _flag(cad_enabled) else 0
 	if not name:
@@ -341,9 +445,20 @@ def prepare(actor, label, request, shared_with_company=None, preset=None, cad_co
 	return name, values
 
 
-def save(actor, label, request, shared_with_company=None, preset=None, cad_code=None, cad_enabled=None):
+def save(
+	actor,
+	label,
+	request,
+	shared_with_company=None,
+	preset=None,
+	cad_code=None,
+	cad_enabled=None,
+	is_global=None,
+):
 	"""Validate (:func:`prepare`) and save a preset for ``actor``; returns the saved document."""
-	name, values = prepare(actor, label, request, shared_with_company, preset, cad_code, cad_enabled)
+	name, values = prepare(
+		actor, label, request, shared_with_company, preset, cad_code, cad_enabled, is_global
+	)
 	if name:
 		doc = frappe.get_doc(DOCTYPE, name)
 		doc.update(values)
@@ -363,13 +478,32 @@ def save_preset(
 	schedule_name=None,
 	cad_code=None,
 	cad_enabled=None,
+	is_global=None,
 ):
 	"""Save the configurator ``request`` as ``label``; a preset of the same label is replaced."""
 	if not site_flags.presets_enabled():
 		return {"success": False, "disabled": True}
 	actor = _actor(schedule_name)
-	doc = save(actor, label, request, shared_with_company, preset, cad_code, cad_enabled)
-	return {"success": True, "preset": _summary(doc, actor)}
+	doc = save(actor, label, request, shared_with_company, preset, cad_code, cad_enabled, is_global)
+	result = {"success": True, "preset": _summary(doc, actor)}
+	warnings = global_code_warnings(doc)
+	if warnings:
+		result["warnings"] = warnings
+	return result
+
+
+def global_code_warnings(doc):
+	"""For a global preset whose drawing code companies already use: who keeps their own (O4)."""
+	if not (doc.get(GLOBAL) and doc.get("cad_code")):
+		return []
+	clashes = code_clashes(doc.get("cad_code"))
+	if not clashes:
+		return []
+	return [
+		_("Drawing code {0} is also a preset of {1}; their own preset wins for their users").format(
+			doc.get("cad_code"), ", ".join(clashes)
+		)
+	]
 
 
 @frappe.whitelist(methods=["POST"])
@@ -399,13 +533,17 @@ def list_presets(family=None, schedule_name=None):
 		return {"success": True, "presets": [], "disabled": True}
 	actor = _actor(schedule_name)
 	filters = {"family": _family(family)} if family else {}
-	own = frappe.get_all(DOCTYPE, filters={**filters, "user": actor.user}, fields=FIELDS)
+	fields = _fields()
+	own = frappe.get_all(DOCTYPE, filters={**filters, "user": actor.user}, fields=fields)
 	rows = {row.name: row for row in own}
 	if actor.customer and not actor.is_internal:
 		shared = frappe.get_all(
-			DOCTYPE, filters={**filters, "customer": actor.customer, "shared_with_company": 1}, fields=FIELDS
+			DOCTYPE, filters={**filters, "customer": actor.customer, "shared_with_company": 1}, fields=fields
 		)
 		rows.update({row.name: row for row in shared})
+	if global_supported():
+		for row in frappe.get_all(DOCTYPE, filters={**filters, GLOBAL: 1}, fields=fields) or []:
+			rows.setdefault(row.name, row)
 	checked = {}
 	presets = []
 	for row in rows.values():

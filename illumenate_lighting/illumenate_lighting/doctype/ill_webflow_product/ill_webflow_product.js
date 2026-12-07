@@ -3,6 +3,13 @@
 
 frappe.ui.form.on("ilL-Webflow-Product", {
 	refresh(frm) {
+		showProductName(frm);
+		// Documents come from the template (its Other Documents and spec sheet fields), so no
+		// file is added here (owner, 2026-11-25). The child table is shared with the templates,
+		// whose File column stays editable.
+		const documentsGrid = frm.fields_dict && frm.fields_dict.documents && frm.fields_dict.documents.grid;
+		if (documentsGrid) documentsGrid.update_docfield_property('document_file', 'read_only', 1);
+
 		if (is_duplicate_doc(frm)) {
 			clear_only_webflow_sync_section(frm);
 		}
@@ -229,6 +236,7 @@ frappe.ui.form.on("ilL-Webflow-Product", {
 	},
 
 	product_name(frm) {
+		showProductName(frm);
 		// Auto-generate slug from product name if slug is empty
 		if (frm.doc.product_name && !frm.doc.product_slug) {
 			const slug = frm.doc.product_name
@@ -407,4 +415,15 @@ function clear_only_webflow_sync_section(frm) {
 		"sync_status",
 		"sync_targets"
 	]);
+}
+
+// The Product Name under the record name in the sidebar (owner, 2026-12-01).
+function showProductName(frm) {
+	const $meta = $(frm.page.wrapper).find(".layout-side-section .sidebar-meta-details").first();
+	$meta.find(".ill-product-name").remove();
+	if (frm.is_new() || !frm.doc.product_name) return;
+	$('<div class="ill-product-name text-muted"></div>')
+		.text(frm.doc.product_name)
+		.css({"word-break": "break-word", "margin-top": "2px"})
+		.insertAfter($meta.children().first());
 }

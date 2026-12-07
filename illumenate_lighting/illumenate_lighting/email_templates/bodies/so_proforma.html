@@ -6,4 +6,3 @@
 {{ c.blocks.lines }}
 {% if c.pay_instructions %}<p><strong>How to pay</strong><br>{{ c.pay_instructions }}</p>{% endif %}
 <p>Please reference {{ c.name }}{% if c.po_no %} or your PO {{ c.po_no }}{% endif %} with your payment. We'll ship as soon as it's received{% if c.order.ship_date %}, on or around {{ c.order.ship_date }}{% endif %}.</p>
-{{ c.blocks.signature }}

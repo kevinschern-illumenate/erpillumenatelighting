@@ -315,6 +315,9 @@ Also handles new schedule creation when is_new is True
 				{% else %}
 				<span class="badge badge-danger mr-2"><i class="fa fa-times-circle mr-1" aria-hidden="true"></i>{{ _("No lines fully available now") }}</span>
 				{% endif %}
+				{% if stock_parts_eta_label and not stock_lines_unknown and stock_lines_in_stock < stock_lines_total %}
+				<span class="badge badge-info mr-2 ill-parts-eta">{{ stock_parts_eta_label | e }}</span>
+				{% endif %}
 				{% if stock_scope and not stock_lines_unknown %}
 				<small class="text-muted">
 					{{ _("Based on the full schedule quantities; on hand minus reserved") }}
@@ -328,7 +331,7 @@ Also handles new schedule creation when is_new is True
 			<div class="small text-muted mt-1">
 				{{ _("Short across the schedule:") }}
 				{% for s in stock_shortages %}
-				<span class="badge badge-light border mr-1">{{ s.item_code | e }}{% if s.shortage is defined %} &minus;{{ s.shortage | round(2) }}{% endif %}</span>
+				<span class="badge badge-light border mr-1">{{ s.item_code | e }}{% if s.shortage is defined %} &minus;{{ s.shortage | round(2) }}{% endif %}{% if s.eta_label %} &middot; {{ s.eta_label | e }}{% endif %}</span>
 				{% endfor %}
 			</div>
 			{% endif %}
@@ -439,6 +442,7 @@ Also handles new schedule creation when is_new is True
 											{% if line.get('stock_availability') %}
 											{% set sa = line.get('stock_availability') %}
 											<div class="small mt-1">
+												{% if sa.get('eta_label') and not sa.get('all_in_stock') %}<span class="d-block text-muted ill-stock-eta">{{ sa.get('eta_label') | e }}</span>{% endif %}
 												{% if sa.get('availability') == 'unknown' %}
 												<span class="text-muted">{{ _("Stock availability unavailable") }}</span>
 												{% elif sa.get('all_in_stock') %}
@@ -460,6 +464,7 @@ Also handles new schedule creation when is_new is True
 															<i class="fa fa-times-circle text-danger" style="font-size:0.75em;" aria-hidden="true"></i>
 															{% endif %}
 															<span class="stock-item-code">{{ it.item_code | e }}</span>
+															{% if it.eta_label %}<span class="text-muted ill-stock-eta">{{ it.eta_label | e }}</span>{% endif %}
 															{% if it.qty_available is defined %}
 															<span class="stock-item-qty">{{ it.qty_available | e }} / {{ it.qty_required | e }} avail</span>
 															{% endif %}
@@ -672,6 +677,7 @@ Also handles new schedule creation when is_new is True
 										{% if line.get('stock_availability') %}
 										{% set sa = line.get('stock_availability') %}
 										<div class="small mt-1">
+											{% if sa.get('eta_label') and not sa.get('all_in_stock') %}<span class="d-block text-muted ill-stock-eta">{{ sa.get('eta_label') | e }}</span>{% endif %}
 											{% if sa.get('availability') == 'unknown' %}
 											<span class="text-muted">{{ _("Stock availability unavailable") }}</span>
 											{% elif sa.get('all_in_stock') %}
@@ -697,6 +703,7 @@ Also handles new schedule creation when is_new is True
 														{% endif %}
 														<span class="stock-item-type">{{ (it.component_type or '') | e }}</span>
 														<span class="stock-item-code">{{ it.item_code | e }}</span>
+														{% if it.eta_label %}<span class="text-muted ill-stock-eta">{{ it.eta_label | e }}</span>{% endif %}
 														{% if it.qty_available is defined %}
 														<span class="stock-item-qty">{{ it.qty_available | e }} / {{ it.qty_required | e }} avail</span>
 														{% endif %}
@@ -722,6 +729,7 @@ Also handles new schedule creation when is_new is True
 														{% endif %}
 														<span class="stock-item-type">{{ (it.component_type or '') | e }}</span>
 														<span class="stock-item-code">{{ it.item_code | e }}</span>
+														{% if it.eta_label %}<span class="text-muted ill-stock-eta">{{ it.eta_label | e }}</span>{% endif %}
 														{% if it.qty_available is defined %}
 														<span class="stock-item-qty">{{ it.qty_available | e }} / {{ it.qty_required | e }} avail</span>
 														{% endif %}
@@ -1010,6 +1018,11 @@ Also handles new schedule creation when is_new is True
 												</a>
 											{% endif %}
 											<button type="button" class="btn btn-sm btn-outline-secondary line-documents" data-schedule="{{ schedule.name | e }}" data-line="{{ (line.get('line_key') or line.get('name')) | e }}">{{ _('Specifications') }}</button>
+											{% if line.get('manufacturer_type') == 'OTHER' %}
+											<button class="btn btn-sm btn-outline-secondary" type="button" data-fixture-type-action="save" data-line-key="{{ (line.get('line_key') or line.get('name')) | e }}" title="{{ _('Save this fixture to your company fixture type library') }}">
+												<i class="fa fa-bookmark-o" aria-hidden="true"></i> {{ _('Save as library type') }}
+											</button>
+											{% endif %}
 <button class="btn btn-sm btn-secondary" type="button" data-line-action="editLine" data-line-index="{{ loop.index0 | e }}" title="{{ _('Edit Line Details') }}">
 												<i class="fa fa-pencil" aria-hidden="true"></i> {{ _('Edit') }}
 											</button>
@@ -1122,7 +1135,7 @@ Also handles new schedule creation when is_new is True
 						</button>
 						{% if can_view_pricing %}
 						<button class="btn btn-sm btn-outline-primary" onclick="generateExport('pdf', true)">
-							<i class="fa fa-file-pdf-o" aria-hidden="true"></i> {{ _("PDF (With Pricing)") }}
+							<i class="fa fa-file-pdf-o" aria-hidden="true"></i> {{ _("PDF (MSRP)") }}
 						</button>
 						{% endif %}
 						<button class="btn btn-sm btn-outline-secondary" onclick="generateExport('csv', false)">
@@ -1510,6 +1523,17 @@ Also handles new schedule creation when is_new is True
 					<div class="other-fields" style="display: none;">
 						<hr>
 						<h6 class="text-muted mb-3">{{ _("Other Manufacturer Details") }}</h6>
+						<div class="form-group" id="addLineLibrary">
+							<label for="addLineLibrarySearch">{{ _("From library") }}</label>
+							<input id="addLineLibrarySearch" type="search" class="form-control form-control-sm" autocomplete="off" placeholder="{{ _('Search your fixture types by code, maker or model') }}" aria-describedby="addLineLibraryHelp" aria-controls="addLineLibraryResults">
+							<div id="addLineLibraryResults" class="list-group mt-1" aria-live="polite"></div>
+							<div id="addLineLibraryChosen" class="alert alert-info small py-1 px-2 mt-2 mb-0" role="status" hidden>
+								<span id="addLineLibraryChosenText"></span>
+								<button type="button" class="btn btn-link btn-sm p-0 ml-1 align-baseline" id="addLineLibraryClear">{{ _("Unlink") }}</button>
+							</div>
+							<input type="hidden" name="fixture_type_ref" id="add_fixture_type_ref" value="">
+							<small class="form-text text-muted" id="addLineLibraryHelp">{{ _("Choose a saved type to fill the fields below.") }} <a href="/portal/fixture-types" target="_blank" rel="noopener">{{ _("Manage the fixture type library") }}</a></small>
+						</div>
 						<div class="row">
 							<div class="col-md-6">
 								<div class="form-group">
@@ -2041,7 +2065,7 @@ Also handles new schedule creation when is_new is True
 				<button type="button" class="close" data-dismiss="modal" aria-label="{{ _('Close') }}"><span aria-hidden="true">&times;</span></button>
 			</div>
 			<div class="modal-body">
-				<p class="text-muted">{{ _("Upload the .ilq.json package the ilLumenate CAD toolkit writes (ILQUOTE), or an ASCII DXF drawn on ILM-TAPE-<template> or ILM-STYLE-<code> layers. Every run is built by the configurator from its style; lengths are snapped and split here, not in AutoCAD. Nothing changes until you import.") }}</p>
+				<p class="text-muted">{{ _("Upload the .ilq.json package the ilLumenate CAD toolkit writes (ILQUOTE), or an ASCII DXF drawn on ILM-TAPE-<template> or ILM-STYLE-<code> layers. Every run is built by the configurator from its style; lengths are snapped and split here, not in AutoCAD. Nothing changes until you import.") | e }}</p>
 				<details id="importDrawingHistory" class="mb-3" hidden>
 					<summary>{{ _("Previous imports") }}</summary>
 					<div class="table-responsive">
@@ -2081,6 +2105,26 @@ Also handles new schedule creation when is_new is True
 						</table>
 					</div>
 				</div>
+				<div id="importDrawingCustom" hidden>
+					<h6>{{ _("Custom styles") }}</h6>
+					<p class="small text-muted">{{ _("Runs drawn in a custom style become lines for ilLumenate to price. Choose a saved style to build them now instead, then update the preview.") }}</p>
+					<div class="table-responsive">
+						<table class="table table-sm">
+							<thead><tr><th>{{ _("Custom style") }}</th><th>{{ _("Runs") }}</th><th>{{ _("Build as") }}</th></tr></thead>
+							<tbody id="importDrawingCustomRows"></tbody>
+						</table>
+					</div>
+				</div>
+				<div id="importDrawingStyles" hidden>
+					<h6>{{ _("Save styles from this drawing") }}</h6>
+					<p class="small text-muted">{{ _("Styles built in AutoCAD from catalog templates (tape, linear fixtures, extrusion kits with their tape). Tick a style to keep it as a saved preset: it comes with every CAD catalog you download from now on, and the configurator offers it too.") }}</p>
+					<div class="table-responsive">
+						<table class="table table-sm">
+							<thead><tr><th>{{ _("Save") }}</th><th>{{ _("Style") }}</th><th>{{ _("Runs") }}</th><th>{{ _("Preset name") }}</th><th>{{ _("Drawing code") }}</th><th>{{ _("Who sees it") }}</th></tr></thead>
+							<tbody id="importDrawingStyleRows"></tbody>
+						</table>
+					</div>
+				</div>
 				<div id="importDrawingGroups" hidden>
 					<h6>{{ _("Choices for several runs") }}</h6>
 					<div id="importDrawingGroupList"></div>
@@ -2090,6 +2134,17 @@ Also handles new schedule creation when is_new is True
 						<thead><tr><th>{{ _("Run") }}</th><th>{{ _("Type") }}</th><th>{{ _("Style") }}</th><th>{{ _("Drawn (in)") }}</th><th>{{ _("Built (in)") }}</th><th>{{ _("Change") }}</th><th>{{ _("Status") }}</th><th>{{ _("Details") }}</th></tr></thead>
 						<tbody id="importDrawingRows"></tbody>
 					</table>
+				</div>
+				<div id="importDrawingTypes" hidden>
+					<h6>{{ _("Fixture types") }}</h6>
+					<p class="small text-muted mb-1">{{ _("Other manufacturers' fixtures drawn as blocks. Each type becomes one specification-only line (never priced) whose quantity is counted from the drawing.") }}</p>
+					<p id="importDrawingTypeCounts" class="small mb-2"></p>
+					<div class="table-responsive">
+						<table class="table table-sm">
+							<thead><tr><th>{{ _("Type") }}</th><th>{{ _("Product") }}</th><th>{{ _("Count") }}</th><th>{{ _("Change") }}</th><th>{{ _("Status") }}</th><th>{{ _("Spec sheet") }}</th><th>{{ _("Library") }}</th></tr></thead>
+							<tbody id="importDrawingTypeRows"></tbody>
+						</table>
+					</div>
 				</div>
 				<div class="form-check" id="importDrawingRemoveWrap" hidden>
 					<input type="checkbox" class="form-check-input" id="importDrawingRemove">
@@ -2316,12 +2371,27 @@ Also handles new schedule creation when is_new is True
 		"{0} runs ready, {1} need a choice, {2} with errors; {3} to add, {4} to update, {5} unchanged.": _("{0} runs ready, {1} need a choice, {2} with errors; {3} to add, {4} to update, {5} unchanged."),
 		"Remove {0} line(s) whose runs are no longer in the drawing": _("Remove {0} line(s) whose runs are no longer in the drawing"),
 		"Import the drawing": _("Import the drawing"),
+		"Preset name": _("Preset name"),
+		"Only me": _("Only me"),
+		"Everyone (global)": _("Everyone (global)"),
+		"Who sees it": _("Who sees it"),
+		"{0} style(s) saved as presets; download the CAD catalog again to use them in other drawings.": _("{0} style(s) saved as presets; download the CAD catalog again to use them in other drawings."),
+		"Save {0} as a preset": _("Save {0} as a preset"),
+		"Kit mounting": _("Kit mounting"),
+		"Kit finish": _("Kit finish"),
+		"Already saved as {0}": _("Already saved as {0}"),
+		"Kit lens": _("Kit lens"),
+		"Drawing code": _("Drawing code"),
+		"IP rating": _("IP rating"),
+		"My company": _("My company"),
 		"Reading the drawing…": _("Reading the drawing…"),
 		"Upload the .ilq.json file from ILQUOTE.": _("Upload the .ilq.json file from ILQUOTE."),
 		"The file is larger than 5 MB.": _("The file is larger than 5 MB."),
 		"Could not read this drawing package.": _("Could not read this drawing package."),
 		"Could not import the drawing.": _("Could not import the drawing."),
 		"Choose {0}": _("Choose {0}"),
+		"Drawn as {0}": _("Drawn as {0}"),
+		"{0} W on {1} circuit(s)": _("{0} W on {1} circuit(s)"),
 		"Style for layer {0}": _("Style for layer {0}"),
 		"Units only, not calibrated": _("Units only, not calibrated"),
 		"No": _("No"),
@@ -2337,11 +2407,45 @@ Also handles new schedule creation when is_new is True
 		"Choose a style": _("Choose a style"),
 		"Calibrated": _("Calibrated"),
 		"Type for layer {0}": _("Type for layer {0}"),
+		"Price as a custom line": _("Price as a custom line"),
+		"Build custom style {0} as": _("Build custom style {0} as"),
 		"No drawing has been imported into this schedule yet.": _("No drawing has been imported into this schedule yet."),
 		"Upload the plan as a PDF under 20 MB.": _("Upload the plan as a PDF under 20 MB."),
+		"Warning": _("Warning"),
+		"{0}: {1}": _("{0}: {1}"),
+		"No room": _("No room"),
+		"variant of {0}": _("variant of {0}"),
+		"{0}: portal “{1}”, drawing “{2}”": _("{0}: portal “{1}”, drawing “{2}”"),
+		"Keep portal values": _("Keep portal values"),
+		"On the line": _("On the line"),
+		"From the library": _("From the library"),
+		"Missing": _("Missing"),
+		"Spec sheet for {0}": _("Spec sheet for {0}"),
+		"Upload": _("Upload"),
+		"Upload another": _("Upload another"),
+		"Uploaded {0}": _("Uploaded {0}"),
+		"Replace the line's spec sheet": _("Replace the line's spec sheet"),
+		"From library v{0}": _("From library v{0}"),
+		"newer v{0} available": _("newer v{0} available"),
+		"Save to my library": _("Save to my library"),
+		"{0} fixture type(s), {1} fixture(s) counted. Each type becomes one specification-only line.": _("{0} fixture type(s), {1} fixture(s) counted. Each type becomes one specification-only line."),
+		"The spec sheet could not be uploaded.": _("The spec sheet could not be uploaded."),
+		"from drawing": _("from drawing"),
+		"Drawn: {0}": _("Drawn: {0}"),
+		"Counted from the drawing as type {0}": _("Counted from the drawing as type {0}"),
+		"Count by sheet and room": _("Count by sheet and room"),
+		"Could not save this line to your library.": _("Could not save this line to your library."),
+		"Saved to your library as {0}.": _("Saved to your library as {0}."),
+		"No fixture types match.": _("No fixture types match."),
+		"ilLumenate": _("ilLumenate"),
+		"Your company": _("Your company"),
+		"Searching the library…": _("Searching the library…"),
+		"Could not load your fixture type library.": _("Could not load your fixture type library."),
+		"From library: {0}. The spec sheet comes from the library unless you upload another.": _("From library: {0}. The spec sheet comes from the library unless you upload another."),
+		"From library: {0}. This type has no spec sheet; you can upload one.": _("From library: {0}. This type has no spec sheet; you can upload one."),
 	},
 } | tojson }}</script>
-{% for part in ["context", "lines", "uploads", "actions", "packets", "exports", "drawing_import", "reorder", "compare", "versions", "copy", "bulk", "part_number", "line_import", "presets", "recent", "stale", "conflict", "undo", "activity", "keyboard"] %}
+{% for part in ["context", "lines", "uploads", "actions", "packets", "exports", "drawing_import", "reorder", "compare", "versions", "copy", "bulk", "part_number", "line_import", "presets", "recent", "stale", "conflict", "undo", "activity", "keyboard", "fixture_types"] %}
 <script src="{{ schedule_js | e }}{{ part | e }}.js?v={{ schedule_js_version | e }}"></script>
 {% endfor %}
 {% if show_dealer_pricing %}

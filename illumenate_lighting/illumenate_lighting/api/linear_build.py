@@ -4,8 +4,8 @@ import json
 
 import frappe
 
+from illumenate_lighting.illumenate_lighting.api.cable_materials import cable_rows, cut_rows
 from illumenate_lighting.illumenate_lighting.api.configuration_contract import (
-	cable_stock_quantity,
 	canonical_json,
 	fingerprint,
 	finite_number,
@@ -163,23 +163,22 @@ def cable_manifest(fixture):
 		length = finite_number(cut["length_mm"], minimum=0, field="physical cable length")
 		if length <= 0 or not cut["item_code"]:
 			raise ValueError("Every fixture feed needs a resolved cable Item and positive physical length")
-		item = frappe.db.get_value(
-			"Item", cut["item_code"], ["stock_uom", "disabled", "ill_cable_assembly_length_mm"], as_dict=True
-		)
-		if not item or item.disabled:
-			raise ValueError("A physical cable Item is missing or disabled")
-		cut["stock_uom"] = item.stock_uom
-		cut["qty"] = cable_stock_quantity(
-			length, "mm", item.stock_uom, assembly_length_mm=item.ill_cable_assembly_length_mm or None
-		)
+		rows = cable_rows(cut["item_code"], length)
+		if len(rows) == 1 and rows[0]["item_code"] == cut["item_code"]:
+			cut["stock_uom"] = rows[0]["stock_uom"]
+			cut["qty"] = rows[0]["qty"]
+		else:
+			# Built to a custom length (e.g. wire + DC jack) instead of the stocked assembly.
+			cut["components"] = rows
 	return cuts
 
 
 def cable_bom_rows(cuts):
 	totals = {}
 	for cut in cuts:
-		key = (cut["item_code"], cut["stock_uom"])
-		totals[key] = totals.get(key, 0) + cut["qty"]
+		for row in cut_rows(cut):
+			key = (row["item_code"], row["stock_uom"])
+			totals[key] = totals.get(key, 0) + row["qty"]
 	return [
 		{"item_code": item, "qty": qty, "uom": uom, "stock_uom": uom}
 		for (item, uom), qty in sorted(totals.items())

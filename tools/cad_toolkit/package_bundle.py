@@ -35,6 +35,7 @@ ORDER = (
 	"il-assets.lsp",
 	"il-core.lsp",
 	"il-blocks.lsp",
+	"il-types.lsp",
 	"il-commands.lsp",
 )
 APP_ID = "{7C4E0E6B-4C2B-4E7E-9E1A-1F0C9B7A2D10}"
@@ -42,6 +43,7 @@ COMMANDS = (
 	"ILSETUP",
 	"ILCATALOG",
 	"ILSTYLE",
+	"ILSTYLEOUT",
 	"ILTAPE",
 	"ILCONVERT",
 	"ILJUMPER",
@@ -51,10 +53,14 @@ COMMANDS = (
 	"ILCAB",
 	"ILPSU",
 	"ILCONNECT",
+	"ILGROUP",
+	"ILSTACK",
 	"ILCTRL",
 	"ILZONE",
 	"ILDMX",
 	"ILWIRE",
+	"ILTYPE",
+	"ILAMEND",
 	"ILOTHER",
 	"ILOVERRIDE",
 	"ILUPDATE",
@@ -114,6 +120,7 @@ then restart AutoCAD. Type ILHELP for the commands.
 1. ILSETUP, then ILCATALOG with the CAD catalog downloaded from the ilLumenate portal.
 2. ILSCALE the architect's underlay, ILROOM the rooms, ILCAB the cabinets.
 3. ILSTYLE a run style, ILTAPE or ILCONVERT the runs, ILPSU and ILCONNECT the supplies, ILWIRE the home runs.
+   Other makers' fixtures: ILTYPE draws each as a symbol and places it; the portal counts them.
 4. ILCHECK, then ILQUOTE to write the .ilq.json package.
 5. On the schedule page in the portal: Import Drawing. Download the receipt and run ILRECEIPT.
 

@@ -129,7 +129,7 @@ flowchart TD
 On a draft SO linked to a fixture schedule (visible to System Manager, ilL Sales Review and ilL Order Approver):
 
 - **Banner** at the top: "Portal request: <state>", then what is next. Examples: "Waiting on the buyer to complete the PO, addresses and contact." · "Confirm a delivery date next." · "Waiting on the buyer to acknowledge this revision." (orange, with "Changed since the buyer last acknowledged: …") · "The buyer acknowledged this revision on <date>. Ready to submit." (green). Open change requests show as "Buyer requests waiting on staff: Change (OC-00001)" links.
-- **Portal request** menu: **Intake, files and conversation** (opens the intake), **Conversation with buyer**, **Confirm delivery date** (drafts only).
+- **Portal request** menu: **Intake, files and conversation** (opens the intake), **Conversation with buyer**, **Confirm delivery date** (drafts only), and **Approve on buyer's behalf** (see below).
 - **Review order request** button (drafts with an open request, or none yet). On a schedule-linked draft with no request, the first action **starts one** in UNDER_REVIEW, which puts that order under the portal approval workflow from then on. The dialog has an **Action** select with four choices and a **Message to buyer** box ("Posted in the buyer's portal conversation for this order."):
 
 | Action | Sets the intake to | Message |
@@ -141,6 +141,11 @@ On a draft SO linked to a fixture schedule (visible to System Manager, ilL Sales
 
 - **Approval is not in the dialog.** You approve by **submitting** the Sales Order.
 - **Confirm delivery date** asks for "Confirmed delivery date" and saves. Then: "The delivery promise is saved. Ask the buyer to review and acknowledge the current order revision before approval." The date can't be in the past, and it also becomes the order's Delivery Date and every line's delivery date. **Delivery Confirmed On / By** are stamped automatically.
+- **Approve on buyer's behalf** (Portal request menu; ilL Order Approver or System Manager; shown while the buyer has not acknowledged the current revision): for a buyer who accepted outside the portal (email, phone, signed PO). It asks for a **Reason** ("How the buyer accepted this revision (for example: approved by email from Jane on 30 Nov)…"), then "Record the buyer's acceptance of the current revision on their behalf and submit this Sales Order?". In one step it records their acceptance of the current revision in your name and submits the SO; the alert "Order approved on the buyer's behalf" confirms it.
+  - Every other Submit gate below still applies, and if the submit fails nothing is recorded.
+  - The reason is kept in the request's Decisions (action `STAFF_ACKNOWLEDGED`) and on the SO timeline.
+  - The buyer's order conversation says ilLumenate accepted on their behalf (without the reason), then they get the normal approval email and acknowledgment PDF.
+  - If the request is INFORMATION_NEEDED, use Review order request → Start review first.
 
 #### The six gates checked on Submit
 
@@ -153,7 +158,7 @@ Submit runs these checks, in this order, on portal orders only. Each failure sto
 | 2 | Staff confirmed a delivery date | "Authorized staff must confirm the delivery date before buyer acknowledgment and approval" |
 | 3 | Billing address, shipping address and contact are set and belong to the customer | "Billing, shipping and purchasing-contact context is required" |
 | — | The intake is SUBMITTED, UNDER_REVIEW or CHANGES_PROPOSED | "Resolve the order intake before approval" |
-| 4 | The buyer acknowledged the **current** revision, and still has purchasing access | "The buyer must acknowledge the current order revision before approval. Changed since the buyer acknowledged: …" / "The acknowledging buyer no longer has purchasing access; obtain a current buyer acknowledgment" |
+| 4 | The buyer acknowledged the **current** revision, and still has purchasing access (or staff used **Approve on buyer's behalf** and still hold approver access) | "The buyer must acknowledge the current order revision before approval. Changed since the buyer acknowledged: …" / "The acknowledging buyer no longer has purchasing access; obtain a current buyer acknowledgment" |
 | 5 | A linked offer is still ACCEPTED, for this order and customer, and its Quotation is not cancelled | "The accepted offer link cannot be removed from this order request" / "This order request no longer has a valid accepted offer" / "The accepted Quotation was cancelled; Sales must resolve the order request" |
 | 6 | Every configured row has an active, submitted BOM (each run of a group; each light engine of a ship-in-pieces fixture) | "Row 3: an active submitted BOM for the ordered Item is required" / "Row 3: every run in the group needs an active submitted BOM" |
 

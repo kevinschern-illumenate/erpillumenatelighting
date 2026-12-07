@@ -1,0 +1,24 @@
+// fixture_types.html page styles (UI-2), scoped by the class portal_base.html sets.
+:where(.ill-page--fixture-types) {
+	.ill-fixture-type-symbol {
+		width: 64px;
+		height: 64px;
+		flex: 0 0 64px;
+		border: 1px solid var(--ill-navy-100);
+		border-radius: var(--ill-radius-md);
+		background: var(--ill-paper);
+		color: var(--ill-navy-800);
+	}
+	.ill-fixture-type-symbol--empty {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		color: var(--ill-gray-500);
+		font-size: .7rem;
+		text-align: center;
+	}
+	.ill-fixture-type-row { display: flex; gap: 1rem; align-items: flex-start; }
+	.ill-fixture-type-row.is-retired { opacity: .65; }
+	.ill-fixture-type-main { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+	.ill-fixture-type-actions { display: flex; flex-wrap: wrap; gap: .25rem; }
+}

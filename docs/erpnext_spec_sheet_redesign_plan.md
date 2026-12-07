@@ -563,7 +563,7 @@ Fields read from the staging site's Products collection (34, 2026-11-04). "Not s
 | 2 | `slug` (required) | Plain text | product `product_slug` | product `product_slug`, never changed once the item exists | keep |
 | 3 | `hidden-from-public` | Switch | from Webflow Status | the Phase 5 Webflow state | keep |
 | 4 | `fully-launched` | Switch | not sent | not sent (managed in Webflow) | keep |
-| 5 | `product-type` | Option | product type, as an option ID | **not sent** (owner: not needed; remove the Webflow field in cleanup) | drop |
+| 5 | `product-type` | Option | product type, as an option ID | sent (owner, 2026-12-01; was not sent); COB Tape goes as LED Tape | product |
 | 6 | `category` | Reference | category's Webflow item ID | same, from the category's sync row for the brand | keep |
 | 7 | `short-description` | Plain text | product `short_description` | product `short_description` | keep |
 | 8 | `featured-image` | Image | product `featured_image` | product `featured_image` (owner: the Hero Image is for spec sheets only) | change |
@@ -579,7 +579,7 @@ Fields read from the staging site's Products collection (34, 2026-11-04). "Not s
 | 18 | `configurator-options-json` | Plain text | product configurator (aliased to the template's) | template Part No. Configurator, only `option_step`, `option_label`, `is_required`, `depends_on_step`, `allowed_values_json` (empty when the brand gets none) | change |
 | 19 | `documents-json` | Plain text | product Documents | product Documents; the spec sheet row is `spec_sheet_public_url` | keep |
 | 20 | `features-json` | Plain text | product Features | product Features | keep |
-| 21 | `feed-lengths-json` | Plain text | not sent | **not sent** (owner: not needed; remove the Webflow field in cleanup) | drop |
+| 21 | `feed-lengths-json` | Plain text | not sent | **sent empty** (owner, 2026-12-01: clears old rows that overrode the configurator; remove the Webflow field in cleanup) | clear |
 | 22 | `kit-components-json` | Plain text | product Kit Components | template Kit Components, only `component_type`, `component_image`, `component_description`, grouped by component type in the node exactly as Get Product Info does (`[{hero_image}, {code, label}, ...]` per group) | change |
 | 23 | `specifications-json` | Plain text | product Specifications | template Specifications, only `spec_label`, `spec_value` and `order` (the row's position in the table, not `display_order`) | change |
 | 24 | `spec-sheet` | File | not sent | **not sent**; the spec sheet is only in `documents-json` as `spec_sheet_public_url` | drop |
@@ -661,7 +661,7 @@ Goal: one sync path from ERPNext to Webflow for ilLumenate (206 keeps its guarde
 
 - **Buttons (4.16):** template "Generate Spec & Sync to Webflow" when a Webflow Product is linked (generate, then sync through W2); product "Sync to Webflow" (W2 only, no spec generation). W1 never syncs; W2 never generates.
 - **Fields:** the signed-off 4.16 mapping, built in a new `(ilL) Transform to Webflow Format`; every spec sheet link is `spec_sheet_public_url`; the product's Certifications table is not sent.
-- **Draft or live (Q1):** a push follows the product's Webflow Status: Published or Discontinued = stage then publish; Webflow Draft = stage only (hidden); Archived = nothing. The buttons do the same.
+- **Draft or live (Q1):** a push follows the product's Webflow Status: Published or Discontinued = stage then publish; Webflow Draft = stage then publish with Hidden From Public on (owner, 2026-12-01; was stage only); Archived = nothing. The buttons do the same.
 - **When (Q2):** template saves always push to the linked Webflow Product. A product that has been synced (has a Webflow item) queues an automatic push 2 minutes after its last save; each save restarts the wait; the buttons push at once. Never-synced products push only from a button.
 - **Failures (Q3):** temporary failures (rate limit, timeout, n8n or Webflow 5xx) retry after 1, 5 and 15 minutes, then notify; permanent failures notify at once with the reason and a link; a newer save replaces a waiting failed push.
 - **Off switch (Q4):** site config `webflow_auto_push`, off at first. Off: buttons work, saves do not push; waiting pushes are held and go out when it is turned on; a running push is never cancelled.
@@ -855,6 +855,8 @@ The Vercel generator (unchanged) stores each tagged span's box in the PDF Subjec
 3. 206 Lighting: does it use the field, and does it get the same highlight method?
 4. Order of work: verify 4.20 → switch the portal fill → remove the readers (table above) → remove the field and patch the data (keep or archive the attached PDFs) → regenerate the schema and Catalog Builder bundle.
 5. Until then, should new templates still need the field? Product readiness and Submittal Readiness flag it as missing today.
+
+**Portal submittals on the generated sheet (owner, 2026-11-23, built behind a switch).** Answers to the questions above: portal submittals move to the generated sheet (1); 206 Lighting stays on the old path for now (3). Site config `generated_spec_submittals` turns it on. A packet then opens with the ilL Fixture Schedule print format, then a contents page, then one filled spec sheet per line; no cover page, and the full packet is the same as the standard one. `api/spec_sheet_steps.resolve` reads the line's part number into the template's `part_no_configurator` steps and the footer values (Location is the line's, else the project's); `api/spec_sheet_fill.fill` selects the `step_N` radios (codes in `/Opt`, states are indexes), fills the text fields and `display_step_N`, draws the highlights and flattens the sheet. A template without steps or a sheet without form fields falls back to the old submittal with a note in the Issue Log. Still to do: the generator's `line_summary` field (Reigine), refreshing steps and regenerating sheets on each site, then removing the old path as in item 4. The full plan is the PRD and implementation plan Claude Doc.
 
 ## 5. Design choices
 
@@ -1873,7 +1875,7 @@ This is the one list of open work and cleanup notes recorded during Phases 0 to 
 - `is_configurable`: move it to the template, and move its readers (dealer portal Configure button, catalog and product page; configurator pages; the product's step calculation; catalog repair; the Catalog Configurability report). The product's own check is freed for the owner's other purpose; the Webflow `is-configurable-3` flag is decided then.
 - `portal_item`: may be revisited.
 - **Unused Webflow Products fields (owner, 2026-11-06):** check which fields in the Products collection of each Webflow site are empty on every item or never sent by the sync (the 4.16 table lists what the sync sends), and remove them. A read-only n8n check can count the filled values per field.
-- **Webflow Products fields to remove (owner, 2026-11-04):** `product-type` and `feed-lengths-json` are no longer sent; remove them from the Webflow collection in cleanup.
+- **Webflow Products fields to remove (owner, 2026-11-04):** `feed-lengths-json` is sent empty to clear old rows (owner, 2026-12-01); remove it from the Webflow collection in cleanup. (`product-type` is sent again, owner 2026-12-01.)
 
 ---
 
@@ -2011,7 +2013,16 @@ This replaces the matrix above for Phase 8. The matrix is kept for its history; 
 
 ## 10. Moving from staging to main (promotion checklist)
 
-Owner approval required. Kept up to date as the work goes on (owner, 2026-11-04). Everything below has to be done or checked when the work moves from staging (`stagingillumenate.v.frappe.cloud`, Webflow `staging-illumenate.webflow.io`) to main. Open questions for promotion are Q22 and Q23 (section 8).
+Owner approval required. Kept up to date as the work goes on (owner, 2026-11-04).
+
+**Promotion plan (owner, 2026-11-23):** `docs/superpowers/plans/2026-11-23-spec-sync-production-linear-fixtures.md` carries this checklist out, one product type at a time, starting with Linear Fixtures (`ilL-Fixture-Template`), for the `illumenate` brand only. Decisions:
+- **P1:** a new production workflow `[PROD] Spec Gen & Webflow Sync`, with webhooks `ill-generate-spec-sheet` and `ill-product-sync`. The old `dvCvIpVLwzjgwccF` is disregarded.
+- **P2:** 206 is not synced in production yet.
+- **P3:** site config `webflow_sync_scope` limits generation and sync to the enabled types and brands.
+- **P4:** the production workflow is built from the staging export by `tools/build_spec_sync_workflow.py` (see `n8n_workflows/SPEC_SYNC.md`).
+- **P5:** the production ERP origin is `https://app.illumenate.lighting`.
+- **P6:** 1–3 pilot fixtures first, then the batch; `webflow_auto_push` stays off until the batch is verified.
+- **P7:** Claude builds; the owner or Kevin runs every production write. Everything below has to be done or checked when the work moves from staging (`stagingillumenate.v.frappe.cloud`, Webflow `staging-illumenate.webflow.io`) to main. Open questions for promotion are Q22 and Q23 (section 8).
 
 ### 10.0 Original promotion steps
 
@@ -2037,6 +2048,7 @@ Owner approval required. Kept up to date as the work goes on (owner, 2026-11-04)
 - [ ] `webflow_environment`: `production`.
 - [ ] `illumenate_environment`: `production` (or leave unset; it is read from the site name).
 - [ ] `spec_sheet_template_sites`: unset, or the main sites, so spec sheet pages come from each brand's Webflow Public Site URL.
+- [ ] `webflow_sync_scope`: `{"doctypes": ["ilL-Fixture-Template"], "brands": ["illumenate"]}` for the first phase. Add each product type as it is promoted. Unset means no limit (staging); a malformed value refuses everything.
 - [ ] `webflow_enrichment_debug` and `web_listing_legacy_read`: unset unless needed.
 - [ ] The notification recipient list: the owner and Kevin (D30, D83).
 
@@ -2072,7 +2084,7 @@ Owner approval required. Kept up to date as the work goes on (owner, 2026-11-04)
 ### 10.6 n8n
 
 - [ ] Back up the production workflow `dvCvIpVLwzjgwccF` first (10.0 step 2). Its saved draft has unpublished edits (2.7); do not publish them on their own.
-- [ ] Production spec and sync workflow replaced by the staging one, with every staging value swapped: ERPNext host `stagingillumenate.v.frappe.cloud` (in HTTP nodes and in the Format and Transform code), webhook paths (`staging-generate-spec-sheet`, `staging-product-sync-v2`), the webhook Header Auth credential, the ERPNext `Authorization` credential, the Webflow credentials for each brand (staging ilLumenate uses `Webflow ilLumenate Staging`; main uses the main-site credential), and the spec template fetch URL.
+- [ ] Production spec and sync workflow: since 2026-11-23, build it with `python tools/build_spec_sync_workflow.py --env production` from the exported staging workflow (`n8n_workflows/spec_sync_staging.json`) and import it, instead of swapping values by hand. The build covers every value below, and CI checks that none survives. What the swap covers: ERPNext host `stagingillumenate.v.frappe.cloud` (in HTTP nodes and in the Format and Transform code), webhook paths (`staging-generate-spec-sheet`, `staging-product-sync-v2`), the webhook Header Auth credential, the ERPNext `Authorization` credential, the Webflow credentials for each brand (staging ilLumenate uses `Webflow ilLumenate Staging`; main uses the main-site credential), and the spec template fetch URL.
 - [ ] The Transform nodes carry the `"Published"` case next to `"Publish"` in the same publish as the fail-closed `default:` (Phase 0 S5 finding). Without it, every Published product would be hidden.
 - [ ] No staging-only logic left: the `[staging]` name and slug prefixes, forced hidden items and the staging guard checks. On staging these are being removed for the ilLumenate branch only; the 206 branch keeps them until 206 has its own staging site (D82, Q22). Remove them from both branches on main.
 - [ ] The 206 nodes, including the owner's own stamp edit in `(206) Format Data to Inject`.
@@ -2083,7 +2095,7 @@ Owner approval required. Kept up to date as the work goes on (owner, 2026-11-04)
 
 ### 10.7 Open (**?**)
 
-- **?** Does 206 Lighting get its own staging Webflow site, or does 206 stay guarded on staging? (Q22)
+- **?** Does 206 Lighting get its own staging Webflow site, or does 206 stay guarded on staging? (Q22) For the first promotion (2026-11-23) 206 is not enabled on main; Q22 stays open for 206's own promotion.
 - **?** Which other n8n workflows (category, series and attribute sync, filter sync) need staging copies, and which move to main as they are? (Q23)
 
 ### 10.8 Staging setup (as of 2026-11-04)
@@ -2248,3 +2260,4 @@ Kept for the record. It was the prompt for Phase 0. For later phases, start from
 - 0.5 (2026-10-31): recorded Q7, Q13, Q16, Q17 and Q18. Replaced the effective-badge design (DC7) with the owner's design: manual `web_badge`, no `Discontinued` option, new read-only `is_discontinued` checkbox, Webflow override logic deferred (R1). `web_badge` replaces `product_badge` entirely. `custom_dimensions_image_2` deleted; the product keeps `dimensions_image`. Approved the Q18 a, b, d, e names. Added D43 to D47, tests 36 to 39, and open question Q19. Unblocked Phases 1b, 2 and 5 from the answered questions.
 - 0.6 (2026-10-31): recorded Q19 as D48: `is_discontinued` is computed from the resolver's effective state. Resolver output gains `is_discontinued` (replacing `badge`). Test 33b added. No open questions remain.
 - 0.7 (2026-11-04): Phases 0 to 4 consolidated from the phase notes; staging-to-main checklist merged into section 10. Decisions D49 to D61 kept their numbers; owner decisions the notes left unnumbered were recorded as D62 to D83. Superseded plan text is marked, not removed. Added Q20 to Q23, 8.2 (pending and cleanup), Phase 10 (cleanup) and 10.8 (staging setup). The separate phase notes were removed (git history keeps them).
+- 0.8 (2026-11-23): §10 points at the Linear Fixtures promotion plan and its decisions P1–P7. Added `webflow_sync_scope` (10.2) and the workflow builder (10.6). Q22 is answered for the first promotion only (206 is not enabled on main).

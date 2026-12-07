@@ -91,6 +91,9 @@ def case_package(case):
 		run.setdefault("fixture_type", run["id"].split("-")[0])
 	for index, control in enumerate(package.get("controls") or []):
 		control.setdefault("handle", format(0x800 + index, "X"))
+	for index, group in enumerate(package.get("groups") or []):
+		group.setdefault("handle", format(0x900 + index, "X"))
+		group.setdefault("fixture_type", "T1")
 	return ilq_schema.with_defaults(package)
 
 
@@ -150,7 +153,9 @@ def lisp_model(package):
 			"jumper_in": 12.0,
 			"feed_method": run["feed"]["method"],
 		}
-		runs.append(to_alist(optional(values, run, "room", "cabinet")))
+		if (run.get("copies") or 1) > 1:
+			values["copies"] = run["copies"]
+		runs.append(to_alist(optional(values, run, "room", "cabinet", "label")))
 	controls = []
 	for control in package["controls"]:
 		values = {
@@ -168,6 +173,20 @@ def lisp_model(package):
 		if zone.get("control"):
 			values.update(control=zone["control"]["id"], port=zone["control"]["port"])
 		zones.append(to_alist(values))
+	groups = []
+	for group in package.get("groups") or []:
+		power = group.get("power") or {}
+		values = {
+			"id": group["id"],
+			"handle": group["handle"],
+			"fixture_type": group["fixture_type"],
+			"runs": lst(group["runs"]),
+			"include": "1" if power.get("include_supplies", True) else "0",
+			"allocation": power.get("allocation") or "grouped",
+		}
+		if power.get("override_max_run_ft"):
+			values["override"] = power["override_max_run_ft"]
+		groups.append(to_alist(optional(values, group, "room", "location", "notes")))
 	return to_alist(
 		{
 			"drawing": to_alist(
@@ -194,7 +213,22 @@ def lisp_model(package):
 				for w in package["wire_paths"]
 			),
 			"controls": lst(controls),
+			"fixture_types": lst(
+				from_python_json(kind)
+				for kind in sorted(package.get("fixture_types") or [], key=lambda kind: kind["code"])
+			),
+			"fixtures": lst(
+				to_alist(
+					{
+						**{key: fixture[key] for key in ("id", "type", "handle", "room") if fixture.get(key)},
+						"at": lst(fixture["at"]),
+						"rotation": fixture.get("rotation") or 0,
+					}
+				)
+				for fixture in sorted(package.get("fixtures") or [], key=lambda fixture: fixture["id"])
+			),
 			"zones": lst(zones),
+			"groups": lst(groups),
 			"overrides": lst(to_alist(override) for override in package["check"]["overrides"]),
 		}
 	)
@@ -249,6 +283,33 @@ class Fixture(unittest.TestCase):
 				found = [case for case in listed if code in {issue["code"] for issue in case["expected"]}]
 				self.assertTrue(found, f"no case expects {code}")
 				self.assertTrue(len(found) < len(listed), f"no case where {code} must not fire")
+
+	def test_dealer_data_rules_report_every_problem_in_dealer_data_texts(self):
+		problems = drawing_checks.dealer_data_problems(
+			{
+				"watts_each": 2500,
+				"input_voltage_v": 100,
+				"voltage_class": "Line Voltage",
+				"third_party_drive": "CC",
+			}
+		)
+		self.assertEqual(
+			problems,
+			[
+				"Watts each must be more than 0 and at most 2000",
+				"Input voltage must be one of 12, 24, 48, 120, 208, 240, 277 V",
+				"Constant-current fixtures need a drive current in mA",
+			],
+		)
+		self.assertEqual(
+			drawing_checks.dealer_data_problems({"watts_each": "ten"}), ["Watts each must be a number"]
+		)
+		self.assertEqual(drawing_checks.dealer_data_problems({}), [])
+		issues = drawing_checks.type_issues("D1", {"watts_each": 5, "input_voltage_v": 24})
+		self.assertEqual(
+			[issue["text"] for issue in issues],
+			["Fixture type D1 has no manufacturer", "Fixture type D1 has no model number"],
+		)
 
 	def test_overrides_need_the_same_code_and_ref(self):
 		issues = [
@@ -310,8 +371,16 @@ class Fixture(unittest.TestCase):
 				self.assertEqual(drawing_checks.cut_snap_in(length, cut, free), snapped)
 
 
+LISP_CODES = drawing_checks.PORTED_CODES
+
+
+def lisp_comparable(issues):
+	return [issue for issue in issues if issue["code"] in LISP_CODES]
+
+
 class LispParity(unittest.TestCase):
-	"""The LISP ``il-check`` on the same drawing reports the same issues for every ported code."""
+	"""The LISP ``il-check`` on the same drawing reports the same issues for every ported run, PSU,
+	control, group and fixture type code."""
 
 	@classmethod
 	def setUpClass(cls):
@@ -319,7 +388,7 @@ class LispParity(unittest.TestCase):
 
 	def lisp_issues(self, model, catalog):
 		issues = self.lisp.call("il-check", model, catalog, TODAY) or []
-		return [lisp_issue(issue) for issue in issues if alist(issue)["code"] in drawing_checks.PORTED_CODES]
+		return [lisp_issue(issue) for issue in issues if alist(issue)["code"] in LISP_CODES]
 
 	def test_il_check_agrees_on_every_case(self):
 		for case in CASES:
@@ -327,7 +396,7 @@ class LispParity(unittest.TestCase):
 				package, catalog = case_package(case), case_catalog(case)
 				model, lisp_catalog = lisp_model(package), from_python_json(catalog)
 				expected = self.lisp_issues(model, lisp_catalog)
-				python = drawing_checks.check_package(package, catalog)
+				python = lisp_comparable(drawing_checks.check_package(package, catalog))
 				self.assertEqual(full(python), full(expected))
 				self.assertEqual([i["code"] for i in python], [i["code"] for i in expected], "same order")
 				overrides = alist(model)["overrides"]
@@ -355,7 +424,9 @@ class LispParity(unittest.TestCase):
 					written["catalog"] = package["catalog"]
 				if case.get("schema_valid", True):
 					self.assertEqual(ilq_schema.validate_package(written), [])
-				python = drawing_checks.check_package(ilq_schema.with_defaults(written), catalog)
+				python = lisp_comparable(
+					drawing_checks.check_package(ilq_schema.with_defaults(written), catalog)
+				)
 				self.assertEqual(full(python), full(self.lisp_issues(model, lisp_catalog)))
 
 

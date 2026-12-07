@@ -326,7 +326,7 @@
 			if (saved) {
 				this.restoreGeometry(saved);
 				this.queueRestoreFields({'[name="dimming_protocol_code"]': saved.dimming_protocol_code || '',
-					'[name="power_allocation"]': saved.power_allocation === 'grouped' ? 'grouped' : ''});
+					'[name="power_allocation"]': saved.power_allocation === 'per_run' ? 'per_run' : 'grouped'});
 			}
 		}
 

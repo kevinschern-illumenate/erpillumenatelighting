@@ -4,6 +4,7 @@
 import json
 
 import frappe
+from frappe import _
 from frappe.model.document import Document
 
 from illumenate_lighting.illumenate_lighting.api.configuration_contract import (
@@ -222,7 +223,23 @@ class ilLWebflowProduct(Document):
 		from illumenate_lighting.illumenate_lighting.template_link import validate_product_links
 
 		validate_product_links(self)
-	
+		self.validate_no_duplicate_compatible_products()
+
+	def validate_no_duplicate_compatible_products(self):
+		"""Block the same related product appearing twice, whatever its relationship type."""
+		seen = {}
+		for row in self.get("compatible_products") or []:
+			if not row.related_product:
+				continue
+			if row.related_product in seen:
+				frappe.throw(
+					_("Compatible Products: row {0} duplicates row {1} ({2}).").format(
+						row.idx, seen[row.related_product], row.related_product
+					),
+					title=_("Duplicate Compatible Product"),
+				)
+			seen[row.related_product] = row.idx
+
 	def onload(self):
 		pass
 		
@@ -1797,7 +1814,11 @@ class ilLWebflowProduct(Document):
 				existing_docs = {d.document_file: d for d in (self.documents or []) if d.document_file}
 				
 				# The stable link when the template has one (D19), else the file itself.
-				spec_sheet_file = template_doc.get("spec_sheet_public_url") or template_doc.get("spec_sheet")
+				from illumenate_lighting.illumenate_lighting.spec_sheet_route import current_link
+
+				spec_sheet_file = current_link(template_doc.get("spec_sheet_public_url")) or template_doc.get(
+					"spec_sheet"
+				)
 				spec_title = (self.product_name or "") + " Spec Sheet"
 				
 				if spec_sheet_file:

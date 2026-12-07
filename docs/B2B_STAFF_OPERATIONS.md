@@ -78,6 +78,42 @@ inbound shipments and their freight/duty costs, receipts, bills and landed cost.
 drafts only (submit in the desk), and its **Draft MR** buttons never set `sales_order` on the rows, so
 the pinned-BOM guard above is not involved. See the Command Center README, "Purchasing (v8)".
 
+## Reading the Availability section
+
+Quotations and Sales Orders have an **Availability** section under the items. It answers "can we
+build this?" from raw materials, not "is this exact Item on the shelf?" (which is all ERPNext's
+coloured dots check). Design: [`COMPONENT_AVAILABILITY_PDR_2026_12.md`](COMPONENT_AVAILABILITY_PDR_2026_12.md).
+
+- **Line status.**
+  - **Ship from stock**: the Item itself is free in Stores or Finished Goods.
+  - **Ready to build**: every part is free, so only assembly is left (cut the tape, add the leader).
+  - **In production**: a started Work Order covers it.
+  - **Waiting on parts**: the missing parts are on a PO; the ETA is when the last one arrives.
+  - **Requested, not ordered**: the missing parts are only on a Material Request.
+  - **No supply**: nothing covers them.
+  - **Not stocked**: nothing on the line keeps stock.
+- **Expand a line (▸)** for its parts: what it needs, on hand, free, short, and the PO / MR / Work
+  Order covering it.
+  - "for this order" means the supply is earmarked for this Sales Order.
+  - "overdue" means a PO's ETA has passed.
+  - Black profile that can be painted from silver says so.
+- **Basis.**
+  - **After open orders** (the default on open Sales Orders) hands parts to every open order by
+    ship date first, so stock promised to an earlier order is not counted twice.
+  - **This document only** (the default on quotes) ignores other orders' unreserved demand.
+- **"Free"** is on hand minus every ERPNext reservation in the warehouses under
+  ilL-Production-Settings → Availability. On the "After open orders" basis it is what was left when
+  this line's turn came, with how much earlier orders took.
+- **Request missing materials** (submitted orders with parts nobody is supplying) opens ERPNext's own
+  **Request for Raw Materials**, with the pinned-BOM guard above.
+- **Warnings.** "Not a stock item" warnings name raw parts (leader cables, some lenses and endcaps)
+  whose Item has Maintain Stock off. Those parts can never show as available, so turn stock on for
+  them when you can.
+- **Kept on the order.** Each open order's status is refreshed every 15 minutes and after receipts,
+  stock entries, Work Order / PO / MR changes and stock reconciliations. It shows as "Parts: …" on
+  the order dashboard and in the **Order Buildability** report (filter by status, customer or ship
+  date; ready lines are hidden by default).
+
 ## Shared sales inbox
 
 Customers write to one address, sales@illumenate.lighting, and the team answers from ERPNext so every reply stays on the record. **Sales inbox** in Portal Operations lists received mail to that address that is still open and not filed against a document; **Mine** shows what is assigned to you.
@@ -111,6 +147,8 @@ Accounting then sets the customer up. **New customers to set up** in Portal Oper
 ## Fixture schedule lines
 
 **Add Fixture Line** on a portal schedule (and the Desk **Configure & Add Fixture**) starts every product family the same way: pick the category, pick its template on the card picker, then either **Add** the line to configure later or configure it now. Lines added for later show **Configure**; configured lines show **Edit Config** and reopen in their configurator.
+
+**Multi-run group part numbers.** A multi-run group is sold under one readable part number, the same on the schedule, the Desk dialog, the Quotation and the Sales Order. It is the runs' shared configured part number up to the length, then the total of all runs (inches; square feet with `SF` for LED Sheet areas), then `GRP(` and four characters of the group's build hash `)`. Example: `ILL-SH01-HD-DR-30-HO-FR-SM-WH-144.0-GRP(A1B2)`. The code only grows past four characters if another group already holds it. Lines quoted under an older number keep it.
 
 | Category | Template | Configurator | Notes |
 |---|---|---|---|

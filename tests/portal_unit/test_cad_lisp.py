@@ -10,6 +10,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import MagicMock
 
 from test_services import ROOT, load_service
 
@@ -133,6 +134,11 @@ class GoldenMath(unittest.TestCase):
 		self.assertEqual(len(segments), 2)
 		self.assertEqual(plain(segments[0]), [[0.0, 0.0, 0.0], [48.0, 0.0, 0.0]])
 		self.assertEqual(plain(segments[1]), [[48.0, 0.0, 0.0], [48.0, 30.0, 0.0]])
+
+	def test_kit_quantity(self):
+		for case in CASES["kit_quantity"]:
+			with self.subTest(case):
+				self.assertEqual(self.lisp.call("il-kit-quantity", case["length_in"], case["stock_in"]), case["expected"])
 
 	def test_number_text(self):
 		self.assertEqual(self.lisp.call("il-num->str", 12.5, 4), "12.5")
@@ -350,11 +356,17 @@ class Ename:
 
 
 class FakeDrawing:
-	"""Just enough of AutoCAD's entity API (entget, entmod, ssget _X, handent, entnext) to run the
-	toolkit's ILUPDATE copy pass and ILSETUP rescale against entities built in Python."""
+	"""Just enough of AutoCAD's entity API (entget, entmod, ssget _X and at a point, handent, entnext) to
+	run the toolkit's ILUPDATE copy pass, ILSETUP rescale and commands against entities built in Python.
+	An erased entity's entget is nil, like AutoCAD's; ``picks`` maps (x, y) to what a pick there finds.
+	Block definitions (entmake BLOCK ... ENDBLK, tblsearch/tblobjname/tblnext "BLOCK", entnext through a
+	definition) are kept in ``blocks``; a toolkit IL-* block reads as defined, like a drawing after ILSETUP.
+	``selection`` answers a user selection (ssget with no mode), ``implied`` the pickfirst set (ssget "_I")."""
 
 	def __init__(self, interp):
-		self.order, self.groups, self.xdata = [], {}, {}
+		self.order, self.groups, self.xdata, self.picks, self.made = [], {}, {}, {}, 0
+		self.blocks, self.building, self.cursor = {}, None, None
+		self.selection, self.implied = None, None
 		for name, function in {
 			"entget": self.entget,
 			"entmod": self.entmod,
@@ -368,7 +380,9 @@ class FakeDrawing:
 			"getvar": lambda name: None,
 			"entmake": self.entmake,
 			"entlast": self.entlast,
-			"tblsearch": lambda table, name: mini_lisp.T,
+			"tblsearch": self.tblsearch,
+			"tblobjname": self.tblobjname,
+			"tblnext": self.tblnext,
 			"entdel": self.entdel,
 		}.items():
 			interp.set(name, function)
@@ -392,6 +406,13 @@ class FakeDrawing:
 		self.order.remove(ename)
 		return ename
 
+	def live(self, ename):
+		return (
+			ename in self.order
+			or any(ename in block["entities"] for block in self.blocks.values())
+			or any(ename is block["header"] for block in self.blocks.values())
+		)
+
 	def insert(self, handle, block, point, scale, xdata=None, attributes=()):
 		ename = self.add(
 			"INSERT", handle, [(2, block), (10, point), (41, scale), (42, scale), (43, scale)], xdata
@@ -401,11 +422,75 @@ class FakeDrawing:
 		return ename
 
 	def entmake(self, data):
-		groups = [(mini_lisp.car(g), tuple(g[1:]) if isinstance(g, list) else g.cdr) for g in data]
+		groups, xdata = [], {}
+		for g in data:
+			code = mini_lisp.car(g)
+			if code == -3:
+				values = [mini_lisp.cdr(item) for item in g[1][1:]]
+				xdata = dict(zip(values[::2], values[1::2], strict=True))
+			else:
+				groups.append((code, tuple(g[1:]) if isinstance(g, list) else g.cdr))
 		kind = dict(groups)[0]
-		if kind != "SEQEND":
-			self.add(kind, f"F{len(self.order):03X}", [g for g in groups if g[0] != 0])
+		if kind == "BLOCK":
+			name = dict(groups)[2]
+			self.made += 1
+			header = Ename(self, f"F{self.made:03X}")
+			self.groups[header], self.xdata[header] = list(groups[1:]), {}
+			self.blocks[name] = {"header": header, "entities": []}
+			self.building = name
+		elif kind == "ENDBLK":
+			self.building = None
+		elif self.building:
+			self.made += 1
+			ename = Ename(self, f"F{self.made:03X}")
+			self.groups[ename] = [(0, kind), *(g for g in groups if g[0] != 0)]
+			self.xdata[ename] = xdata
+			self.blocks[self.building]["entities"].append(ename)
+		elif kind != "SEQEND":
+			self.made += 1
+			self.add(kind, f"F{self.made:03X}", [g for g in groups if g[0] != 0], xdata)
 		return data
+
+	def define_block(self, name, base, entities):
+		"""A block definition built in Python: ENTITIES are (kind, groups, xdata) like ``add``."""
+		self.entmake(
+			[mini_lisp.Pair(0, "BLOCK"), mini_lisp.Pair(2, name), mini_lisp.Pair(70, 0), [10, *base]]
+		)
+		for kind, groups, *xdata in entities:
+			self.made += 1
+			ename = Ename(self, f"F{self.made:03X}")
+			self.groups[ename] = [(0, kind), *groups]
+			self.xdata[ename] = dict(xdata[0]) if xdata else {}
+			self.blocks[name]["entities"].append(ename)
+		self.building = None
+
+	def block_of(self, ename):
+		return next((name for name, block in self.blocks.items() if ename in block["entities"]), None)
+
+	def block_entities(self, name):
+		return list(self.blocks[name]["entities"]) if name in self.blocks else []
+
+	def tblsearch(self, table, name, *rest):
+		if table.upper() == "BLOCK":
+			block = next((block for key, block in self.blocks.items() if key.upper() == name.upper()), None)
+			if block:
+				return self.entget(block["header"])[2:]
+			if name.upper().startswith("ILX-"):
+				return None
+		return mini_lisp.T
+
+	def tblobjname(self, table, name):
+		block = next((block for key, block in self.blocks.items() if key.upper() == name.upper()), None)
+		return block["header"] if block and table.upper() == "BLOCK" else None
+
+	def tblnext(self, table, rewind=None):
+		names = sorted(self.blocks)
+		if rewind is not None or self.cursor is None:
+			self.cursor = 0
+		if self.cursor >= len(names):
+			return None
+		self.cursor += 1
+		return self.entget(self.blocks[names[self.cursor - 1]]["header"])[2:]
 
 	def entlast(self):
 		return next(e for e in reversed(self.order) if self.value(e, 0) != "ATTRIB")
@@ -414,10 +499,18 @@ class FakeDrawing:
 		return next((ename for ename in self.order if ename.handle == handle), None)
 
 	def entnext(self, ename):
+		for block in self.blocks.values():
+			if ename is block["header"]:
+				return block["entities"][0] if block["entities"] else None
+			if ename in block["entities"]:
+				index = block["entities"].index(ename) + 1
+				return block["entities"][index] if index < len(block["entities"]) else None
 		index = self.order.index(ename) + 1
 		return self.order[index] if index < len(self.order) else None
 
 	def entget(self, ename, apps=None):
+		if not self.live(ename):
+			return None
 		data = [mini_lisp.Pair(-1, ename), mini_lisp.Pair(5, ename.handle)]
 		for code, value in self.groups[ename]:
 			data.append([code, *value] if isinstance(value, tuple) else mini_lisp.Pair(code, value))
@@ -453,11 +546,25 @@ class FakeDrawing:
 			ename = self.entnext(ename)
 		return None
 
-	def ssget(self, mode, filters=None):
+	def ssget(self, mode=None, filters=None):
 		import fnmatch
 
+		if isinstance(mode, list) and isinstance(mode[0], (mini_lisp.Pair, list)):  # (ssget filters)
+			mode, filters = None, mode
+		if isinstance(mode, list):  # a pick at a point
+			ename = self.picks.get((float(mode[0]), float(mode[1])))
+			return [ename] if ename in self.order else None
+		if mode == "_I" and self.implied is None:
+			return None
+		pool = (
+			self.implied
+			if mode == "_I"
+			else self.selection
+			if mode is None and self.selection is not None
+			else self.order
+		)
 		found = []
-		for ename in self.order:
+		for ename in [e for e in pool if e in self.order]:
 			keep = True
 			for item in filters or []:
 				code = mini_lisp.car(item)
@@ -543,6 +650,87 @@ class CopiedEntities(unittest.TestCase):
 		before = {ename: dict(d.xdata[ename]) for ename in d.order}
 		self.lisp.call("il-fix-copies", None)
 		self.assertEqual(before, {ename: dict(d.xdata[ename]) for ename in d.order})
+
+	def test_a_copied_group_lists_the_copies_of_its_runs(self):
+		d = self.drawing
+		run = {
+			"kind": "RUN",
+			"id": "L1-01",
+			"type": "L1",
+			"copies": "4",
+			"label": "Shelf",
+			"line_key": "row-1",
+		}
+		original = d.polyline("1A", [(0, 0), (96, 0)], {**run, "self": "1A"}, closed=False)
+		group = {
+			"kind": "GROUP",
+			"id": "G-01",
+			"type": "L1",
+			"runs": "L1-01",
+			"include": "1",
+			"line_key": "row-1",
+		}
+		d.insert(
+			"1B",
+			"IL-GROUPTAG",
+			(48.0, -10.0, 0.0),
+			1.0,
+			{**group, "self": "1B"},
+			[("TAG", "G-01", (48.0, -10.0, 0.0), 0.1)],
+		)
+		# ARRAY of the bay: two more runs and two more tags, each tag under its own run.
+		near = d.polyline("2A", [(0, 200), (96, 200)], {**run, "self": "1A"}, closed=False)
+		far = d.polyline("3A", [(0, 400), (96, 400)], {**run, "self": "1A"}, closed=False)
+		far_tag = d.insert(
+			"3B",
+			"IL-GROUPTAG",
+			(48.0, 390.0, 0.0),
+			1.0,
+			{**group, "self": "1B"},
+			[("TAG", "G-01", (48.0, 390.0, 0.0), 0.1)],
+		)
+		near_tag = d.insert(
+			"2B",
+			"IL-GROUPTAG",
+			(48.0, 190.0, 0.0),
+			1.0,
+			{**group, "self": "1B"},
+			[("TAG", "G-01", (48.0, 190.0, 0.0), 0.1)],
+		)
+
+		self.lisp.call("il-fix-copies", None)
+
+		self.assertEqual((d.xdata[original]["id"], d.xdata[d.handent("1B")]["runs"]), ("L1-01", "L1-01"))
+		self.assertEqual(d.xdata[d.handent("1B")]["line_key"], "row-1")
+		for tag, copy in ((near_tag, near), (far_tag, far)):
+			self.assertEqual(d.xdata[tag]["runs"], d.xdata[copy]["id"])
+			self.assertNotIn("line_key", d.xdata[tag])
+			self.assertEqual(d.value(d.attribute(tag, "TAG"), 1), d.xdata[tag]["id"])
+			self.assertEqual(d.xdata[copy]["copies"], "4")
+		self.assertEqual({d.xdata[near_tag]["id"], d.xdata[far_tag]["id"]}, {"G-02", "G-03"})
+
+	def test_a_group_tag_reads_as_a_model_group(self):
+		d = self.drawing
+		tag = d.insert(
+			"1B",
+			"IL-GROUPTAG",
+			(0.0, 0.0, 0.0),
+			1.0,
+			{
+				"kind": "GROUP",
+				"id": "G-01",
+				"type": "L1",
+				"runs": "L1-01,L1-02",
+				"include": "0",
+				"allocation": "per_run",
+				"override": "18",
+			},
+		)
+		group = alist(self.lisp.call("il-group-from-entity", tag))
+		self.assertEqual((group["id"], group["fixture_type"], group["handle"]), ("G-01", "L1", "1B"))
+		self.assertEqual(plain(group["runs"]), ["L1-01", "L1-02"])
+		self.assertEqual((group["include"], group["allocation"], group["override"]), ("0", "per_run", 18))
+		self.assertIsNone(self.lisp.call("il-group-include-p", self.lisp.call("il-group-from-entity", tag)))
 
 	def test_runs_know_their_layout(self):
 		d = self.drawing
@@ -833,6 +1021,338 @@ class CopiedEntities(unittest.TestCase):
 		self.assertEqual(d.value(other, 41), 1.0)
 
 
+class Cabinets(unittest.TestCase):
+	"""ILCAB (0.6.2): real-size cabinet outlines with an owned label, and old cabinet blocks next to them."""
+
+	def setUp(self):
+		self.lisp = mini_lisp.Interpreter()
+		self.drawing = FakeDrawing(self.lisp)
+		text = package_bundle.joined_lisp()
+		self.lisp.run(
+			text.replace(
+				'(princ (strcat "\\nilLumenate CAD toolkit " *il-version* " loaded. Type ILHELP."))', ""
+			)
+		)
+		self.store = {"SETTINGS": json.dumps({"symbol_scale": 48})}
+		self.stub(
+			il_fetch=lambda key: self.store.get(key),
+			il_store=lambda key, text: self.store.__setitem__(key, text) or text,
+			command=lambda *a: None,
+			setvar=lambda *a: None,
+			initget=lambda *a: None,
+			getenv=lambda *a: None,
+		)
+		self.answer()
+
+	def stub(self, **functions):
+		for name, function in functions.items():
+			self.lisp.set(name.replace("_", "-"), function)
+
+	def answer(self, points=(), corners=(), dists=(), words=(), strings=(), picks=()):
+		"""Queue the answers to each kind of prompt; a missing answer is Enter (nil)."""
+		queues = {
+			"getpoint": iter(points),
+			"getcorner": iter(corners),
+			"getdist": iter(dists),
+			"getkword": iter(words),
+			"getstring": iter(strings),
+			"entsel": iter(picks),
+		}
+
+		def asker(name, convert):
+			return lambda *a: convert(next(queues[name], None))
+
+		def point(value):
+			return lst([float(value[0]), float(value[1]), 0.0]) if isinstance(value, tuple) else value
+
+		self.stub(
+			getpoint=asker("getpoint", point),
+			getcorner=asker("getcorner", point),
+			getdist=asker("getdist", lambda value: value),
+			getkword=asker("getkword", lambda value: value),
+			getstring=asker("getstring", lambda value: "" if value is None else value),
+			entsel=asker("entsel", lambda value: lst([value, lst([0.0, 0.0, 0.0])]) if value else None),
+		)
+
+	def settings(self):
+		return json.loads(self.store["SETTINGS"])
+
+	def cabinets(self):
+		return [e for e in self.drawing.order if self.drawing.xdata[e].get("kind") == "CABINET"]
+
+	def labels(self, owner):
+		d = self.drawing
+		return [
+			e for e in d.order if d.value(e, 2) == "IL-CABTAG" and d.xdata[e].get("owner") == owner.handle
+		]
+
+	def label(self, owner):
+		labels = self.labels(owner)
+		self.assertEqual(len(labels), 1)
+		return labels[0]
+
+	def text(self, insert, tag):
+		return self.drawing.value(self.drawing.attribute(insert, tag), 1)
+
+	def room(self):
+		return self.drawing.polyline(
+			"30",
+			[(0, 0), (400, 0), (400, 400), (0, 400)],
+			{"kind": "ROOM", "id": "Z-Kitchen", "name": "Kitchen", "self": "30"},
+		)
+
+	def legacy(self, handle="7A", point=(50.0, 50.0), **xdata):
+		return self.drawing.insert(
+			handle,
+			"IL-CABINET",
+			(*point, 0.0),
+			48.0,
+			{
+				"kind": "CABINET",
+				"id": "CAB-07",
+				"room": "Z-Kitchen",
+				"rating": "Damp",
+				"access": "Panel",
+				"self": handle,
+				**xdata,
+			},
+			[("TAG", "CAB-07", (point[0], point[1] + 18.24, 0.0), 6.0)],
+		)
+
+	def ilcab(self, **answers):
+		self.answer(**answers)
+		self.lisp.call("c:ILCAB")
+		return self.cabinets()[-1]
+
+	def test_blocks_have_no_cross_line_and_a_label(self):
+		cabinet = self.lisp.call("il-block-data", "IL-CABINET")
+		self.assertNotIn("LINE", [item[0] for item in cabinet[2:]])
+		label = self.lisp.call("il-block-data", "IL-CABTAG")
+		self.assertEqual([item[0] for item in label[2:]], ["ATTDEF"] * 3)
+		self.assertEqual([item[1] for item in label[2:]], ["TAG", "RATING", "ACCESS"])
+
+	def test_two_corners_draw_a_real_size_outline_with_its_label(self):
+		d = self.drawing
+		self.room()
+		outline = self.ilcab(
+			points=[(10, 20)], corners=[(34, 38)], words=["Wet"], strings=["", "Under stair"]
+		)
+		self.assertEqual(d.value(outline, 0), "LWPOLYLINE")
+		self.assertEqual((d.value(outline, 8), d.value(outline, 70)), ("E-POWR-CABN", 1))
+		self.assertEqual(d.vertices(outline), [(10.0, 20.0), (34.0, 20.0), (34.0, 38.0), (10.0, 38.0)])
+		x = d.xdata[outline]
+		self.assertEqual(
+			(x["id"], x["room"], x["rating"], x["access"], x["self"]),
+			("CAB-01", "Z-Kitchen", "Wet", "Under stair", outline.handle),
+		)
+		label = self.label(outline)
+		self.assertEqual((d.value(label, 10), d.value(label, 41)), ((22.0, 38.0, 0.0), 48))
+		self.assertEqual((self.text(label, "TAG"), self.text(label, "RATING")), ("CAB-01", "Wet"))
+		self.assertEqual(self.text(label, "ACCESS"), "Under stair")
+		self.assertEqual(d.value(d.attribute(label, "TAG"), 11), (22.0, 48.56, 0.0))  # above the top edge
+		self.assertEqual((self.settings()["cabinet_w_in"], self.settings()["cabinet_d_in"]), (24, 18))
+
+	def test_size_then_point_and_enter_reuse_the_last_size(self):
+		d = self.drawing
+		first = self.ilcab(points=["Size", (100, 100)], dists=[36.0, 12.0])
+		self.assertEqual(d.vertices(first), [(82.0, 94.0), (118.0, 94.0), (118.0, 106.0), (82.0, 106.0)])
+		self.assertEqual((d.xdata[first]["id"], d.xdata[first]["rating"]), ("CAB-01", "Dry"))
+		self.assertEqual((self.settings()["cabinet_w_in"], self.settings()["cabinet_d_in"]), (36, 12))
+		second = self.ilcab(points=["Point", (200, 0)])
+		self.assertEqual(d.vertices(second), [(182.0, -6.0), (218.0, -6.0), (218.0, 6.0), (182.0, 6.0)])
+		third = self.ilcab(points=[None, (0, 0)])  # Enter at the first prompt is Point
+		self.assertEqual(d.vertices(third), [(-18.0, -6.0), (18.0, -6.0), (18.0, 6.0), (-18.0, 6.0)])
+		self.assertEqual([d.xdata[e]["id"] for e in self.cabinets()], ["CAB-01", "CAB-02", "CAB-03"])
+		# Size keeps a typed side and takes Enter as the last one; a first size is 24 x 18.
+		self.store = {"SETTINGS": json.dumps({"symbol_scale": 48})}
+		fourth = self.ilcab(points=["Size", (0, 100)], dists=[None, 30.0])
+		self.assertEqual(d.vertices(fourth)[0], (-12.0, 85.0))
+		self.answer(points=[(0, 0)], corners=[(0.5, 30)])  # too thin to be a cabinet
+		self.lisp.call("c:ILCAB")
+		self.assertEqual(len(self.cabinets()), 4)
+
+	def test_edit_changes_rating_note_and_size_about_the_centre_and_keeps_the_id(self):
+		d = self.drawing
+		outline = self.ilcab(
+			points=[(10, 20)], corners=[(34, 38)], words=["Wet"], strings=["", "Under stair"]
+		)
+		self.ilcab(points=["Edit", (22, 29)], words=["Damp"], dists=[48.0])
+		self.assertEqual(self.cabinets(), [outline])
+		x = d.xdata[outline]
+		self.assertEqual(
+			(x["id"], x["rating"], x["access"], x["self"]), ("CAB-01", "Damp", "Under stair", outline.handle)
+		)
+		self.assertEqual(d.vertices(outline), [(-2.0, 20.0), (46.0, 20.0), (46.0, 38.0), (-2.0, 38.0)])
+		label = self.label(outline)
+		self.assertEqual((self.text(label, "TAG"), self.text(label, "RATING")), ("CAB-01", "Damp"))
+		self.assertEqual(self.settings()["cabinet_w_in"], 48)
+		# Picking its label works too; "-" clears the note and Enter keeps the rest.
+		d.picks[(22.0, 45.0)] = label
+		self.ilcab(points=["Edit", (22, 45)], strings=["-"])
+		self.assertNotIn("access", d.xdata[outline])
+		self.assertEqual(d.xdata[outline]["rating"], "Damp")
+		self.assertEqual(d.vertices(outline)[0], (-2.0, 20.0))
+		self.assertEqual(self.text(self.label(outline), "ACCESS"), "")
+
+	def test_edit_turns_an_old_cabinet_block_into_an_outline(self):
+		d = self.drawing
+		block = self.legacy()
+		d.picks[(50.0, 50.0)] = block
+		self.ilcab(points=["Edit", (50, 50)])
+		self.assertNotIn(block, d.order)
+		[outline] = self.cabinets()
+		self.assertEqual(d.vertices(outline), [(38.0, 41.0), (62.0, 41.0), (62.0, 59.0), (38.0, 59.0)])
+		x = d.xdata[outline]
+		self.assertEqual(
+			(x["id"], x["room"], x["rating"], x["access"], x["self"]),
+			("CAB-07", "Z-Kitchen", "Damp", "Panel", outline.handle),
+		)
+		self.assertEqual(self.text(self.label(outline), "TAG"), "CAB-07")
+		# Near an old block (within 1.5 symbol sizes) without hitting it finds it as well.
+		other = self.legacy("8A", (300.0, 50.0), id="CAB-08")
+		self.ilcab(points=["Edit", (330, 50)], dists=[30.0, 20.0])
+		self.assertNotIn(other, d.order)
+		self.assertEqual(d.vertices(self.cabinets()[-1])[0], (285.0, 40.0))
+
+	def test_cabinet_for_prefers_the_outline_a_point_is_in(self):
+		outer = self.ilcab(points=[(0, 0)], corners=[(24, 18)])
+		inner = self.ilcab(points=[(2, 2)], corners=[(10, 10)])
+		block = self.legacy("9A", (30.0, 9.0), id="CAB-09")
+		self.assertIs(self.lisp.call("il-cabinet-for", lst([20.0, 9.0, 0.0])), outer)
+		self.assertIs(self.lisp.call("il-cabinet-for", lst([5.0, 5.0, 0.0])), inner)
+		self.assertIs(self.lisp.call("il-cabinet-for", lst([24.2, 9.0, 0.0])), outer)  # on the edge
+		self.assertIs(self.lisp.call("il-cabinet-for", lst([40.0, 9.0, 0.0])), block)
+		self.answer(picks=[self.label(outer)])
+		self.assertIs(self.lisp.call("il-cabinet-for", lst([500.0, 500.0, 0.0])), outer)
+		self.answer(picks=[None])
+		self.assertIsNone(self.lisp.call("il-cabinet-for", lst([500.0, 500.0, 0.0])))
+
+	def test_ilpsu_inside_an_outline_goes_in_that_cabinet(self):
+		d = self.drawing
+		self.ilcab(points=[(0, 0)], corners=[(24, 18)])
+		self.stub(il_choose=lambda *a: "Choose in the System Designer")
+		self.answer(points=[(6, 9)])
+		self.lisp.call("c:ILPSU")
+		psu = next(e for e in d.order if d.xdata[e].get("kind") == "PSU")
+		self.assertEqual((d.xdata[psu]["id"], d.xdata[psu]["cabinet"]), ("PS-01", "CAB-01"))
+
+	def test_wire_ends_inside_or_on_a_cabinet_or_its_label(self):
+		d = self.drawing
+		outline = self.ilcab(points=[(0, 0)], corners=[(24, 18)])
+		psu = d.insert("5A", "IL-PSUTAG", (6.0, 9.0, 0.0), 48.0, {"kind": "PSU", "id": "PS-01"})
+		d.picks[(6.0, 9.0)] = psu
+		d.picks[(12.0, 20.0)] = self.label(outline)
+		self.stub(il_pick_tolerance=lambda: 0.5)
+
+		def end(x, y):
+			return self.lisp.call("il-end-at", lst([float(x), float(y), 0.0]))
+
+		self.assertEqual(end(6, 9), "PS-01")
+		self.assertEqual(end(18, 3), "CAB-01")
+		self.assertEqual(end(24, 3), "CAB-01")
+		self.assertEqual(end(12, 20), "CAB-01")
+		self.assertIsNone(end(100, 100))
+		self.answer(points=[(100, 100), (18, 3)])
+		self.assertEqual(self.lisp.call("il-pick-end", "Where"), "CAB-01")
+		self.answer(points=[None])
+		self.assertIsNone(self.lisp.call("il-pick-end", "Where"))
+
+	def test_ilupdate_follows_a_stretched_outline_and_erases_orphan_labels(self):
+		d = self.drawing
+		outline = self.ilcab(points=[(10, 20)], corners=[(34, 38)])
+		self.legacy()
+		room = d.polyline(
+			"40",
+			[(0, 0), (100, 0), (100, 30), (0, 30)],
+			{"kind": "ROOM", "id": "Z-Hall", "name": "Hall", "self": "40"},
+		)
+		# Grip-stretch the top edge up to y=60: the label follows and the centre (22, 40) leaves the hall.
+		d.groups[outline] = [
+			(c, (v[0], 60.0) if c == 10 and v[1] == 38.0 else v) for c, v in d.groups[outline]
+		]
+		self.lisp.call("il-update-all", None)
+		self.assertEqual(d.value(self.label(outline), 10), (22.0, 60.0, 0.0))
+		self.assertNotIn("room", d.xdata[outline])
+		d.groups[room] = [(c, (v[0], 100.0) if c == 10 and v[1] == 30.0 else v) for c, v in d.groups[room]]
+		self.lisp.call("il-update-all", None)
+		self.assertEqual(d.xdata[outline]["room"], "Z-Hall")
+		self.label(outline)  # still one label after two passes
+		orphan = d.insert("6A", "IL-RUNTAG", (0.0, 0.0, 0.0), 48.0, {"kind": "TAG", "owner": "DEAD"})
+		loose = d.insert("6B", "IL-ROOMTAG", (0.0, 0.0, 0.0), 48.0, {"kind": "TAG", "owner": "DEAD"})
+		label = self.label(outline)
+		d.entdel(outline)
+		self.lisp.call("il-update-all", None)
+		self.assertNotIn(label, d.order)
+		self.assertNotIn(orphan, d.order)
+		self.assertIn(loose, d.order)  # room tags are not redrawn by ILUPDATE, so they stay
+
+	def test_model_keeps_its_shape_and_the_package_validates(self):
+		self.room()
+		self.ilcab(points=[(10, 20)], corners=[(34, 38)], words=["Wet"], strings=["", "Under stair"])
+		self.legacy()
+		self.stub(il_choose=lambda *a: "Choose in the System Designer")
+		self.answer(points=[(12, 22)])
+		self.lisp.call("c:ILPSU")
+		self.stub(getvar=lambda name: "job.dwg" if name == "DWGNAME" else None)
+		model = self.lisp.call("il-model")
+		cabinets = [plain(cabinet) for cabinet in alist(model)["cabinets"]]
+		self.assertEqual(
+			cabinets,
+			[
+				{"id": "CAB-01", "room": "Z-Kitchen", "location_rating": "Wet", "access_note": "Under stair"},
+				{"id": "CAB-07", "room": "Z-Kitchen", "location_rating": "Damp", "access_note": "Panel"},
+			],
+		)
+		self.assertEqual(plain(alist(model)["psus"])[0]["cabinet"], "CAB-01")
+		catalog = self.lisp.call("il-catalog-read", str(FIXTURES / "catalog.sample.json"))
+		model = alist(model)
+		model["drawing"] = to_alist({**alist(model["drawing"]), "hash": "sha256:" + "c" * 64, "rev": 1})
+		model = to_alist(model)
+		issues = self.lisp.call("il-check", model, catalog, "2026-11-25")
+		package = to_python_json(self.lisp.call("il-package", model, catalog, issues, "AutoCAD 2025"))
+		with load_service(ROOT + ".system_design.ilq_schema") as (module, _frappe):
+			self.assertEqual(module.validate_package(package), [])
+		self.assertEqual(
+			package["cabinets"],
+			[
+				{"id": "CAB-01", "room": "Z-Kitchen", "location_rating": "Wet", "access_note": "Under stair"},
+				{"id": "CAB-07", "room": "Z-Kitchen", "location_rating": "Damp", "access_note": "Panel"},
+			],
+		)
+
+	def test_rescale_keeps_the_outline_and_resizes_the_label(self):
+		d = self.drawing
+		outline = self.ilcab(points=[(10, 20)], corners=[(34, 38)])
+		label = self.label(outline)
+		height = d.value(d.attribute(label, "TAG"), 40)
+		self.assertEqual(self.lisp.call("il-rescale-symbols", 0.5), 1)
+		self.assertEqual(d.vertices(outline), [(10.0, 20.0), (34.0, 20.0), (34.0, 38.0), (10.0, 38.0)])
+		self.assertEqual(d.value(label, 41), 24.0)
+		self.assertEqual(d.value(d.attribute(label, "TAG"), 40), height / 2)
+
+	def test_copies_get_new_ids_and_the_copied_label(self):
+		d = self.drawing
+		outline = self.ilcab(points=[(10, 20)], corners=[(34, 38)])
+		label = self.label(outline)
+		copy = d.polyline("C1", [(110, 20), (134, 20), (134, 38), (110, 38)], dict(d.xdata[outline]))
+		label_copy = d.insert(
+			"C2",
+			"IL-CABTAG",
+			(122.0, 38.0, 0.0),
+			48.0,
+			dict(d.xdata[label]),
+			[("TAG", "CAB-01", (122.0, 48.56, 0.0), 6.0)],
+		)
+		self.lisp.call("il-fix-copies", None)
+		self.assertEqual((d.xdata[outline]["id"], d.xdata[copy]["id"]), ("CAB-01", "CAB-02"))
+		self.assertEqual(d.xdata[copy]["self"], "C1")
+		self.assertEqual((d.xdata[label]["owner"], d.xdata[label_copy]["owner"]), (outline.handle, "C1"))
+		self.assertEqual(self.text(label_copy, "TAG"), "CAB-02")
+		self.lisp.call("il-update-all", None)
+		self.assertEqual(self.text(self.label(copy), "TAG"), "CAB-02")
+		self.assertEqual(d.value(self.label(copy), 10), (122.0, 38.0, 0.0))
+
+
 class Json(unittest.TestCase):
 	@classmethod
 	def setUpClass(cls):
@@ -904,7 +1424,7 @@ class Model(unittest.TestCase):
 				"id": "custom:kit",
 				"family": "Extrusion Kit",
 				"template": "KIT-AZ01",
-				"selections": {"finish": "Silver"},
+				"selections": {"finish": "Anodized Silver"},
 				"tape": {
 					"family": "LED Tape",
 					"template": "led-hd-sw",
@@ -1098,6 +1618,190 @@ class Model(unittest.TestCase):
 		untouched = alist(self.lisp.call("il-run-with-receipt", self.runs[1], index))
 		self.assertNotIn("line_key", untouched)
 
+	def grouped(self):
+		"""The model with L1-01 stacked four high in G-01 and a wire into the group's tag."""
+		runs = [
+			to_alist({**alist(item), "copies": 4.0, "label": "Shelf"})
+			if alist(item)["id"] == "L1-01"
+			else item
+			for item in self.runs
+		]
+		group = to_alist(
+			{
+				"id": "G-01",
+				"handle": "9F",
+				"fixture_type": "L1",
+				"room": "Z-Kitchen",
+				"runs": lst(["L1-01"]),
+				"include": "1",
+				"allocation": "grouped",
+			}
+		)
+		values = alist(self.model)
+		values.update(runs=lst(runs), groups=lst([group]))
+		return to_alist(values)
+
+	def test_groups_and_stacked_copies_are_written_and_validated(self):
+		model = self.grouped()
+		issues = self.lisp.call("il-check", model, self.catalog, "2026-11-25")
+		package = to_python_json(self.lisp.call("il-package", model, self.catalog, issues, "AutoCAD 2025"))
+		with load_service(ROOT + ".system_design.ilq_schema") as (module, _frappe):
+			self.assertEqual(module.validate_package(package), [])
+		stacked = next(item for item in package["runs"] if item["id"] == "L1-01")
+		self.assertEqual((stacked["copies"], stacked["label"]), (4, "Shelf"))
+		self.assertNotIn("copies", next(item for item in package["runs"] if item["id"] == "L1-02"))
+		self.assertEqual(
+			package["groups"],
+			[
+				{
+					"id": "G-01",
+					"handle": "9F",
+					"fixture_type": "L1",
+					"room": "Z-Kitchen",
+					"sheet": "Model",
+					"runs": ["L1-01"],
+					"power": {"include_supplies": True, "allocation": "grouped"},
+					"erp": {},
+				}
+			],
+		)
+		# A drawing without groups writes no groups key, so its content hash is the 0.5.x one.
+		self.assertNotIn("groups", self.package(self.model, "AutoCAD 2025"))
+		self.assertNotEqual(
+			self.lisp.call("il-model-hash", model, self.catalog),
+			self.lisp.call("il-model-hash", self.model, self.catalog),
+		)
+
+	def test_stacked_copies_load_the_supply_and_group_wires_feed_members(self):
+		codes = {(issue["code"], issue["ref"]) for issue in self.issues()}
+		self.model = self.grouped()
+		grouped = [
+			issue for issue in self.issues() if issue["ref"] == "PS-01" and issue["code"] == "PSU_OVERLOAD"
+		]
+		self.assertTrue(grouped)
+		self.assertIn("W on 76.8 W usable", grouped[0]["text"])
+		self.assertNotIn(("COPIES_NOT_IN_GROUP", "L1-01"), {(i["code"], i["ref"]) for i in self.issues()})
+		self.assertIn(("PSU_OVERLOAD", "PS-01"), codes)  # Already over before the stack.
+		values = alist(self.model)
+		values["wires"] = lst(
+			[to_alist({"id": "W-02", "from": "CAB-1", "to": "G-01", "kind": "lv", "length_in": 12.0})]
+		)
+		values["psus"] = lst([])
+		model = to_alist(values)
+		self.assertIs(self.lisp.call("il-run-fed-p", model, "L1-01"), mini_lisp.T)
+		self.assertIsNone(self.lisp.call("il-run-fed-p", model, "L1-02"))
+
+	def test_receipt_stamps_groups(self):
+		receipt = from_python_json(
+			{
+				"schema": "ilq-receipt/1",
+				"runs": [],
+				"groups": [
+					{
+						"id": "G-01",
+						"line_key": "LK7",
+						"configured_name": "GRP-1",
+						"config_hash": "h",
+						"part_number": "GPN-1",
+					}
+				],
+			}
+		)
+		index = self.lisp.call("il-receipt-groups", receipt)
+		group = alist(self.lisp.call("il-group-with-receipt", to_alist({"id": "G-01"}), index))
+		self.assertEqual(
+			(group["line_key"], group["part_number"], group["config_hash"]), ("LK7", "GPN-1", "h")
+		)
+		other = alist(self.lisp.call("il-group-with-receipt", to_alist({"id": "G-02"}), index))
+		self.assertNotIn("line_key", other)
+		self.assertIsNone(self.lisp.call("il-receipt-groups", from_python_json({"schema": "other"})))
+
+	def linear(self):
+		template = self.lisp.call("il-cat-template", self.catalog, "Linear Fixture", "ILL-RA01-SW")
+		return template, self.lisp.call("il-j", template, "linear")
+
+	def test_linear_cascade_narrows_like_the_configurator(self):
+		_template, linear = self.linear()
+
+		def values(entries):
+			return [to_python_json(entry)["value"] for entry in entries or []]
+
+		choices = lambda *args: values(self.lisp.call("il-linear-choices", linear, *args))  # noqa: E731
+		self.assertEqual(choices("led_packages", "led_package", None, None, None), ["SW-2835", "TW-2835"])
+		self.assertEqual(choices("environments", "environment", "SW-2835", None, None), ["Dry", "Wet"])
+		self.assertEqual(choices("ccts", "cct", "SW-2835", "Wet", None), ["3000K"])
+		self.assertEqual(choices("ccts", "cct", "TW-2835", "Wet", None), ["2700K", "3000K"])
+		outputs = [
+			to_python_json(entry)
+			for entry in self.lisp.call("il-linear-outputs", linear, "SW-2835", "Dry", "2700K", "White")
+		]
+		self.assertEqual(
+			outputs, [{"value": 150, "label": "150 lm/ft"}, {"value": 350, "label": "350 lm/ft"}]
+		)
+		self.assertIsNone(self.lisp.call("il-linear-outputs", linear, "SW-2835", "Wet", "2700K", "White"))
+		lens = to_python_json(
+			self.lisp.call(
+				"il-linear-lens-entry",
+				from_python_json({"value": "White", "label": "White", "transmission_pct": 56.0}),
+			)
+		)
+		self.assertEqual(lens["label"], "White (56% transmission)")
+
+	def test_a_linear_style_imports_with_the_portal_configurator_keys(self):
+		template, _linear = self.linear()
+		choices = to_alist(
+			{
+				"package": "SW-2835",
+				"environment": "Dry",
+				"cct": "2700K",
+				"lens": "White",
+				"output": 350,
+				"mounting": "Surface",
+				"finish": "BK",
+				"feed_type": "Wire Leads",
+				"feed_direction": "End",
+			}
+		)
+		self.assertEqual(
+			self.lisp.call("il-linear-style-name", template, choices), "ILL-RA01-SW 2700K 350lm White"
+		)
+		style = self.lisp.call("il-linear-style", template, choices, "Shelf light")
+		values = alist(self.model)
+		values["styles"] = lst([*values["styles"], style])
+		values["runs"] = lst([run("F1-01", [[0, 0, 0], [96, 0, 0]], "custom:Shelf light", fixture_type="F1")])
+		values["psus"] = lst([])
+		values["wires"] = lst([])
+		values["overrides"] = lst([])
+		package = self.package(to_alist(values))
+		with load_service(ROOT + ".system_design.ilq_schema") as (module, _frappe):
+			self.assertEqual(module.validate_package(package), [])
+			package = module.with_defaults(package)
+		self.assertEqual(package["runs"][0]["style"]["family"], "Linear Fixture")
+		with load_service(ROOT + ".portal.drawing_import") as (module, _frappe):
+			[(part, request)] = module.requests_for(package["runs"][0])
+		self.assertEqual(part, "build")
+		selections = request["selections"]
+		self.assertEqual(
+			{key: selections[key] for key in selections if key != "segments"},
+			{
+				"fixture_template_code": "ILL-RA01-SW",
+				"led_package_code": "SW-2835",
+				"environment_rating_code": "Dry",
+				"cct_code": "2700K",
+				"lens_appearance_code": "White",
+				"delivered_output_value": 350,
+				"mounting_method_code": "Surface",
+				"finish_code": "BK",
+			},
+		)
+		segment = selections["segments"][0]
+		self.assertEqual(
+			(segment["start_power_feed_type"], segment["start_feed_direction"]), ("Wire Leads", "End")
+		)
+		self.assertEqual(
+			(segment["requested_length_mm"], segment["start_leader_cable_length_mm"]), (2438, 1524)
+		)
+
 	def test_stale_catalog_warning(self):
 		self.assertIsNone(self.lisp.call("il-catalog-stale", self.catalog, "2026-12-01"))
 		self.assertIn("days old", self.lisp.call("il-catalog-stale", self.catalog, "2027-01-15"))
@@ -1272,6 +1976,483 @@ class Model(unittest.TestCase):
 					self.assertEqual(flagged, [])
 
 
+COVE = {
+	"label": "Cove 24V",
+	"family": "LED Tape",
+	"color": 30,
+	"w_per_ft": 4.4,
+	"voltage_v": 24,
+	"cut_in": 12,
+	"max_run_ft": 10,
+	"part_number": "SAMPLE-1",
+	"notes": "2700K, 90 CRI",
+}
+
+
+class CustomStyles(unittest.TestCase):
+	"""Styles the user builds in CAD without a template (ILSTYLE "Custom style"): code, definition,
+	hints from their own numbers, ILCHECK, the ilq/2 writer and run colours."""
+
+	setUp = Model.setUp
+	issues = Model.issues
+
+	def custom(self, code="COVE-24V", **fields):
+		answers = to_alist({**COVE, **fields})
+		return self.lisp.call("il-custom-style", code, answers)
+
+	def with_custom(self, *runs, style=None, psu_runs=None):
+		model = alist(self.model)
+		model["styles"] = lst([*model["styles"], style or self.custom()])
+		model["runs"] = lst([*self.runs, *runs])
+		if psu_runs is not None:
+			model["psus"] = lst(
+				[
+					to_alist(
+						{"id": "PS-09", "cabinet": "CAB-1", "item_code": "PS-96-24", "runs": lst(psu_runs)}
+					)
+				]
+			)
+		self.model = to_alist(model)
+
+	def test_code_is_an_upper_case_slug_unique_in_the_drawing(self):
+		slug = lambda label: self.lisp.call("il-custom-slug", label)  # noqa: E731
+		self.assertEqual(slug("Cove 24V 4.4 W/ft"), "COVE-24V-4-4-W-FT")
+		self.assertEqual(slug("  --kitchen   toe kick!"), "KITCHEN-TOE-KICK")
+		self.assertEqual(slug("A very long custom style name indeed"), "A-VERY-LONG-CUSTOM-STYLE")
+		self.assertEqual(slug("!!!"), "CUSTOM")
+		styles = lst(
+			[
+				from_python_json({"id": "custom:COVE", "family": "Custom", "template": "COVE"}),
+				# A tape style named "COVE-2" holds the id "custom:COVE-2" a new custom style would take.
+				from_python_json({"id": "custom:COVE-2", "family": "LED Tape", "template": "led-hd-sw"}),
+			]
+		)
+		self.assertEqual(self.lisp.call("il-custom-new-code", "cove", styles), "COVE-3")
+		self.assertEqual(self.lisp.call("il-custom-new-code", "Slot", styles), "SLOT")
+		long = lst([from_python_json({"id": "custom:" + "A" * 24, "family": "Custom", "template": "A" * 24})])
+		self.assertEqual(self.lisp.call("il-custom-new-code", "a" * 30, long), "A" * 22 + "-2")
+		for code in ("COVE-3", "A" * 22 + "-2", slug("  --kitchen   toe kick!")):
+			self.assertRegex(code, r"^[A-Z0-9][A-Z0-9-]{0,23}$")
+
+	def test_numbers_typed_at_the_prompts(self):
+		parse = lambda text: self.lisp.call("il-parse-number", text)  # noqa: E731
+		self.assertEqual([parse(x) for x in ("4.4", " 24 ", ".5", "1.97")], [4.4, 24.0, 0.5, 1.97])
+		self.assertEqual([parse(x) for x in ("", ".", "1.2.3", "12in", "-3", "abc")], [None] * 6)
+
+	def test_style_object_from_the_answers(self):
+		style = to_python_json(self.custom())
+		self.assertEqual(
+			style,
+			{
+				"id": "custom:COVE-24V",
+				"label": "Cove 24V",
+				"family": "Custom",
+				"template": "COVE-24V",
+				"selections": {},
+				"custom": {"code": "COVE-24V", **COVE},
+			},
+		)
+		self.assertEqual(self.lisp.call("il-style-label", self.custom()), "Cove 24V (custom)")
+		# Blank label: the code. No colour: the family's. Out-of-range numbers and blank texts are left out.
+		bare = to_python_json(
+			self.custom(
+				"NEON-1",
+				label=" ",
+				family="LED Neon",
+				color=None,
+				w_per_ft=-1.0,
+				voltage_v=0,
+				cut_in=None,
+				max_run_ft=20000,
+				part_number="",
+				notes=None,
+			)
+		)
+		self.assertEqual(
+			bare["custom"], {"code": "NEON-1", "label": "NEON-1", "family": "LED Neon", "color": 6}
+		)
+		self.assertEqual(
+			to_python_json(self.custom(family="Pendant", color=300))["custom"]["family"], "Other"
+		)
+		self.assertEqual(to_python_json(self.custom(family="Pendant", color=300))["custom"]["color"], 7)
+		self.assertEqual(
+			[
+				self.lisp.call("il-custom-default-color", family)
+				for family in self.lisp.get("*il-custom-families*")
+			],
+			[30, 40, 6, 4, 5, 7],
+		)
+
+	def test_hints_use_the_custom_numbers(self):
+		style = self.custom()
+		variant = to_python_json(self.lisp.call("il-style-variant", self.catalog, style))
+		self.assertEqual(variant["cut_mm"], 12 * 25.4)
+		self.assertEqual(
+			(variant["w_per_ft"], variant["max_run_vd_ft"], variant["free_cut"]), (4.4, 10, False)
+		)
+		# 23.9 in at a 12 in cut builds 12 in.
+		hint = plain(
+			self.lisp.call(
+				"il-run-hint", run("C1-01", [[0, 0, 0], [23.9, 0, 0]], "custom:COVE-24V"), style, None
+			)
+		)
+		self.assertEqual((hint["snapped_in"], hint["watts"]), (12.0, 4.4))
+		# 300 in is over the 10 ft max run: the split is in whole 12 in cuts.
+		hint = plain(
+			self.lisp.call(
+				"il-run-hint", run("C1-01", [[0, 0, 0], [300, 0, 0]], "custom:COVE-24V"), style, None
+			)
+		)
+		split = cad_subset.run_split(300.0, 4.4, 12 * 25.4, False, 10)
+		self.assertEqual(
+			(hint["runs_count"], hint["runs_in"], hint["max_run_ft"]), (3, [108.0, 96.0, 96.0], 10.0)
+		)
+		self.assertEqual((hint["runs_count"], hint["runs_in"]), (split["runs_count"], split["runs_in"]))
+		# No cut increment: it cuts anywhere.
+		free = self.custom(cut_in=None, max_run_ft=None)
+		self.assertTrue(to_python_json(self.lisp.call("il-style-variant", None, free))["free_cut"])
+		hint = plain(
+			self.lisp.call(
+				"il-run-hint", run("C1-01", [[0, 0, 0], [23.9, 0, 0]], "custom:COVE-24V"), free, None
+			)
+		)
+		self.assertEqual(hint["snapped_in"], 23.9)
+		self.assertEqual(hint["max_run_ft"], round(85 / 4.4, 2))  # only the 85 W rule is left
+		# A max run longer than 85 W allows still wins: 30 ft at 4.4 W/ft (132 W) stays one run.
+		long = self.custom(max_run_ft=40)
+		hint = plain(
+			self.lisp.call(
+				"il-run-hint", run("C1-01", [[0, 0, 0], [360, 0, 0]], "custom:COVE-24V"), long, None
+			)
+		)
+		self.assertEqual((hint["runs_count"], hint["max_run_ft"]), (1, 40.0))
+		self.assertEqual(
+			to_python_json(self.lisp.call("il-style-variant", None, long))["max_run_override_ft"], 40
+		)
+		self.assertEqual(
+			self.lisp.call(
+				"il-hint-text",
+				self.lisp.call("il-run-hint", run("C1-01", [[0, 0, 0], [24, 0, 0]], "x"), style, None),
+			),
+			"24 in  8.8 W  20% max",
+		)
+
+	def test_check_skips_template_rules_and_notes_the_custom_style(self):
+		self.with_custom(
+			run(
+				"C1-01",
+				[[0, 0, 0.4142135623730951], [0.25, 0.25, 0], [24.5, 0.25, 0]],
+				"custom:COVE-24V",
+				fixture_type="C1",
+			),
+			style=self.custom(family="LED Neon"),
+		)
+		# A 0.25 in arc on a neon-like custom style: no bend radius, template or profile issue; the
+		# 24.64 in drawn builds 24 in at its 12 in cut.
+		issues = [issue for issue in self.issues() if issue["ref"] == "C1-01"]
+		self.assertEqual(
+			[(issue["code"], issue["severity"]) for issue in issues],
+			[("CUSTOM_STYLE", "info"), ("CUT_SNAP", "info")],
+		)
+		self.assertEqual(
+			issues[0]["text"],
+			"Uses custom style Cove 24V (COVE-24V); the import maps it to a preset, or adds a custom line for Sales to price",
+		)
+
+	def test_psu_load_from_custom_watts(self):
+		# Two 120 in runs at 40 W/ft cut anywhere: 400 W on a 96 W x 0.8 supply.
+		self.with_custom(
+			run("C1-01", [[0, 0, 0], [120, 0, 0]], "custom:COVE-24V", fixture_type="C1"),
+			run("C1-02", [[0, 0, 0], [120, 0, 0]], "custom:COVE-24V", fixture_type="C1"),
+			style=self.custom(w_per_ft=40, cut_in=None, max_run_ft=None),
+			psu_runs=["C1-01", "C1-02"],
+		)
+		overload = [issue for issue in self.issues() if issue["code"] == "PSU_OVERLOAD"]
+		self.assertEqual(
+			[(issue["ref"], issue["text"]) for issue in overload],
+			[("PS-09", "800 W on 76.8 W usable; the System Designer will reassign outputs")],
+		)
+
+	def test_package_writes_the_custom_definition_and_validates(self):
+		self.with_custom(
+			run("C1-01", [[0, 0, 0], [96, 0, 0]], "custom:COVE-24V", fixture_type="C1"),
+			style=self.custom(part_number=None, notes='2700K, 90 CRI, "warm"'),
+		)
+		issues = self.lisp.call("il-check", self.model, self.catalog, "2026-11-25")
+		text = self.lisp.call(
+			"il-json-text", self.lisp.call("il-package", self.model, self.catalog, issues, "AutoCAD 2025")
+		)
+		package = json.loads(text)
+		with load_service(ROOT + ".system_design.ilq_schema") as (module, _frappe):
+			self.assertEqual(module.validate_package(package), [])
+		written = next(item for item in package["runs"] if item["id"] == "C1-01")["style"]
+		expected = {**COVE, "notes": '2700K, 90 CRI, "warm"'}
+		del expected["part_number"]
+		self.assertEqual(
+			written,
+			{
+				"family": "Custom",
+				"template": "COVE-24V",
+				"selections": {},
+				"custom": {"code": "COVE-24V", **expected},
+			},
+		)
+		self.assertIsInstance(written["custom"]["voltage_v"], int)
+		self.assertIsInstance(written["custom"]["w_per_ft"], float)
+		self.assertEqual(
+			package["check"]["errors"],
+			self.lisp.call("il-issue-counts", issues, alist(self.model)["overrides"])[0],
+		)
+
+	def test_package_cleans_a_stored_definition(self):
+		stored = from_python_json(
+			{
+				"id": "custom:SLOT",
+				"label": "Slot",
+				"family": "Custom",
+				"template": "SLOT",
+				"selections": {"cct": "2700K"},
+				"custom": {
+					"code": "OLD",
+					"label": "Slot",
+					"family": "Linear Fixture",
+					"color": 4.0,
+					"w_per_ft": "9",
+					"cut_in": 0,
+				},
+			}
+		)
+		self.assertEqual(
+			to_python_json(self.lisp.call("il-package-style", stored)),
+			{
+				"family": "Custom",
+				"template": "SLOT",
+				"selections": {},
+				"custom": {"code": "SLOT", "label": "Slot", "family": "Linear Fixture", "color": 4},
+			},
+		)
+
+	def test_run_colours(self):
+		style = self.custom()
+		tape = alist(self.model)["styles"][0]
+		colour = lambda state, s: self.lisp.call("il-run-color", state, s)  # noqa: E731
+		self.assertEqual(
+			[colour(state, style) for state in ("error", "warning", "ok", "imported")], [1, 2, 30, 30]
+		)
+		self.assertEqual(
+			[colour(state, tape) for state in ("error", "warning", "ok", "imported")], [1, 2, 3, 256]
+		)
+		self.assertEqual(colour("ok", None), 3)
+
+
+class CustomStyleCommands(unittest.TestCase):
+	"""ILSTYLE's custom style prompts and il-color-run, through the toolkit's AutoCAD-side code."""
+
+	def setUp(self):
+		self.lisp = mini_lisp.Interpreter()
+		self.drawing = FakeDrawing(self.lisp)
+		self.lisp.run(
+			package_bundle.joined_lisp().replace(
+				'(princ (strcat "\\nilLumenate CAD toolkit " *il-version* " loaded. Type ILHELP."))', ""
+			)
+		)
+		self.styles, self.settings = [], {}
+
+		def save(style):
+			self.styles = [s for s in self.styles if to_python_json(s)["id"] != to_python_json(style)["id"]]
+			self.styles.insert(0, style)
+			return style
+
+		self.stub(
+			il_begin=lambda: mini_lisp.T,
+			il_end=lambda: None,
+			il_require_catalog=lambda: mini_lisp.T,
+			il_styles=lambda: lst(self.styles),
+			il_save_style=save,
+			il_set_setting=lambda key, value: self.settings.__setitem__(key, value),
+			il_tag_run=lambda ename: None,
+		)
+
+	def stub(self, **functions):
+		for name, function in functions.items():
+			self.lisp.set(name.replace("_", "-"), function)
+
+	def answer(self, choices, typed):
+		"""il-choose answers by title (else its default) and getstring answers in order."""
+		typed = iter(typed)
+
+		def choose(title, items, default):
+			pick = choices.get(title)
+			if callable(pick):
+				return pick(items)
+			return pick if pick is not None else items[default - 1]
+
+		self.stub(il_choose=choose, getstring=lambda *args: next(typed))
+
+	def saved(self):
+		return to_python_json(self.styles[0])
+
+	def test_new_custom_style(self):
+		self.styles = [
+			from_python_json(
+				{
+					"id": "custom:COVE-24V",
+					"family": "Custom",
+					"template": "COVE-24V",
+					"custom": {"code": "COVE-24V", "label": "Cove 24V", "family": "LED Tape"},
+				}
+			)
+		]
+		self.answer(
+			{"Run style": "Custom style (no template)", "What it is": "LED Neon"},
+			["Cove 24V", "", "4.4", "24", "abc", "1.97", "", "SAMPLE-1", "2700K, 90 CRI"],
+		)
+		self.lisp.call("c:ILSTYLE")
+		self.assertEqual(
+			self.saved(),
+			{
+				"id": "custom:COVE-24V-2",
+				"label": "Cove 24V",
+				"family": "Custom",
+				"template": "COVE-24V-2",
+				"selections": {},
+				"custom": {
+					"code": "COVE-24V-2",
+					"label": "Cove 24V",
+					"family": "LED Neon",
+					"color": 6,
+					"w_per_ft": 4.4,
+					"voltage_v": 24.0,
+					"cut_in": 1.97,
+					"part_number": "SAMPLE-1",
+					"notes": "2700K, 90 CRI",
+				},
+			},
+		)
+		self.assertEqual(self.settings["current_style"], "custom:COVE-24V-2")
+
+	def test_edit_keeps_the_code_and_repaints_its_runs(self):
+		d = self.drawing
+		self.styles = [self.lisp.call("il-custom-style", "COVE", to_alist(COVE))]
+		painted = d.polyline(
+			"1A", [(0, 0), (12, 0)], {"kind": "RUN", "id": "C1-01", "style": "custom:COVE"}, closed=False
+		)
+		d.groups[painted].append((62, 30))
+		flagged = d.polyline(
+			"1B", [(0, 9), (12, 9)], {"kind": "RUN", "id": "C1-02", "style": "custom:COVE"}, closed=False
+		)
+		d.groups[flagged].append((62, 1))
+		self.answer(
+			{"Run style": "Recent style in this drawing", "Cove 24V (custom)": "Edit"},
+			["Kitchen cove", "5", "5", "-", "", "", "", "-"],
+		)
+		self.lisp.call("c:ILSTYLE")
+		custom = self.saved()["custom"]
+		self.assertEqual(self.saved()["id"], "custom:COVE")
+		self.assertEqual(len(self.styles), 1)
+		self.assertEqual(
+			custom,
+			{
+				"code": "COVE",
+				"label": "Kitchen cove",
+				"family": "LED Tape",
+				"color": 5,
+				"w_per_ft": 5.0,
+				"cut_in": 12,
+				"max_run_ft": 10,
+				"part_number": "SAMPLE-1",
+			},
+		)
+		self.assertEqual(d.value(painted, 62), 5)  # showed the old colour: repainted
+		self.assertEqual(d.value(flagged, 62), 1)  # red for an open error: left for ILCHECK
+
+	def test_ilstyleout_writes_the_catalog_styles_and_leaves_custom_ones_out(self):
+		kit = {
+			"id": "kit:Cove kit",
+			"label": "Cove kit",
+			"code": "COVE",
+			"family": "Extrusion Kit",
+			"template": "KIT-AZ01",
+			"selections": {"finish": "Black"},
+			"tape": {"family": "LED Tape", "template": "led-hd-sw", "selections": {"cct": "2700K"}},
+		}
+		preset = {"id": "preset:PRE-1", "label": "HD 27K", "family": "LED Tape", "template": "led-hd-sw", "selections": {}}
+		self.styles = [from_python_json(kit), from_python_json(preset), self.lisp.call("il-custom-style", "COVE", to_alist(COVE))]
+		written = []
+		self.stub(
+			getfiled=lambda *args: "C:/jobs/job-styles.json",
+			getvar=lambda name: {"DWGPREFIX": "C:/jobs/", "DWGNAME": "job.dwg"}.get(name),
+			vl_filename_base=lambda name: name.rsplit(".", 1)[0],
+			il_json_write_file=lambda value, path: written.append((to_python_json(value), path)) or mini_lisp.T,
+		)
+		printed = []
+		self.stub(princ=lambda text=None: printed.append(text) or text)
+		self.lisp.call("c:ILSTYLEOUT")
+		[(value, path)] = written
+		self.assertEqual(path, "C:/jobs/job-styles.json")
+		self.assertEqual((value["schema"], value["drawing"], value["toolkit"]["version"]), ("ilstyles/1", "job.dwg", "0.10.0"))
+		self.assertEqual([style["label"] for style in value["styles"]], ["Cove kit", "HD 27K"])
+		first = value["styles"][0]
+		self.assertEqual((first["code"], first["family"], first["tape"]["template"]), ("COVE", "Extrusion Kit", "led-hd-sw"))
+		self.assertNotIn("id", first)
+		self.assertEqual(value["styles"][1]["preset"], "HD 27K")
+		self.assertTrue(any("1 custom styles left out" in str(text) for text in printed))
+
+	def test_ilstyleout_with_only_custom_styles_writes_nothing(self):
+		self.styles = [self.lisp.call("il-custom-style", "COVE", to_alist(COVE))]
+		getfiled = MagicMock()
+		self.stub(getfiled=getfiled)
+		self.lisp.call("c:ILSTYLEOUT")
+		getfiled.assert_not_called()
+
+	def test_a_kit_style_in_the_drawing_can_be_edited(self):
+		catalog = self.lisp.call("il-catalog-read", str(FIXTURES / "catalog.sample.json"))
+		self.stub(il_require_catalog=lambda: catalog)
+		kit = {
+			"id": "kit:Cove kit",
+			"label": "Cove kit",
+			"family": "Extrusion Kit",
+			"template": "KIT-AZ01",
+			"selections": {"finish": "Anodized Silver", "lens_appearance": "White", "mounting_method": "Mounting Clip"},
+			"tape": {"family": "LED Tape", "template": "led-hd-sw", "selections": {"cct": "2700K"}},
+		}
+		self.styles = [from_python_json(kit)]
+		run = self.drawing.polyline("1B", [(0, 0), (96, 0)], {"kind": "RUN", "id": "K1-01", "style": "kit:Cove kit"}, closed=False)
+		tagged = []
+		self.stub(il_tag_run=lambda ename: tagged.append(ename))
+		self.answer(
+			{
+				"Run style": "Recent style in this drawing",
+				"Cove kit": "Edit",
+				"Finish": lambda items: items[1],
+				"Tape for the kit (now led-hd-sw)": "Keep this tape",
+			},
+			["Black cove"],
+		)
+		self.lisp.call("c:ILSTYLE")
+		saved = self.saved()
+		self.assertEqual((saved["id"], saved["label"], saved["selections"]["finish"]), ("kit:Cove kit", "Black cove", "Black"))
+		self.assertEqual(len(self.styles), 1)
+		self.assertEqual(tagged, [run], "its runs are retagged")
+		self.assertEqual(self.settings["current_style"], "kit:Cove kit")
+
+	def test_use_without_editing_and_colour_by_state(self):
+		d = self.drawing
+		self.styles = [self.lisp.call("il-custom-style", "COVE", to_alist(COVE))]
+		self.answer({"Run style": "Recent style in this drawing", "Cove 24V (custom)": "Use"}, [])
+		self.lisp.call("c:ILSTYLE")
+		self.assertEqual(self.settings["current_style"], "custom:COVE")
+		ename = d.polyline(
+			"1A", [(0, 0), (12, 0)], {"kind": "RUN", "id": "C1-01", "style": "custom:COVE"}, closed=False
+		)
+		for state, expected in (("ok", 30), ("warning", 2), ("imported", 30), ("error", 1)):
+			self.lisp.call("il-color-run", ename, state)
+			self.assertEqual(d.value(ename, 62), expected)
+		self.assertEqual(self.lisp.call("il-run-layer", self.styles[0]), "E-LITE-TAPE")
+		slot = self.lisp.call("il-custom-style", "SLOT", to_alist({**COVE, "family": "Linear Fixture"}))
+		self.assertEqual(self.lisp.call("il-run-layer", slot), "E-LITE-EXTR")
+
+
 def control(control_id, code, **extra):
 	values = {
 		"id": control_id,
@@ -1407,6 +2588,312 @@ class Controls(unittest.TestCase):
 		self.assertEqual(plain(self.lisp.call("il-receipt-controls", receipt)), {"DEC-01": "LK9"})
 
 
+class LinearStyleCommand(unittest.TestCase):
+	"""ILSTYLE's linear fixture flow, run through the toolkit's own prompts with scripted answers."""
+
+	def test_the_prompts_cascade_and_build_the_style(self):
+		lisp = mini_lisp.Interpreter()
+		lisp.run(
+			package_bundle.joined_lisp().replace(
+				'(princ (strcat "\\nilLumenate CAD toolkit " *il-version* " loaded. Type ILHELP."))', ""
+			)
+		)
+		# Template (one), package 1, environment default, CCT (only one: no prompt), lens 2 (White),
+		# output 2 (350 lm/ft), mounting, finish and feed type defaults, direction 2 (End), default name.
+		answers = [None, 1, None, 2, 2, None, None, None, 2]
+		lisp.set("initget", lambda *args: None)
+		lisp.set("getint", lambda prompt: answers.pop(0))
+		lisp.set("getstring", lambda *args: "")
+		catalog = lisp.call("il-catalog-read", str(FIXTURES / "catalog.sample.json"))
+		style = to_python_json(lisp.call("il-new-linear-style", catalog))
+		self.assertEqual(answers, [])
+		self.assertEqual(style["label"], "ILL-RA01-SW 2700K 350lm White")
+		self.assertEqual(style["family"], "Linear Fixture")
+		self.assertEqual(style["selections"]["lens_appearance_code"], "White")
+		self.assertEqual(style["selections"]["delivered_output_value"], 350)
+		self.assertEqual(style["selections"]["finish_code"], "BK")
+		self.assertEqual(style["selections"]["mounting_method_code"], "Surface")
+		self.assertEqual(style["segments"][0]["start_feed_direction"], "End")
+
+
+class KitStyles(unittest.TestCase):
+	"""Extrusion kit + tape styles from the catalog's kit choices (CAD catalog plan WP3)."""
+
+	@classmethod
+	def setUpClass(cls):
+		cls.lisp = interpreter()
+		cls.catalog = cls.lisp.call("il-catalog-read", str(FIXTURES / "catalog.sample.json"))
+
+	def template(self, code="KIT-AZ01"):
+		return self.lisp.call("il-cat-template", self.catalog, "Extrusion Kit", code)
+
+	def values(self, entries):
+		return [to_python_json(entry)["value"] for entry in entries or []]
+
+	def test_kit_choices_and_entries(self):
+		template = self.template()
+		self.assertEqual(self.values(self.lisp.call("il-kit-choices", template, "finishes")), ["Anodized Silver", "Black"])
+		self.assertEqual(self.values(self.lisp.call("il-kit-choices", template, "mountings")), ["Drywall Mud-In", "Mounting Clip"])
+		finish = self.lisp.call("il-kit-entry", template, "finishes", "Black")
+		self.assertEqual(to_python_json(self.lisp.call("il-kit-finish-entry", finish))["label"], "Black  [CH-AZ01-BK]")
+		drywall = self.lisp.call("il-kit-entry", template, "mountings", "Drywall Mud-In")
+		self.assertEqual(to_python_json(self.lisp.call("il-kit-mounting-entry", drywall))["label"], "Drywall Mud-In (no accessory)")
+		self.assertIsNone(self.lisp.call("il-kit-entry", template, "finishes", "White"))
+		self.assertIsNone(self.lisp.call("il-kit-choices", self.template("KIT-NO01"), "finishes"))
+
+	def test_kit_tapes_are_the_compatible_list_else_every_led_and_cob_template(self):
+		codes = lambda items: [to_python_json(item)["code"] for item in items or []]  # noqa: E731
+		self.assertEqual(codes(self.lisp.call("il-kit-tapes", self.catalog, self.template())), ["led-hd-sw", "cob-fc-sw"])
+		unverified = from_python_json({**to_python_json(self.template()), "kit": {"tapes_verified": False}})
+		self.assertEqual(codes(self.lisp.call("il-kit-tapes", self.catalog, unverified)), ["cob-fc-sw", "led-hd-sw"])
+
+	def test_tape_status_and_gone_options(self):
+		template = self.template()
+		status = lambda family, code: self.lisp.call(  # noqa: E731
+			"il-kit-tape-status", template, from_python_json({"family": family, "template": code})
+		)
+		self.assertEqual(status("LED Tape", "led-hd-sw"), "listed")
+		self.assertEqual(status("LED Neon", "non-pnc-sw"), "not_listed")
+		self.assertIsNone(self.lisp.call("il-kit-tape-status", self.template("KIT-NO01"), from_python_json({})))
+		gone = self.lisp.call(
+			"il-kit-gone", template, from_python_json({"finish": "White", "lens_appearance": "White", "mounting_method": "Magnet Mount"})
+		)
+		self.assertEqual(gone, ["finish White", "mounting Magnet Mount"])
+		self.assertIsNone(self.lisp.call("il-kit-gone", template, from_python_json({"finish": "Black"})))
+
+	def test_a_kit_style_imports_as_a_kit_and_its_tape(self):
+		template = self.template()
+		choices = to_alist({"finish": "Black", "lens_appearance": "White", "mounting_method": "Mounting Clip"})
+		tape = from_python_json(
+			{"family": "LED Tape", "template": "led-hd-sw", "selections": {"environment_rating": "Dry", "cct": "2700K", "output_level": "300 lm/ft"}}
+		)
+		name = self.lisp.call("il-kit-style-name", template, choices, tape)
+		self.assertEqual(name, "KIT-AZ01 Black White + led-hd-sw 2700K 300 lm/ft")
+		style = to_python_json(self.lisp.call("il-kit-style", template, choices, tape, "Cove kit"))
+		self.assertEqual(
+			style,
+			{
+				"id": "kit:Cove kit",
+				"label": "Cove kit",
+				"family": "Extrusion Kit",
+				"template": "KIT-AZ01",
+				"selections": {"finish": "Black", "lens_appearance": "White", "mounting_method": "Mounting Clip"},
+				"tape": {
+					"family": "LED Tape",
+					"template": "led-hd-sw",
+					"selections": {"environment_rating": "Dry", "cct": "2700K", "output_level": "300 lm/ft"},
+				},
+			},
+		)
+		run = {
+			"id": "K1-01",
+			"handle": "1F0",
+			"fixture_type": "K1",
+			"style": style,
+			"segments": [{"path_length_in": 240.0, "end_type": "ENDCAP"}],
+		}
+		with load_service(ROOT + ".portal.drawing_import") as (module, _frappe):
+			parts = dict(module.requests_for(run))
+		self.assertEqual(parts["kit"]["selections"], {"kit_template": "KIT-AZ01", **style["selections"]})
+		self.assertEqual(parts["tape"]["template"], "led-hd-sw")
+		self.assertEqual(parts["tape"]["segments"][0]["tape_length_value"], 240.0)
+
+	def test_the_profile_is_the_chosen_finish(self):
+		style = from_python_json({"family": "Extrusion Kit", "template": "KIT-AZ01", "selections": {"finish": "Black"}})
+		self.assertEqual(to_python_json(self.lisp.call("il-style-profile", self.catalog, style))["code"], "CH-AZ01-BK")
+		style = from_python_json({"family": "Extrusion Kit", "template": "KIT-AZ01", "selections": {}})
+		self.assertEqual(to_python_json(self.lisp.call("il-style-profile", self.catalog, style))["code"], "CH-AZ01-SV")
+
+	def test_kits_per_run(self):
+		style = from_python_json({"family": "Extrusion Kit", "template": "KIT-AZ01"})
+		self.assertEqual(self.lisp.call("il-style-kits", self.catalog, style, 240.0), 4)
+		self.assertEqual(self.lisp.call("il-kits-text", 4), ", 4 kits")
+		self.assertEqual(self.lisp.call("il-kits-text", 1), ", 1 kit")
+		self.assertEqual(self.lisp.call("il-kits-text", None), "")
+		tape = from_python_json({"family": "LED Tape", "template": "led-hd-sw"})
+		self.assertIsNone(self.lisp.call("il-style-kits", self.catalog, tape, 240.0))
+
+
+class TemplateDetails(unittest.TestCase):
+	"""What the toolkit does with the catalog's template details (CAD catalog plan WP6)."""
+
+	@classmethod
+	def setUpClass(cls):
+		cls.lisp = interpreter()
+		cls.catalog = cls.lisp.call("il-catalog-read", str(FIXTURES / "catalog.sample.json"))
+
+	def tape(self, template="led-hd-sw", family="LED Tape"):
+		return from_python_json({"family": family, "template": template, "selections": {}})
+
+	def test_summary_and_templates_changed_since_the_last_catalog(self):
+		self.assertEqual(
+			self.lisp.call("il-catalog-summary", self.catalog),
+			"3 tape and neon templates, 1 linear templates, 2 extrusion kits (1 ready to configure), 1 run styles",
+		)
+		self.assertEqual(self.lisp.call("il-catalog-updated", self.catalog, "2026-11-01 08:00:00"), ["led-hd-sw", "ILL-RA01-SW", "KIT-AZ01"])
+		self.assertEqual(self.lisp.call("il-catalog-updated", self.catalog, "2026-11-25"), None)
+		self.assertIsNone(self.lisp.call("il-catalog-updated", self.catalog, ""))
+		self.assertEqual(self.lisp.call("il-first-n", ["a", "b", "c"], 2), ["a", "b"])
+
+	def test_feed_lengths_come_from_the_style_or_its_kit_tape(self):
+		feet = lambda style: [to_python_json(entry)["ft"] for entry in self.lisp.call("il-style-feed-lengths", self.catalog, style) or []]  # noqa: E731
+		self.assertEqual(feet(self.tape()), [2.0, 10.0])
+		kit = from_python_json({"family": "Extrusion Kit", "template": "KIT-AZ01", "tape": {"family": "LED Tape", "template": "led-hd-sw"}})
+		self.assertEqual(feet(kit), [2.0, 10.0])
+		linear = from_python_json({"family": "Linear Fixture", "template": "ILL-RA01-SW"})
+		self.assertEqual(feet(linear), [], "a lead with no length in feet is not offered")
+		custom = from_python_json({"family": "Custom", "template": "COVE", "custom": {}})
+		self.assertEqual(feet(custom), [])
+
+	def test_drivers_the_style_lists_come_first(self):
+		catalog = to_python_json(self.catalog)
+		catalog["drivers"] = [{"code": "PS-OTHER"}, {"code": "PS-24V-60W"}, {"code": "PS-X"}, {"code": "PS-24V-96W"}]
+		catalog = from_python_json(catalog)
+		codes = lambda style: [to_python_json(d)["code"] for d in self.lisp.call("il-drivers-for-style", catalog, style)]  # noqa: E731
+		self.assertEqual(codes(self.tape()), ["PS-24V-60W", "PS-24V-96W", "PS-OTHER", "PS-X"])
+		self.assertEqual(codes(None), ["PS-OTHER", "PS-24V-60W", "PS-X", "PS-24V-96W"])
+
+	def test_spec_sheet_rows_list_each_template_once(self):
+		styles = [
+			self.tape(),
+			from_python_json({"family": "Extrusion Kit", "template": "KIT-AZ01", "tape": {"family": "LED Tape", "template": "led-hd-sw"}}),
+			self.tape("non-pnc-sw", "LED Neon"),
+		]
+		self.assertEqual(
+			self.lisp.call("il-spec-sheet-rows", self.catalog, styles),
+			[
+				["TEMPLATE", "SPEC SHEET"],
+				["led-hd-sw", "https://example.test/spec-sheets/led-hd-sw.pdf"],
+				["KIT-AZ01", "https://example.test/spec-sheets/kit-az01.pdf"],
+			],
+		)
+		self.assertIsNone(self.lisp.call("il-spec-sheet-rows", self.catalog, [self.tape("non-pnc-sw", "LED Neon")]))
+
+
+class SavedStyles(unittest.TestCase):
+	"""A drawn style the import saved as a preset: ILRECEIPT marks it, and the package names the preset."""
+
+	@classmethod
+	def setUpClass(cls):
+		cls.lisp = interpreter()
+
+	def test_receipt_styles_by_run_and_the_marked_style(self):
+		receipt = from_python_json(
+			{
+				"schema": "ilq-receipt/1",
+				"styles": [{"runs": ["K1-01", "K1-02"], "preset": "PRE-9", "label": "Cove kit", "cad_code": "COVE", "scope": "company"}],
+			}
+		)
+		pairs = self.lisp.call("il-receipt-styles", receipt)
+		self.assertEqual([pair.car if hasattr(pair, "car") else pair[0] for pair in pairs], ["K1-01", "K1-02"])
+		self.assertIsNone(self.lisp.call("il-receipt-styles", from_python_json({"schema": "other", "styles": []})))
+		style = from_python_json({"id": "kit:KIT-AZ01 Black", "label": "KIT-AZ01 Black", "family": "Extrusion Kit", "template": "KIT-AZ01", "selections": {}})
+		entry = from_python_json({"preset": "PRE-9", "label": "Cove kit", "cad_code": "COVE"})
+		marked = to_python_json(self.lisp.call("il-style-with-preset", style, entry))
+		self.assertEqual((marked["id"], marked["preset_name"], marked["label"], marked["code"]), ("kit:KIT-AZ01 Black", "PRE-9", "Cove kit", "COVE"))
+		written = to_python_json(self.lisp.call("il-package-style", self.lisp.call("il-style-with-preset", style, entry)))
+		self.assertEqual(written["preset"], "Cove kit")
+		self.assertNotIn("preset", to_python_json(self.lisp.call("il-package-style", style)))
+
+
+class KitStyleCommand(unittest.TestCase):
+	"""ILSTYLE's extrusion kit flow, run through the toolkit's own prompts with scripted answers."""
+
+	def setUp(self):
+		self.lisp = mini_lisp.Interpreter()
+		self.lisp.run(
+			package_bundle.joined_lisp().replace(
+				'(princ (strcat "\\nilLumenate CAD toolkit " *il-version* " loaded. Type ILHELP."))', ""
+			)
+		)
+		self.lisp.set("initget", lambda *args: None)
+		self.lisp.set("il-styles", lambda: None)
+		self.catalog = self.lisp.call("il-catalog-read", str(FIXTURES / "catalog.sample.json"))
+
+	def run_flow(self, answers, typed=""):
+		answers = list(answers)
+		self.lisp.set("getint", lambda prompt: answers.pop(0))
+		self.lisp.set("getstring", lambda *args: typed)
+		style = to_python_json(self.lisp.call("il-new-kit-style", self.catalog))
+		self.assertEqual(answers, [])
+		return style
+
+	def test_defaults_build_the_kit_with_its_default_tape(self):
+		# Kit template (KIT-AZ01: the only one with choices), finish default, lens (one: no prompt), mounting
+		# default, tape source (compatible template), tape template 1 (led-hd-sw, the default), then its
+		# options: environment, CCT, output, feed type and direction defaults; default name.
+		style = self.run_flow([None] * 10)
+		self.assertEqual(style["template"], "KIT-AZ01")
+		self.assertEqual(style["selections"], {"finish": "Black", "lens_appearance": "White", "mounting_method": "Mounting Clip"})
+		self.assertEqual(style["tape"]["template"], "led-hd-sw")
+		self.assertEqual(style["tape"]["selections"]["cct"], "3000K")
+		self.assertEqual(style["label"], "KIT-AZ01 Black White + led-hd-sw 3000K 300 lm/ft")
+		self.assertEqual(style["id"], "kit:" + style["label"])
+
+	def test_choices_and_a_typed_name(self):
+		# Template, finish 1 (Anodized Silver), mounting 1 (Drywall), tape source, tape 2 (cob-fc-sw: no options).
+		style = self.run_flow([None, 1, 1, None, 2], typed="Shelf kit")
+		self.assertEqual(style["selections"]["finish"], "Anodized Silver")
+		self.assertEqual(style["selections"]["mounting_method"], "Drywall Mud-In")
+		self.assertEqual((style["tape"]["family"], style["tape"]["template"]), ("COB Tape", "cob-fc-sw"))
+		self.assertEqual(style["label"], "Shelf kit")
+
+	def old_kit(self, **values):
+		return from_python_json(
+			{
+				"id": "kit:Cove kit",
+				"label": "Cove kit",
+				"family": "Extrusion Kit",
+				"template": "KIT-AZ01",
+				"selections": {"finish": "Anodized Silver", "lens_appearance": "White", "mounting_method": "Drywall Mud-In"},
+				"tape": {"family": "LED Tape", "template": "led-hd-sw", "selections": {"cct": "2700K"}},
+				"preset_name": "PRE-9",
+				**values,
+			}
+		)
+
+	def edit(self, old, answers, typed=""):
+		answers = list(answers)
+		self.lisp.set("getint", lambda prompt: answers.pop(0))
+		self.lisp.set("getstring", lambda *args: typed)
+		style = to_python_json(self.lisp.call("il-edit-kit-style", self.catalog, old))
+		self.assertEqual(answers, [])
+		return style
+
+	def test_editing_a_kit_style_keeps_its_id_and_defaults_to_its_choices(self):
+		# Finish and mounting default to the style's own (Silver, Drywall), lens has one choice, keep the tape, keep the name.
+		style = self.edit(self.old_kit(), [None, None, None])
+		self.assertEqual((style["id"], style["label"]), ("kit:Cove kit", "Cove kit"))
+		self.assertEqual(style["selections"], {"finish": "Anodized Silver", "lens_appearance": "White", "mounting_method": "Drywall Mud-In"})
+		self.assertEqual(style["tape"]["selections"], {"cct": "2700K"})
+		self.assertNotIn("preset_name", style, "an edited style is no longer the saved preset")
+
+	def test_editing_changes_the_finish_and_the_tape(self):
+		# Finish 2 (Black), mounting default, choose another tape, compatible template, cob-fc-sw (no options), new name.
+		style = self.edit(self.old_kit(), [2, None, 2, None, 2], typed="Black cove")
+		self.assertEqual(style["selections"]["finish"], "Black")
+		self.assertEqual((style["tape"]["template"], style["label"], style["id"]), ("cob-fc-sw", "Black cove", "kit:Cove kit"))
+
+	def test_a_gone_option_falls_back_to_the_kit_default_and_presets_are_not_edited_here(self):
+		old = self.old_kit(selections={"finish": "White", "lens_appearance": "White", "mounting_method": "Magnet Mount"})
+		style = self.edit(old, [None, None, None])
+		self.assertEqual((style["selections"]["finish"], style["selections"]["mounting_method"]), ("Black", "Mounting Clip"))
+		self.assertTrue(self.lisp.call("il-kit-editable-p", self.old_kit()))
+		self.assertFalse(self.lisp.call("il-kit-editable-p", self.old_kit(id="preset:PRE-9")))
+		self.assertFalse(self.lisp.call("il-kit-editable-p", from_python_json({"id": "tape:x", "family": "LED Tape"})))
+
+	def test_a_catalog_without_kit_choices_says_to_download_again(self):
+		catalog = to_python_json(self.catalog)
+		for kit in catalog["kit_templates"]:
+			kit.pop("kit", None)
+		catalog.pop("features")
+		printed = []
+		self.lisp.set("princ", lambda text=None: printed.append(text) or text)
+		with self.assertRaises(Exception):
+			self.lisp.call("il-new-kit-style", from_python_json(catalog))
+		self.assertTrue(any("Download the current catalog" in str(text) for text in printed))
+
+
 class AccoreconsoleRunner(unittest.TestCase):
 	"""The runner AutoCAD runs (plan 3.10) passes here too, so a red AutoCAD report means AutoCAD differs."""
 
@@ -1419,7 +2906,7 @@ class AccoreconsoleRunner(unittest.TestCase):
 			self.assertEqual(failed, 0, report.read_text())
 			self.assertEqual(
 				passed,
-				sum(len(CASES[group]) for group in ("cut_snap", "run_split", "psu_load", "path_length")),
+				sum(len(CASES[group]) for group in ("cut_snap", "run_split", "psu_load", "path_length", "kit_quantity")),
 			)
 
 	def test_runner_reports_a_wrong_case(self):
@@ -1445,19 +2932,833 @@ class Sha256(unittest.TestCase):
 				self.assertEqual(lisp.call("il-sha256", text), hashlib.sha256(text.encode()).hexdigest())
 
 
+LOADED = '(princ (strcat "\\nilLumenate CAD toolkit " *il-version* " loaded. Type ILHELP."))'
+FIXTURE_CODES = {"TYPE_MISSING_FIELDS", "TYPE_DEALER_DATA", "TYPE_NO_LOAD_DATA", "FIXTURE_NO_ROOM"}
+CHECK_CASES = json.loads((FIXTURES / "check-cases.json").read_text(encoding="utf-8"))["cases"]
+
+
+def fixture_model(package, **extra):
+	"""A LISP model from a package's rooms, fixture types and fixtures (the shape il-check reads)."""
+	return to_alist(
+		{
+			"drawing": to_alist(
+				{"file": "case.dwg", "rev": 0, "hash": "sha256:" + "a" * 64, "scale_verified": mini_lisp.T}
+			),
+			"rooms": lst(to_alist(room) for room in package.get("rooms") or []),
+			"fixture_types": lst(from_python_json(kind) for kind in package.get("fixture_types") or []),
+			"fixtures": lst(to_alist(fixture) for fixture in package.get("fixtures") or []),
+			**extra,
+		}
+	)
+
+
+class FixtureTypeRules(unittest.TestCase):
+	"""ILCHECK's fixture type rules and the package's fixture_types and fixtures, in pure LISP."""
+
+	@classmethod
+	def setUpClass(cls):
+		cls.lisp = interpreter()
+		cls.catalog = cls.lisp.call("il-catalog-read", str(FIXTURES / "catalog.sample.json"))
+
+	def issues(self, model, codes=None):
+		found = [
+			plain(issue) for issue in self.lisp.call("il-check", model, self.catalog, "2026-11-25") or []
+		]
+		return [issue for issue in found if codes is None or issue["code"] in codes]
+
+	def test_ported_check_cases_agree_with_the_server_fixtures(self):
+		cases = [case for case in CHECK_CASES if set(case["rules"]) == FIXTURE_CODES]
+		self.assertEqual(
+			{case["name"] for case in cases},
+			{
+				"fixture-types-clean",
+				"fixture-type-missing-model",
+				"fixture-type-dealer-data",
+				"fixture-no-room",
+			},
+		)
+		for case in cases:
+			with self.subTest(case["name"]):
+				issues = self.issues(fixture_model(case["package"]), FIXTURE_CODES)
+				self.assertEqual(
+					sorted((i["code"], i["ref"], i["severity"]) for i in issues),
+					sorted((e["code"], e["ref"], e["severity"]) for e in case["expected"]),
+				)
+				for expected in case["expected"]:
+					if "text" in expected:
+						self.assertIn(
+							expected["text"],
+							[
+								i["text"]
+								for i in issues
+								if (i["code"], i["ref"]) == (expected["code"], expected["ref"])
+							],
+						)
+
+	def test_texts_the_server_must_match(self):
+		kind = {"code": "D1", "manufacturer_name": " ", "watts_each": 2500, "input_voltage_v": 24}
+		kind.update(voltage_class="Line Voltage", third_party_drive="CC", third_party_ma=0)
+		package = {
+			"fixture_types": [kind],
+			"fixtures": [{"id": "FX-0001", "type": "D1", "handle": "1", "at": [0, 0]}],
+		}
+		issues = self.issues(fixture_model(package))
+		self.assertEqual(
+			[i["text"] for i in issues if i["code"] == "TYPE_MISSING_FIELDS"],
+			["Fixture type D1 has no manufacturer", "Fixture type D1 has no model number"],
+		)
+		texts = {i["code"]: i["text"] for i in issues}
+		self.assertEqual(
+			texts["TYPE_DEALER_DATA"],
+			"Fixture type D1: Watts each must be more than 0 and at most 2000; 24 V is Low Voltage, not Line Voltage; "
+			"Constant-current fixtures need a drive current in mA",
+		)
+		package["fixture_types"][0] = {"code": "D1", "manufacturer_name": "DMF", "fixture_model_number": "X"}
+		texts = {i["code"]: i["text"] for i in self.issues(fixture_model(package))}
+		self.assertEqual(
+			texts["TYPE_NO_LOAD_DATA"],
+			"Fixture type D1 has no watts or input voltage; the System Designer leaves it out of loads",
+		)
+
+	def test_toolkit_only_rules(self):
+		package = {
+			"rooms": [{"id": "R-1", "name": "Kitchen"}],
+			"fixture_types": [
+				{
+					"code": "L1",
+					"manufacturer_name": "DMF",
+					"fixture_model_number": "A",
+					"watts_each": 5,
+					"input_voltage_v": 120,
+				},
+				{"code": "D2", "manufacturer_name": "DMF", "fixture_model_number": "B", "stamped": 3},
+				{"code": "D9", "manufacturer_name": "DMF", "fixture_model_number": "C"},
+			],
+			"fixtures": [
+				{"id": "FX-0001", "type": "L1", "handle": "1", "at": [0, 0], "room": "R-1"},
+				{"id": "FX-0002", "type": "D2", "handle": "2", "at": [0, 0], "room": "R-1"},
+				{"id": "FX-0003", "type": "Q7", "handle": "3", "at": [0, 0], "room": "R-1"},
+			],
+		}
+		model = fixture_model(
+			package,
+			runs=lst([run("L1-01", [[0, 0, 0], [12, 0, 0]], "x")]),
+			type_conflicts=lst(["D2"]),
+			nested_fixtures=lst(
+				[to_alist({"block": "BAY", "type": "D2"}), to_alist({"block": "BAY", "type": "D2"})]
+			),
+		)
+		found = {(i["code"], i["ref"], i["severity"]) for i in self.issues(model)}
+		for expected in (
+			("TYPE_CODE_CLASH", "L1", "error"),
+			("TYPE_CONFLICT", "D2", "error"),
+			("FIXTURE_COUNT_DROPPED", "D2", "warning"),
+			("TYPE_UNUSED", "D9", "warning"),
+			("FIXTURE_UNKNOWN_TYPE", "FX-0003", "error"),
+			("FIXTURE_NESTED", "D2", "info"),
+		):
+			self.assertIn(expected, found)
+		self.assertEqual(sum(1 for item in found if item[0] == "FIXTURE_NESTED"), 1)
+		# An unused type is not checked for fields; it only warns.
+		self.assertNotIn(("TYPE_NO_LOAD_DATA", "D9", "info"), found)
+
+	def test_codes_and_ids(self):
+		for code, ok in (
+			("D1", True),
+			("F12-EM-2700", True),
+			("-D1", False),
+			("d1", False),
+			("", False),
+			("A" * 21, False),
+		):
+			self.assertEqual(self.lisp.call("il-type-code-p", code) is not None, ok, code)
+		self.assertEqual(self.lisp.call("il-fixture-id", 7), "FX-0007")
+		self.assertEqual(self.lisp.call("il-next-fixture-number", lst(["FX-0001", "FX-0003"]), 1), 2)
+		model = to_alist({"runs": lst([run("D1-01", [[0, 0, 0], [1, 0, 0]], "x", fixture_type="d1")])})
+		self.assertEqual(plain(self.lisp.call("il-code-holders", model, "D1 ")), ["a run"])
+		self.assertEqual(self.lisp.call("il-suggest-code", model, "D"), "D2")
+		self.assertEqual(self.lisp.call("il-variant-code", model, "D1"), "D1-EM")
+		self.assertEqual(
+			self.lisp.call("il-variant-code", model, "F12345678901234567-X"), "F12345678901234567-2"
+		)
+
+	def test_package_validates_and_old_drawings_keep_their_hash(self):
+		valid = json.loads((FIXTURES / "packages/valid/fixture-types.json").read_text(encoding="utf-8"))
+		types = [
+			{**{k: v for k, v in kind.items() if k != "trim_info"}, "cleared": ["trim_info"]}
+			if kind["code"] == "D1"
+			else kind
+			for kind in valid["fixture_types"]
+		]
+		types.append({"code": "Z9", "manufacturer_name": "Nobody", "base": "D1"})  # no fixtures: left out
+		fixtures = [
+			dict(fixture, layout="Level 2") if fixture["id"] == "FX-0007" else fixture
+			for fixture in valid["fixtures"]
+		]
+		model = fixture_model(
+			{**valid, "fixture_types": types, "fixtures": fixtures},
+			others=lst(from_python_json(line) for line in valid["other_lines"]),
+		)
+		issues = self.lisp.call("il-check", model, self.catalog, "2026-11-25")
+		package = to_python_json(self.lisp.call("il-package", model, self.catalog, issues, "AutoCAD 2025"))
+		with load_service(ROOT + ".system_design.ilq_schema") as (module, _frappe):
+			self.assertEqual(module.validate_package(package), [])
+		self.assertEqual([kind["code"] for kind in package["fixture_types"]], ["D1", "D1-EM", "P1"])
+		d1 = package["fixture_types"][0]
+		self.assertIsNone(d1["trim_info"])  # cleared since the last receipt: null clears it on import
+		self.assertNotIn("cleared", d1)
+		self.assertEqual(d1["symbol"], valid["fixture_types"][0]["symbol"])
+		self.assertEqual(package["fixture_types"][1]["base"], "D1")
+		self.assertEqual(package["fixture_types"][2]["library"], {"id": "FT-0001", "version": 2})
+		self.assertEqual([f["id"] for f in package["fixtures"]], [f"FX-000{n}" for n in range(1, 8)])
+		self.assertEqual({sheet["id"] for sheet in package["sheets"]}, {"Model", "Level-2"})
+		self.assertEqual(package["fixtures"][6]["sheet"], "Level-2")
+		self.assertEqual(package["fixtures"][0]["mount"], "9 ft AFF")
+		self.assertNotIn("qty", json.dumps(package["fixtures"]))
+		content = to_python_json(self.lisp.call("il-package-content", from_python_json(package)))
+		self.assertNotIn("sheet", content["fixtures"][6])
+		# A drawing without fixtures writes neither array, so its content hash is the 0.8 one.
+		empty = fixture_model({"fixture_types": types[:1]})
+		written = to_python_json(self.lisp.call("il-package", empty, self.catalog, None, "AutoCAD 2025"))
+		self.assertNotIn("fixture_types", written)
+		self.assertNotIn("fixtures", written)
+
+	def test_receipt_types_and_schedule_rows(self):
+		receipt = from_python_json({"schema": "ilq-receipt/1", "fixture_types": {"D1": "LK-1", "X": None}})
+		self.assertEqual(plain(self.lisp.call("il-receipt-types", receipt)), {"D1": "LK-1"})
+		stamped = to_python_json(
+			self.lisp.call(
+				"il-type-with-receipt", from_python_json({"code": "D1", "cleared": ["notes"]}), "LK-1", 3
+			)
+		)
+		self.assertEqual(stamped, {"code": "D1", "line_key": "LK-1", "stamped": 3})
+		model = fixture_model(
+			{
+				"fixture_types": [
+					{
+						"code": "D1",
+						"manufacturer_name": "DMF",
+						"fixture_model_number": "M",
+						"description": "Down",
+					}
+				],
+				"fixtures": [{"id": "FX-0001", "type": "D1", "handle": "1", "at": [0, 0]}] * 2,
+			}
+		)
+		self.assertEqual(
+			self.lisp.call("il-type-schedule-rows", model),
+			[["TYPE", "MANUFACTURER", "MODEL", "DESCRIPTION", "COUNT"], ["D1", "DMF", "M", "Down", "2"]],
+		)
+
+	def test_carrier_chunks_round_trip(self):
+		lisp = mini_lisp.Interpreter()
+		FakeDrawing(lisp)
+		lisp.run(package_bundle.joined_lisp().replace(LOADED, ""))
+		kind = {"code": "D1", "manufacturer_name": "DMF", "notes": "x" * 1000, "symbol": {"entities": []}}
+		xdata = lisp.call("il-type-xdata", from_python_json(kind))
+		values = [item.cdr for item in xdata[1][1:]]
+		pairs = dict(zip(values[::2], values[1::2], strict=True))
+		self.assertEqual((pairs["kind"], pairs["code"], pairs["n"]), ("TYPE", "D1", "5"))
+		self.assertTrue(all(len(value) <= 250 for value in values))
+		back = lisp.call("il-type-from-xdata", to_alist(pairs))
+		self.assertEqual(to_python_json(back), {key: value for key, value in kind.items() if key != "symbol"})
+
+
+class FixtureTypeCommands(unittest.TestCase):
+	"""ILTYPE, ILAMEND, ILOTHER, ILRECEIPT and ILOUT on fixture types, through the AutoCAD-side code."""
+
+	def setUp(self):
+		self.lisp = mini_lisp.Interpreter()
+		self.drawing = FakeDrawing(self.lisp)
+		self.lisp.run(package_bundle.joined_lisp().replace(LOADED, ""))
+		self.store = {"SETTINGS": json.dumps({"symbol_scale": 48})}
+		self.env, self.commands, self.catalog = {}, [], None
+		self.stub(
+			il_fetch=lambda key: self.store.get(key),
+			il_store=lambda key, text: self.store.__setitem__(key, text) or text,
+			command=lambda *a: self.commands.append(a),
+			setvar=lambda *a: None,
+			initget=lambda *a: None,
+			getenv=lambda name: self.env.get(name),
+			setenv=lambda name, value: self.env.__setitem__(name, value) or value,
+			il_catalog=lambda: self.catalog,
+			getvar=lambda name: "job.dwg" if name == "DWGNAME" else None,
+		)
+		self.answer()
+
+	def stub(self, **functions):
+		for name, function in functions.items():
+			self.lisp.set(name.replace("_", "-"), function)
+
+	def answer(self, points=(), words=(), strings=(), picks=(), angles=(), ints=(), choices=()):
+		"""Queue the answers to each kind of prompt; a missing answer is Enter (nil, or "" for getstring)."""
+		queues = {name: iter(values) for name, values in locals().items() if name != "self"}
+
+		def point(value):
+			return lst([float(value[0]), float(value[1]), 0.0]) if isinstance(value, tuple) else value
+
+		def pick(value):
+			return lst([value, lst([0.0, 0.0, 0.0])]) if isinstance(value, Ename) else value
+
+		def choose(title, items, default):
+			value = next(queues["choices"], None)
+			if isinstance(value, int):
+				return items[value]
+			if callable(value):
+				return value(items)
+			return value
+
+		self.stub(
+			getpoint=lambda *a: point(next(queues["points"], None)),
+			getkword=lambda *a: next(queues["words"], None),
+			getstring=lambda *a: next(queues["strings"], ""),
+			entsel=lambda *a: pick(next(queues["picks"], None)),
+			getangle=lambda *a: next(queues["angles"], None),
+			getint=lambda *a: next(queues["ints"], None),
+			il_choose=choose,
+		)
+
+	def symbol(self):
+		d = self.drawing
+		return [
+			d.add("LINE", "1A", [(8, "A-SYM"), (10, (8.0, 20.0, 0.0)), (11, (12.0, 20.0, 0.0))]),
+			d.add("CIRCLE", "1B", [(8, "A-SYM"), (10, (10.0, 20.0, 0.0)), (40, 2.0)]),
+			d.add("ARC", "1C", [(8, "0"), (10, (10.0, 20.0, 0.0)), (40, 3.0), (50, 0.0), (51, math.pi / 2)]),
+			d.add(
+				"LWPOLYLINE",
+				"1D",
+				[(8, "0"), (90, 3), (70, 1), (10, (7.0, 17.0)), (10, (13.0, 17.0)), (10, (13.0, 23.0))],
+			),
+			d.add("TEXT", "1E", [(8, "0"), (10, (10.0, 25.0, 0.0)), (40, 1.5), (1, "D"), (50, 0.0)]),
+			d.add("HATCH", "1F", [(8, "0"), (10, (0.0, 0.0, 0.0)), (71, 1), (97, 1), (330, "1B")]),
+		]
+
+	D1 = (
+		"d1",
+		"4 in downlight",
+		"DMF",
+		"DRD2M10D1027",
+		"Round open",
+		"",
+		"",
+		"",
+		"",
+		"0-10V",
+		"120",
+		"10.5",
+		"i",
+		"https://example.com/d.pdf",
+		"",
+	)
+
+	def new_d1(self, words=("New", None, "Yes", None), strings=None, selection=None):
+		self.drawing.selection = selection or self.symbol()
+		self.answer(points=[(10, 20)], words=words, strings=self.D1 if strings is None else strings)
+		self.lisp.call("c:ILTYPE")
+		return self.fixtures()
+
+	def fixtures(self, block=None):
+		d = self.drawing
+		return [
+			e
+			for e in d.order
+			if d.value(e, 0) == "INSERT"
+			and d.xdata[e].get("kind") == "FIXTURE"
+			and block in (None, d.value(e, 2))
+		]
+
+	def definition(self, code):
+		return to_python_json(self.lisp.call("il-type-def", code))
+
+	def carrier(self, block):
+		d = self.drawing
+		return next(e for e in d.block_entities(block) if d.value(e, 0) == "POINT")
+
+	def room(self):
+		return self.drawing.polyline(
+			"30",
+			[(0, 0), (400, 0), (400, 400), (0, 400)],
+			{"kind": "ROOM", "id": "Z-Kitchen", "name": "Kitchen", "self": "30"},
+		)
+
+	def test_new_from_drawn_geometry(self):
+		d = self.drawing
+		self.room()
+		originals = self.symbol()
+		[fixture] = self.new_d1(selection=originals)
+		self.assertTrue(all(e not in d.order for e in originals))
+		kinds = [d.value(e, 0) for e in d.block_entities("ILX-D1")]
+		self.assertEqual(kinds, ["LINE", "CIRCLE", "ARC", "LWPOLYLINE", "TEXT", "HATCH", "ATTDEF", "POINT"])
+		self.assertEqual(d.value(d.blocks["ILX-D1"]["header"], 10), (10.0, 20.0, 0.0))  # the base point
+		for e in d.block_entities("ILX-D1")[:6]:
+			self.assertEqual(d.value(e, 8), "0")
+			self.assertIsNone(d.value(e, 330))
+		hatch = d.block_entities("ILX-D1")[5]
+		self.assertEqual((d.value(hatch, 71), d.value(hatch, 97)), (0, 0))
+		tag = d.block_entities("ILX-D1")[6]
+		self.assertEqual((d.value(tag, 2), d.value(tag, 1), d.value(tag, 70)), ("TYPE", "D1", 2))
+		carrier = self.carrier("ILX-D1")
+		self.assertEqual(
+			(d.value(carrier, 60), d.xdata[carrier]["kind"], d.xdata[carrier]["code"]), (1, "TYPE", "D1")
+		)
+		self.assertEqual(
+			self.definition("D1"),
+			{
+				"code": "D1",
+				"size_rule": "symbol",
+				"unit_scale": 48,
+				"description": "4 in downlight",
+				"manufacturer_name": "DMF",
+				"fixture_model_number": "DRD2M10D1027",
+				"trim_info": "Round open",
+				"dimming_protocol": "0-10V",
+				"input_voltage": "120",
+				"input_voltage_v": 120,
+				"voltage_class": "Line Voltage",
+				"watts_each": 10.5,
+				"third_party_drive": "Integral Driver",
+				"spec_sheet_url": "https://example.com/d.pdf",
+				"show_tag": True,
+			},
+		)
+		self.assertEqual(
+			(d.value(fixture, 2), d.value(fixture, 8), d.value(fixture, 10)),
+			("ILX-D1", "E-LITE-FIXT", (10.0, 20.0, 0.0)),
+		)
+		self.assertEqual(d.value(fixture, 41), 1.0)  # drawn at the symbol scale: placed at 48/48
+		x = d.xdata[fixture]
+		self.assertEqual(
+			(x["id"], x["type"], x["self"], x["room"]), ("FX-0001", "D1", fixture.handle, "Z-Kitchen")
+		)
+		self.assertEqual(json.loads(self.store["TYPES"])["D1"]["manufacturer_name"], "DMF")
+		self.assertEqual(self.env["ILLUMENATE_MAKERS"], "DMF")
+
+	def test_new_refuses_what_a_symbol_cannot_hold_and_taken_codes(self):
+		d = self.drawing
+		door = d.insert("2A", "DOOR", (0.0, 0.0, 0.0), 1.0)
+		line = d.add("LINE", "2B", [(8, "0"), (10, (0.0, 0.0, 0.0)), (11, (1.0, 0.0, 0.0))])
+		d.selection = [door, line]
+		self.answer(words=["New"])
+		self.lisp.call("c:ILTYPE")
+		self.assertEqual(d.blocks, {})
+		self.assertIn(line, d.order)
+		d.polyline("3A", [(0, 0), (9, 0)], {"kind": "RUN", "id": "D1-01", "type": "D1"}, closed=False)
+		self.store["OTHERS"] = json.dumps([{"fixture_type": "X1", "qty": 1, "manufacturer_name": "Lutron"}])
+		d.selection = [line]
+		self.answer(points=[(0, 0)], words=["New"], strings=["d1", "x1", "bad code!", "", "", "Acme", "M-1"])
+		self.lisp.call("c:ILTYPE")
+		self.assertEqual(list(d.blocks), ["ILX-F1"])  # D1 is a run's Type, X1 an other line's
+
+	def test_copies_get_new_ids_and_a_bare_insert_is_adopted(self):
+		d = self.drawing
+		[original] = self.new_d1()
+		copy = d.insert("C1", "ILX-D1", (50.0, 20.0, 0.0), 1.0, dict(d.xdata[original]))
+		bare = d.insert("C2", "ILX-D1", (80.0, 20.0, 0.0), 1.0)
+		d.groups[bare].append((8, "0"))
+		self.lisp.call("il-update-all", None)
+		self.assertEqual(d.xdata[original]["id"], "FX-0001")
+		self.assertEqual((d.xdata[copy]["id"], d.xdata[copy]["self"]), ("FX-0002", "C1"))
+		self.assertEqual(
+			(d.xdata[bare]["kind"], d.xdata[bare]["id"], d.xdata[bare]["type"]), ("FIXTURE", "FX-0003", "D1")
+		)
+		self.assertEqual(d.value(bare, 8), "E-LITE-FIXT")
+		before = {e: dict(d.xdata[e]) for e in self.fixtures()}
+		self.lisp.call("il-update-all", None)
+		self.assertEqual(before, {e: dict(d.xdata[e]) for e in self.fixtures()})
+
+	def test_edit_keeps_answers_and_dash_clears(self):
+		[fixture] = self.new_d1()
+		carrier = self.carrier("ILX-D1")
+		# Enter keeps; "-" clears the trim, watts and drive; a CC drive asks its current.
+		self.answer(
+			words=["Edit"],
+			picks=[fixture],
+			strings=["", "", "", "-", "", "", "", "", "", "", "-", "-", "", "Spare"],
+		)
+		self.lisp.call("c:ILTYPE")
+		edited = self.definition("D1")
+		self.assertNotIn("trim_info", edited)
+		self.assertNotIn("watts_each", edited)
+		self.assertNotIn("third_party_drive", edited)
+		self.assertEqual(edited["cleared"], ["trim_info", "watts_each", "third_party_drive"])
+		self.assertEqual((edited["notes"], edited["manufacturer_name"]), ("Spare", "DMF"))
+		self.assertIs(self.carrier("ILX-D1"), carrier)  # the carrier was rewritten in place
+		self.answer(
+			words=["Edit"],
+			picks=[fixture],
+			strings=["", "", "", "", "", "", "", "", "", "", "", "cc", "abc", "700"],
+		)
+		self.lisp.call("c:ILTYPE")
+		edited = self.definition("D1")
+		self.assertEqual((edited["third_party_drive"], edited["third_party_ma"]), ("CC", 700))
+		self.assertEqual(edited["cleared"], ["trim_info", "watts_each"])
+
+	def test_variant_copies_the_symbol_and_moves_the_selected_fixtures(self):
+		d = self.drawing
+		[first] = self.new_d1()
+		second = d.insert("C1", "ILX-D1", (50.0, 20.0, 0.0), 1.0)
+		self.lisp.call("il-update-fixtures", None)
+		d.selection = [second]
+		self.answer(
+			words=["Variant"], picks=[first], choices=[2, 10, None], strings=["", "DRD2M10D1027-EM", "12"]
+		)
+		self.lisp.call("c:ILTYPE")
+		variant = self.definition("D1-EM")
+		self.assertEqual(
+			(variant["base"], variant["fixture_model_number"], variant["watts_each"]),
+			("D1", "DRD2M10D1027-EM", 12),
+		)
+		self.assertEqual(variant["manufacturer_name"], "DMF")
+		kinds = [d.value(e, 0) for e in d.block_entities("ILX-D1-EM")]
+		self.assertEqual(kinds, ["LINE", "CIRCLE", "ARC", "LWPOLYLINE", "TEXT", "HATCH", "ATTDEF", "POINT"])
+		self.assertEqual(d.value(d.block_entities("ILX-D1-EM")[6], 1), "D1-EM")
+		self.assertEqual((d.value(second, 2), d.xdata[second]["type"]), ("ILX-D1-EM", "D1-EM"))
+		self.assertEqual(d.xdata[first]["type"], "D1")
+
+	def test_amend_placement_type_and_clear(self):
+		d = self.drawing
+		[first] = self.new_d1()
+		second = d.insert("C1", "ILX-D1", (50.0, 20.0, 0.0), 1.0)
+		self.lisp.call("il-update-fixtures", None)
+		d.xdata[second]["mount"] = "8 ft AFF"
+		d.implied = [first, second]
+		self.answer(strings=["Over island", "", "", "-", "Z1", ""])
+		self.lisp.call("c:ILAMEND")
+		for e in (first, second):
+			self.assertEqual((d.xdata[e]["label"], d.xdata[e]["zone"]), ("Over island", "Z1"))
+			self.assertNotIn("circuit", d.xdata[e])
+		self.assertEqual(d.xdata[second]["mount"], "8 ft AFF")  # Enter kept each one's own
+		self.assertNotIn("mount", d.xdata[first])
+		d.implied = None
+		self.answer(words=["Type", "Clear"], picks=[first])
+		self.lisp.call("c:ILAMEND")
+		for e in (first, second):
+			self.assertFalse({"label", "mount", "zone"} & set(d.xdata[e]))
+
+	def test_delete_moves_or_erases_and_retires_the_carrier(self):
+		d = self.drawing
+		[fixture] = self.new_d1()
+		self.lisp.call(
+			"il-type-define",
+			"ILX-D2",
+			lst([0.0, 0.0, 0.0]),
+			lst(self.lisp.call("il-default-datas", None)),
+			from_python_json({"code": "D2", "size_rule": "real", "manufacturer_name": "DMF"}),
+		)
+		self.answer(words=["Delete", "Move"], picks=[fixture], choices=[0])
+		self.lisp.call("c:ILTYPE")
+		self.assertEqual((d.value(fixture, 2), d.xdata[fixture]["type"]), ("ILX-D2", "D2"))
+		self.assertEqual(d.value(fixture, 41), 1.0)
+		self.assertEqual(d.xdata[self.carrier("ILX-D1")]["kind"], "RETIRED")
+		self.assertIn(("_.-PURGE", "_Blocks", "ILX-D1", "_No"), self.commands)
+		self.assertEqual([to_python_json(k)["code"] for k in self.lisp.call("il-fixture-types")], ["D2"])
+		self.lisp.call("il-update-fixtures", None)  # the index does not bring a deleted type back
+		self.assertEqual(list(json.loads(self.store["TYPES"])), ["D2"])
+		self.answer(words=["Delete", "Erase"], picks=[fixture])
+		self.lisp.call("c:ILTYPE")
+		self.assertNotIn(fixture, d.order)
+		self.assertIsNone(self.lisp.call("il-fixture-types"))
+
+	def test_a_block_that_lost_its_carrier_gets_it_back_from_the_index(self):
+		d = self.drawing
+		self.new_d1()
+		carrier = self.carrier("ILX-D1")
+		d.blocks["ILX-D1"]["entities"].remove(carrier)  # BEDIT dropped it
+		self.lisp.set("*il-types-cache*", None)
+		self.lisp.call("il-update-fixtures", None)
+		self.assertEqual(self.definition("D1")["manufacturer_name"], "DMF")
+		self.assertEqual([d.value(e, 0) for e in d.block_entities("ILX-D1")].count("POINT"), 1)
+
+	def test_adopt_an_existing_block_and_its_inserts(self):
+		d = self.drawing
+		d.define_block(
+			"Downlight 6in",
+			(1.0, 2.0, 0.0),
+			[
+				("CIRCLE", [(8, "LIGHTS"), (10, (1.0, 2.0, 0.0)), (40, 3.0)]),
+				("ATTDEF", [(8, "0"), (10, (1.0, 2.0, 0.0)), (40, 1.0), (1, ""), (2, "TAG"), (70, 0)]),
+				("LINE", [(8, "LIGHTS"), (10, (-2.0, 2.0, 0.0)), (11, (4.0, 2.0, 0.0))]),
+			],
+		)
+		first = d.insert("5A", "Downlight 6in", (100.0, 100.0, 0.0), 1.0)
+		d.groups[first].append((50, 0.5))
+		second = d.insert("5B", "Downlight 6in", (200.0, 100.0, 0.0), 1.0)
+		self.answer(words=["Adopt", None, None], picks=[first], strings=["", "", "Halo", "H6"])
+		self.lisp.call("c:ILTYPE")
+		kinds = [(d.value(e, 0), d.value(e, 8)) for e in d.block_entities("ILX-DOWNLIGHT-6IN")]
+		self.assertEqual(kinds, [("CIRCLE", "LIGHTS"), ("LINE", "LIGHTS"), ("POINT", "0")])
+		self.assertEqual(d.value(d.blocks["ILX-DOWNLIGHT-6IN"]["header"], 10), (1.0, 2.0, 0.0))
+		self.assertEqual(self.definition("DOWNLIGHT-6IN")["size_rule"], "real")
+		self.assertTrue(first not in d.order and second not in d.order)
+		made = self.fixtures("ILX-DOWNLIGHT-6IN")
+		self.assertEqual([d.value(e, 10) for e in made], [(100.0, 100.0, 0.0), (200.0, 100.0, 0.0)])
+		self.assertEqual(d.value(made[0], 50), 0.5)
+		self.assertEqual([d.xdata[e]["id"] for e in made], ["FX-0001", "FX-0002"])
+
+	def library_catalog(self):
+		return from_python_json(
+			{
+				"schema": "cad-catalog/1",
+				"dimming_protocols": ["0-10V", "DALI"],
+				"library_types": [
+					{
+						"id": "FT-0001",
+						"version": 2,
+						"code": "P1",
+						"description": "Pendant",
+						"size_rule": "real",
+						"symbol": {
+							"entities": [
+								{
+									"kind": "pline",
+									"points": [[-24, -2], [24, -2], [24, 2], [-24, 2]],
+									"closed": True,
+								},
+								{"kind": "text", "at": [0, 4], "height": 3, "text": "P1"},
+								{"kind": "arc", "c": [0, 0], "r": 1, "start": 0, "end": 90},
+							]
+						},
+						"manufacturer_name": "Visual Comfort",
+						"fixture_model_number": "KW 5021",
+						"third_party_drive": "CC",
+						"third_party_ma": 700,
+					},
+					{
+						"id": "FT-0002",
+						"version": 1,
+						"code": "W1",
+						"size_rule": "symbol",
+						"symbol": None,
+						"manufacturer_name": "DMF",
+						"fixture_model_number": "W",
+					},
+				],
+			}
+		)
+
+	def test_library_types_from_the_catalog(self):
+		d = self.drawing
+		catalog = self.library_catalog()
+		self.catalog = catalog
+		self.lisp.set("*il-catalog*", catalog)
+		self.answer(words=["Library"], choices=[0], strings=[""], points=[(100, 100)], angles=[math.pi / 2])
+		self.lisp.call("c:ILTYPE")
+		p1 = self.definition("P1")
+		self.assertEqual(
+			(p1["library"], p1["size_rule"], p1["third_party_ma"]),
+			({"id": "FT-0001", "version": 2}, "real", 700),
+		)
+		self.assertEqual(
+			[d.value(e, 0) for e in d.block_entities("ILX-P1")], ["LWPOLYLINE", "TEXT", "ARC", "POINT"]
+		)
+		[pendant] = self.fixtures("ILX-P1")
+		self.assertEqual((d.value(pendant, 41), d.value(pendant, 50)), (1.0, math.pi / 2))
+		shape = to_python_json(self.lisp.call("il-type-symbol", self.lisp.call("il-type-def", "P1")))
+		self.assertEqual(shape["entities"][0]["points"], [[-24, -2], [24, -2], [24, 2], [-24, 2]])
+		self.assertEqual(shape["entities"][2], {"kind": "arc", "c": [0, 0], "r": 1, "start": 0, "end": 90})
+		self.answer(words=["Library"], choices=[1], strings=[""], points=[(0, 0)])
+		self.lisp.call("c:ILTYPE")
+		self.assertEqual(
+			[d.value(e, 0) for e in d.block_entities("ILX-W1")], ["CIRCLE", "LINE", "LINE", "POINT"]
+		)
+		self.assertEqual(d.value(self.fixtures("ILX-W1")[0], 41), 48.0)  # a library symbol is in paper inches
+		# The dimming protocol is picked from the catalog's list, which is the portal's third-party list too.
+		self.answer(words=["Edit"], picks=[self.fixtures("ILX-W1")[0]], choices=[1])
+		self.lisp.call("c:ILTYPE")
+		w1 = self.definition("W1")
+		self.assertEqual((w1["dimming_protocol"], w1["third_party_dimming"]), ("DALI", "DALI"))
+
+	def test_package_from_the_drawing_validates(self):
+		d = self.drawing
+		self.room()
+		[first] = self.new_d1()
+		d.insert("C1", "ILX-D1", (50.0, 20.0, 0.0), 1.0)
+		self.lisp.call("il-update-all", None)
+		model = self.lisp.call("il-model")
+		catalog = self.lisp.call("il-catalog-read", str(FIXTURES / "catalog.sample.json"))
+		values = alist(model)
+		values["drawing"] = to_alist({**alist(values["drawing"]), "hash": "sha256:" + "c" * 64, "rev": 1})
+		model = to_alist(values)
+		issues = self.lisp.call("il-check", model, catalog, "2026-11-25")
+		package = to_python_json(self.lisp.call("il-package", model, catalog, issues, "AutoCAD 2025"))
+		with load_service(ROOT + ".system_design.ilq_schema") as (module, _frappe):
+			self.assertEqual(module.validate_package(package), [])
+		[kind] = package["fixture_types"]
+		self.assertNotIn("unit_scale", kind)
+		self.assertEqual(
+			[entity["kind"] for entity in kind["symbol"]["entities"]],
+			["line", "circle", "arc", "pline", "text"],
+		)
+		self.assertEqual(kind["symbol"]["entities"][1], {"kind": "circle", "c": [0, 0], "r": 0.0417})
+		self.assertEqual(kind["symbol"]["entities"][2]["end"], 90)
+		self.assertEqual(
+			[(f["id"], f["room"], f["at"], f["rotation"]) for f in package["fixtures"]],
+			[("FX-0001", "Z-Kitchen", [10, 20], 0), ("FX-0002", "Z-Kitchen", [50, 20], 0)],
+		)
+		self.assertEqual(d.xdata[first]["id"], "FX-0001")
+
+	def test_receipt_stamps_types_and_a_dropped_count_warns(self):
+		d = self.drawing
+		[first] = self.new_d1()
+		d.insert("C1", "ILX-D1", (50.0, 20.0, 0.0), 1.0)
+		self.answer(words=["Edit"], picks=[first], strings=["", "", "", "-"])  # clear the trim
+		self.lisp.call("c:ILTYPE")
+		self.assertEqual(self.definition("D1")["cleared"], ["trim_info"])
+		with tempfile.TemporaryDirectory() as folder:
+			path = Path(folder) / "receipt.json"
+			path.write_text(
+				json.dumps({"schema": "ilq-receipt/1", "import": "IMP-1", "fixture_types": {"D1": "LK-9"}})
+			)
+			self.stub(getfiled=lambda *a: str(path))
+			self.lisp.call("c:ILRECEIPT")
+		stamped = self.definition("D1")
+		self.assertEqual((stamped["line_key"], stamped["stamped"]), ("LK-9", 2))
+		self.assertNotIn("cleared", stamped)
+		d.entdel(first)
+		catalog = self.lisp.call("il-catalog-read", str(FIXTURES / "catalog.sample.json"))
+		issues = [
+			plain(i) for i in self.lisp.call("il-check", self.lisp.call("il-model"), catalog, "2026-11-25")
+		]
+		[dropped] = [i for i in issues if i["code"] == "FIXTURE_COUNT_DROPPED"]
+		self.assertEqual((dropped["ref"], dropped["severity"]), ("D1", "warning"))
+
+	def test_ilout_draws_the_type_schedule_without_a_receipt(self):
+		d = self.drawing
+		self.new_d1()
+		d.insert("C1", "ILX-D1", (50.0, 20.0, 0.0), 1.0)
+		self.answer(points=[(0, 0)])
+		self.lisp.call("c:ILOUT")
+		texts = [d.value(e, 1) for e in d.order if d.value(e, 0) == "TEXT"]
+		self.assertEqual(
+			texts,
+			[
+				"TYPE",
+				"MANUFACTURER",
+				"MODEL",
+				"DESCRIPTION",
+				"COUNT",
+				"D1",
+				"DMF",
+				"DRD2M10D1027",
+				"4 in downlight",
+				"2",
+			],
+		)
+		self.assertTrue(all(d.value(e, 8) == "E-ANNO-SCHD" for e in d.order if d.value(e, 0) == "TEXT"))
+
+	def test_rescale_resizes_symbol_types_only(self):
+		d = self.drawing
+		[fixture] = self.new_d1()
+		self.lisp.call(
+			"il-type-define",
+			"ILX-R1",
+			lst([0.0, 0.0, 0.0]),
+			lst(self.lisp.call("il-default-datas", mini_lisp.T)),
+			from_python_json({"code": "R1", "size_rule": "real", "manufacturer_name": "DMF"}),
+		)
+		real = d.insert("C1", "ILX-R1", (50.0, 20.0, 0.0), 1.0)
+		mirrored = d.insert("C2", "ILX-D1", (80.0, 20.0, 0.0), 1.0)
+		d.groups[mirrored] = [(c, -1.0 if c == 41 else v) for c, v in d.groups[mirrored]]
+		self.assertEqual(self.lisp.call("il-rescale-symbols", 0.5), 2)
+		self.assertEqual([d.value(fixture, c) for c in (41, 42, 43)], [0.5, 0.5, 0.5])
+		self.assertEqual((d.value(mirrored, 41), d.value(mirrored, 42)), (-0.5, 0.5))
+		self.assertEqual(d.value(real, 41), 1.0)
+		# A new symbol for D1 drawn at the current scale: fixtures take its scale, mirror kept.
+		self.store["SETTINGS"] = json.dumps({"symbol_scale": 96})
+		d.selection = [d.add("CIRCLE", "9A", [(8, "0"), (10, (0.0, 0.0, 0.0)), (40, 4.0)])]
+		self.answer(words=["Symbol"], picks=[fixture], points=[(0, 0)])
+		self.lisp.call("c:ILTYPE")
+		self.assertEqual(self.definition("D1")["unit_scale"], 96)
+		self.assertEqual((d.value(fixture, 41), d.value(mirrored, 41)), (1.0, -1.0))
+		self.assertEqual([d.value(e, 0) for e in d.block_entities("ILX-D1")], ["CIRCLE", "ATTDEF", "POINT"])
+
+	def test_ilother_shares_the_prompts_and_the_code_space(self):
+		self.new_d1()
+		self.store["OTHERS"] = json.dumps(
+			[{"fixture_type": "X1", "qty": 2, "manufacturer_name": "Lutron", "trim_info": "Old"}]
+		)
+		self.answer(strings=["d1"])
+		self.lisp.call("c:ILOTHER")
+		self.assertEqual(len(json.loads(self.store["OTHERS"])), 1)  # D1 is a fixture type's code
+		# Replace X1: Enter keeps the quantity; the manufacturer is required; "-" clears the trim (null).
+		self.answer(
+			strings=["X1", "", "HQR-3LD", "-", "", "", "", "", "", "277", "", "cv", "Remote dimmer"],
+			words=["Replace"],
+		)
+		self.lisp.call("c:ILOTHER")
+		[line] = json.loads(self.store["OTHERS"])
+		self.assertEqual(
+			line,
+			{
+				"fixture_type": "X1",
+				"qty": 2,
+				"manufacturer_name": "Lutron",
+				"fixture_model_number": "HQR-3LD",
+				"trim_info": None,
+				"input_voltage": "277",
+				"input_voltage_v": 277,
+				"voltage_class": "Line Voltage",
+				"third_party_drive": "CV",
+				"notes": "Remote dimmer",
+			},
+		)
+		self.answer(strings=["X2", "", "Acme", ""], ints=[3])  # Enter at a blank manufacturer asks again
+		self.lisp.call("c:ILOTHER")
+		self.assertEqual(json.loads(self.store["OTHERS"])[1]["manufacturer_name"], "Acme")
+
+	def test_list_counts_by_sheet_and_room_and_ilcheck_marks_unknown_fixtures(self):
+		d = self.drawing
+		printed = []
+		self.stub(princ=lambda *a: printed.append(a[0] if a else "") or (a[0] if a else None))
+		self.room()
+		self.new_d1()
+		d.insert("C1", "ILX-D1", (500.0, 20.0, 0.0), 1.0)
+		upstairs = d.insert("C2", "ILX-D1", (50.0, 20.0, 0.0), 1.0)
+		d.groups[upstairs].append((410, "Level 2"))
+		printed.clear()
+		self.answer(words=["List"])
+		self.lisp.call("c:ILTYPE")
+		self.assertEqual(
+			"".join(map(str, printed)).splitlines()[1:],
+			[
+				"D1  DMF DRD2M10D1027  [symbol]  3 fixtures",
+				"    Model: 2 (Z-Kitchen 1, no room 1)",
+				"    Level 2: 1 (Z-Kitchen 1)",
+			],
+		)
+		gone = d.insert(
+			"C3", "ILX-GONE", (30.0, 30.0, 0.0), 1.0, {"kind": "FIXTURE", "id": "FX-0009", "type": "GONE"}
+		)
+		catalog = self.lisp.call("il-catalog-read", str(FIXTURES / "catalog.sample.json"))
+		self.lisp.set("*il-catalog*", catalog)
+		self.catalog = catalog
+		self.stub(il_today=lambda: "2026-11-25")
+		self.lisp.call("c:ILCHECK")
+		markers = [d.value(e, 10) for e in d.order if d.value(e, 2) == "IL-ISSUE"]
+		self.assertEqual(markers, [d.value(gone, 10)])
+		self.assertIn("FIXTURE_UNKNOWN_TYPE", "".join(map(str, printed)))
+
+	def test_nested_fixtures_are_found(self):
+		self.new_d1()
+		self.drawing.define_block(
+			"BAY", (0.0, 0.0, 0.0), [("INSERT", [(8, "0"), (2, "ILX-D1"), (10, (0.0, 0.0, 0.0))])]
+		)
+		self.assertEqual(plain(self.lisp.call("il-nested-fixtures")), [{"block": "BAY", "type": "D1"}])
+
+
 # AutoLISP functions the toolkit may call (core AutoLISP plus non-ActiveX vl- functions available on
 # full AutoCAD, LT 2024+ and Mac). A call to anything else is a typo or a platform risk.
 AUTOLISP = set(
 	"""
 	+ - * / = /= < > <= >= 1+ 1- ~ abs and append apply ascii assoc atan atof atoi boole boundp car cdr caar cadr cdar cddr
 	caddr cadddr cddddr chr close command cond cons cos defun dictadd dictremove dictsearch distance entdel entget entlast
-	entmake entmakex entmod entnext entsel entupd equal eq exit expt findfile fix float foreach getdist getenv getfiled
+	entmake entmakex entmod entnext entsel entupd equal eq exit expt findfile fix float foreach getcorner getdist getenv getfiled
 	getint getkword getpoint getreal getstring getvar if initget itoa lambda last length list listp logand logior lsh
 	mapcar max member min minusp namedobjdict not nth null numberp open or princ progn quote read-line regapp rem repeat
 	reverse rtos setenv setq setvar sin sqrt ssget sslength ssname strcase strcat strlen subst substr tblsearch type
 	vl-catch-all-apply vl-catch-all-error-message vl-catch-all-error-p vl-filename-base vl-position vl-princ-to-string
 	vl-remove vl-remove-if vl-remove-if-not vl-some vl-sort vl-string-right-trim vl-string-search vl-string-trim while
-	write-line zerop function handent
+	write-line zerop function handent tblnext tblobjname getangle setenv
 	""".split()
 )
 SPECIAL = {

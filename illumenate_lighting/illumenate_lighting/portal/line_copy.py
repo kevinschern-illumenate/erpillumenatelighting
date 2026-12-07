@@ -22,8 +22,9 @@ OWNER_FIELD = "power_supply_for_line"
 EDITABLE_STATUSES = ("DRAFT", "READY")
 MAX_LINES = 100
 MAX_TARGETS = 100
-# ``cad_run_id`` ties a line to one run in its own schedule's drawing; a copy is not that run, so a
-# re-import of the drawing must not match it. Schedule versions keep it (they are the same drawing).
+# ``cad_run_id`` ties a line to one run or fixture type in its own schedule's drawing; a copy is not
+# that run, so a re-import of the drawing must not match it, and the drawn type's code and count
+# detail describe that drawing only. Schedule versions keep them (they are the same drawing).
 EXCLUDE = frozenset(
 	{
 		"name",
@@ -37,6 +38,8 @@ EXCLUDE = frozenset(
 		"modified_by",
 		"owner",
 		"cad_run_id",
+		"cad_type_code",
+		"cad_count_detail",
 	}
 )
 

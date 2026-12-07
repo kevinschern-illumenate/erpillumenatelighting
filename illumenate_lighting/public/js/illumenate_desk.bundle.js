@@ -18,5 +18,6 @@ import "./desk/dialog/save.js";
 import "./desk/staff_inbox.js";
 import "./desk/webflow_alerts.js";
 import "./desk/purchasing_sender.js";
+import "./desk/svg_image_uploads.js";
 
 import "./commercial_tasks.js";

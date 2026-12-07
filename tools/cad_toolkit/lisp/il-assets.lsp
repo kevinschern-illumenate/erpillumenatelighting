@@ -102,12 +102,15 @@
    ("ATTDEF" "LOAD_PCT" 1.5 0.19 0.0938 "" T "E-POWR-EQPM")
    ("ATTDEF" "DMX_ADDR" 0.14 0.56 0.0938 "" T "E-POWR-EQPM")
    ("ATTDEF" "LOCATION" 0.14 0.56 0.0938 "" nil "E-POWR-EQPM"))
-  ("IL-CABINET" "Power supply cabinet or location"
+  ("IL-CABINET" "Power supply cabinet or location (toolkit 0.6.1 and earlier)"
    ("PLINE" (-0.5 -0.3 0.5 -0.3 0.5 0.3 -0.5 0.3) T "E-POWR-CABN")
-   ("LINE" -0.5 -0.3 0.5 0.3 "E-POWR-CABN")
    ("ATTDEF" "TAG" 0.0 0.38 0.125 "" T "E-ANNO-TAGS" "center")
    ("ATTDEF" "RATING" 0.0 -0.5 0.0938 "" T "E-ANNO-TAGS" "center")
    ("ATTDEF" "ACCESS" 0.0 -0.65 0.0938 "" nil "E-ANNO-TAGS" "center"))
+  ("IL-CABTAG" "Cabinet label: tag and rating above the outline"
+   ("ATTDEF" "TAG" 0.0 0.22 0.125 "" T "E-ANNO-TAGS" "center")
+   ("ATTDEF" "RATING" 0.0 0.06 0.0938 "" T "E-ANNO-TAGS" "center")
+   ("ATTDEF" "ACCESS" 0.0 0.4 0.0938 "" nil "E-ANNO-TAGS" "center"))
   ("IL-FEED" "Feed point on a run"
    ("CIRCLE" 0.0 0.0 0.08 "E-LITE-FEED")
    ("PLINE" (-0.08 0.12 0.08 0.12 0.0 0.26) T "E-LITE-FEED"))
@@ -127,6 +130,13 @@
    ("ATTDEF" "TAG" 0.0 -0.047 0.0938 "" T "E-ANNO-TAGS" "center")
    ("ATTDEF" "LOAD" 0.0 -0.33 0.0938 "" T "E-ANNO-TAGS" "center")
    ("ATTDEF" "MODEL" 0.0 -0.48 0.0938 "" nil "E-ANNO-TAGS" "center"))
+  ("IL-GROUPTAG" "Multi-run group tag: id, Type and run count"
+   ("PLINE" (-0.34 -0.12 0.34 -0.12 0.34 0.12 -0.34 0.12) T "E-ANNO-TAGS")
+   ("LINE" -0.28 -0.12 -0.28 0.12 "E-ANNO-TAGS")
+   ("LINE" 0.28 -0.12 0.28 0.12 "E-ANNO-TAGS")
+   ("ATTDEF" "TAG" 0.0 -0.047 0.0938 "" T "E-ANNO-TAGS" "center")
+   ("ATTDEF" "RUNS" 0.0 -0.27 0.0938 "" T "E-ANNO-TAGS" "center")
+   ("ATTDEF" "PART" 0.0 -0.42 0.0938 "" nil "E-ANNO-TAGS" "center"))
   ("IL-WIRETAG" "Wire tag"
    ("CIRCLE" 0.0 0.0 0.12 "E-ANNO-TAGS")
    ("ATTDEF" "TAG" 0.0 -0.047 0.0938 "" T "E-ANNO-TAGS" "center")

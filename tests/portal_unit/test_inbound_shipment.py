@@ -40,6 +40,52 @@ class Totals(unittest.TestCase):
 				p.po_shares([{"po_value": 1, "share_pct": 70}, {"po_value": 9, "share_pct": 30}]), [70, 30]
 			)
 
+	def test_unbilled_lines_read_back_as_zero(self):
+		# actual_amount is a Currency field: a line with no bill reads back as 0.00, not None.
+		with load_service(PURCHASING) as (p, _):
+			pos = [{"po_value": 2000}]
+			fresh = [cost("Freight", 58.30, 0.0), cost("MPF / HMF", 2.91, 0.0)]
+			t = p.shipment_totals(pos, fresh)
+			self.assertEqual(t["actual_cost_total"], 0)
+			self.assertEqual(t["variance"], 0)
+			self.assertEqual(t["landed_cost_pct"], 3.06)  # 61.21 of estimates over 2,000
+			self.assertEqual(p.cost_basis_amount(fresh[0]), 58.30)
+			part = [cost("Freight", 800, 900.0), cost("Duty", 300, 0.0)]
+			t = p.shipment_totals([{"po_value": 10000}], part)
+			self.assertEqual((t["actual_cost_total"], t["variance"]), (900, 100))
+			self.assertEqual(t["landed_cost_pct"], 12.0)  # 900 billed + 300 estimate
+
+	def test_is_billed(self):
+		with load_service(PURCHASING) as (p, _):
+			self.assertFalse(p.is_billed(cost("Duty", 300)))
+			self.assertFalse(p.is_billed(cost("Duty", 300, 0.0)))
+			self.assertFalse(p.is_billed(cost("Duty", 300, "")))
+			self.assertTrue(p.is_billed(cost("Duty", 300, 310)))
+			# a linked bill alone is not enough: a draft, or a split it could not be shared out on
+			self.assertFalse(p.is_billed(cost("Duty", 300, 0.0, pi="PI-9")))
+			self.assertFalse(p.is_billed(cost("Duty", 300, 0.0, pi="PI-9"), {"PI-1"}))
+			# a genuine $0 bill, submitted
+			zero = cost("Duty", 300, 0.0, pi="PI-9")
+			self.assertTrue(p.is_billed(zero, {"PI-9"}))
+			self.assertEqual(p.cost_basis_amount(zero, {"PI-9"}), 0)
+			t = p.shipment_totals([{"po_value": 1000}], [zero], {"PI-9"})
+			self.assertEqual((t["actual_cost_total"], t["variance"], t["landed_cost_pct"]), (0, -300, 0))
+
+	def test_zero_bills_looks_up_only_linked_blank_lines(self):
+		with load_service(PURCHASING) as (p, frappe):
+			frappe.get_all.return_value = ["PI-2"]
+			costs = [
+				cost("Freight", 80, 120, pi="PI-1"),
+				cost("Duty", 30, 0.0, pi="PI-2"),
+				cost("MPF / HMF", 3, 0.0),
+			]
+			self.assertEqual(p.zero_bills(costs), {"PI-2"})
+			filters = frappe.get_all.call_args.kwargs["filters"]
+			self.assertEqual(filters, {"name": ["in", ["PI-2"]], "docstatus": 1, "base_net_total": 0})
+			frappe.get_all.reset_mock()
+			self.assertEqual(p.zero_bills([cost("Freight", 80, 0.0)]), set())
+			frappe.get_all.assert_not_called()
+
 	def test_new_cost_lines_get_their_type_defaults(self):
 		with load_service(PURCHASING) as (p, _):
 			settings = {
@@ -197,8 +243,22 @@ class LandedCostVoucher(unittest.TestCase):
 			costs = [cost("Freight", 800, 900), cost("Duty", 300)]
 			with self.assertRaisesRegex(ValueError, "No actual amount yet for: Duty"):
 				pb.lcv_plan(costs, self.RECEIPTS)
-			plan = pb.lcv_plan(costs, self.RECEIPTS, allow_estimate=True)
+			(plan,) = pb.lcv_plan(costs, self.RECEIPTS, allow_estimate=True)
 			self.assertEqual([t["amount"] for t in plan["taxes"]], [900, 300])
+
+	def test_zero_actuals_are_not_bills(self):
+		# A fresh shipment: actual_amount reads back as 0.00 on every line.
+		with load_service(BOARD) as (pb, _):
+			costs = [cost("Freight", 58.30, 0.0), cost("MPF / HMF", 2.91, 0.0)]
+			with self.assertRaisesRegex(ValueError, "No actual amount yet for: Freight, MPF / HMF"):
+				pb.lcv_plan(costs, self.RECEIPTS)
+			(plan,) = pb.lcv_plan(costs, self.RECEIPTS, allow_estimate=True)
+			self.assertEqual([t["amount"] for t in plan["taxes"]], [58.30, 2.91])
+			# a submitted $0 bill counts as billed, and adds no taxes row
+			costs = [cost("Freight", 800, 900, pi="PI-1"), cost("Duty", 300, 0.0, pi="PI-0")]
+			(plan,) = pb.lcv_plan(costs, self.RECEIPTS, zero_bills={"PI-0"})
+			self.assertEqual([(t["description"], t["amount"]) for t in plan["taxes"]], [("Freight", 900)])
+			self.assertEqual(plan["bills"], ["PI-0", "PI-1"])
 
 	def test_refuses_unsubmitted_receipts_and_missing_accounts(self):
 		with load_service(BOARD) as (pb, _):
@@ -220,7 +280,7 @@ class LandedCostVoucher(unittest.TestCase):
 				cost("Drayage / delivery", 50, 60, allocation="By qty"),
 				cost("Storage / demurrage", 40, 45, included=0, allocation="By qty"),
 			]
-			plan = pb.lcv_plan(costs, self.RECEIPTS)
+			(plan,) = pb.lcv_plan(costs, self.RECEIPTS)
 			self.assertEqual(plan["basis"], "Qty")
 			self.assertEqual(
 				[(t["description"], t["amount"]) for t in plan["taxes"]],
@@ -228,19 +288,36 @@ class LandedCostVoucher(unittest.TestCase):
 			)
 			self.assertTrue(all(t["expense_account"] for t in plan["taxes"]))
 
-	def test_mixed_allocation_bases_are_refused(self):
+	def test_mixed_allocation_bases_make_one_voucher_each(self):
+		# The seeded defaults put Freight on By qty and duty/MPF on By value.
 		with load_service(BOARD) as (pb, _):
 			costs = [
-				cost("Freight", 500, 600, allocation="By qty"),
-				cost("Duty", 300, 310, allocation="By value"),
+				cost("Freight", 500, 600, allocation="By qty", pi="PI-F"),
+				cost("Duty", 300, 310, account="Duties - ilL", allocation="By value", pi="PI-D"),
+				cost("MPF / HMF", 10, 12, account="Duties - ilL", allocation="By value", pi="PI-D"),
 			]
-			with self.assertRaisesRegex(ValueError, "split them into two vouchers"):
-				pb.lcv_plan(costs, self.RECEIPTS)
+			plans = pb.lcv_plan(costs, self.RECEIPTS)
+			self.assertEqual([p["basis"] for p in plans], ["Amount", "Qty"])
+			self.assertEqual(
+				[[(t["description"], t["amount"]) for t in p["taxes"]] for p in plans],
+				[[("Duty", 310), ("MPF / HMF", 12)], [("Freight", 600)]],
+			)
+			self.assertEqual([p["bills"] for p in plans], [["PI-D"], ["PI-F"]])
 			manual = [
 				cost("Freight", 500, 600, allocation="Manual"),
 				cost("Duty", 300, 310, allocation="Manual"),
 			]
-			self.assertEqual(pb.lcv_plan(manual, self.RECEIPTS)["basis"], "Distribute Manually")
+			self.assertEqual(
+				[p["basis"] for p in pb.lcv_plan(manual, self.RECEIPTS)], ["Distribute Manually"]
+			)
+			with self.assertRaisesRegex(ValueError, "one account per cost type"):
+				pb.lcv_plan(
+					[
+						cost("Freight", 500, 600, allocation="By qty"),
+						cost("Freight", 50, 60, account="Other - ilL", allocation="By value"),
+					],
+					self.RECEIPTS,
+				)
 
 	def test_draft_voucher_is_inserted_never_submitted(self):
 		with load_service(BOARD) as (pb, frappe):
@@ -268,6 +345,53 @@ class LandedCostVoucher(unittest.TestCase):
 			ship.append.assert_called_with(
 				"landed_cost_vouchers", {"landed_cost_voucher": "LCV-1", "lcv_docstatus": 0}
 			)
+
+	def test_mixed_bases_draft_two_vouchers(self):
+		with load_service(BOARD) as (pb, frappe):
+			frappe.get_roles.return_value = ["Purchase Manager"]
+			ship = MagicMock()
+			ship.get.side_effect = lambda key, default=None: {
+				"receipts": [Record(purchase_receipt="PR-1")],
+				"costs": [
+					Record(cost("Freight", 500, 600, allocation="By qty")),
+					Record(cost("Duty", 300, 310, account="Duties - ilL", allocation="By value")),
+				],
+			}.get(key, default)
+			made = []
+
+			def get_doc(*a):
+				if a[0] == "ilL-Inbound-Shipment":
+					return ship
+				doc = MagicMock(doctype="Landed Cost Voucher")
+				doc.name = f"LCV-{len(made) + 1}"
+				doc.values = a[0]
+				made.append(doc)
+				return doc
+
+			frappe.get_doc.side_effect = get_doc
+			frappe.get_list = MagicMock(
+				return_value=[Record(name="PR-1", docstatus=1, supplier="Acme", company="C")]
+			)
+			frappe.get_meta.return_value.get_table_fields.return_value = []
+			with patch.object(pb, "purchasing") as purchasing:
+				purchasing.SHIPMENT = "ilL-Inbound-Shipment"
+				purchasing.read_settings.return_value = {"company": "C"}
+				purchasing.is_billed.side_effect = lambda c, zero=(): bool(c.get("actual_amount"))
+				purchasing.zero_bills.return_value = set()
+				result = pb.make_landed_cost_voucher("SHP-1")
+			self.assertEqual(result["names"], ["LCV-1", "LCV-2"])
+			self.assertEqual([d.values["distribute_charges_based_on"] for d in made], ["Amount", "Qty"])
+			for d in made:
+				d.insert.assert_called_once()
+				d.submit.assert_not_called()
+			self.assertEqual(
+				[c.args for c in ship.append.call_args_list],
+				[
+					("landed_cost_vouchers", {"landed_cost_voucher": "LCV-1", "lcv_docstatus": 0}),
+					("landed_cost_vouchers", {"landed_cost_voucher": "LCV-2", "lcv_docstatus": 0}),
+				],
+			)
+			ship.save.assert_called_once()
 
 
 if __name__ == "__main__":

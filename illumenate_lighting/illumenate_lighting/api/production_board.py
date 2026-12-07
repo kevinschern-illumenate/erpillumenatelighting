@@ -10,7 +10,9 @@ It mirrors the workbook the warehouse manager planned from:
 * **Queue** with build points by conductor count and adders (``build_points``),
   hours, and worth per point = (revenue - commission) / points.
 * **Waiting for parts**: Work Order material short after stock is handed out in
-  ship-date order; the ETA is when open Purchase Orders cover the shortage.
+  ship-date order; the ETA is when open Purchase Orders cover the shortage. With the
+  availability engine switched on, an order with nothing left to build (no Work Orders,
+  or all of them done) whose stock lines or kits are short waits for parts too.
 * **Capacity**: workload (in-house + this month's waiting-for-parts points) burned
   down by points per person per day x head count, over workdays, with what is left
   of today's shift and overtime.
@@ -144,12 +146,16 @@ def month_end(day):
 	return first_next - timedelta(days=1)
 
 
-def order_status(order, work_orders, short, paint_open=False):
+def order_status(order, work_orders, short, paint_open=False, missing_wo=False):
 	"""Workbook status code for one open Sales Order.
 
-	``work_orders`` are its non-cancelled Work Orders; ``short`` says whether any of
-	them still lacks material after stock is handed out; ``paint_open`` whether an
-	outside paint purchase order for it is still open.
+	``work_orders`` are its non-cancelled Work Orders; ``short`` says whether the order
+	still lacks material after stock is handed out (its Work Orders' parts under the
+	current rule; any line under the availability engine, so an order with nothing left
+	to build but short stock is Waiting for parts); ``paint_open`` whether an outside
+	paint purchase order for it is still open; ``missing_wo`` whether a build line still
+	has no Work Order (``missing_work_orders``), which makes it Pend-Prod whatever its
+	other Work Orders are doing.
 	"""
 	override = OVERRIDES.get(order.get(OVERRIDE_FIELD) or "")
 	if override:
@@ -160,11 +166,16 @@ def order_status(order, work_orders, short, paint_open=False):
 		or any(w.get("status") == "Stopped" for w in work_orders)
 	):
 		return HELD
-	if not work_orders:
-		# Nothing to build (stock lines only) is ready to ship; a build without a WO waits for one.
-		return PEND_PROD if (order.get("ill_build_points") or 0) > 0 else PEND_SHIP
-	if all(w.get("status") == "Completed" or (w.get("produced_qty") or 0) >= (w.get("qty") or 0) for w in work_orders):
-		return PEND_SHIP
+	if missing_wo or (not work_orders and (order.get("ill_build_points") or 0) > 0):
+		# A build without a WO waits for one, even when other lines' WOs are done or running.
+		return PEND_PROD
+	if not work_orders or all(
+		w.get("status") == "Completed" or (w.get("produced_qty") or 0) >= (w.get("qty") or 0)
+		for w in work_orders
+	):
+		# Nothing left to build: ready to ship unless stock it ships with (stock lines, kits)
+		# is short. Only the availability engine reports that; the current rule never does.
+		return WFP if short else PEND_SHIP
 	if paint_open:
 		return PAINT
 	if any(
@@ -175,6 +186,32 @@ def order_status(order, work_orders, short, paint_open=False):
 	if short:
 		return WFP
 	return PEND_PROD
+
+
+def missing_work_orders(order_names, work_orders):
+	"""{order: [build lines not yet covered by a Work Order or a delivery]}.
+
+	The Warehouse Flow's rule (``warehouse_flow.needs_work_orders``): a build line is a line
+	with a BOM (its own or the Item's default). Orders with every build line covered are left out.
+	"""
+	if not order_names:
+		return {}
+	# warehouse_flow imports this module, so import it here.
+	import illumenate_lighting.illumenate_lighting.api.warehouse_flow as flow
+
+	lines = flow.sales_order_lines(order_names)
+	meta = flow.item_info({ln["item_code"] for ln in lines})
+	lines_by, wos_by = {}, {}
+	for ln in lines:
+		lines_by.setdefault(ln["parent"], []).append(ln)
+	for w in work_orders:
+		wos_by.setdefault(w.get("sales_order"), []).append(w)
+	out = {}
+	for name, rows in lines_by.items():
+		_build, missing = flow.needs_work_orders(rows, wos_by.get(name, []), meta)
+		if missing:
+			out[name] = missing
+	return out
 
 
 def allocate(orders, needs, stock, incoming):
@@ -215,6 +252,82 @@ def allocate(orders, needs, stock, incoming):
 				eta = max(eta, covered_at) if eta else covered_at
 		result[order] = {"short": short, "eta": eta if not no_po else None, "no_po": no_po}
 	return result
+
+
+# Which stock rule drives "Waiting for parts" and the parts ETA on the board and order stages
+# (ilL-Production-Settings > Availability). "Current" is the original rule below; "Availability
+# engine" uses api/availability (scoped free stock, pinned BOMs, bundles, POs, MRs, Work Orders).
+# Run them side by side with the Production Board Comparison report before switching.
+SHORTAGE_SETTING = "availability_production_board"
+MODE_CURRENT = "Current"
+MODE_ENGINE = "Availability engine"
+EMPTY_GAP = {"short": {}, "eta": None, "no_po": []}
+
+
+def shortage_mode():
+	try:
+		value = frappe.db.get_single_value("ilL-Production-Settings", SHORTAGE_SETTING)
+	except Exception:
+		return MODE_CURRENT
+	return MODE_ENGINE if value == MODE_ENGINE else MODE_CURRENT
+
+
+def current_shortages(ranked_names, work_orders):
+	"""The original rule: unissued parts of Draft / Not Started Work Orders, all-warehouse on hand."""
+	needs = material_needs(work_orders)
+	items = {item for bucket in needs.values() for item in bucket}
+	return allocate(ranked_names, needs, stock_on_hand(items), incoming_purchases(items))
+
+
+def gap_from_availability(result):
+	"""Board shape ``{short, eta, no_po}`` from one order's availability result.
+
+	``no_po`` lists parts nothing is buying yet: uncovered, or only on a Material Request.
+	The ETA is the latest PO / Work Order date covering the rest, and None while any part
+	has no PO, as in ``allocate``.
+	"""
+	short, no_po, etas, undated = {}, [], [], False
+	for entry in result.get("shortages") or []:
+		item = entry["item_code"]
+		short[item] = round(float(entry.get("short") or 0), 6)
+		covers = entry.get("cover") or []
+		if float(entry.get("uncovered") or 0) > 1e-6 or any(c.get("kind") == "mr" for c in covers):
+			no_po.append(item)
+		for cover in covers:
+			if cover.get("kind") in ("po", "wo"):
+				if cover.get("eta"):
+					etas.append(as_date(cover["eta"]))
+				else:
+					undated = True
+	eta = max(etas) if etas and not no_po and not undated else None
+	return {"short": short, "eta": eta, "no_po": sorted(no_po)}
+
+
+def engine_shortages():
+	"""``{order: gap}`` from the availability engine's queue basis; None when it cannot run."""
+	import illumenate_lighting.illumenate_lighting.api.availability.document as availability
+
+	results = availability.evaluate_open_orders()
+	if any(result.get("availability") != "known" for _doc, result in results.values()):
+		return None
+	return {name: gap_from_availability(result) for name, (_doc, result) in results.items()}
+
+
+def shortages_for(ranked_names, work_orders, mode=None):
+	"""``{order: {short, eta, no_po}}`` under the configured rule (``shortage_mode``).
+
+	The engine falls back to the current rule, with a logged error, if the stock scope is
+	missing or it fails, so the board always renders.
+	"""
+	if (mode or shortage_mode()) == MODE_ENGINE:
+		try:
+			found = engine_shortages()
+		except Exception:
+			frappe.log_error(title="Production board availability failed", message=frappe.get_traceback())
+			found = None
+		if found is not None:
+			return found
+	return current_shortages(ranked_names, work_orders)
 
 
 def burndown(workload, per_day, left_today, days, *, ot_daily=0, ot_days=0, ot_weekend=0):
@@ -434,6 +547,8 @@ def work_orders_for(order_names):
 			[
 				"name",
 				"sales_order",
+				"sales_order_item",
+				"production_item",
 				"status",
 				"docstatus",
 				"qty",
@@ -838,13 +953,11 @@ def build_board(now=None, money=True):
 		return as_date(order.get("ill_estimated_ship_date") or order.get("delivery_date"))
 
 	ranked = sorted(orders, key=lambda o: (esd_of(o) or date.max, o.name))
-	needs = material_needs(wos)
-	items = {item for bucket in needs.values() for item in bucket}
-	shortages = allocate(
-		[o.name for o in ranked], needs, stock_on_hand(items), incoming_purchases(items)
-	)
+	shortage_rule = shortage_mode()
+	shortages = shortages_for([o.name for o in ranked], wos, shortage_rule)
 	month_last = month_end(today)
 	painting = paint_jobs(names, values.get("paint_supplier_group"))
+	unbuilt = missing_work_orders(names, wos)
 	release_weights = build_points.release_weights(values)
 
 	rows, rates = [], {}
@@ -854,9 +967,13 @@ def build_board(now=None, money=True):
 		rates[order.name] = rate
 		open_share = 1 - float(order.get("per_delivered") or 0) / 100
 		amount = net * open_share
-		gap = shortages.get(order.name) or {"short": {}, "eta": None, "no_po": []}
+		gap = shortages.get(order.name) or EMPTY_GAP
 		status = order_status(
-			order, by_order.get(order.name, []), bool(gap["short"]), bool(painting.get(order.name))
+			order,
+			by_order.get(order.name, []),
+			bool(gap["short"]),
+			bool(painting.get(order.name)),
+			bool(unbuilt.get(order.name)),
 		)
 		points = float(order.get("ill_build_points") or 0)
 		esd = esd_of(order)
@@ -880,6 +997,10 @@ def build_board(now=None, money=True):
 			"adjust_note": order.get(build_points.ADJUST_NOTE_FIELD) or "",
 			"warnings": [w for w in (order.get("ill_build_points_warnings") or "").split("\n") if w],
 			"work_orders": len(by_order.get(order.name, [])),
+			"missing_work_orders": [
+				{"item": m["item"], "item_name": m["item_name"], "qty": m["missing"]}
+				for m in unbuilt.get(order.name, [])
+			],
 			"short_items": [{"item": item, "qty": round(qty, 3)} for item, qty in gap["short"].items()],
 			"no_po_items": gap["no_po"],
 			"eta": eta.isoformat() if eta else None,
@@ -1168,6 +1289,7 @@ def build_board(now=None, money=True):
 		"material_requests": manufacture_requests(today),
 	}
 	board["can_adjust"] = _can_adjust()
+	board["shortage_rule"] = shortage_rule
 	return board if money else scrub(board)
 
 

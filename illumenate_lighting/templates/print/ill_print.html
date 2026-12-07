@@ -92,6 +92,9 @@
 	.ill-doc .ill-items th.ill-center { text-align: center; }
 	.ill-doc .ill-items .ill-idx { color: #a2abb6; width: 22px; font-size: 7.5px; }
 	.ill-doc .ill-items td.ill-idx { padding-top: 6px; }
+	.print-format .ill-doc .ill-items th.ill-item-image, .ill-doc .ill-items th.ill-item-image { width: 94px; text-align: center; padding-left: 4px; padding-right: 4px; }
+	.ill-doc .ill-items .ill-line-row > td.ill-item-image { vertical-align: middle; padding: 6px 4px; }
+	.ill-doc .ill-items .ill-item-image img { display: block; width: auto; height: auto; max-width: 84px; max-height: 72px; margin: 0 auto; }
 
 	/* A line group: section header, fixture type row, the line, its notes; kept on one page. */
 	.ill-doc .ill-line { page-break-inside: avoid; }
@@ -101,7 +104,8 @@
 	.ill-doc .ill-type-label { font-size: 6px; letter-spacing: 0.9px; text-transform: uppercase; color: #5d6d7f; margin-right: 5px; }
 	.ill-doc .ill-items .ill-has-type > td { padding-top: 18px; }
 	.ill-doc .ill-items .ill-has-type > td.ill-idx { padding-top: 19px; }
-	.ill-doc .ill-items .ill-has-type > td:nth-child(2) { padding-top: 5px; }
+	.ill-doc .ill-items .ill-has-type > td:nth-child(2):not(.ill-idx),
+	.ill-doc .ill-items .ill-has-type > td.ill-item-image + td + td { padding-top: 5px; }
 	.ill-doc .ill-section-total td { font-size: 8px; color: #5d6d7f; padding: 5px 6px 2px 6px; border-bottom: none; }
 	.ill-doc .ill-section-total td.ill-num { color: #231f20; font-weight: 600; padding-right: 0; }
 	.ill-doc .ill-line-name { font-weight: 500; color: #231f20; }
@@ -290,8 +294,10 @@
 {%- endmacro -%}
 {#--
   Spec and load of a catalog LED tape / neon / sheet line, between the line and its notes:
-  "SPEC 24VDC · 2.74 W/ft · Max run 16.4 ft · Length 72.00 ft · Load 197.3 W". The text is
-  stamped on Quotation and Sales Order rows by api/line_power.py; other rows have none.
+  "SPEC 24VDC · 2.74 W/ft · Max run 16.4 ft · Length 72.00 ft · Load 197.3 W". Configured
+  fixture / tape / neon / sheet / group lines get the same from their build:
+  "SPEC 24VDC · 4.4 W/ft · 8.00 ft each · 35.2 W each · Load 70.4 W". The text is stamped
+  on Quotation and Sales Order rows by api/line_power.py; other rows have none.
 --#}
 {%- macro line_power(item) -%}
 {%- if item.get("ill_lp_summary") %}<div class="ill-specs ill-power"><span class="ill-type-label">Spec</span>{{ item.ill_lp_summary | e }}</div>{% endif -%}
@@ -305,7 +311,7 @@
 {%- set load.any = true -%}
 {%- endif -%}
 {%- endfor -%}
-{%- if load.any %}<div class="ill-label">Connected load (tape / neon / sheet)</div><div>{{ "%.1f" | format(load.watts) | e }} W</div>{% endif -%}
+{%- if load.any %}<div class="ill-label">Connected load (LED)</div><div>{{ "%.1f" | format(load.watts) | e }} W</div>{% endif -%}
 {%- endmacro -%}
 {%- macro line_notes(entry) -%}
 {%- if entry.notes %}<div class="ill-line-note">{{ entry.notes | e }}</div>{% endif -%}
@@ -401,29 +407,38 @@
 {#--
   Priced line table for quotes, orders and invoices, grouped by section (room / area).
   mode "dealer": list price, discount and net price when any line is discounted, else one
-  unit price column. mode "msrp": suggested retail (list) prices only.
+  unit price column. mode "msrp": suggested retail (list) prices only. mode "lot": quantities
+  only, no line prices or section subtotals, for a quote priced as one lot.
 --#}
-{%- macro priced_items(mode="dealer") -%}
+{%- macro priced_items(mode="dealer", show_images=False) -%}
 {%- set pricing = ill_print_pricing(doc.items) -%}
 {%- set sections = ill_print_sections(doc.items) -%}
 {%- set discounted = mode == "dealer" -%}
-{%- set cols = 7 if discounted else 5 -%}
+{%- set priced = mode != "lot" -%}
+{%- set cols = (7 if discounted else (5 if priced else 3)) + (1 if show_images else 0) -%}
+{%- set fallback_images = ill_print_item_images(doc.items) if show_images else {} -%}
 {%- set labelled = sections | selectattr("label") | list | length -%}
 {%- set row = namespace(n=0) -%}
 {%- set items_head -%}
 <thead>
 		<tr>
+			{%- if show_images %}
+			<th class="ill-item-image">Image</th>
+			{%- endif %}
 			<th class="ill-idx">#</th>
 			<th>Item</th>
-			<th class="ill-num" style="width: 8%;">Qty</th>
-			{%- if discounted %}
+			<th class="ill-num" style="width: {{ 8 if priced else 12 }}%;">Qty</th>
+			{%- if not priced %}
+			{%- elif discounted %}
 			<th class="ill-num" style="width: 9%;">List</th>
 			<th class="ill-num" style="width: 6%;">Disc</th>
 			<th class="ill-num" style="width: 9%;">Net</th>
 			{%- else %}
 			<th class="ill-num" style="width: 11%;">{% if mode == "msrp" %}Unit MSRP{% else %}Unit Price{% endif %}</th>
 			{%- endif %}
+			{%- if priced %}
 			<th class="ill-num" style="width: 11%;">Amount</th>
+			{%- endif %}
 		</tr>
 	</thead>
 {%- endset -%}
@@ -435,10 +450,15 @@
 		{%- set row.n = row.n + 1 -%}
 		{%- set unit = ill_print_msrp(item) if mode == "msrp" else item.rate -%}
 		{%- call line_group(entry, cols, items_head) -%}
+			{%- if show_images %}
+			{%- set image = ((item.get("image") or "") | trim) or fallback_images.get(item.item_code) %}
+			<td class="ill-item-image">{% if image %}<img src="{{ image | e }}" alt="{{ (item.item_name or item.item_code or "") | e }}">{% endif %}</td>
+			{%- endif %}
 			<td class="ill-idx">{{ row.n | int }}</td>
 			<td>{{ line_type(entry) }}{{ line(item) }}{{ line_power(item) }}{{ line_notes(entry) }}</td>
 			<td class="ill-num">{{ qty(item.qty, item.uom) }}</td>
-			{%- if discounted %}
+			{%- if not priced %}
+			{%- elif discounted %}
 			{%- set disc = ill_print_discount(item) -%}
 			<td class="ill-num">{{ unit_money(item.price_list_rate if disc else item.rate) }}</td>
 			<td class="ill-num">{% if disc %}{{ "%g" | format(disc) | e }}%{% else %}<span class="ill-none">&mdash;</span>{% endif %}</td>
@@ -446,10 +466,12 @@
 			{%- else %}
 			<td class="ill-num">{{ unit_money(unit) }}</td>
 			{%- endif %}
+			{%- if priced %}
 			<td class="ill-num">{{ money(unit * (item.qty or 0) if mode == "msrp" else item.amount) }}</td>
+			{%- endif %}
 		{%- endcall -%}
 		{%- endfor -%}
-		{%- if section.label and labelled > 1 -%}
+		{%- if priced and section.label and labelled > 1 -%}
 		{{ section_total(section.label, cols, section.list_subtotal if mode == "msrp" else section.subtotal) }}
 		{%- endif -%}
 	{%- endfor -%}

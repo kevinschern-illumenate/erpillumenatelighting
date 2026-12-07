@@ -263,3 +263,71 @@ def document_total_watts(rows) -> float:
 			continue
 		total += _num(row.get("ill_lp_watts"))
 	return round(total, 1)
+
+
+# ═══════════════════════════════════════════════════════════════════════
+# CONFIGURED BUILDS
+# ═══════════════════════════════════════════════════════════════════════
+
+MM_PER_FT = 304.8
+NO_BUILD_WATTS_NOTE = "Build has no wattage"
+
+
+def build_units(row) -> float:
+	"""Builds a configured row orders: its quantity in the stock unit (one build each)."""
+	return _num(row.get("qty")) * (_num(row.get("conversion_factor")) or 1.0)
+
+
+def compute_configured(row, build) -> dict:
+	"""Every ``ill_lp_*`` value for a row ordering a configured build.
+
+	``build`` holds one build's ``doctype``, ``name``, ``input_voltage``, ``watts_each``
+	and, where they apply, ``watts_per_ft``, ``length_ft_each``, ``watts_per_sqft``,
+	``area_sqft_each`` and ``max_run_ft`` (see ``line_power.resolve_builds``). The load is
+	the row's quantity times one build's watts. ``ill_lp_family`` stays empty: it names a
+	catalog spec family, and the spec link points at the build instead.
+	"""
+	values = _empty()
+	if not build:
+		return values
+	units = build_units(row)
+	voltage = build.get("input_voltage") or None
+	per_ft = _num(build.get("watts_per_ft"))
+	per_sqft = _num(build.get("watts_per_sqft"))
+	max_run = _num(build.get("max_run_ft"))
+	length_each = _num(build.get("length_ft_each"))
+	area_each = _num(build.get("area_sqft_each"))
+	watts_each = _num(build.get("watts_each"))
+	values.update(
+		{
+			"ill_lp_spec_doctype": build.get("doctype"),
+			"ill_lp_spec": build.get("name"),
+			"ill_lp_input_voltage": voltage,
+			"ill_lp_watts_per_ft": per_ft or None,
+			"ill_lp_watts_per_sqft": per_sqft or None,
+			"ill_lp_max_run_ft": max_run or None,
+			"ill_lp_length_ft": round(units * length_each, 2) if length_each else None,
+			"ill_lp_area_sqft": round(units * area_each, 2) if area_each else None,
+		}
+	)
+	parts = [voltage] if voltage else []
+	if per_ft:
+		parts.append(f"{_fmt(per_ft)} W/ft")
+	if per_sqft:
+		parts.append(f"{_fmt(per_sqft)} W/sq ft")
+	if max_run:
+		parts.append(f"Max run {_fmt(max_run)} ft")
+	if length_each:
+		parts.append(f"{length_each:.2f} ft each")
+	elif area_each:
+		parts.append(f"{area_each:.2f} sq ft each")
+	if not watts_each:
+		values["ill_lp_summary"] = " · ".join(str(part) for part in parts) or None
+		values["ill_lp_note"] = NO_BUILD_WATTS_NOTE
+		return values
+	watts = round(units * watts_each, 1)
+	values["ill_lp_watts"] = watts
+	parts.append(f"{_fmt(round(watts_each, 2))} W each")
+	parts.append(f"Load {watts:.1f} W")
+	values["ill_lp_summary"] = " · ".join(str(part) for part in parts)
+	return values

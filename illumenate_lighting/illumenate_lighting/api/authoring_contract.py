@@ -92,8 +92,9 @@ def record_issues(doctype, record):
 			error("input_protocols", "Declare supported input/dimming protocols")
 	elif doctype == "ilL-Spec-Controller":
 		required("controller_type", "mounting_type", "input_voltage_type")
-		for field in ("input_voltage_min", "input_voltage_max", "channels", "zones"):
-			number(field, integer=field in ("channels", "zones"))
+		# Zones is not checked: many controllers have none, and a 0 just leaves the Zones row out.
+		for field in ("input_voltage_min", "input_voltage_max", "channels"):
+			number(field, integer=field == "channels")
 		try:
 			if float(record.get("input_voltage_min") or 0) > float(record.get("input_voltage_max") or 0):
 				error("input_voltage_max", "Maximum voltage must be at least the minimum")

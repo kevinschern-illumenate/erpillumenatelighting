@@ -74,8 +74,16 @@ def traveler(build):
 				f"Area {value.get('coverage_width_ft')} x {value.get('coverage_height_ft')} ft; {value['panels_needed']} panels"
 			)
 		for cable in value.get("cables", []):
+			built = cable.get("components")
+			detail = (
+				f"build {cable.get('length_mm')} mm from " + " + ".join(
+					f"{row['item_code']} x {round(row['qty'], 3)} {row['stock_uom']}" for row in built
+				)
+				if built
+				else f"cut {cable.get('length_mm')} mm"
+			)
 			parts.append(
-				f"{cable.get('role', 'Cable')} / segment {cable.get('segment', '')}: {cable.get('item_code', '')}; cut {cable.get('length_mm')} mm"
+				f"{cable.get('role', 'Cable')} / segment {cable.get('segment', '')}: {cable.get('item_code', '')}; {detail}"
 			)
 		for group in value.get("groups", []):
 			parts.append(

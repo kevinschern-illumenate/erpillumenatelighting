@@ -8,6 +8,9 @@ from frappe.model.document import Document
 from illumenate_lighting.illumenate_lighting import template_link, template_listing
 from illumenate_lighting.illumenate_lighting.web_listing import apply_product_status
 
+# Tape template categories a kit can hold (CAD catalog plan WP2).
+COMPATIBLE_TAPE_CATEGORIES = ("LED Tape", "COB Tape")
+
 
 class ilLExtrusionKitTemplate(Document):
 	def on_update(self):
@@ -24,6 +27,7 @@ class ilLExtrusionKitTemplate(Document):
 		template_listing.refresh_template(self)
 		self._validate_allowed_options()
 		self._validate_quantities()
+		self._validate_compatible_tapes()
 
 	def _validate_allowed_options(self):
 		"""Ensure at least one option per required type is present."""
@@ -37,9 +41,7 @@ class ilLExtrusionKitTemplate(Document):
 		missing = recommended - option_types_present
 		if missing:
 			frappe.msgprint(
-				_("Recommended option types not yet configured: {0}").format(
-					", ".join(sorted(missing))
-				),
+				_("Recommended option types not yet configured: {0}").format(", ".join(sorted(missing))),
 				indicator="orange",
 				title=_("Kit Template Setup"),
 			)
@@ -56,6 +58,36 @@ class ilLExtrusionKitTemplate(Document):
 			frappe.throw(_("Feed-through endcap quantity cannot be negative"))
 		if (self.mounting_accessory_qty or 0) < 0:
 			frappe.throw(_("Mounting accessory quantity cannot be negative"))
+
+	def _validate_compatible_tapes(self):
+		"""LED and COB tape only (neon is not built into an extrusion), each once, one default at most."""
+		rows = self.get("compatible_tapes") or []
+		seen = set()
+		for row in rows:
+			if row.tape_template in seen:
+				frappe.throw(_("Row {0}: {1} is listed twice").format(row.idx, row.tape_template))
+			seen.add(row.tape_template)
+		categories = (
+			dict(
+				frappe.get_all(
+					"ilL-Tape-Neon-Template",
+					filters={"name": ["in", sorted(seen)]},
+					fields=["name", "product_category"],
+					as_list=True,
+				)
+			)
+			if seen
+			else {}
+		)
+		for row in rows:
+			if categories.get(row.tape_template) not in COMPATIBLE_TAPE_CATEGORIES:
+				frappe.throw(
+					_("Row {0}: {1} is not LED or COB tape; only those go in an extrusion kit").format(
+						row.idx, row.tape_template
+					)
+				)
+		if sum(1 for row in rows if row.is_default) > 1:
+			frappe.throw(_("Only one compatible tape can be the default"))
 
 	def get_allowed_values(self, option_type: str) -> list[str]:
 		"""Return active allowed values for a given option type."""

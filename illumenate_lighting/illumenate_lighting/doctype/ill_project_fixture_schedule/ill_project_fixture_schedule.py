@@ -23,6 +23,9 @@ TAPE_NEON_MODE_CONFIGURED = "configured_item"
 TAPE_NEON_MODE_RAW = "raw_components"
 TAPE_NEON_MODES = (TAPE_NEON_MODE_CONFIGURED, TAPE_NEON_MODE_RAW)
 
+# Line fields that tie a line to its drawing; a duplicated line is not that run or fixture type.
+DRAWING_LINK_FIELDS = ("cad_run_id", "cad_type_code", "cad_count_detail")
+
 # Savepoint wrapping the whole schedule → Sales Order conversion.
 SO_CONVERSION_SAVEPOINT = "ill_schedule_to_sales_order"
 
@@ -673,11 +676,14 @@ class ilLProjectFixtureSchedule(Document):
 				from illumenate_lighting.illumenate_lighting.api.quote_order_configurator import (
 					_apply_artifact_to_row,
 				)
+				from illumenate_lighting.illumenate_lighting.portal.group_display import run_labels
 
 				# Each run becomes its own configured build (stock Item, BOM, MSRP); the
 				# row orders the line's group part number, a Product Bundle of those runs.
 				try:
-					artifact = ensure_order_bundle(self, line, target_doc)
+					artifact = ensure_order_bundle(
+						line.configured_group, run_labels(line), target_doc, line=line
+					)
 				except ValueError as exc:
 					frappe.throw(_("Line {0}: {1}").format(line_label, str(exc)))
 				line_rows_before = len(target_doc.items)
@@ -1361,6 +1367,10 @@ class ilLProjectFixtureSchedule(Document):
 			if field not in excluded:
 				new_line.set(field, source_line.get(field))
 		new_line.line_key = uuid.uuid4().hex
+		# The drawing's run or fixture type is the source line, not its copy (as portal/line_copy.py):
+		# a re-import must not match the copy, so it loses its drawing link and count detail.
+		for field in DRAWING_LINK_FIELDS:
+			new_line.set(field, None)
 		if source_line.get(OWNER_FIELD):
 			# A copied supply line becomes an ordinary accessory line.
 			new_line.set(OWNER_FIELD, None)
@@ -1378,6 +1388,8 @@ class ilLProjectFixtureSchedule(Document):
 					copy.set(field, power.get(field))
 			copy.line_key = uuid.uuid4().hex
 			copy.set(OWNER_FIELD, new_line.line_key)
+			for field in DRAWING_LINK_FIELDS:
+				copy.set(field, None)
 
 		self.save()
 		from illumenate_lighting.illumenate_lighting.portal.line_documents import clone

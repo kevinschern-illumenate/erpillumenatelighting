@@ -74,6 +74,14 @@ Context:
 								<option value="">{{ _("Select...") }}</option>
 							</select>
 						</div>
+						<!-- Power Feed Type: shown only when the template offers feed types (e.g. Soldered-End, DC-Jack) -->
+						<div class="option-group" id="groupFeedType" style="display: none;">
+							<label for="selFeedType" class="option-label">{{ _("Power Feed Type") }} <span class="text-danger">*</span></label>
+							<div class="pill-selector" id="pillFeedType"></div>
+							<select class="form-control select-fallback" id="selFeedType">
+								<option value="">{{ _("Select...") }}</option>
+							</select>
+						</div>
 					</div>
 
 					{% if is_neon %}
@@ -172,10 +180,10 @@ Context:
 						<select class="form-control mb-3" id="dimmingProtocol" name="dimming_protocol_code"><option value="">{{ _("Any compatible protocol") }}</option></select>
 						<label for="powerAllocation">{{ _("Power supply outputs") }}</label>
 						<select class="form-control mb-1" id="powerAllocation" name="power_allocation">
-							<option value="">{{ _("One output per segment/run") }}</option>
-							<option value="grouped">{{ _("Group runs onto shared outputs") }}</option>
+							<option value="grouped" selected>{{ _("Group runs onto shared outputs (recommended)") }}</option>
+							<option value="per_run">{{ _("One output per segment/run") }}</option>
 						</select>
-						<small class="text-muted d-block mb-3">{{ _("Grouping wires several runs to one output when their combined load fits its per-output and total limits, for fewer and smaller power supplies.") }}</small>
+						<small class="text-muted d-block mb-3">{{ _("Grouping (the default) wires several runs to one output when their combined load fits its per-output and total limits, for fewer and smaller power supplies. Choose one output per segment/run only when each run must be powered separately.") }}</small>
 						<div class="custom-control custom-checkbox mb-2">
 							<input type="checkbox" id="overrideMaxRunCheck" name="override_max_run_enabled" class="custom-control-input">
 							<label class="custom-control-label" for="overrideMaxRunCheck">{{ _("Use an engineering run-length limit") }}</label>

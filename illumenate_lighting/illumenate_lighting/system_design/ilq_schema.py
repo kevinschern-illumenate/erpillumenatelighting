@@ -18,6 +18,10 @@ SCHEMA = "ilq/2"
 SCHEMA_PATH = Path(__file__).resolve().parents[2] / "public/system_designer/schema/ilq.schema.json"
 MAX_BYTES = 5 * 1024 * 1024
 MAX_RUNS = 1000
+# A multi-run group's member limit, copies included (the portal group engine's, ``group_contract``).
+MAX_GROUP_MEMBERS = 12
+MAX_FIXTURE_TYPES = 500
+MAX_FIXTURES = 10_000
 
 
 class PackageError(ValueError):
@@ -45,7 +49,7 @@ def schema_problems(package):
 
 
 def reference_problems(package):
-	"""Unique ids, known rooms/cabinets/runs, one handle per run, kits with their tape."""
+	"""Unique ids, known rooms/cabinets/runs, one handle per run, kits with their tape, groups."""
 	problems = []
 
 	def unique(section):
@@ -87,6 +91,13 @@ def reference_problems(package):
 		style = run.get("style") or {}
 		if style.get("family") == "Extrusion Kit" and not style.get("tape"):
 			problems.append(f"runs/{index}/style/tape: A kit style needs its tape")
+		custom = style.get("custom")
+		if style.get("family") == "Custom" and not custom:
+			problems.append(f"runs/{index}/style/custom: A custom style needs its definition")
+		if style.get("family") != "Custom" and custom:
+			problems.append(f"runs/{index}/style/custom: Only a Custom style has a definition")
+		if custom and custom.get("code") != style.get("template"):
+			problems.append(f"runs/{index}/style/template: A custom style is named by its code")
 	for index, psu in enumerate(package.get("psus") or []):
 		if psu.get("cabinet") and psu["cabinet"] not in cabinets:
 			problems.append(f"psus/{index}/cabinet: Unknown cabinet: {psu['cabinet']}")
@@ -131,11 +142,95 @@ def reference_problems(package):
 					f"sheets/{index}/scale/status: Drawing says its scale is verified "
 					f"but sheet {sheet.get('id')} is {status}"
 				)
-	ends = runs | psus | cabinets | controls
+	groups = unique("groups")
+	for group_id in groups & (runs | psus | cabinets | controls):
+		problems.append(f"groups: Group id is used elsewhere: {group_id}")
+	copies = {run.get("id"): run.get("copies") or 1 for run in package.get("runs") or []}
+	grouped = set()
+	for index, group in enumerate(package.get("groups") or []):
+		if group.get("room") and group["room"] not in rooms:
+			problems.append(f"groups/{index}/room: Unknown room: {group['room']}")
+		known_sheet(group.get("sheet"), f"groups/{index}/sheet")
+		handle = str(group.get("handle") or "").upper()
+		if handle in handles:
+			problems.append(f"groups/{index}/handle: Duplicate handle: {group.get('handle')}")
+		handles.add(handle)
+		members = 0
+		for position, run in enumerate(group.get("runs") or []):
+			if run not in runs:
+				problems.append(f"groups/{index}/runs/{position}: Unknown run: {run}")
+			elif run in grouped:
+				problems.append(f"groups/{index}/runs/{position}: Run is in two groups: {run}")
+			grouped.add(run)
+			members += copies.get(run, 1)
+		if members > MAX_GROUP_MEMBERS:
+			problems.append(
+				f"groups/{index}/runs: A group holds at most {MAX_GROUP_MEMBERS} runs, copies included; "
+				f"this one has {members}"
+			)
+	for index, run in enumerate(package.get("runs") or []):
+		if (run.get("copies") or 1) > 1 and run.get("id") not in grouped:
+			problems.append(f"runs/{index}/copies: Stacked run {run.get('id')} is in no group")
+	problems.extend(fixture_problems(package, rooms, handles, known_sheet))
+	ends = runs | psus | cabinets | controls | groups
 	for index, wire in enumerate(package.get("wire_paths") or []):
 		for end in ("from", "to"):
 			if wire.get(end) not in ends:
 				problems.append(f"wire_paths/{index}/{end}: Unknown end: {wire.get(end)}")
+	return problems
+
+
+def fixture_problems(package, rooms, handles, known_sheet):
+	"""Fixture types and their instances: one Type code space with runs, groups and other lines."""
+	problems = []
+	codes = {}
+
+	def claim(code, owner, path):
+		key = str(code or "").strip().upper()
+		holder = codes.get(key)
+		if holder and holder != owner:
+			problems.append(f"{path}: Type {code} is used by {holder} and {owner}")
+		codes.setdefault(key, owner)
+
+	for run in package.get("runs") or []:
+		claim(run.get("fixture_type"), "a run", "runs")
+	for group in package.get("groups") or []:
+		claim(group.get("fixture_type"), "a run", "groups")
+	other_codes = set()
+	for index, line in enumerate(package.get("other_lines") or []):
+		key = str(line.get("fixture_type") or "").strip().upper()
+		if key in other_codes:
+			problems.append(f"other_lines/{index}/fixture_type: Duplicate other line: {line.get('fixture_type')}")
+		other_codes.add(key)
+		claim(line.get("fixture_type"), "an other line", f"other_lines/{index}/fixture_type")
+	types = set()
+	for index, kind in enumerate(package.get("fixture_types") or []):
+		if kind.get("code") in types:
+			problems.append(f"fixture_types/{index}/code: Duplicate fixture type: {kind.get('code')}")
+		types.add(kind.get("code"))
+		claim(kind.get("code"), "a fixture type", f"fixture_types/{index}/code")
+	for index, kind in enumerate(package.get("fixture_types") or []):
+		base = kind.get("base")
+		if base and (base == kind.get("code") or base not in types):
+			problems.append(f"fixture_types/{index}/base: Unknown base type: {base}")
+	counted, ids = set(), set()
+	for index, fixture in enumerate(package.get("fixtures") or []):
+		if fixture.get("id") in ids:
+			problems.append(f"fixtures/{index}/id: Duplicate id: {fixture.get('id')}")
+		ids.add(fixture.get("id"))
+		if fixture.get("type") not in types:
+			problems.append(f"fixtures/{index}/type: Unknown fixture type: {fixture.get('type')}")
+		counted.add(fixture.get("type"))
+		known_sheet(fixture.get("sheet"), f"fixtures/{index}/sheet")
+		if fixture.get("room") and fixture["room"] not in rooms:
+			problems.append(f"fixtures/{index}/room: Unknown room: {fixture['room']}")
+		handle = str(fixture.get("handle") or "").upper()
+		if handle in handles:
+			problems.append(f"fixtures/{index}/handle: Duplicate handle: {fixture.get('handle')}")
+		handles.add(handle)
+	for index, kind in enumerate(package.get("fixture_types") or []):
+		if kind.get("code") not in counted:
+			problems.append(f"fixture_types/{index}/code: Fixture type {kind.get('code')} has no fixtures")
 	return problems
 
 
@@ -177,6 +272,9 @@ def with_defaults(package):
 		"zones",
 		"sheets",
 		"counts",
+		"groups",
+		"fixture_types",
+		"fixtures",
 	):
 		package.setdefault(section, [])
 	package.setdefault("source", derived_source(package))
@@ -188,6 +286,15 @@ def with_defaults(package):
 			control["dmx"].setdefault("start_address", "auto")
 	for zone in package["zones"]:
 		zone.setdefault("runs", [])
+	for kind in package["fixture_types"]:
+		kind.setdefault("size_rule", "symbol")
+		for entity in (kind.get("symbol") or {}).get("entities") or []:
+			if entity.get("kind") == "pline":
+				entity.setdefault("closed", False)
+			elif entity.get("kind") == "text":
+				entity.setdefault("rotation", 0)
+	for fixture in package["fixtures"]:
+		fixture.setdefault("rotation", 0)
 	for room in package["rooms"]:
 		room.setdefault("level", "")
 		room.setdefault("env", "dry-concealed")
@@ -196,6 +303,11 @@ def with_defaults(package):
 		cabinet.setdefault("access_note", "")
 	for psu in package["psus"]:
 		psu.setdefault("runs", [])
+	for group in package["groups"]:
+		group.setdefault("erp", {})
+		power = group.setdefault("power", {})
+		power.setdefault("include_supplies", True)
+		power.setdefault("allocation", "grouped")
 	package["check"].setdefault("overrides", [])
 	for run in package["runs"]:
 		run["style"].setdefault("selections", {})
@@ -205,6 +317,7 @@ def with_defaults(package):
 		run["feed"].setdefault("method", "end")
 		run["feed"].setdefault("point_handles", [])
 		run.setdefault("erp", {})
+		run.setdefault("copies", 1)
 		for segment in run["segments"]:
 			segment.setdefault("end_type", "ENDCAP")
 	return package

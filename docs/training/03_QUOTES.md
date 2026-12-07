@@ -88,7 +88,7 @@ Numbered version (for slides):
 4. The assignee opens the request and clicks **Prepare Quotation**: a draft Quotation is built and the request moves to UNDER_REVIEW.
 5. If something is missing, the assignee sends **Request customer information** in the Portal conversation (INFORMATION_NEEDED). The dealer's reply moves it back to UNDER_REVIEW.
 6. The assignee reviews rates, discounts, Valid Till and terms, then **submits**.
-7. Submitting creates the offer `OFFER-#####` (ISSUED) with a private PDF; the request becomes ISSUED, the schedule QUOTED, and the schedule's owner is emailed "Quote ready".
+7. Submitting creates the offer `OFFER-#####` (ISSUED) with a private PDF; the request becomes ISSUED, the schedule QUOTED, and the dealer's portal users who can open the quote are emailed "Quote ready" (never staff).
 8. The dealer accepts (draft Sales Order + order request, Module 04), declines, or asks for a revision (back to step 4 or a cancel-and-amend).
 9. If nobody answers, reminders and the follow-up stage keep it visible until Valid Till.
 
@@ -300,7 +300,7 @@ On submit:
 - The **ilL Quotation** PDF is rendered once and kept privately on the offer.
 - An earlier offer on the same request that is still ISSUED becomes SUPERSEDED (an ACCEPTED one blocks the submit).
 - Request → ISSUED; schedule → **QUOTED**.
-- The schedule's owner gets the portal email **"Quote ready: <schedule name>"** ("Your quote is ready… Review the quote") if their quote-updates preference is on. It leaves through the portal outbox, which sends every 5 minutes.
+- The dealer side gets the portal email **"Quote ready: <schedule name>"** ("Your quote is ready… Review the quote"), whoever created the schedule or raised the request: the requester, the customer's portal contacts and project collaborators who can open the quote (Dealers of the customer). Staff never get it, and VIEW collaborators (no prices) don't either. Each dealer's quote-updates preference still applies. It leaves through the portal outbox, which sends every 5 minutes.
 - The Quotation's Stage becomes Sent and Stage Override is cleared.
 
 **Dealer asked by phone or email?** Open their schedule (DRAFT or READY, unlocked) in the desk → **Actions → Request Quote for Dealer** → fill in the dialog → **Create Quote Request**. The request opens; continue from step 2. It runs the same checks as the dealer's own request, the dealer sees it in the portal, and its timeline notes "Raised by <you> on the dealer's behalf." Needs ilL Sales Review, ilL Order Approver or System Manager.
@@ -729,7 +729,7 @@ What you see in -b (MSRP):
 | New quote request QR-… from … | Request created | Assignee, or the sales team; sales@ | Routing settings: Also Email the Shared Inbox |
 | New reply on quote request … | Dealer replies | Assignee (bell + email), else team + sales@ | — |
 | New reply on your quote request … | Staff message to the dealer | Requester | Dealer's quote updates preference |
-| Quote ready: <schedule> | Offer issued | Schedule owner | Dealer's quote updates preference |
+| Quote ready: <schedule> | Offer issued | Requester, customer portal contacts and collaborators who can open the quote (never staff) | Dealer's quote updates preference |
 | Quote … expires in 3 days / tomorrow | Daily job | Requester, schedule owner | Dealer's quote updates preference |
 | <Customer> accepted / declined / asked to revise offer … | Dealer response | Request assignee, else the team; sales@ | Also Email the Shared Inbox |
 | Overdue portal work on <date> | Daily digest | Owner, else team | Site flag |
@@ -935,7 +935,7 @@ Real staging records (DATA-03-02). Use them to walk the path; redact names befor
 2. On 27 Oct 2026 quote request **QR-00181** is raised, Requested By kevins@. Routing assigns it (Assigned To filled; no Due Date, because staging has no SLA row).
 3. Sales clicks **Prepare Quotation**: draft **ilL-SAL-QTN-Bain Custom Integrations-00003** with 39 rows (profiles, lenses, endcaps, clips, tape), Fixture Schedule and Portal Quote Request filled, Section / Room "Linear Theater…", Fixture Type L1-1-A.
 4. The customer is in **Bronze**, so each row is MSRP less 40%. Grand total $1,603.58.
-5. Valid Till 27 Nov 2026 (one month). Submit → **OFFER-00182** ISSUED; request ISSUED; schedule QUOTED. "Quote ready" goes to the schedule's owner, which here is staff, so no dealer was emailed. Lesson: for a real dealer, the schedule should be the dealer's own, or the dealer must be told.
+5. Valid Till 27 Nov 2026 (one month). Submit → **OFFER-00182** ISSUED; request ISSUED; schedule QUOTED. At the time "Quote ready" went to the schedule's owner, which here is staff, so no dealer was emailed. Now it goes to the dealer's portal contacts who can open the quote, even though the schedule's owner is staff.
 6. From 24 Nov the offer is in **Offers expiring soon**; the expiry reminders (24 and 26 Nov) go to the requester and the schedule owner, again staff here.
 7. What actually happened on staging: the Sales Order was made from the Quotation in the desk. The quote is **Won**/Ordered and the schedule ORDERED, but OFFER-00182 is still ISSUED. In class, ask: what should have happened instead? (The dealer accepts online; the draft SO and order request then go to Module 04.)
 
@@ -977,7 +977,7 @@ Real staging records (DATA-03-02). Use them to walk the path; redact names befor
 | Dealer: "The schedule revision changed; Sales must issue an updated offer" | Schedule edited after issue | Re-issue from the new version |
 | Dealer: "The ERP Quotation no longer matches the issued terms" | Submitted Quotation changed after issue (e.g. Update Items) | Cancel and amend, re-issue |
 | Dealer: "This schedule already has an order request; review that request with Sales" | An order exists already | Work it in Module 04 |
-| Dealer got no "Quote ready" email | Desk quote without a quote request; or quote updates off in their portal Account; or the schedule owner is staff | Check Portal Quote Request; check the dealer's notification settings |
+| Dealer got no "Quote ready" email | Desk quote without a quote request; or quote updates off in their portal Account; or the dealer can't open the quote (not a Dealer of the customer, or only a VIEW collaborator) | Check Portal Quote Request; check the dealer's notification settings |
 | Request has no Due Date | No row for "quotes" in routing settings | Admin adds a row with SLA Hours |
 
 ---

@@ -1,8 +1,9 @@
-// ilLumenate Lighting - spec and load under catalog LED Tape / Neon / Sheet rows.
+// ilLumenate Lighting - spec and load under LED Tape / Neon / Sheet and configured rows.
 //
-// The server stamps ill_lp_* on every save (api/line_power.py). This script previews the
-// same values while rows are edited, and draws the "Tape / Neon / Sheet Power" panel
-// under the Items grid from the row values.
+// The server stamps ill_lp_* on every save (api/line_power.py): catalog tape, neon and
+// sheet rows from their spec, configured fixtures, tapes, neons, sheets and groups from
+// their build. This script previews the same values while rows are edited, and draws the
+// "Power Summary" panel under the Items grid from the row values.
 
 (function () {
 	// Loaded as a form script for both doctypes; register the handlers once.
@@ -16,8 +17,16 @@
 	const SENT = [
 		'item_code', 'qty', 'uom', 'conversion_factor', 'stock_uom', 'is_alternative',
 		'ill_is_power_supply_line', 'ill_configured_fixture', 'ill_configured_tape_neon',
-		'ill_configured_led_sheet', 'ill_configured_group', 'ill_configured_product'
+		'ill_configured_led_sheet', 'ill_configured_group', 'ill_configured_product',
+		'ill_configured_product_doctype', 'ill_total_watts'
 	];
+	// Spec link of a configured row → what the panel calls it.
+	const BUILD_LABELS = {
+		'ilL-Configured-Fixture': __('Configured fixture'),
+		'ilL-Configured-Tape-Neon': __('Configured tape / neon'),
+		'ilL-Configured-LED-Sheet': __('Configured LED sheet'),
+		'ilL-Configured-Group': __('Configured group')
+	};
 	const timers = {};
 
 	function esc(value) {
@@ -95,18 +104,22 @@
 			if (!row.is_alternative) {
 				total += flt(row.ill_lp_watts);
 			}
-			const size = row.ill_lp_family === 'Sheet'
+			// Sheets (catalog or configured) carry an area; everything else a length.
+			const sheet = row.ill_lp_family === 'Sheet' || (!row.ill_lp_length_ft && row.ill_lp_area_sqft);
+			const size = sheet
 				? (row.ill_lp_area_sqft ? `${num(row.ill_lp_area_sqft, 2)} sq ft` : '')
 				: (row.ill_lp_length_ft ? `${num(row.ill_lp_length_ft, 2)} ft` : '');
-			const rate = row.ill_lp_family === 'Sheet'
+			const rate = sheet
 				? (row.ill_lp_watts_per_sqft ? `${num(row.ill_lp_watts_per_sqft)} W/sq ft` : '')
 				: (row.ill_lp_watts_per_ft ? `${num(row.ill_lp_watts_per_ft)} W/ft` : '');
+			const kind = BUILD_LABELS[row.ill_lp_spec_doctype]
+				? `<div class="text-muted small">${esc(BUILD_LABELS[row.ill_lp_spec_doctype])}</div>` : '';
 			const note = row.ill_lp_note
 				? `<div class="text-muted small"><span class="indicator-pill orange">${esc(row.ill_lp_note)}</span></div>` : '';
 			return `<tr>
 				<td>${esc(row.idx)}</td>
 				<td>${esc(row.ill_fixture_type || '')}</td>
-				<td>${esc(row.item_code)}${note}</td>
+				<td>${esc(row.item_code)}${kind}${note}</td>
 				<td class="text-right">${esc(num(row.qty))} ${esc(row.uom || '')}</td>
 				<td>${esc(row.ill_lp_input_voltage || '')}</td>
 				<td class="text-right">${esc(size)}</td>
@@ -117,7 +130,7 @@
 		}).join('');
 		field.$wrapper.html(`
 			<div class="ill-lp-panel" style="margin-top: var(--margin-sm, 8px);">
-				<div class="text-muted small" style="margin-bottom: 4px;">${__('Tape / Neon / Sheet Power')}</div>
+				<div class="text-muted small" style="margin-bottom: 4px;">${__('Power Summary')}</div>
 				<table class="table table-bordered table-sm" style="margin-bottom: 0; font-size: var(--text-sm, 12px);">
 					<thead><tr>
 						<th>#</th><th>${__('Fixture Type')}</th><th>${__('Item')}</th>

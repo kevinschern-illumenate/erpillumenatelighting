@@ -155,7 +155,7 @@ The capability behind the Catalog Builder is `catalog` (ilL Catalog Publisher or
 
 | Webflow Status | What Webflow shows | How you get there | Needs approval? |
 |---|---|---|---|
-| Webflow Draft (default) | Page hidden. A sync stages only (or publishes hidden once it was ever published) | New products start here | No |
+| Webflow Draft (default) | Page hidden. A sync stages, then publishes with Hidden From Public on | New products start here | No |
 | Published | Page shown | Set by a Catalog Publisher | Only when coming back from Archived |
 | Discontinued | Page stays up, marked discontinued | Set by hand, or **Is Discontinued** is set automatically from the template | Only when coming back from Archived |
 | Archived | Page taken down (unpublished and archived, never deleted) | Set by hand | Yes, if the page was ever published |
@@ -450,7 +450,7 @@ The wizard only uses existing records and APIs. It creates a **Webflow Product**
   3. **Publish Live**: enabled only when the staged revision equals the current one. A separate PUBLISH job.
   4. An inactive product shows **Retire from Webflow** instead.
 - **Engineering preflight** on templates and **Channel preflight** on products (channels: portal, configure, pdf, cms) check before you publish. **Portal product preview** opens `/portal/products/<slug>`.
-- **One-click:** **Sync to Webflow** on the product (dark blue button), or **Generate Spec & Sync to Webflow** on the template. A dialog shows "Sending to Webflow...", then "Waiting for Webflow..." for up to 3 minutes. Published and Discontinued products publish; a Webflow Draft product is staged only.
+- **One-click:** **Sync to Webflow** on the product (dark blue button), or **Generate Spec & Sync to Webflow** on the template. A dialog shows "Sending to Webflow...", then "Waiting for Webflow..." for up to 3 minutes. Published and Discontinued products publish; a Webflow Draft product publishes with Hidden From Public on.
 - **Open in Webflow** opens `https://illumenate.lighting/products/<slug>` or `https://206.lighting/products/<slug>` (a dropdown when two brands are enabled).
 - **Banners on the form:** "Synced to Webflow - Last sync: ...", "Pending Sync - Changes need to be pushed to Webflow", "Sync Error - <message>". A grey line above the form explains what Webflow shows when the template status overrides the product (for example "Nothing goes to Webflow: the template is Active and this page was never published.") and when an automatic push is due, held or retrying.
 - **Auto push** (when site config `webflow_auto_push` is on): saving an already-synced product queues a push 2 minutes after the last save; each save moves it. Runs as the `webflow_auto_push` service user. When off: "Automatic push to {brand} held: automatic pushes are off".

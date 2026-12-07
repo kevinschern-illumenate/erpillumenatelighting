@@ -43,6 +43,20 @@ class GoldenCases(unittest.TestCase):
 			with self.subTest(case):
 				self.assertEqual(cad_subset.path_length(case["vertices"], case["closed"]), case["expected"])
 
+	def test_kit_quantity(self):
+		for case in CASES["kit_quantity"]:
+			with self.subTest(case):
+				self.assertEqual(cad_subset.kit_quantity(case["length_in"], case["stock_in"]), case["expected"])
+
+	def test_kit_quantity_matches_the_drawing_import(self):
+		"""The catalog's stick length is the template's millimetres in inches, rounded to 4 decimals."""
+		with load_service(ROOT + ".portal.drawing_import") as (module, _frappe):
+			for length_in in (1, 78.74, 78.75, 157.48, 157.49, 240, 600):
+				with self.subTest(length_in):
+					self.assertEqual(
+						cad_subset.kit_quantity(length_in, round(2000 / 25.4, 4)), module.kit_quantity(length_in, 2000)
+					)
+
 	def test_quarter_arc_is_a_quarter_circle(self):
 		result = cad_subset.path_length([[0, 0, math.tan(math.pi / 8)], [10, 10, 0]])
 		self.assertAlmostEqual(result["length_in"], math.pi * 10 / 2, places=3)

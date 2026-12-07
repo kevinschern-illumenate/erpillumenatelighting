@@ -269,6 +269,11 @@ class TestMigrationAssets(IntegrationTestCase):
 			with (
 				patch.dict(frappe.conf, {"ill_portal_stock_company": prefix}),
 				patch.object(frappe.local, "_ill_portal_warehouses", None, create=True),
+				# Availability settings rows (if the site has any) would replace the legacy scope.
+				patch(
+					"illumenate_lighting.illumenate_lighting.api.availability.scope._configured",
+					return_value=[],
+				),
 				patch.object(frappe.local, "request", Request.from_values(path="/" + path), create=True),
 				patch.object(frappe.local, "form_dict", frappe._dict(schedule=prefix)),
 				patch.object(frappe.local, "message_log", []),
@@ -325,6 +330,11 @@ class TestMigrationAssets(IntegrationTestCase):
 			with (
 				patch.dict(frappe.conf, {"ill_portal_stock_company": prefix}),
 				patch.object(frappe.local, "_ill_portal_warehouses", None, create=True),
+				# Availability settings rows (if the site has any) would replace the legacy scope.
+				patch(
+					"illumenate_lighting.illumenate_lighting.api.availability.scope._configured",
+					return_value=[],
+				),
 			):
 				self.assertEqual(_bulk_stock_query([prefix, prefix + "-empty"]), {prefix: 3, prefix + "-empty": 0})
 				result = batch_stock_for_schedule_lines([

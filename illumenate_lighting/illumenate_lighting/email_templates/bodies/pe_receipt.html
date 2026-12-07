@@ -5,4 +5,3 @@
 {{ c.blocks.applied }}
 {% if c.payment.unallocated %}<p>{{ c.payment.unallocated }} is held as a credit on your account for future invoices.</p>{% endif %}
 {% if c.payment.has_remaining_balance %}<p>The remaining balance on these invoices is {{ c.payment.remaining_balance }}.</p>{% endif %}
-{{ c.blocks.signature }}

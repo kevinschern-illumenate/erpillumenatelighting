@@ -1187,6 +1187,9 @@ function addLine() {
 		DEALER_DATA_FIELDS.forEach(function(field) {
 			data[field] = form.find('[name="' + field + '"]').val();
 		});
+		// A type chosen "From library": the server fills empty fields from it and attaches its spec sheet.
+		var fixtureTypeRef = form.find('[name="fixture_type_ref"]').val();
+		if (fixtureTypeRef) data.fixture_type_ref = fixtureTypeRef;
 	}
 
 	// Handle file upload if present

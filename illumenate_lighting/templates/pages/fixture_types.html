@@ -1,0 +1,239 @@
+{#
+Fixture type library (/portal/fixture-types)
+Reusable other-manufacturer fixture types for the dealer's company, plus Global types ilLumenate publishes.
+The list and the form are filled as text by public/js/portal/fixture_types/page.js.
+#}
+{% extends "templates/portal_base.html" %}
+{% block portal_scope %}ill-page--fixture-types{% endblock %}
+
+{% block portal_title %}{{ _("Fixture type library") }}{% endblock %}
+
+{% block portal_breadcrumbs %}
+<nav aria-label="breadcrumb" class="mb-3">
+	<ol class="breadcrumb">
+		<li class="breadcrumb-item"><a href="/portal">{{ _("Portal") }}</a></li>
+		<li class="breadcrumb-item"><a href="/portal/resources">{{ _("Resources") }}</a></li>
+		<li class="breadcrumb-item active" aria-current="page">{{ _("Fixture type library") }}</li>
+	</ol>
+</nav>
+{% endblock %}
+
+{% block portal_content %}
+<div class="d-flex flex-wrap justify-content-between align-items-start mb-3">
+	<div>
+		<h1 class="h3">{{ _("Fixture type library") }}</h1>
+		<p class="text-muted mb-0">{{ _("Other manufacturers' fixtures your company specifies again and again. Start an Other Manufacturer schedule line from a type, or let the AutoCAD toolkit draw it. These lines are specification only and never priced.") }}</p>
+	</div>
+	<button type="button" class="btn btn-primary mt-2" id="fixtureTypeAdd"><i class="fa fa-plus" aria-hidden="true"></i> {{ _("Add fixture type") }}</button>
+</div>
+
+<div class="form-row align-items-end mb-3">
+	<div class="col-md-6">
+		<label for="fixtureTypeSearch" class="small mb-1">{{ _("Search") }}</label>
+		<input type="search" class="form-control" id="fixtureTypeSearch" autocomplete="off" placeholder="{{ _('Code, maker, model or description') }}">
+	</div>
+	<div class="col-auto">
+		<div class="form-check mb-2">
+			<input type="checkbox" class="form-check-input" id="fixtureTypeRetired">
+			<label class="form-check-label" for="fixtureTypeRetired">{{ _("Show retired types") }}</label>
+		</div>
+	</div>
+</div>
+
+<section id="fixtureTypeEditor" class="card mb-4" aria-labelledby="fixtureTypeEditorTitle" hidden>
+	<div class="card-header"><h2 class="h6 mb-0" id="fixtureTypeEditorTitle">{{ _("Add fixture type") }}</h2></div>
+	<div class="card-body">
+		<form id="fixtureTypeForm" novalidate>
+			<input type="hidden" name="name" id="ft_name" value="">
+			<div class="form-row">
+				<div class="form-group col-md-3">
+					<label for="ft_code">{{ _("Code") }} <span class="text-danger">*</span></label>
+					<input id="ft_code" type="text" class="form-control text-uppercase" name="code" maxlength="20" required aria-describedby="ft_code_help">
+					<small class="form-text text-muted" id="ft_code_help">{{ _("The type name on drawings and schedules, e.g. D1: letters, digits and dashes.") }}</small>
+				</div>
+				<div class="form-group col-md-6">
+					<label for="ft_description">{{ _("Description") }}</label>
+					<input id="ft_description" type="text" class="form-control" name="description">
+				</div>
+				{% if is_staff %}
+				<div class="form-group col-md-3">
+					<label for="ft_scope">{{ _("Scope") }}</label>
+					<select id="ft_scope" class="form-control" name="scope">
+						<option value="Company">{{ _("Company") }}</option>
+						<option value="Global">{{ _("Global (every dealer)") }}</option>
+					</select>
+				</div>
+				{% endif %}
+			</div>
+			<div class="form-row">
+				<div class="form-group col-md-6">
+					<label for="ft_manufacturer_name">{{ _("Manufacturer Name") }} <span class="text-danger">*</span></label>
+					<input id="ft_manufacturer_name" type="text" class="form-control" name="manufacturer_name" required>
+				</div>
+				<div class="form-group col-md-6">
+					<label for="ft_fixture_model_number">{{ _("Fixture Model Number") }}</label>
+					<input id="ft_fixture_model_number" type="text" class="form-control" name="fixture_model_number">
+				</div>
+			</div>
+			<div class="form-row">
+				<div class="form-group col-md-6">
+					<label for="ft_trim_info">{{ _("Trim Information") }}</label>
+					<input id="ft_trim_info" type="text" class="form-control" name="trim_info">
+				</div>
+				<div class="form-group col-md-6">
+					<label for="ft_housing_model_number">{{ _("Housing Model Number") }}</label>
+					<input id="ft_housing_model_number" type="text" class="form-control" name="housing_model_number">
+				</div>
+			</div>
+			<div class="form-row">
+				<div class="form-group col-md-6">
+					<label for="ft_driver_model_number">{{ _("Driver Model Number") }}</label>
+					<input id="ft_driver_model_number" type="text" class="form-control" name="driver_model_number">
+				</div>
+				<div class="form-group col-md-6">
+					<label for="ft_lamp_info">{{ _("Lamp Information") }}</label>
+					<input id="ft_lamp_info" type="text" class="form-control" name="lamp_info">
+				</div>
+			</div>
+			<div class="form-row">
+				<div class="form-group col-md-4">
+					<label for="ft_dimming_protocol">{{ _("Dimming Protocol") }}</label>
+					<input id="ft_dimming_protocol" type="text" class="form-control" name="dimming_protocol" placeholder="{{ _('e.g., 0-10V, DALI, Triac...') }}">
+				</div>
+				<div class="form-group col-md-4">
+					<label for="ft_input_voltage">{{ _("Input Voltage") }}</label>
+					<input id="ft_input_voltage" type="text" class="form-control" name="input_voltage" placeholder="{{ _('e.g., 120V, 277V...') }}">
+				</div>
+				<div class="form-group col-md-4">
+					<label for="ft_other_finish">{{ _("Finish") }}</label>
+					<input id="ft_other_finish" type="text" class="form-control" name="other_finish">
+				</div>
+			</div>
+			<div class="form-row">
+				<div class="form-group col-md-4">
+					<label for="ft_size_rule">{{ _("Symbol size in AutoCAD") }}</label>
+					<select id="ft_size_rule" class="form-control" name="size_rule">
+						<option value="symbol">{{ _("Symbol (scales with the drawing's symbol scale)") }}</option>
+						<option value="real">{{ _("Real size (drawn at true size)") }}</option>
+					</select>
+				</div>
+			</div>
+			<div class="border rounded p-2 mb-3">
+				<div class="d-flex justify-content-between align-items-baseline">
+					<strong class="small">{{ _("System design data") }}</strong>
+					<span class="badge badge-warning">{{ _("Data by dealer") }}</span>
+				</div>
+				<small class="text-muted d-block mb-2">{{ _("Optional. The System Designer uses these values to size power for lines made from this type.") }}</small>
+				<div class="form-row">
+					<div class="form-group col-md-4">
+						<label for="ft_watts_each">{{ _("Watts Each") }}</label>
+						<input id="ft_watts_each" type="number" class="form-control" name="watts_each" min="0" max="2000" step="any" aria-describedby="ft_watts_help">
+						<small class="form-text text-muted" id="ft_watts_help">{{ _("More than 0 and at most 2000 W.") }}</small>
+					</div>
+					<div class="form-group col-md-4">
+						<label for="ft_input_voltage_v">{{ _("Input Voltage (V)") }}</label>
+						<select id="ft_input_voltage_v" class="form-control" name="input_voltage_v">
+							<option value="">{{ _("Not set") }}</option>
+							{% for volts in voltages or [12, 24, 48, 120, 208, 240, 277] %}<option value="{{ volts | e }}">{{ volts | e }} V</option>{% endfor %}
+						</select>
+					</div>
+					<div class="form-group col-md-4">
+						<label for="ft_voltage_class">{{ _("Voltage Class") }}</label>
+						<select id="ft_voltage_class" class="form-control" name="voltage_class" aria-describedby="ft_class_help">
+							<option value="">{{ _("From voltage") }}</option>
+							<option value="Low Voltage">{{ _("Low Voltage") }}</option>
+							<option value="Line Voltage">{{ _("Line Voltage") }}</option>
+						</select>
+						<small class="form-text text-muted" id="ft_class_help">{{ _("48 V and below is Low Voltage.") }}</small>
+					</div>
+				</div>
+				<div class="form-row">
+					<div class="form-group col-md-4">
+						<label for="ft_third_party_drive">{{ _("Drive") }}</label>
+						<select id="ft_third_party_drive" class="form-control" name="third_party_drive">
+							<option value="">{{ _("Not set") }}</option>
+							<option value="CV">{{ _("Constant voltage (CV)") }}</option>
+							<option value="CC">{{ _("Constant current (CC)") }}</option>
+							<option value="Integral Driver">{{ _("Integral driver") }}</option>
+						</select>
+					</div>
+					<div class="form-group col-md-4" id="ft_ma_group" hidden>
+						<label for="ft_third_party_ma">{{ _("Drive Current (mA)") }}</label>
+						<input id="ft_third_party_ma" type="number" class="form-control" name="third_party_ma" min="0" step="any">
+					</div>
+					<div class="form-group col-md-4">
+						<label for="ft_third_party_dimming">{{ _("Dimming") }}</label>
+						<select id="ft_third_party_dimming" class="form-control" name="third_party_dimming">
+							<option value="">{{ _("Not set") }}</option>
+							{% for protocol in dimming_protocols or [] %}<option value="{{ protocol | e }}">{{ protocol | e }}</option>{% endfor %}
+						</select>
+					</div>
+				</div>
+			</div>
+			<div class="form-row">
+				<div class="form-group col-md-6">
+					<label for="ft_spec_sheet">{{ _("Spec Sheet") }}</label>
+					<input type="file" class="form-control-file" name="spec_sheet_file" id="ft_spec_sheet" accept=".pdf,.jpg,.jpeg,.png,.heic,.heif">
+					<small class="form-text text-muted" id="ft_spec_sheet_current"></small>
+				</div>
+				<div class="form-group col-md-6">
+					<label for="ft_notes">{{ _("Notes") }}</label>
+					<textarea id="ft_notes" class="form-control" name="notes" rows="2"></textarea>
+				</div>
+			</div>
+			<div class="d-flex flex-wrap">
+				<button type="submit" class="btn btn-primary mr-2" id="fixtureTypeSave">{{ _("Save fixture type") }}</button>
+				<button type="button" class="btn btn-secondary" id="fixtureTypeCancel">{{ _("Cancel") }}</button>
+			</div>
+		</form>
+	</div>
+</section>
+
+<p id="fixtureTypeCount" class="small text-muted" role="status"></p>
+<ul class="list-group mb-4" id="fixtureTypeList" aria-busy="true"></ul>
+{% endblock %}
+
+{% block script %}
+{% set fixture_types_js = "/assets/illumenate_lighting/js/portal/fixture_types/" %}
+<script type="application/json" id="fixture-types-context">{{ {
+	"is_staff": (is_staff | default(false)),
+	"i18n": {
+		"Add fixture type": _("Add fixture type"),
+		"Edit fixture type {0}": _("Edit fixture type {0}"),
+		"Loading the library…": _("Loading the library…"),
+		"Could not load the fixture type library.": _("Could not load the fixture type library."),
+		"No fixture types yet": _("No fixture types yet"),
+		"Add one here, save one from an Other Manufacturer schedule line, or import a drawing that has fixture types.": _("Add one here, save one from an Other Manufacturer schedule line, or import a drawing that has fixture types."),
+		"No fixture types match.": _("No fixture types match."),
+		"{0} fixture type(s)": _("{0} fixture type(s)"),
+		"Company": _("Company"),
+		"Global": _("Global"),
+		"Retired": _("Retired"),
+		"v{0}": _("v{0}"),
+		"Symbol of {0}": _("Symbol of {0}"),
+		"No symbol": _("No symbol"),
+		"Spec sheet": _("Spec sheet"),
+		"Edit": _("Edit"),
+		"Retire": _("Retire"),
+		"Restore": _("Restore"),
+		"Retire {0}?": _("Retire {0}?"),
+		"Retired types stay on the lines that use them but are no longer offered.": _("Retired types stay on the lines that use them but are no longer offered."),
+		"Retired {0}.": _("Retired {0}."),
+		"Restored {0}.": _("Restored {0}."),
+		"Saved {0}.": _("Saved {0}."),
+		"Current: {0}. Upload a file to replace it.": _("Current: {0}. Upload a file to replace it."),
+		"Enter a code.": _("Enter a code."),
+		"Enter the manufacturer.": _("Enter the manufacturer."),
+		"Watts each must be more than 0 and at most 2000.": _("Watts each must be more than 0 and at most 2000."),
+		"Input voltage must be one of 12, 24, 48, 120, 208, 240, 277 V.": _("Input voltage must be one of 12, 24, 48, 120, 208, 240, 277 V."),
+		"{0} V is {1}, not {2}.": _("{0} V is {1}, not {2}."),
+		"Constant-current fixtures need a drive current in mA.": _("Constant-current fixtures need a drive current in mA."),
+		"Low Voltage": _("Low Voltage"),
+		"Line Voltage": _("Line Voltage"),
+		"Drawn at real size": _("Drawn at real size"),
+		"Use letters, digits and dashes, at most 20 characters.": _("Use letters, digits and dashes, at most 20 characters."),
+	},
+} | tojson }}</script>
+<script src="{{ fixture_types_js | e }}symbol.js?v={{ fixture_types_js_version | e }}"></script>
+<script src="{{ fixture_types_js | e }}page.js?v={{ fixture_types_js_version | e }}"></script>
+{% endblock %}

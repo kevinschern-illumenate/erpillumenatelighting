@@ -421,7 +421,8 @@
          "COB Tape",
          "LED Neon",
          "Linear Fixture",
-         "Extrusion Kit"
+         "Extrusion Kit",
+         "Custom"
         ]
        },
        "template": {
@@ -478,6 +479,119 @@
         "required": [
          "family",
          "template"
+        ],
+        "additionalProperties": false
+       },
+       "custom": {
+        "type": "object",
+        "properties": {
+         "code": {
+          "type": "string",
+          "pattern": "^[A-Z0-9][A-Z0-9-]{0,23}$"
+         },
+         "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+         },
+         "family": {
+          "type": "string",
+          "enum": [
+           "LED Tape",
+           "COB Tape",
+           "LED Neon",
+           "Linear Fixture",
+           "Extrusion Kit",
+           "Other"
+          ]
+         },
+         "color": {
+          "anyOf": [
+           {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 255
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "w_per_ft": {
+          "anyOf": [
+           {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1000
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "voltage_v": {
+          "anyOf": [
+           {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 1000
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "cut_in": {
+          "anyOf": [
+           {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 1000
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "max_run_ft": {
+          "anyOf": [
+           {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 10000
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "part_number": {
+          "anyOf": [
+           {
+            "type": "string",
+            "maxLength": 140
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "notes": {
+          "anyOf": [
+           {
+            "type": "string",
+            "maxLength": 1000
+           },
+           {
+            "type": "null"
+           }
+          ]
+         }
+        },
+        "required": [
+         "code",
+         "label",
+         "family"
         ],
         "additionalProperties": false
        }
@@ -617,6 +731,23 @@
        {
         "type": "string",
         "maxLength": 1000
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "copies": {
+      "default": 1,
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 12
+     },
+     "label": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 60
        },
        {
         "type": "null"
@@ -1055,6 +1186,163 @@
     "additionalProperties": false
    }
   },
+  "groups": {
+   "default": [],
+   "maxItems": 500,
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$"
+     },
+     "handle": {
+      "type": "string",
+      "pattern": "^[0-9A-Fa-f]{1,16}$"
+     },
+     "fixture_type": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 140
+     },
+     "room": {
+      "anyOf": [
+       {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "sheet": {
+      "anyOf": [
+       {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "location": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 140
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "runs": {
+      "minItems": 1,
+      "maxItems": 12,
+      "type": "array",
+      "items": {
+       "type": "string",
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$"
+      }
+     },
+     "power": {
+      "default": {
+       "include_supplies": true,
+       "allocation": "grouped"
+      },
+      "type": "object",
+      "properties": {
+       "include_supplies": {
+        "default": true,
+        "type": "boolean"
+       },
+       "allocation": {
+        "default": "grouped",
+        "type": "string",
+        "enum": [
+         "per_run",
+         "grouped"
+        ]
+       },
+       "override_max_run_ft": {
+        "anyOf": [
+         {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 10000
+         },
+         {
+          "type": "null"
+         }
+        ]
+       }
+      },
+      "additionalProperties": false
+     },
+     "notes": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 1000
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "erp": {
+      "default": {},
+      "type": "object",
+      "properties": {
+       "line_key": {
+        "anyOf": [
+         {
+          "type": "string",
+          "maxLength": 140
+         },
+         {
+          "type": "null"
+         }
+        ]
+       },
+       "configured_name": {
+        "anyOf": [
+         {
+          "type": "string",
+          "maxLength": 140
+         },
+         {
+          "type": "null"
+         }
+        ]
+       },
+       "config_hash": {
+        "anyOf": [
+         {
+          "type": "string",
+          "maxLength": 140
+         },
+         {
+          "type": "null"
+         }
+        ]
+       }
+      },
+      "additionalProperties": false
+     }
+    },
+    "required": [
+     "id",
+     "handle",
+     "fixture_type",
+     "runs"
+    ],
+    "additionalProperties": false
+   }
+  },
   "check": {
    "type": "object",
    "properties": {
@@ -1148,6 +1436,83 @@
        }
       ]
      },
+     "trim_info": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 140
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "housing_model_number": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 140
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "driver_model_number": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 140
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "lamp_info": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 140
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "other_finish": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 140
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "dimming_protocol": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 140
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "input_voltage": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 140
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "watts_each": {
       "anyOf": [
        {
@@ -1184,6 +1549,44 @@
        }
       ]
      },
+     "third_party_drive": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "CV",
+         "CC",
+         "Integral Driver"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "third_party_ma": {
+      "anyOf": [
+       {
+        "type": "number",
+        "exclusiveMinimum": 0,
+        "maximum": 10000
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "third_party_dimming": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 140
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "notes": {
       "anyOf": [
        {
@@ -1200,6 +1603,640 @@
      "fixture_type",
      "qty",
      "manufacturer_name"
+    ],
+    "additionalProperties": false
+   }
+  },
+  "fixture_types": {
+   "default": [],
+   "maxItems": 500,
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "code": {
+      "type": "string",
+      "pattern": "^[A-Z0-9][A-Z0-9-]{0,19}$"
+     },
+     "description": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 140
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "base": {
+      "anyOf": [
+       {
+        "type": "string",
+        "pattern": "^[A-Z0-9][A-Z0-9-]{0,19}$"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "library": {
+      "anyOf": [
+       {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+         },
+         "version": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+         }
+        },
+        "required": [
+         "id",
+         "version"
+        ],
+        "additionalProperties": false
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "size_rule": {
+      "default": "symbol",
+      "type": "string",
+      "enum": [
+       "symbol",
+       "real"
+      ]
+     },
+     "line_key": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 140
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "spec_sheet_url": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 500,
+        "format": "uri"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "manufacturer_name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 140
+     },
+     "fixture_model_number": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 140
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "trim_info": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 140
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "housing_model_number": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 140
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "driver_model_number": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 140
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "lamp_info": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 140
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "other_finish": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 140
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "dimming_protocol": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 140
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "input_voltage": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 140
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "watts_each": {
+      "anyOf": [
+       {
+        "type": "number",
+        "minimum": 0
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "input_voltage_v": {
+      "anyOf": [
+       {
+        "type": "number",
+        "exclusiveMinimum": 0
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "voltage_class": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "Low Voltage",
+         "Line Voltage"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "third_party_drive": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "CV",
+         "CC",
+         "Integral Driver"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "third_party_ma": {
+      "anyOf": [
+       {
+        "type": "number",
+        "exclusiveMinimum": 0,
+        "maximum": 10000
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "third_party_dimming": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 140
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "notes": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 1000
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "symbol": {
+      "anyOf": [
+       {
+        "type": "object",
+        "properties": {
+         "entities": {
+          "minItems": 1,
+          "maxItems": 500,
+          "type": "array",
+          "items": {
+           "oneOf": [
+            {
+             "type": "object",
+             "properties": {
+              "kind": {
+               "type": "string",
+               "const": "line"
+              },
+              "a": {
+               "type": "array",
+               "prefixItems": [
+                {
+                 "type": "number"
+                },
+                {
+                 "type": "number"
+                }
+               ],
+               "items": false,
+               "minItems": 2,
+               "maxItems": 2
+              },
+              "b": {
+               "type": "array",
+               "prefixItems": [
+                {
+                 "type": "number"
+                },
+                {
+                 "type": "number"
+                }
+               ],
+               "items": false,
+               "minItems": 2,
+               "maxItems": 2
+              }
+             },
+             "required": [
+              "kind",
+              "a",
+              "b"
+             ],
+             "additionalProperties": false
+            },
+            {
+             "type": "object",
+             "properties": {
+              "kind": {
+               "type": "string",
+               "const": "circle"
+              },
+              "c": {
+               "type": "array",
+               "prefixItems": [
+                {
+                 "type": "number"
+                },
+                {
+                 "type": "number"
+                }
+               ],
+               "items": false,
+               "minItems": 2,
+               "maxItems": 2
+              },
+              "r": {
+               "type": "number",
+               "exclusiveMinimum": 0
+              }
+             },
+             "required": [
+              "kind",
+              "c",
+              "r"
+             ],
+             "additionalProperties": false
+            },
+            {
+             "type": "object",
+             "properties": {
+              "kind": {
+               "type": "string",
+               "const": "arc"
+              },
+              "c": {
+               "type": "array",
+               "prefixItems": [
+                {
+                 "type": "number"
+                },
+                {
+                 "type": "number"
+                }
+               ],
+               "items": false,
+               "minItems": 2,
+               "maxItems": 2
+              },
+              "r": {
+               "type": "number",
+               "exclusiveMinimum": 0
+              },
+              "start": {
+               "type": "number"
+              },
+              "end": {
+               "type": "number"
+              }
+             },
+             "required": [
+              "kind",
+              "c",
+              "r",
+              "start",
+              "end"
+             ],
+             "additionalProperties": false
+            },
+            {
+             "type": "object",
+             "properties": {
+              "kind": {
+               "type": "string",
+               "const": "pline"
+              },
+              "points": {
+               "minItems": 2,
+               "maxItems": 500,
+               "type": "array",
+               "items": {
+                "type": "array",
+                "prefixItems": [
+                 {
+                  "type": "number"
+                 },
+                 {
+                  "type": "number"
+                 }
+                ],
+                "items": false,
+                "minItems": 2,
+                "maxItems": 2
+               }
+              },
+              "closed": {
+               "default": false,
+               "type": "boolean"
+              }
+             },
+             "required": [
+              "kind",
+              "points"
+             ],
+             "additionalProperties": false
+            },
+            {
+             "type": "object",
+             "properties": {
+              "kind": {
+               "type": "string",
+               "const": "text"
+              },
+              "at": {
+               "type": "array",
+               "prefixItems": [
+                {
+                 "type": "number"
+                },
+                {
+                 "type": "number"
+                }
+               ],
+               "items": false,
+               "minItems": 2,
+               "maxItems": 2
+              },
+              "height": {
+               "type": "number",
+               "exclusiveMinimum": 0
+              },
+              "text": {
+               "type": "string",
+               "minLength": 1,
+               "maxLength": 250
+              },
+              "rotation": {
+               "default": 0,
+               "type": "number"
+              }
+             },
+             "required": [
+              "kind",
+              "at",
+              "height",
+              "text"
+             ],
+             "additionalProperties": false
+            }
+           ]
+          }
+         }
+        },
+        "required": [
+         "entities"
+        ],
+        "additionalProperties": false
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "code",
+     "manufacturer_name"
+    ],
+    "additionalProperties": false
+   }
+  },
+  "fixtures": {
+   "default": [],
+   "maxItems": 10000,
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$"
+     },
+     "type": {
+      "type": "string",
+      "pattern": "^[A-Z0-9][A-Z0-9-]{0,19}$"
+     },
+     "handle": {
+      "type": "string",
+      "pattern": "^[0-9A-Fa-f]{1,16}$"
+     },
+     "sheet": {
+      "anyOf": [
+       {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "room": {
+      "anyOf": [
+       {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "at": {
+      "type": "array",
+      "prefixItems": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "number"
+       }
+      ],
+      "items": false,
+      "minItems": 2,
+      "maxItems": 2
+     },
+     "rotation": {
+      "default": 0,
+      "type": "number"
+     },
+     "label": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 60
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "mount": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 60
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "aim": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 60
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "circuit": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 60
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "zone": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 60
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "note": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 250
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "id",
+     "type",
+     "handle",
+     "at"
     ],
     "additionalProperties": false
    }
