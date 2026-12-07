@@ -62,6 +62,28 @@ class IlqContract(unittest.TestCase):
 		self.assertEqual(self.module.parse_package(utf8)["rooms"][0]["name"], "Bay 90\u00b0 \u2013 Caf\u00e9")
 		self.assertEqual(self.module.decode_text(b"\x81\xb0"), "\x81\u00b0")
 
+	def test_room_ids_from_older_toolkits_are_repaired(self):
+		# Toolkits before 0.10.2 kept an apostrophe from the room name in its id ("is not valid under any
+		# of the given schemas"); the import gives the room a valid id and points every reference at it.
+		package = fixture("valid/fixture-types.json")
+		package["rooms"] = [
+			{"id": "Z-117-MEN'S-RESTROOM", "name": "117 MEN'S RESTROOM"},
+			{"id": "Z-117-MENS-RESTROOM", "name": "117 Mens Restroom"},
+			{"id": "Z-116-WOMEN'S-RESTROOM", "name": "116 WOMEN'S RESTROOM"},
+		]
+		for fixture_row in package["fixtures"]:
+			fixture_row["room"] = "Z-117-MEN'S-RESTROOM"
+		package["fixtures"][-1]["room"] = "Z-116-WOMEN'S-RESTROOM"
+		package["runs"][0]["room"] = "Z-116-WOMEN'S-RESTROOM"
+		parsed = self.module.parse_package(json.dumps(package))
+		self.assertEqual(
+			[room["id"] for room in parsed["rooms"]],
+			["Z-117-MENS-RESTROOM-2", "Z-117-MENS-RESTROOM", "Z-116-WOMENS-RESTROOM"],
+		)
+		self.assertEqual(parsed["fixtures"][0]["room"], "Z-117-MENS-RESTROOM-2")
+		self.assertEqual(parsed["fixtures"][-1]["room"], "Z-116-WOMENS-RESTROOM")
+		self.assertEqual(parsed["runs"][0]["room"], "Z-116-WOMENS-RESTROOM")
+
 	def test_handles_are_unique_ignoring_case(self):
 		package = fixture("valid/minimal.json")
 		run = copy.deepcopy(package["runs"][0])

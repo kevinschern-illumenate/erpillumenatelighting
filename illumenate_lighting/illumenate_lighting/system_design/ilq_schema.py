@@ -11,6 +11,7 @@ defaults the AutoLISP writer may leave out. Both sides test against ``tools/syst
 
 import copy
 import json
+import re
 from functools import cache
 from pathlib import Path
 
@@ -338,6 +339,61 @@ def decode_text(data):
 	return bytes(data).decode("latin-1")
 
 
+CAD_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$")
+# Dropped from a CAD id (the toolkit's ``il-id-clean``): apostrophes and quotes, straight and curly.
+ID_DROPPED = frozenset("\"'`\u00b4\u2018\u2019\u201c\u201d")
+# The sections whose rows point at a room by its id.
+ROOM_REFERENCES = ("runs", "fixtures", "cabinets", "controls", "groups", "counts")
+
+
+def clean_id(text):
+	"""``text`` as a CAD id, the toolkit's ``il-id-clean``: letters, digits, ".", "_" and "-" kept,
+	apostrophes and quotes dropped, anything else "-", at most 40 characters, starting with a letter
+	or digit ("Z-117-MEN'S-RESTROOM" -> "Z-117-MENS-RESTROOM")."""
+	out = "".join(
+		char
+		if char.isascii() and (char.isalnum() or char in "._-")
+		else ""
+		if char in ID_DROPPED
+		else "-"
+		for char in str(text or "")
+	)
+	return out.lstrip("._-")[:40].rstrip("._-")
+
+
+def unique_id(slug, used, size=40):
+	"""The toolkit's ``il-unique-id``: ``slug``, else ``slug-2``, ``slug-3`` ... within ``size``."""
+	candidate, number = slug, 1
+	while candidate in used:
+		number += 1
+		suffix = f"-{number}"
+		candidate = slug[: size - len(suffix)].rstrip("._-") + suffix
+	return candidate
+
+
+def repair_room_ids(package):
+	"""Give rooms a valid id where toolkits before 0.10.2 made one from the room's name with an
+	apostrophe or another character the schema refuses, and point every reference at it; the toolkit's
+	``il-repair-room-ids`` makes the same ids. Returns ``{old: new}``."""
+	if not isinstance(package, dict) or not isinstance(package.get("rooms"), list):
+		return {}
+	rooms = [room for room in package["rooms"] if isinstance(room, dict)]
+	used = {room.get("id") for room in rooms if isinstance(room.get("id"), str)}
+	renamed = {}
+	for room in rooms:
+		old = room.get("id")
+		if not isinstance(old, str) or CAD_ID.match(old):
+			continue
+		new = renamed.get(old) or unique_id(clean_id(old) or "Z-Room", used)
+		used.add(new)
+		renamed[old] = room["id"] = new
+	for section in ROOM_REFERENCES:
+		for row in package.get(section) or []:
+			if isinstance(row, dict) and row.get("room") in renamed:
+				row["room"] = renamed[row["room"]]
+	return renamed
+
+
 def parse_package(content):
 	"""Parse ``content`` (text, bytes or a dict), check it, and return it with defaults filled in."""
 	if isinstance(content, (bytes, bytearray)):
@@ -351,6 +407,7 @@ def parse_package(content):
 			content = json.loads(content)
 		except ValueError:
 			raise PackageError(["(root): the package is not valid JSON"]) from None
+	repair_room_ids(content)
 	problems = validate_package(content)
 	if problems:
 		raise PackageError(problems)

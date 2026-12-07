@@ -1194,8 +1194,60 @@
   (il-end)
 )
 
-(defun il-room-slug (name)
-  (strcat "Z-" (il-replace-all (il-replace-all (il-trim name) " " "-") "/" "-"))
+;; TEXT as a CAD id (the ilq/2 CadId: 1 to 40 letters, digits, ".", "_" or "-", starting with a letter or
+;; digit). Apostrophes and quotes are dropped and any other character becomes "-", so a name that was
+;; already valid keeps its id: "117 MEN'S RESTROOM" -> "117-MENS-RESTROOM".
+(defun il-id-clean (text / index char code out)
+  (setq index 1 out "")
+  (while (<= index (strlen text))
+    (setq char (substr text index 1) code (ascii char) index (1+ index))
+    (cond
+      ((or (< 47 code 58) (< 64 code 91) (< 96 code 123) (member char '("." "_" "-"))) (setq out (strcat out char)))
+      ((member code '(34 39 96 145 146 147 148 180 8216 8217 8220 8221)))
+      (T (setq out (strcat out "-")))
+    )
+  )
+  (while (and (/= out "") (member (substr out 1 1) '("." "_" "-"))) (setq out (substr out 2)))
+  (vl-string-right-trim "._-" (substr out 1 40))
+)
+
+;; Whether TEXT is a valid CAD id.
+(defun il-cad-id-p (text / index code ok)
+  (setq ok (and (= (type text) 'STR) (< 0 (strlen text) 41)) index 1)
+  (while (and ok (<= index (strlen text)))
+    (setq code (ascii (substr text index 1)))
+    (setq ok (or (< 47 code 58) (< 64 code 91) (< 96 code 123) (and (> index 1) (member code '(45 46 95))))
+          index (1+ index))
+  )
+  ok
+)
+
+(defun il-room-slug (name / id)
+  (setq id (il-id-clean (strcat "Z-" (il-trim name))))
+  (if (= id "Z") "Z-Room" id)
+)
+
+;; Rooms made before 0.10.2 could get an id the package refuses (an apostrophe from the name:
+;; "Z-117-MEN'S-RESTROOM"). Give each such room a valid id, cleaned the same way the portal cleans an
+;; older package (ilq_schema.repair_room_ids), and update its tag. ILUPDATE then reassigns every run,
+;; cabinet, control and fixture in the room. Returns how many rooms changed.
+(defun il-repair-room-ids (verbose / rooms used fixed x id new)
+  (setq rooms (il-entities "ROOM") fixed 0)
+  (setq used (vl-remove nil (mapcar '(lambda (ename) (il-get "id" (il-xget ename))) rooms)))
+  (foreach ename rooms
+    (setq x (il-xget ename) id (il-get "id" x))
+    (if (and id (not (il-cad-id-p id)))
+      (progn
+        (setq new (il-id-clean id))
+        (if (= new "") (setq new "Z-Room"))
+        (setq new (il-unique-id new used 40) used (cons new used) fixed (1+ fixed))
+        (il-xupdate ename (list (cons "id" new)))
+        (foreach tag (il-owned-tags (il-handle ename)) (il-set-attribute tag "ID" new))
+        (if verbose (princ (strcat "\nRoom " id " is now " new ".")))
+      )
+    )
+  )
+  fixed
 )
 
 (defun c:ILROOM (/ picked ename point before name level env id x other)
@@ -1904,6 +1956,7 @@
 ;; their fixtures (il-update-fixtures).
 (defun il-update-all (verbose / x id room count moved model rooms)
   (il-fix-copies verbose)
+  (il-repair-room-ids verbose)
   (il-clear-loose-markers)
   (il-clear-orphan-tags)
   (setq moved (il-recenter-tags))

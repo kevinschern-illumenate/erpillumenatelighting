@@ -1286,6 +1286,42 @@ class Cabinets(unittest.TestCase):
 		self.assertNotIn(orphan, d.order)
 		self.assertIn(loose, d.order)  # room tags are not redrawn by ILUPDATE, so they stay
 
+	def test_ilupdate_repairs_room_ids_the_package_would_refuse(self):
+		# Toolkits before 0.10.2 kept an apostrophe from the room's name in its id; the package refuses it.
+		d = self.drawing
+		bad = "Z-117-MEN'S-RESTROOM"
+		room = d.polyline(
+			"40", [(0, 0), (100, 0), (100, 100), (0, 100)], {"kind": "ROOM", "id": bad, "name": "117 MEN'S RESTROOM", "self": "40"}
+		)
+		tag = d.insert("41", "IL-ROOMTAG", (50.0, 50.0, 0.0), 48.0, {"kind": "TAG", "owner": "40"}, [("ID", bad, (50.0, 50.0, 0.0), 6.0)])
+		outline = self.ilcab(points=[(10, 20)], corners=[(34, 38)])
+		d.xdata[outline]["room"] = bad
+		self.lisp.call("il-update-all", None)
+		self.assertEqual(d.xdata[room]["id"], "Z-117-MENS-RESTROOM")
+		self.assertEqual(d.xdata[outline]["room"], "Z-117-MENS-RESTROOM")
+		self.assertEqual(self.text(tag, "ID"), "Z-117-MENS-RESTROOM")
+		self.lisp.call("il-update-all", None)
+		self.assertEqual(d.xdata[room]["id"], "Z-117-MENS-RESTROOM", "a valid id is left alone")
+
+	def test_room_ids_are_cleaned_like_the_portal_cleans_older_packages(self):
+		from illumenate_lighting.illumenate_lighting.system_design import ilq_schema
+
+		for name, expected in (
+			("117 MEN'S RESTROOM", "Z-117-MENS-RESTROOM"),
+			("Kitchen / Pantry", "Z-Kitchen---Pantry"),
+			('Joe\u2019s "Den" #2', "Z-Joes-Den--2"),
+			("Caf\u00e9 & Bar", "Z-Caf----Bar"),
+			("  ", "Z-Room"),
+			("A" * 60, "Z-" + "A" * 38),
+		):
+			with self.subTest(name):
+				self.assertEqual(self.lisp.call("il-room-slug", name), expected)
+				portal = ilq_schema.clean_id("Z-" + name.strip())
+				self.assertEqual("Z-Room" if portal == "Z" else portal, expected)
+				self.assertTrue(self.lisp.call("il-cad-id-p", expected))
+		self.assertFalse(self.lisp.call("il-cad-id-p", "Z-117-MEN'S-RESTROOM"))
+		self.assertFalse(self.lisp.call("il-cad-id-p", "-Z"))
+
 	def test_model_keeps_its_shape_and_the_package_validates(self):
 		self.room()
 		self.ilcab(points=[(10, 20)], corners=[(34, 38)], words=["Wet"], strings=["", "Under stair"])

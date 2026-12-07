@@ -85,6 +85,15 @@ ILCHECK warning `TOOLKIT_OUTDATED`. The bundle zip is reproducible and committed
 
 **0.8.0** (2026-12-01) combines everything released on `main` (multi-run groups in 0.6.0, linear fixture styles in 0.7.0) with the custom styles, custom max-run override and real-size cabinets built on a branch as 0.6.0 to 0.6.2 (never released). ILSTYLE offers saved preset, new tape or neon style, new linear fixture style and custom style (no template). A group's runs need catalog styles: a custom style in a group is an import error until it is mapped to a preset. Bundle `ilLumenate-cad-toolkit-0.8.0.zip`; set `ill_cad_min_versions` to `{"autocad": "0.8.0"}` once pilots have it. The two notes below describe the branch work under its old numbers.
 
+**0.10.2** (2026-12-07): valid room ids. A room's id was made from its name with only spaces and slashes
+replaced, so "117 MEN'S RESTROOM" became `Z-117-MEN'S-RESTROOM`, which the `ilq/2` CadId refuses (the
+whole package failed with "is not valid under any of the given schemas"). `il-room-slug` now uses
+`il-id-clean` (letters, digits, `.`, `_` and `-` kept, apostrophes and quotes dropped, anything else `-`,
+at most 40 characters), so a valid name keeps its id; ILUPDATE repairs the ids already in a drawing
+(`il-repair-room-ids`, the room tag too) and reassigns everything in the room. The portal repairs
+packages from older toolkits the same way before checking them (`ilq_schema.repair_room_ids`). Bundle
+`ilLumenate-cad-toolkit-0.10.2.zip`.
+
 **0.10.1** (2026-12-07): packages are plain ASCII. AutoCAD writes text files in the Windows code page, so
 a degree sign or an accented letter in a room name, label or note was written as one Windows-1252 byte (0xB0
 for a degree sign), which is not UTF-8, and the portal refused the upload ("The file could not be read").
