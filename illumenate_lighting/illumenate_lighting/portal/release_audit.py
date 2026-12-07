@@ -11,6 +11,16 @@ ENGINEERING_REFERENCES = {
 }
 
 
+def _availability_scope():
+	"""Warehouses the availability engine and portal stock actually use."""
+	import illumenate_lighting.illumenate_lighting.api.availability.scope as scope
+
+	try:
+		return scope.describe()
+	except scope.StockScopeUnavailable:
+		return "unavailable"
+
+
 def inventory():
 	frappe.only_for("System Manager")
 	from illumenate_lighting.illumenate_lighting.api.pricing_utils import portal_stock_company
@@ -37,6 +47,7 @@ def inventory():
 		),
 		"dealer_desk_access": frappe.db.get_value("Role", "Dealer", "desk_access"),
 		"stock_company": portal_stock_company(),
+		"availability_scope": _availability_scope(),
 		"warehouses": frappe.get_all(
 			"Warehouse",
 			filters={"warehouse_name": "ilL-Stores"},

@@ -1014,6 +1014,11 @@ def _build_catalog_line(
 			)
 
 	built = []
+	kit_stamp = {}
+	if product_type == PRODUCT_TYPE_KIT:
+		from illumenate_lighting.illumenate_lighting.api.availability.structure import kit_stamp as _kit_stamp
+
+		kit_stamp = _kit_stamp(line_name, (result.get("kit_template") or {}).get("name"), qty)
 	for spec in rows:
 		artifact = {
 			"product_type": None,  # Catalog Items are not configured product types on the row.
@@ -1035,6 +1040,7 @@ def _build_catalog_line(
 			additional_notes=notes,
 		)
 		values["ill_configurator_request"] = request
+		values.update(kit_stamp)
 		built.append(values)
 	if not built:
 		return _error(_("{0} has no orderable Items.").format(result["part_number"]))

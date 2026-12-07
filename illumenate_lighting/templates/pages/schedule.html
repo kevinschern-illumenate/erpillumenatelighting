@@ -315,6 +315,9 @@ Also handles new schedule creation when is_new is True
 				{% else %}
 				<span class="badge badge-danger mr-2"><i class="fa fa-times-circle mr-1" aria-hidden="true"></i>{{ _("No lines fully available now") }}</span>
 				{% endif %}
+				{% if stock_parts_eta_label and not stock_lines_unknown and stock_lines_in_stock < stock_lines_total %}
+				<span class="badge badge-info mr-2 ill-parts-eta">{{ stock_parts_eta_label | e }}</span>
+				{% endif %}
 				{% if stock_scope and not stock_lines_unknown %}
 				<small class="text-muted">
 					{{ _("Based on the full schedule quantities; on hand minus reserved") }}
@@ -328,7 +331,7 @@ Also handles new schedule creation when is_new is True
 			<div class="small text-muted mt-1">
 				{{ _("Short across the schedule:") }}
 				{% for s in stock_shortages %}
-				<span class="badge badge-light border mr-1">{{ s.item_code | e }}{% if s.shortage is defined %} &minus;{{ s.shortage | round(2) }}{% endif %}</span>
+				<span class="badge badge-light border mr-1">{{ s.item_code | e }}{% if s.shortage is defined %} &minus;{{ s.shortage | round(2) }}{% endif %}{% if s.eta_label %} &middot; {{ s.eta_label | e }}{% endif %}</span>
 				{% endfor %}
 			</div>
 			{% endif %}
@@ -439,6 +442,7 @@ Also handles new schedule creation when is_new is True
 											{% if line.get('stock_availability') %}
 											{% set sa = line.get('stock_availability') %}
 											<div class="small mt-1">
+												{% if sa.get('eta_label') and not sa.get('all_in_stock') %}<span class="d-block text-muted ill-stock-eta">{{ sa.get('eta_label') | e }}</span>{% endif %}
 												{% if sa.get('availability') == 'unknown' %}
 												<span class="text-muted">{{ _("Stock availability unavailable") }}</span>
 												{% elif sa.get('all_in_stock') %}
@@ -460,6 +464,7 @@ Also handles new schedule creation when is_new is True
 															<i class="fa fa-times-circle text-danger" style="font-size:0.75em;" aria-hidden="true"></i>
 															{% endif %}
 															<span class="stock-item-code">{{ it.item_code | e }}</span>
+															{% if it.eta_label %}<span class="text-muted ill-stock-eta">{{ it.eta_label | e }}</span>{% endif %}
 															{% if it.qty_available is defined %}
 															<span class="stock-item-qty">{{ it.qty_available | e }} / {{ it.qty_required | e }} avail</span>
 															{% endif %}
@@ -672,6 +677,7 @@ Also handles new schedule creation when is_new is True
 										{% if line.get('stock_availability') %}
 										{% set sa = line.get('stock_availability') %}
 										<div class="small mt-1">
+											{% if sa.get('eta_label') and not sa.get('all_in_stock') %}<span class="d-block text-muted ill-stock-eta">{{ sa.get('eta_label') | e }}</span>{% endif %}
 											{% if sa.get('availability') == 'unknown' %}
 											<span class="text-muted">{{ _("Stock availability unavailable") }}</span>
 											{% elif sa.get('all_in_stock') %}
@@ -697,6 +703,7 @@ Also handles new schedule creation when is_new is True
 														{% endif %}
 														<span class="stock-item-type">{{ (it.component_type or '') | e }}</span>
 														<span class="stock-item-code">{{ it.item_code | e }}</span>
+														{% if it.eta_label %}<span class="text-muted ill-stock-eta">{{ it.eta_label | e }}</span>{% endif %}
 														{% if it.qty_available is defined %}
 														<span class="stock-item-qty">{{ it.qty_available | e }} / {{ it.qty_required | e }} avail</span>
 														{% endif %}
@@ -722,6 +729,7 @@ Also handles new schedule creation when is_new is True
 														{% endif %}
 														<span class="stock-item-type">{{ (it.component_type or '') | e }}</span>
 														<span class="stock-item-code">{{ it.item_code | e }}</span>
+														{% if it.eta_label %}<span class="text-muted ill-stock-eta">{{ it.eta_label | e }}</span>{% endif %}
 														{% if it.qty_available is defined %}
 														<span class="stock-item-qty">{{ it.qty_available | e }} / {{ it.qty_required | e }} avail</span>
 														{% endif %}

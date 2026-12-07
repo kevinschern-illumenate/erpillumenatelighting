@@ -561,6 +561,8 @@ def get_context(context):
 		if line.get("stock_availability", {}).get("availability") == "unknown"
 	)
 	context.stock_shortages = schedule_stock.get("shortages") or []
+	# Week-rounded "parts expected" date; only present when the portal Availability switch is on.
+	context.stock_parts_eta_label = schedule_stock.get("parts_eta_label")
 	context.stock_scope = schedule_stock.get("scope")
 	context.schedule_status_class = schedule_status_class
 	context.schedule_status_label = schedule_status_label

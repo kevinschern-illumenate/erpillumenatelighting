@@ -253,29 +253,8 @@ def bill_lane(bill, today):
 	return "unpaid"
 
 
-def eta(po_row, header, lead):
-	"""(date, source): line ETA -> header ETA -> Required By -> order date + lead time."""
-	po_row, header = po_row or {}, header or {}
-	for value, source in (
-		(po_row.get("ill_eta"), "line"),
-		(header.get("ill_eta"), "po"),
-		(po_row.get("schedule_date"), "required by"),
-		(header.get("schedule_date"), "required by"),
-	):
-		if value:
-			return as_date(value), source
-	start = as_date(header.get("transaction_date"))
-	if start and lead:
-		return start + timedelta(days=int(lead)), "lead time"
-	return None, "none"
-
-
-def late_flags(eta_date, need_by, today, received=False):
-	eta_date, need_by, today = as_date(eta_date), as_date(need_by), as_date(today)
-	return {
-		"overdue": bool(eta_date and not received and eta_date < today),
-		"will_miss": bool(eta_date and need_by and not received and eta_date > need_by),
-	}
+# One ETA rule for every board and the availability tab (moved to availability.eta).
+from illumenate_lighting.illumenate_lighting.api.availability.eta import eta, late_flags
 
 
 def shortages(demand, stock, incoming, lead_fn, today, safety, open_docs=None):
