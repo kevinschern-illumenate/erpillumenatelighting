@@ -323,12 +323,27 @@ def with_defaults(package):
 	return package
 
 
+def decode_text(data):
+	"""The text of a package file: UTF-8 (with or without a BOM), else the Windows ANSI code page.
+
+	AutoCAD writes text files in the system code page, so toolkits before 0.9.1 wrote a degree sign
+	or an accented letter in a room name or note as one Windows-1252 byte (0xB0 for "°"), which is
+	not UTF-8. Latin-1 is the last resort: it maps every byte, so a file is never refused for this.
+	"""
+	for encoding in ("utf-8-sig", "cp1252"):
+		try:
+			return bytes(data).decode(encoding)
+		except UnicodeDecodeError:
+			continue
+	return bytes(data).decode("latin-1")
+
+
 def parse_package(content):
 	"""Parse ``content`` (text, bytes or a dict), check it, and return it with defaults filled in."""
 	if isinstance(content, (bytes, bytearray)):
 		if len(content) > MAX_BYTES:
 			raise PackageError(["(root): the package is larger than 5 MB"])
-		content = content.decode("utf-8-sig")
+		content = decode_text(content)
 	if isinstance(content, str):
 		if len(content.encode("utf-8")) > MAX_BYTES:
 			raise PackageError(["(root): the package is larger than 5 MB"])

@@ -1380,8 +1380,18 @@ class Json(unittest.TestCase):
 		self.assertIsNone(self.lisp.call("il-json-parse", '{"a": [1, 2'))
 		self.assertTrue(self.lisp.get("*il-jr-error*"))
 
-	def test_unicode_escapes_become_ascii(self):
-		self.assertEqual(self.lisp.call("il-json-parse", '"0\\u201310 V \\u0041"'), "0?10 V A")
+	def test_unicode_escapes_become_characters(self):
+		self.assertEqual(self.lisp.call("il-json-parse", '"0\\u201310 V \\u0041 90\\u00b0"'), "0\u201310 V A 90\u00b0")
+		self.assertEqual(self.lisp.call("il-json-parse", '"\\u0007\\u0085"'), "??")
+
+	def test_writes_plain_ascii_whatever_the_code_page(self):
+		# A degree sign and an en dash as AutoCAD 2021+ gives them (Unicode), a right quote as AutoCAD
+		# before 2021 gives it (Windows-1252 byte 146), and a byte Windows-1252 leaves undefined (129).
+		text = self.lisp.call("il-json-text", from_python_json({"room": "Bay 90\u00b0 \u2013 Joe" + chr(146) + "s" + chr(129)}))
+		self.assertTrue(text.isascii())
+		self.assertEqual(text, '{"room":"Bay 90\\u00b0 \\u2013 Joe\\u2019s?"}')
+		self.assertEqual(json.loads(text), {"room": "Bay 90\u00b0 \u2013 Joe\u2019s?"})
+		self.assertEqual(to_python_json(self.lisp.call("il-json-parse", text)), {"room": "Bay 90\u00b0 \u2013 Joe\u2019s?"})
 
 
 def run(run_id, vertices, style, room="Z-Kitchen", fixture_type="L1", **extra):
@@ -2390,7 +2400,7 @@ class CustomStyleCommands(unittest.TestCase):
 		self.lisp.call("c:ILSTYLEOUT")
 		[(value, path)] = written
 		self.assertEqual(path, "C:/jobs/job-styles.json")
-		self.assertEqual((value["schema"], value["drawing"], value["toolkit"]["version"]), ("ilstyles/1", "job.dwg", "0.10.0"))
+		self.assertEqual((value["schema"], value["drawing"], value["toolkit"]["version"]), ("ilstyles/1", "job.dwg", self.lisp.get("*il-version*")))
 		self.assertEqual([style["label"] for style in value["styles"]], ["Cove kit", "HD 27K"])
 		first = value["styles"][0]
 		self.assertEqual((first["code"], first["family"], first["tape"]["template"]), ("COVE", "Extrusion Kit", "led-hd-sw"))

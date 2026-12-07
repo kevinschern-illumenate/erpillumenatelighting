@@ -182,6 +182,9 @@ Golden cases and fixtures live with the System Designer's so Python, TypeScript 
   stamps the line key into the carrier, empties `cleared` and remembers the count (`stamped`). ILOUT draws
   a fixture type schedule (Type, Manufacturer, Model, Description, Count) beside the run schedule, with or
   without a receipt.
+- **Plain-ASCII files (0.10.1).** Every JSON file the toolkit writes (ILQUOTE packages, ILSTYLEOUT, merged
+  catalogs) is plain ASCII: a degree sign, accent or curly quote is written as a `\u` escape, because AutoCAD
+  writes text in the Windows code page, which is not UTF-8. The portal still reads older files written that way.
 - **Extrusion kit styles and the template catalog (0.10.0).** The catalog carries every kit template's choices
   (`kit_templates[].kit`, built by `cad_catalog.kit_options` with the kit configurator's rules): the finishes
   (each with the profile it builds and its endcap colour), lenses (with transmission) and mountings

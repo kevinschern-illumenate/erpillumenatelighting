@@ -48,6 +48,20 @@ class IlqContract(unittest.TestCase):
 		with self.assertRaisesRegex(self.module.PackageError, "not valid JSON"):
 			self.module.parse_package("{")
 
+	def test_windows_code_page_files_are_read(self):
+		# AutoCAD writes text in the Windows code page: toolkits before 0.10.1 wrote a degree sign as byte
+		# 0xB0, which is not UTF-8 ("The file could not be read").
+		package = fixture("valid/minimal.json")
+		package["rooms"] = [{"id": "R-1", "name": "Bay 90\u00b0 \u2013 Caf\u00e9"}]
+		package["runs"][0]["room"] = "R-1"
+		raw = json.dumps(package, ensure_ascii=False).encode("cp1252")
+		with self.assertRaises(UnicodeDecodeError):
+			raw.decode("utf-8")
+		self.assertEqual(self.module.parse_package(raw)["rooms"][0]["name"], "Bay 90\u00b0 \u2013 Caf\u00e9")
+		utf8 = json.dumps(package, ensure_ascii=False).encode("utf-8-sig")
+		self.assertEqual(self.module.parse_package(utf8)["rooms"][0]["name"], "Bay 90\u00b0 \u2013 Caf\u00e9")
+		self.assertEqual(self.module.decode_text(b"\x81\xb0"), "\x81\u00b0")
+
 	def test_handles_are_unique_ignoring_case(self):
 		package = fixture("valid/minimal.json")
 		run = copy.deepcopy(package["runs"][0])
