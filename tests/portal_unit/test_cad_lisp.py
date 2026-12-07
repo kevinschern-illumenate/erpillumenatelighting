@@ -2940,6 +2940,138 @@ class KitStyleCommand(unittest.TestCase):
 		self.assertTrue(any("Download the current catalog" in str(text) for text in printed))
 
 
+RESTYLE_HD = {
+	"id": "tape:led-hd-sw:27",
+	"label": "HD 2700K",
+	"family": "LED Tape",
+	"template": "led-hd-sw",
+	"selections": {"environment_rating": "Dry", "cct": "2700K", "output_level": "300 lm/ft"},
+}
+RESTYLE_COB = {"id": "tape:cob-fc-sw", "label": "COB", "family": "COB Tape", "template": "cob-fc-sw", "selections": {}}
+RESTYLE_KIT = {
+	"id": "kit:KIT-AZ01+led-hd-sw",
+	"label": "Cove kit",
+	"family": "Extrusion Kit",
+	"template": "KIT-AZ01",
+	"selections": {},
+	"tape": {"family": "LED Tape", "template": "led-hd-sw", "selections": RESTYLE_HD["selections"]},
+}
+
+
+class RestyleCommand(unittest.TestCase):
+	"""ILRESTYLE (0.10.3): runs already drawn take another style and keep their id, feed and schedule line."""
+
+	def setUp(self):
+		self.lisp = mini_lisp.Interpreter()
+		self.drawing = FakeDrawing(self.lisp)
+		self.lisp.run(package_bundle.joined_lisp().replace(LOADED, ""))
+		self.store = {
+			"SETTINGS": json.dumps({"symbol_scale": 48, "current_style": RESTYLE_COB["id"]}),
+			"STYLES": json.dumps([RESTYLE_HD, RESTYLE_COB, RESTYLE_KIT]),
+		}
+		self.catalog = self.lisp.call("il-catalog-read", str(FIXTURES / "catalog.sample.json"))
+		self.stub(
+			il_fetch=lambda key: self.store.get(key),
+			il_store=lambda key, text: self.store.__setitem__(key, text) or text,
+			command=lambda *a: None,
+			setvar=lambda *a: None,
+			initget=lambda *a: None,
+			getenv=lambda *a: None,
+			il_catalog=lambda: self.catalog,
+			il_require_catalog=lambda: self.catalog,
+		)
+		self.lisp.set("*il-style*", None)
+		d = self.drawing
+		self.runs = [
+			d.polyline(handle, [(0, y), (48, y)], self.run_xdata(run_id, handle), closed=False)
+			for run_id, handle, y in (("L1-01", "A1", 0), ("L1-02", "A2", 100), ("L1-03", "A3", 200))
+		]
+		self.group = d.insert(
+			"G1", "IL-GROUPTAG", (0.0, 300.0, 0.0), 48.0, {"kind": "GROUP", "id": "G-01", "type": "G1", "runs": "L1-02,L1-03", "self": "G1"}
+		)
+		self.answer()
+
+	def run_xdata(self, run_id, handle):
+		return {
+			"kind": "RUN",
+			"id": run_id,
+			"type": "L1",
+			"style": RESTYLE_HD["id"],
+			"feed": "double-end",
+			"start_feed": "Left",
+			"lead_in": "36",
+			"line_key": f"key-{run_id}",
+			"part_number": "IL-HD-27-48",
+			"configured_name": "ILL-CFG-0001",
+			"config_hash": "abc",
+			"server_in": "48",
+			"self": handle,
+		}
+
+	def stub(self, **functions):
+		for name, function in functions.items():
+			self.lisp.set(name.replace("_", "-"), function)
+
+	def answer(self, words=(), choices=()):
+		words, choices = iter(words), iter(choices)
+
+		def choose(title, items, default):
+			value = next(choices, None)
+			return value if value is not None else items[default - 1]
+
+		self.stub(getkword=lambda *a: next(words, None), il_choose=choose)
+
+	def restyle(self, runs, words=(), choices=()):
+		self.drawing.selection = list(runs)
+		self.answer(words, choices)
+		self.lisp.call("c:ILRESTYLE")
+
+	def x(self, ename):
+		return self.drawing.xdata[ename]
+
+	def test_a_run_takes_the_current_style_and_keeps_its_id_feed_and_line(self):
+		run = self.runs[0]
+		self.restyle([run])
+		x = self.x(run)
+		self.assertEqual(x["style"], RESTYLE_COB["id"])
+		self.assertEqual(
+			(x["id"], x["type"], x["feed"], x["start_feed"], x["lead_in"], x["line_key"]),
+			("L1-01", "L1", "double-end", "Left", "36", "key-L1-01"),
+		)
+		for stale in ("part_number", "configured_name", "config_hash", "server_in"):
+			self.assertNotIn(stale, x)
+		self.assertEqual(self.drawing.value(run, 8), "E-LITE-TAPE")
+		self.assertEqual(self.x(self.runs[1])["style"], RESTYLE_HD["id"], "an unselected run is left alone")
+
+	def test_choose_picks_another_style_and_a_kit_moves_to_the_extrusion_layer(self):
+		run = self.runs[0]
+		self.restyle([run], words=["Choose"], choices=["Recent style in this drawing", "Cove kit  [Extrusion Kit]"])
+		self.assertEqual(self.x(run)["style"], RESTYLE_KIT["id"])
+		self.assertEqual(self.drawing.value(run, 8), "E-LITE-EXTR")
+
+	def test_a_grouped_run_brings_its_group_mates_unless_declined(self):
+		self.restyle([self.runs[1]])
+		self.assertEqual([self.x(r)["style"] for r in self.runs[1:]], [RESTYLE_COB["id"]] * 2)
+		self.setUp()
+		self.restyle([self.runs[1]], words=["No"])
+		self.assertEqual([self.x(r)["style"] for r in self.runs[1:]], [RESTYLE_COB["id"], RESTYLE_HD["id"]])
+
+	def test_a_style_a_group_cannot_hold_leaves_grouped_runs_alone(self):
+		self.restyle(self.runs, words=["Choose"], choices=["Recent style in this drawing", "Cove kit  [Extrusion Kit]"])
+		self.assertEqual([self.x(r)["style"] for r in self.runs], [RESTYLE_KIT["id"], RESTYLE_HD["id"], RESTYLE_HD["id"]])
+
+	def test_nothing_selected_changes_nothing(self):
+		with self.assertRaises(mini_lisp.Exit):
+			self.restyle([])
+		self.assertEqual([self.x(r)["style"] for r in self.runs], [RESTYLE_HD["id"]] * 3)
+
+	def test_ilstyle_still_sets_the_current_style_and_ilhelp_lists_ilrestyle(self):
+		self.answer(choices=["Recent style in this drawing", "HD 2700K  [LED Tape]"])
+		self.lisp.call("c:ILSTYLE")
+		self.assertEqual(json.loads(self.store["SETTINGS"])["current_style"], RESTYLE_HD["id"])
+		self.assertIn("ILRESTYLE", (REPO / "tools/cad_toolkit/lisp/il-commands.lsp").read_text(encoding="ascii").split("(defun c:ILHELP", 1)[1])
+
+
 class AccoreconsoleRunner(unittest.TestCase):
 	"""The runner AutoCAD runs (plan 3.10) passes here too, so a red AutoCAD report means AutoCAD differs."""
 

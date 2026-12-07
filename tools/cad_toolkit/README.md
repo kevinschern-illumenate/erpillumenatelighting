@@ -182,6 +182,12 @@ Golden cases and fixtures live with the System Designer's so Python, TypeScript 
   stamps the line key into the carrier, empties `cleared` and remembers the count (`stamped`). ILOUT draws
   a fixture type schedule (Type, Manufacturer, Model, Description, Count) beside the run schedule, with or
   without a receipt.
+- **Restyling runs (0.10.3).** `ILRESTYLE` changes the style of runs already drawn: select them, then press
+  Enter for the current style or Choose (the same choices as ILSTYLE). Each run keeps its id, Type, feed,
+  jumpers, room, PSU and schedule line, so the next import updates that line rather than replacing it; the
+  last import's build stamps are cleared until ILRECEIPT. Restyling a grouped run offers its group mates
+  too; kit and custom styles cannot be in a group, so grouped runs are left alone for those. ILCHECK then
+  reports bends, fit and max runs for the new style.
 - **Room ids (0.10.2).** A room's id is its name cleaned for the package: apostrophes and quotes dropped,
   any other character but letters, digits, `.`, `_` and `-` turned into `-` ("117 MEN'S RESTROOM" is
   `Z-117-MENS-RESTROOM`). ILUPDATE (so ILCHECK and ILQUOTE) repairs ids older toolkits made.

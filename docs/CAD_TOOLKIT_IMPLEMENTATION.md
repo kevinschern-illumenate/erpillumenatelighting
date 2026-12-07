@@ -85,6 +85,15 @@ ILCHECK warning `TOOLKIT_OUTDATED`. The bundle zip is reproducible and committed
 
 **0.8.0** (2026-12-01) combines everything released on `main` (multi-run groups in 0.6.0, linear fixture styles in 0.7.0) with the custom styles, custom max-run override and real-size cabinets built on a branch as 0.6.0 to 0.6.2 (never released). ILSTYLE offers saved preset, new tape or neon style, new linear fixture style and custom style (no template). A group's runs need catalog styles: a custom style in a group is an import error until it is mapped to a preset. Bundle `ilLumenate-cad-toolkit-0.8.0.zip`; set `ill_cad_min_versions` to `{"autocad": "0.8.0"}` once pilots have it. The two notes below describe the branch work under its old numbers.
 
+**0.10.3** (2026-12-07): ILRESTYLE changes the style of runs already drawn. Select runs, then keep the
+current style or choose one exactly as ILSTYLE offers (`il-choose-style`, now shared by both commands).
+Each run keeps its id, Type, feed, lead, jumpers, room, PSU and schedule line key, so the next import
+updates the same schedule line; the build stamps of the last import (part number, configured name,
+config hash, server length) are cleared, the run moves to its new style's layer and is recoloured and
+retagged, and runs now over the style's max run are counted. A run in a multi-run group brings its
+group mates (a group has one style) unless declined; a style a group cannot hold (kit or custom) leaves
+grouped runs as they are. Bundle `ilLumenate-cad-toolkit-0.10.3.zip`.
+
 **0.10.2** (2026-12-07): valid room ids. A room's id was made from its name with only spaces and slashes
 replaced, so "117 MEN'S RESTROOM" became `Z-117-MEN'S-RESTROOM`, which the `ilq/2` CadId refuses (the
 whole package failed with "is not valid under any of the given schemas"). `il-room-slug` now uses
