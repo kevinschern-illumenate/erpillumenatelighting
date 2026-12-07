@@ -183,7 +183,7 @@ def _active_collaborators(schedule):
 	return {row.user for row in project.get("collaborators") or [] if row.is_active and row.user}
 
 
-def schedule_recipients(schedule):
+def schedule_recipients(schedule, offer=None):
 	"""Dealer-side users who may open this schedule's quotes: the dealer audience for its emails.
 
 	Candidates are the quote requester(s), the commercial customer's portal
@@ -193,17 +193,22 @@ def schedule_recipients(schedule):
 	uses: a Dealer of the commercial customer who can read the schedule. That
 	keeps out VIEW collaborators and same-company non-dealers, who see the
 	schedule without prices.
+
+	Pass ``offer`` (an ``ilL-Quote-Offer`` on this schedule) when the email is
+	about that offer: its customer's contacts are the candidates and
+	``can_read`` judges the offer itself.
 	"""
 	from illumenate_lighting.illumenate_lighting.portal.offers import can_read, commercial_customer
 
-	customer = commercial_customer(schedule)
+	customer = offer.customer if offer else commercial_customer(schedule)
 	candidates = {schedule.owner}
+	# Includes the requester of every offer on the schedule, so ``offer``'s own.
 	candidates |= _quote_requesters(schedule)
 	candidates |= _customer_portal_users(customer)
 	candidates |= _active_collaborators(schedule)
 	# Every issued offer for this schedule is addressed to its commercial customer
-	# (offers.before_submit), so this stand-in answers as the real offer would.
-	scope = frappe._dict(customer=customer, schedule=schedule.name)
+	# (offers.before_submit), so without an offer this stand-in answers as one would.
+	scope = offer or frappe._dict(customer=customer, schedule=schedule.name)
 	return {user for user in candidates if is_dealer_side(user) and can_read(scope, user)}
 
 

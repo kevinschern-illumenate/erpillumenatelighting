@@ -621,11 +621,14 @@ REMINDER_DAYS = (3, 1)
 
 
 def _buyers(offer):
-	requested_by = (
-		frappe.db.get_value(REQUEST, offer.quote_request, "requested_by") if offer.quote_request else None
-	)
-	candidates = {requested_by, frappe.db.get_value(SCHEDULE, offer.schedule, "owner")}
-	return sorted(user for user in candidates if user and can_read(offer, user))
+	"""Dealer-side users who may open ``offer``: the "Quote ready" audience, judged on the offer itself.
+
+	Staff often own the schedule or raise the quote request for a dealer; they
+	pass ``can_read`` on the staff branch but must not get the dealer reminder.
+	"""
+	from illumenate_lighting.illumenate_lighting.portal.notifications import schedule_recipients
+
+	return sorted(schedule_recipients(frappe.get_doc(SCHEDULE, offer.schedule), offer=offer))
 
 
 def remind_expiring():
