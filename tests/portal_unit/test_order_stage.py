@@ -298,6 +298,18 @@ class AvailabilityRefresh(unittest.TestCase):
 			frappe.get_attr.assert_called_once_with(stage.AVAILABILITY_REFRESH)
 		self.assertTrue(stage.AVAILABILITY_REFRESH.endswith("availability.desk.refresh_open_orders"))
 
+	def test_each_step_commits_before_the_next(self):
+		with load_service(MODULE) as (stage, frappe):
+			events = []
+			frappe.db.commit.side_effect = lambda: events.append("commit")
+			frappe.get_attr = MagicMock(return_value=lambda: events.append("availability") or 3)
+			with (
+				patch.object(stage, "refresh_sales_orders", side_effect=lambda: events.append("orders") or 1),
+				patch.object(stage, "refresh_quotations", side_effect=lambda: events.append("quotes") or 2),
+			):
+				stage.refresh_all()
+		self.assertEqual(events, ["orders", "commit", "quotes", "commit", "availability"])
+
 	def test_an_availability_failure_never_breaks_the_stage_sweep(self):
 		with load_service(MODULE) as (stage, frappe):
 			frappe.get_attr = MagicMock(return_value=MagicMock(side_effect=RuntimeError("boom")))

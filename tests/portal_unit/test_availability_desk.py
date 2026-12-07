@@ -68,6 +68,55 @@ class Endpoint(unittest.TestCase):
 			persist.assert_not_called()
 
 
+class Deadlocks(unittest.TestCase):
+	"""2026-12-07: "Deadlock Occurred" right after submitting a Sales Order."""
+
+	def test_form_load_shows_the_result_when_its_write_loses_a_deadlock(self):
+		with load_service(DESK) as (desk, frappe):
+			frappe.QueryDeadlockError = type("QueryDeadlockError", (Exception,), {})
+			frappe.get_doc.return_value = MagicMock(doctype="Sales Order", docstatus=1, status="To Deliver and Bill")
+			with (
+				patch.object(desk.document, "evaluate", return_value=result()),
+				patch.object(desk, "persist", side_effect=frappe.QueryDeadlockError("1213")),
+			):
+				response = desk.get_document_availability("Sales Order", "SO-1")
+			self.assertEqual(response["availability"], "known")
+			frappe.db.rollback.assert_called_once()
+
+	def test_other_errors_still_raise(self):
+		with load_service(DESK) as (desk, frappe):
+			frappe.QueryDeadlockError = type("QueryDeadlockError", (Exception,), {})
+			frappe.get_doc.return_value = MagicMock(doctype="Sales Order", docstatus=1, status="To Deliver and Bill")
+			with (
+				patch.object(desk.document, "evaluate", return_value=result()),
+				patch.object(desk, "persist", side_effect=RuntimeError("boom")),
+				self.assertRaises(RuntimeError),
+			):
+				desk.get_document_availability("Sales Order", "SO-1")
+
+	def test_sweep_commits_each_order_and_skips_a_deadlocked_one(self):
+		with load_service(DESK) as (desk, frappe):
+			frappe.QueryDeadlockError = type("QueryDeadlockError", (Exception,), {})
+			frappe.get_meta.return_value.has_field.return_value = True
+			events = []
+			frappe.db.commit.side_effect = lambda: events.append("commit")
+			frappe.db.rollback.side_effect = lambda: events.append("rollback")
+			a, b, c = MagicMock(name="SO-A"), MagicMock(name="SO-B"), MagicMock(name="SO-C")
+
+			def persist(doc, _result):
+				if doc is b:
+					raise frappe.QueryDeadlockError("1213")
+				events.append("persist")
+
+			results = {"SO-A": (a, result()), "SO-B": (b, result()), "SO-C": (c, result())}
+			with (
+				patch.object(desk.document, "evaluate_open_orders", return_value=results),
+				patch.object(desk, "persist", side_effect=persist),
+			):
+				self.assertEqual(desk.refresh_open_orders(), 2)
+		self.assertEqual(events, ["persist", "commit", "rollback", "persist", "commit"])
+
+
 class Refresh(unittest.TestCase):
 	def test_every_open_order_is_kept_from_one_queue_evaluation(self):
 		with load_service(DESK) as (desk, frappe):
@@ -106,14 +155,27 @@ class Persist(unittest.TestCase):
 			desk.persist(doc, result(rows=("r1", "r2")))
 			calls = frappe.db.set_value.call_args_list
 		self.assertEqual(len(calls), 3)
-		row_call = calls[0]
+		row_call = calls[1]
 		self.assertEqual(row_call.args[:3], ("Sales Order Item", "r1", {"ill_avail_status": "incoming", "ill_avail_eta": "2026-12-18"}))
 		self.assertFalse(row_call.kwargs["update_modified"])
-		header = calls[-1]
+		header = calls[0]
 		self.assertEqual(header.args[0:2], ("Sales Order", "SO-1"))
 		self.assertEqual(header.args[2]["ill_parts_eta"], "2026-12-18")
 		self.assertIn("1 ready", header.args[2]["ill_avail_summary"])
 		self.assertFalse(header.kwargs["update_modified"])
+
+	def test_the_order_is_locked_before_any_write(self):
+		with load_service(DESK) as (desk, frappe):
+			frappe.get_meta.return_value.has_field.return_value = True
+			events = []
+			frappe.db.sql.side_effect = lambda query, *args: events.append(("lock", query, args))
+			frappe.db.set_value.side_effect = lambda doctype, *args, **kwargs: events.append(("write", doctype))
+			doc = Record(name="SO-1", items=[Record(name="r1", ill_avail_status="", ill_avail_eta=None)])
+			desk.persist(doc, result())
+		self.assertEqual(events[0][0], "lock")
+		self.assertIn("for update", events[0][1])
+		self.assertEqual(events[0][2], ("SO-1",))
+		self.assertEqual([e[1] for e in events[1:]], ["Sales Order", "Sales Order Item"])
 
 	def test_unchanged_rows_are_not_rewritten(self):
 		with load_service(DESK) as (desk, frappe):

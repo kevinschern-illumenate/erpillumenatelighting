@@ -418,12 +418,22 @@ def refresh_quotations():
 
 
 def refresh_all():
-	"""Queue worker and cron sweep."""
-	return {
-		"sales_orders": refresh_sales_orders(),
-		"quotations": refresh_quotations(),
-		"availability": refresh_availability(),
-	}
+	"""Queue worker and cron sweep.
+
+	Each step commits before the next, so the stage writes on every open order are not
+	held locked through the slower availability evaluation (a Sales Order submit or form
+	load that wrote the same rows meanwhile hit "Deadlock Occurred").
+	"""
+	sales_orders = refresh_sales_orders()
+	_commit()
+	quotations = refresh_quotations()
+	_commit()
+	return {"sales_orders": sales_orders, "quotations": quotations, "availability": refresh_availability()}
+
+
+def _commit():
+	if not frappe.flags.in_test:
+		frappe.db.commit()
 
 
 def refresh_availability():
