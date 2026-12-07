@@ -293,8 +293,13 @@ class AvailabilityRefresh(unittest.TestCase):
 	def test_sweep_refreshes_availability_too(self):
 		with load_service(MODULE) as (stage, frappe):
 			frappe.get_attr = MagicMock(return_value=MagicMock(return_value=12))
-			with patch.object(stage, "refresh_sales_orders", return_value=1), patch.object(stage, "refresh_quotations", return_value=2):
-				self.assertEqual(stage.refresh_all(), {"sales_orders": 1, "quotations": 2, "availability": 12})
+			with (
+				patch.object(stage, "refresh_sales_orders", return_value=1),
+				patch.object(stage, "refresh_quotations", return_value=2),
+			):
+				self.assertEqual(
+					stage.refresh_all(), {"sales_orders": 1, "quotations": 2, "availability": 12}
+				)
 			frappe.get_attr.assert_called_once_with(stage.AVAILABILITY_REFRESH)
 		self.assertTrue(stage.AVAILABILITY_REFRESH.endswith("availability.desk.refresh_open_orders"))
 
@@ -315,7 +320,10 @@ class AvailabilityRefresh(unittest.TestCase):
 			frappe.get_attr = MagicMock(return_value=MagicMock(side_effect=RuntimeError("boom")))
 			frappe.log_error = MagicMock()
 			frappe.get_traceback = MagicMock(return_value="trace")
-			with patch.object(stage, "refresh_sales_orders", return_value=1), patch.object(stage, "refresh_quotations", return_value=0):
+			with (
+				patch.object(stage, "refresh_sales_orders", return_value=1),
+				patch.object(stage, "refresh_quotations", return_value=0),
+			):
 				self.assertEqual(stage.refresh_all()["availability"], None)
 			frappe.log_error.assert_called_once()
 

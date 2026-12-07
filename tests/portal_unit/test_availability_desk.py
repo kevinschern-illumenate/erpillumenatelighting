@@ -54,7 +54,10 @@ class Endpoint(unittest.TestCase):
 	def test_free_basis_on_an_order_is_shown_but_not_kept(self):
 		with load_service(DESK) as (desk, frappe):
 			frappe.get_doc.return_value = MagicMock(doctype="Sales Order", docstatus=1, status="To Deliver")
-			with patch.object(desk.document, "evaluate", return_value=result()), patch.object(desk, "persist") as persist:
+			with (
+				patch.object(desk.document, "evaluate", return_value=result()),
+				patch.object(desk, "persist") as persist,
+			):
 				response = desk.get_document_availability("Sales Order", "SO-1", basis="free")
 			persist.assert_not_called()
 			self.assertEqual(response["default_basis"], "queue")
@@ -62,7 +65,10 @@ class Endpoint(unittest.TestCase):
 	def test_held_orders_are_not_kept(self):
 		with load_service(DESK) as (desk, frappe):
 			frappe.get_doc.return_value = MagicMock(doctype="Sales Order", docstatus=1, status="On Hold")
-			with patch.object(desk.document, "evaluate", return_value=result()) as evaluate, patch.object(desk, "persist") as persist:
+			with (
+				patch.object(desk.document, "evaluate", return_value=result()) as evaluate,
+				patch.object(desk, "persist") as persist,
+			):
 				desk.get_document_availability("Sales Order", "SO-1")
 			evaluate.assert_called_once_with(frappe.get_doc.return_value, basis="free")
 			persist.assert_not_called()
@@ -74,7 +80,9 @@ class Deadlocks(unittest.TestCase):
 	def test_form_load_shows_the_result_when_its_write_loses_a_deadlock(self):
 		with load_service(DESK) as (desk, frappe):
 			frappe.QueryDeadlockError = type("QueryDeadlockError", (Exception,), {})
-			frappe.get_doc.return_value = MagicMock(doctype="Sales Order", docstatus=1, status="To Deliver and Bill")
+			frappe.get_doc.return_value = MagicMock(
+				doctype="Sales Order", docstatus=1, status="To Deliver and Bill"
+			)
 			with (
 				patch.object(desk.document, "evaluate", return_value=result()),
 				patch.object(desk, "persist", side_effect=frappe.QueryDeadlockError("1213")),
@@ -86,7 +94,9 @@ class Deadlocks(unittest.TestCase):
 	def test_other_errors_still_raise(self):
 		with load_service(DESK) as (desk, frappe):
 			frappe.QueryDeadlockError = type("QueryDeadlockError", (Exception,), {})
-			frappe.get_doc.return_value = MagicMock(doctype="Sales Order", docstatus=1, status="To Deliver and Bill")
+			frappe.get_doc.return_value = MagicMock(
+				doctype="Sales Order", docstatus=1, status="To Deliver and Bill"
+			)
 			with (
 				patch.object(desk.document, "evaluate", return_value=result()),
 				patch.object(desk, "persist", side_effect=RuntimeError("boom")),
@@ -156,7 +166,10 @@ class Persist(unittest.TestCase):
 			calls = frappe.db.set_value.call_args_list
 		self.assertEqual(len(calls), 3)
 		row_call = calls[1]
-		self.assertEqual(row_call.args[:3], ("Sales Order Item", "r1", {"ill_avail_status": "incoming", "ill_avail_eta": "2026-12-18"}))
+		self.assertEqual(
+			row_call.args[:3],
+			("Sales Order Item", "r1", {"ill_avail_status": "incoming", "ill_avail_eta": "2026-12-18"}),
+		)
 		self.assertFalse(row_call.kwargs["update_modified"])
 		header = calls[0]
 		self.assertEqual(header.args[0:2], ("Sales Order", "SO-1"))
@@ -169,7 +182,9 @@ class Persist(unittest.TestCase):
 			frappe.get_meta.return_value.has_field.return_value = True
 			events = []
 			frappe.db.sql.side_effect = lambda query, *args: events.append(("lock", query, args))
-			frappe.db.set_value.side_effect = lambda doctype, *args, **kwargs: events.append(("write", doctype))
+			frappe.db.set_value.side_effect = lambda doctype, *args, **kwargs: events.append(
+				("write", doctype)
+			)
 			doc = Record(name="SO-1", items=[Record(name="r1", ill_avail_status="", ill_avail_eta=None)])
 			desk.persist(doc, result())
 		self.assertEqual(events[0][0], "lock")
@@ -180,7 +195,10 @@ class Persist(unittest.TestCase):
 	def test_unchanged_rows_are_not_rewritten(self):
 		with load_service(DESK) as (desk, frappe):
 			frappe.get_meta.return_value.has_field.return_value = True
-			doc = Record(name="SO-1", items=[Record(name="r1", ill_avail_status="incoming", ill_avail_eta="2026-12-18")])
+			doc = Record(
+				name="SO-1",
+				items=[Record(name="r1", ill_avail_status="incoming", ill_avail_eta="2026-12-18")],
+			)
 			desk.persist(doc, result())
 			self.assertEqual([c.args[0] for c in frappe.db.set_value.call_args_list], ["Sales Order"])
 
@@ -189,12 +207,16 @@ class Persist(unittest.TestCase):
 			frappe.get_meta.return_value.has_field.return_value = True
 			doc = Record(name="SO-1", items=[Record(name="r1"), Record(name="r2")])
 			desk.persist(doc, {"availability": "unknown", "summary": {}, "lines": []})
-			statuses = [c.args[2] for c in frappe.db.set_value.call_args_list if c.args[0] == "Sales Order Item"]
+			statuses = [
+				c.args[2] for c in frappe.db.set_value.call_args_list if c.args[0] == "Sales Order Item"
+			]
 		self.assertEqual([s["ill_avail_status"] for s in statuses], ["unknown", "unknown"])
 
 	def test_summary_text(self):
 		with load_service(DESK) as (desk, _frappe):
-			text = desk.summary_text({"lines": 10, "in_stock": 1, "buildable": 7, "incoming": 2, "parts_eta": "2026-12-18"})
+			text = desk.summary_text(
+				{"lines": 10, "in_stock": 1, "buildable": 7, "incoming": 2, "parts_eta": "2026-12-18"}
+			)
 		self.assertEqual(text, "10 lines · 8 ready · 2 waiting on parts (parts ETA 2026-12-18)")
 
 
@@ -221,26 +243,40 @@ class Wiring(unittest.TestCase):
 			self.assertIn("public/js/line_power.js", doctype_js[doctype])
 
 	def test_patches_are_registered_after_model_sync(self):
-		lines = (REPO / "illumenate_lighting" / "patches.txt").read_text().split("[post_model_sync]", 1)[1].splitlines()
+		lines = (
+			(REPO / "illumenate_lighting" / "patches.txt")
+			.read_text()
+			.split("[post_model_sync]", 1)[1]
+			.splitlines()
+		)
 		seed = lines.index("illumenate_lighting.patches.seed_availability_warehouses")
 		fields = lines.index("illumenate_lighting.patches.add_availability_fields")
 		self.assertLess(seed, fields)
 
 	def test_field_patch_shapes(self):
-		with load_service("illumenate_lighting.patches.add_availability_fields", extras={
-			"frappe.custom": MagicMock(),
-			"frappe.custom.doctype": MagicMock(),
-			"frappe.custom.doctype.custom_field": MagicMock(),
-			"frappe.custom.doctype.custom_field.custom_field": MagicMock(),
-		}) as (patch_module, frappe):
+		with load_service(
+			"illumenate_lighting.patches.add_availability_fields",
+			extras={
+				"frappe.custom": MagicMock(),
+				"frappe.custom.doctype": MagicMock(),
+				"frappe.custom.doctype.custom_field": MagicMock(),
+				"frappe.custom.doctype.custom_field.custom_field": MagicMock(),
+			},
+		) as (patch_module, frappe):
 			frappe.get_meta.return_value.has_field.return_value = True
 			quotation = patch_module.parent_fields("Quotation")
 			order = patch_module.parent_fields("Sales Order")
 			statuses = patch_module.status_fields()
-		self.assertEqual([f["fieldname"] for f in quotation], ["ill_availability_section", "ill_availability_panel"])
+		self.assertEqual(
+			[f["fieldname"] for f in quotation], ["ill_availability_section", "ill_availability_panel"]
+		)
 		self.assertEqual(quotation[0]["insert_after"], "ill_lp_panel")
 		self.assertTrue(all(f.get("print_hide") for f in quotation + order))
-		persisted = [f for f in order if f["fieldname"] in ("ill_avail_summary", "ill_parts_eta", "ill_avail_checked_on")]
+		persisted = [
+			f
+			for f in order
+			if f["fieldname"] in ("ill_avail_summary", "ill_parts_eta", "ill_avail_checked_on")
+		]
 		self.assertEqual(len(persisted), 3)
 		for field in persisted + statuses:
 			self.assertEqual((field["allow_on_submit"], field["no_copy"], field["read_only"]), (1, 1, 1))
@@ -253,13 +289,19 @@ class Wiring(unittest.TestCase):
 		import json
 
 		settings = json.loads(
-			(REPO / "illumenate_lighting/illumenate_lighting/doctype/ill_production_settings/ill_production_settings.json").read_text()
+			(
+				REPO
+				/ "illumenate_lighting/illumenate_lighting/doctype/ill_production_settings/ill_production_settings.json"
+			).read_text()
 		)
 		fields = {f["fieldname"]: f for f in settings["fields"]}
 		self.assertEqual(fields["availability_warehouses"]["options"], "ilL-Child-Availability-Warehouse")
 		self.assertEqual(set(settings["field_order"]), set(fields))
 		child = json.loads(
-			(REPO / "illumenate_lighting/illumenate_lighting/doctype/ill_child_availability_warehouse/ill_child_availability_warehouse.json").read_text()
+			(
+				REPO
+				/ "illumenate_lighting/illumenate_lighting/doctype/ill_child_availability_warehouse/ill_child_availability_warehouse.json"
+			).read_text()
 		)
 		role = next(f for f in child["fields"] if f["fieldname"] == "role")
 		self.assertEqual(role["options"].split("\n"), ["Stock", "Finished Goods"])
