@@ -186,20 +186,35 @@ def fill_cost_defaults(row, settings):
 	return row
 
 
-def cost_basis_amount(line):
+def is_billed(line, zero_bills=()):
+	"""Whether a cost line's bill is in.
+
+	``actual_amount`` is a Currency field, so a line with no bill reads back as 0.00, never
+	blank. A line counts as billed when its actual is non-zero, or when it links a submitted
+	bill that came to $0 (``zero_bills``: names of those bills; see ``zero_bills()``). A line
+	whose submitted bill could not be split onto it (no expense account) stays unbilled.
+	"""
+	if _num(_get(line, "actual_amount")):
+		return True
+	bill = _get(line, "purchase_invoice")
+	return bool(bill) and bill in zero_bills
+
+
+def cost_basis_amount(line, zero_bills=()):
 	"""What a cost line counts as for landed cost %: the bill when it is in, else the estimate."""
-	actual = _get(line, "actual_amount")
-	return _num(actual) if actual not in (None, "") else _num(_get(line, "estimated_amount"))
+	if is_billed(line, zero_bills):
+		return _num(_get(line, "actual_amount"))
+	return _num(_get(line, "estimated_amount"))
 
 
-def shipment_totals(po_rows, costs):
+def shipment_totals(po_rows, costs, zero_bills=()):
 	goods = round(sum(_num(_get(r, "po_value")) for r in po_rows), 2)
 	estimated = round(sum(_num(_get(c, "estimated_amount")) for c in costs), 2)
-	billed = [c for c in costs if _get(c, "actual_amount") not in (None, "")]
+	billed = [c for c in costs if is_billed(c, zero_bills)]
 	actual = round(sum(_num(_get(c, "actual_amount")) for c in billed), 2)
 	# Like for like: the estimate of the lines that have been billed.
 	billed_estimate = sum(_num(_get(c, "estimated_amount")) for c in billed)
-	basis = sum(cost_basis_amount(c) for c in costs)
+	basis = sum(cost_basis_amount(c, zero_bills) for c in costs)
 	return {
 		"goods_value": goods,
 		"estimated_cost_total": estimated,
@@ -248,6 +263,31 @@ def fill_actuals(costs, invoice, bill_total, bill_items):
 			_set(line, "actual_amount", amount)
 			changed += 1
 	return changed
+
+
+def zero_bills(costs):
+	"""Names of the submitted bills that came to $0 among those linked by unbilled-looking lines.
+
+	Feeds ``is_billed``: a $0 bill leaves the line's actual at 0.00, which alone reads as
+	"no bill yet".
+	"""
+	names = sorted(
+		{
+			_get(c, "purchase_invoice")
+			for c in costs
+			if _get(c, "purchase_invoice") and not _num(_get(c, "actual_amount"))
+		}
+	)
+	if not names:
+		return set()
+	return set(
+		frappe.get_all(
+			"Purchase Invoice",
+			filters={"name": ["in", names], "docstatus": 1, "base_net_total": 0},
+			pluck="name",
+			limit_page_length=0,
+		)
+	)
 
 
 def estimate_costs(goods_value, settings, hts_lines=(), mode=None):
@@ -654,7 +694,10 @@ def validate_shipment(doc, settings=None):
 			items.setdefault(r.parent, []).append(r)
 		for name, head in heads.items():
 			fill_actuals(costs, name, head.base_net_total, items.get(name, []))
-	for key, value in shipment_totals(pos, costs).items():
+	else:
+		heads = {}
+	zero = {name for name, head in heads.items() if not _num(head.base_net_total)}
+	for key, value in shipment_totals(pos, costs, zero).items():
 		doc.set(key, value)
 	if doc.status == "Delivered" and not doc.get("delivered_on"):
 		doc.delivered_on = frappe.utils.nowdate()
