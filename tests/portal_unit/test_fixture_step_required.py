@@ -2,7 +2,8 @@
 
 The fixture configurator steps are rebuilt on every save. They wrote Is Required = 1 on every
 step, so unchecking Start/End Feed Direction never stuck; the LED Sheet, Extrusion Kit and
-Tape/Neon steps already kept the template's own choice.
+Tape/Neon steps already kept the template's own choice. New feed steps start unchecked
+(owner, 2026-12-02).
 """
 
 import unittest
@@ -36,8 +37,15 @@ class FixtureStepRequired(unittest.TestCase):
 		self.assertEqual([required[step] for step in (8, 9, 10, 11)], [0, 0, 0, 0])
 		self.assertEqual(required[2], 1)
 
-	def test_new_steps_are_required(self):
-		self.assertEqual(set(self.steps({}).values()), {1})
+	def test_new_feed_steps_are_optional(self):
+		# Owner, 2026-12-02: new Start/End Feed Direction and Feed Length steps start unchecked.
+		required = self.steps({})
+		self.assertEqual([required[step] for step in (8, 9, 10, 11)], [0, 0, 0, 0])
+		self.assertEqual({required[step] for step in range(1, 8)}, {1})
+
+	def test_checked_feed_steps_stay_checked(self):
+		required = self.steps({8: 1, 10: 1})
+		self.assertEqual([required[step] for step in (8, 9, 10, 11)], [1, 0, 1, 0])
 
 
 if __name__ == "__main__":

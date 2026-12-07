@@ -3,13 +3,13 @@
   "cob_tape": {
    "configurator": [
     {
-     "allowed_values_json": "[\n {\n  \"code\": \"20\",\n  \"is_default\": 1,\n  \"label\": \"Dry\",\n  \"value\": \"Dry\"\n },\n {\n  \"code\": \"67\",\n  \"is_default\": 0,\n  \"label\": \"Wet\",\n  \"value\": \"Wet\"\n }\n]",
+     "allowed_values_json": "[\n {\n  \"code\": \"65\",\n  \"is_default\": 0,\n  \"label\": \"IP65\",\n  \"value\": \"IP65\"\n }\n]",
      "depends_on_step": 0,
      "is_required": 1,
      "option_description": null,
-     "option_label": "Environment",
+     "option_label": "IP Rating",
      "option_step": 1,
-     "option_type": "Environment Rating"
+     "option_type": "IP Rating"
     },
     {
      "allowed_values_json": "[\n {\n  \"code\": \"30\",\n  \"is_default\": 0,\n  \"label\": \"3000K\",\n  \"value\": \"3000K\"\n },\n {\n  \"code\": \"27\",\n  \"is_default\": 1,\n  \"label\": \"2700K\",\n  \"value\": \"2700K\"\n }\n]",
@@ -30,13 +30,22 @@
      "option_type": "Output Level"
     },
     {
-     "allowed_values_json": "[\n {\n  \"code\": \"W\",\n  \"is_default\": 0,\n  \"label\": \"Wire\",\n  \"value\": \"Wire\"\n }\n]",
+     "allowed_values_json": "[\n {\n  \"code\": \"S\",\n  \"is_default\": 0,\n  \"label\": \"Surface\",\n  \"value\": \"Surface\"\n }\n]",
      "depends_on_step": 0,
      "is_required": 0,
      "option_description": null,
-     "option_label": "Power Feed Type",
+     "option_label": "Mounting",
      "option_step": 4,
-     "option_type": "Power Feed Type"
+     "option_type": "Mounting Method"
+    },
+    {
+     "allowed_values_json": "[\n {\n  \"code\": \"SV\",\n  \"is_default\": 0,\n  \"label\": \"Silver\",\n  \"value\": \"Silver\"\n }\n]",
+     "depends_on_step": 0,
+     "is_required": 1,
+     "option_description": null,
+     "option_label": "Finish",
+     "option_step": 5,
+     "option_type": "Finish"
     },
     {
      "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"default_inches\": 48.0,\n  \"increment_inches\": 0.5,\n  \"label\": \"Length\",\n  \"max_inches\": 120,\n  \"min_inches\": 12.0,\n  \"value\": \"__length_metadata__\"\n }\n]",
@@ -44,8 +53,44 @@
      "is_required": 1,
      "option_description": null,
      "option_label": "Length",
-     "option_step": 5,
+     "option_step": 6,
      "option_type": "Length"
+    },
+    {
+     "allowed_values_json": "[\n {\n  \"code\": \"E\",\n  \"is_default\": 0,\n  \"label\": \"End\",\n  \"value\": \"End\"\n },\n {\n  \"code\": \"B\",\n  \"is_default\": 0,\n  \"label\": \"Back\",\n  \"value\": \"Back\"\n }\n]",
+     "depends_on_step": 0,
+     "is_required": 0,
+     "option_description": null,
+     "option_label": "Start Feed Direction",
+     "option_step": 7,
+     "option_type": "Feed Direction"
+    },
+    {
+     "allowed_values_json": "[\n {\n  \"code\": \"24\",\n  \"label\": \"24 in\",\n  \"value\": \"24 in\"\n }\n]",
+     "depends_on_step": 7,
+     "is_required": 0,
+     "option_description": null,
+     "option_label": "Start Feed Length",
+     "option_step": 8,
+     "option_type": "Feed Direction"
+    },
+    {
+     "allowed_values_json": "[\n {\n  \"code\": \"B\",\n  \"is_default\": 0,\n  \"label\": \"Back\",\n  \"value\": \"Back\"\n },\n {\n  \"code\": \"SD\",\n  \"is_default\": 1,\n  \"label\": \"Side\",\n  \"value\": \"Side\"\n }\n]",
+     "depends_on_step": 0,
+     "is_required": 0,
+     "option_description": null,
+     "option_label": "End Feed Direction",
+     "option_step": 9,
+     "option_type": "Feed Direction"
+    },
+    {
+     "allowed_values_json": "[\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
+     "depends_on_step": 9,
+     "is_required": 0,
+     "option_description": null,
+     "option_label": "End Feed Length",
+     "option_step": 10,
+     "option_type": "Feed Direction"
     }
    ],
    "specifications": [
@@ -104,22 +149,6 @@
      "is_calculated": 1,
      "spec_label": "Beam Spread",
      "spec_value": "120°"
-    },
-    {
-     "attribute_doctype": "ilL-Attribute-Mounting Method",
-     "attribute_options_json": null,
-     "display_order": 80,
-     "is_calculated": 1,
-     "spec_label": "Mounting Options",
-     "spec_value": "Surface"
-    },
-    {
-     "attribute_doctype": "ilL-Attribute-Finish",
-     "attribute_options_json": null,
-     "display_order": 90,
-     "is_calculated": 1,
-     "spec_label": "Finish Options",
-     "spec_value": "Anodized Silver"
     },
     {
      "attribute_doctype": "ilL-Attribute-Output Voltage",
@@ -199,7 +228,7 @@
      "display_order": 0,
      "is_calculated": 1,
      "spec_label": "Existing",
-     "spec_value": "Beam Spread, Color Rendering (CRI), Dimensions, Dimming, Finish Options, Input Voltage, Light Color (CCT), Max Footage per 100W Supply, Max Run Length, Minimum Bending Diameter, Mounting Options, Operating Temperature, Output Options, Production Interval, Warranty, Watts per Foot"
+     "spec_value": "Beam Spread, Color Rendering (CRI), Dimensions, Dimming, Input Voltage, Light Color (CCT), Max Footage per 100W Supply, Max Run Length, Minimum Bending Diameter, Operating Temperature, Output Options, Production Interval, Warranty, Watts per Foot"
     },
     {
      "attribute_doctype": null,
@@ -246,7 +275,7 @@
      "is_required": 1,
      "option_description": null,
      "option_label": "Wireless Protocol",
-     "option_step": 6,
+     "option_step": 4,
      "option_type": "Wireless Protocol"
     }
    ],
@@ -491,7 +520,7 @@
     {
      "allowed_values_json": "[\n {\n  \"code\": \"B\",\n  \"label\": \"Back\",\n  \"value\": \"Back\"\n },\n {\n  \"code\": \"E\",\n  \"label\": \"End\",\n  \"value\": \"End\"\n }\n]",
      "depends_on_step": 0,
-     "is_required": 1,
+     "is_required": 0,
      "option_description": null,
      "option_label": "Start Feed Direction",
      "option_step": 8,
@@ -500,7 +529,7 @@
     {
      "allowed_values_json": "[\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
      "depends_on_step": 8,
-     "is_required": 1,
+     "is_required": 0,
      "option_description": null,
      "option_label": "Start Feed Length",
      "option_step": 9,
@@ -509,7 +538,7 @@
     {
      "allowed_values_json": "[\n {\n  \"code\": \"B\",\n  \"label\": \"Back\",\n  \"value\": \"Back\"\n },\n {\n  \"code\": \"E\",\n  \"label\": \"End\",\n  \"value\": \"End\"\n },\n {\n  \"code\": \"CAP\",\n  \"label\": \"Endcap\",\n  \"value\": \"Endcap\"\n }\n]",
      "depends_on_step": 0,
-     "is_required": 1,
+     "is_required": 0,
      "option_description": null,
      "option_label": "End Feed Direction",
      "option_step": 10,
@@ -518,7 +547,7 @@
     {
      "allowed_values_json": "[\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
      "depends_on_step": 10,
-     "is_required": 1,
+     "is_required": 0,
      "option_description": null,
      "option_label": "End Feed Length",
      "option_step": 11,
@@ -774,7 +803,7 @@
     {
      "allowed_values_json": "[\n {\n  \"code\": \"B\",\n  \"label\": \"Back\",\n  \"value\": \"Back\"\n },\n {\n  \"code\": \"E\",\n  \"label\": \"End\",\n  \"value\": \"End\"\n }\n]",
      "depends_on_step": 0,
-     "is_required": 1,
+     "is_required": 0,
      "option_description": null,
      "option_label": "Start Feed Direction",
      "option_step": 8,
@@ -783,7 +812,7 @@
     {
      "allowed_values_json": "[\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
      "depends_on_step": 8,
-     "is_required": 1,
+     "is_required": 0,
      "option_description": null,
      "option_label": "Start Feed Length",
      "option_step": 9,
@@ -792,7 +821,7 @@
     {
      "allowed_values_json": "[\n {\n  \"code\": \"B\",\n  \"label\": \"Back\",\n  \"value\": \"Back\"\n },\n {\n  \"code\": \"E\",\n  \"label\": \"End\",\n  \"value\": \"End\"\n },\n {\n  \"code\": \"CAP\",\n  \"label\": \"Endcap\",\n  \"value\": \"Endcap\"\n }\n]",
      "depends_on_step": 0,
-     "is_required": 1,
+     "is_required": 0,
      "option_description": null,
      "option_label": "End Feed Direction",
      "option_step": 10,
@@ -801,7 +830,7 @@
     {
      "allowed_values_json": "[\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
      "depends_on_step": 10,
-     "is_required": 1,
+     "is_required": 0,
      "option_description": null,
      "option_label": "End Feed Length",
      "option_step": 11,
@@ -899,7 +928,7 @@
     {
      "allowed_values_json": "[\n {\n  \"code\": \"B\",\n  \"label\": \"Back\",\n  \"value\": \"Back\"\n },\n {\n  \"code\": \"E\",\n  \"label\": \"End\",\n  \"value\": \"End\"\n }\n]",
      "depends_on_step": 0,
-     "is_required": 1,
+     "is_required": 0,
      "option_description": null,
      "option_label": "Start Feed Direction",
      "option_step": 8,
@@ -908,7 +937,7 @@
     {
      "allowed_values_json": "[\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
      "depends_on_step": 8,
-     "is_required": 1,
+     "is_required": 0,
      "option_description": null,
      "option_label": "Start Feed Length",
      "option_step": 9,
@@ -917,7 +946,7 @@
     {
      "allowed_values_json": "[\n {\n  \"code\": \"B\",\n  \"label\": \"Back\",\n  \"value\": \"Back\"\n },\n {\n  \"code\": \"E\",\n  \"label\": \"End\",\n  \"value\": \"End\"\n },\n {\n  \"code\": \"CAP\",\n  \"label\": \"Endcap\",\n  \"value\": \"Endcap\"\n }\n]",
      "depends_on_step": 0,
-     "is_required": 1,
+     "is_required": 0,
      "option_description": null,
      "option_label": "End Feed Direction",
      "option_step": 10,
@@ -926,7 +955,7 @@
     {
      "allowed_values_json": "[\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
      "depends_on_step": 10,
-     "is_required": 1,
+     "is_required": 0,
      "option_description": null,
      "option_label": "End Feed Length",
      "option_step": 11,
@@ -1441,7 +1470,7 @@
      "display_order": 70,
      "is_calculated": 1,
      "spec_label": "Mounting",
-     "spec_value": "Surface"
+     "spec_value": "Adhesive, Surface"
     },
     {
      "attribute_doctype": "ilL-Attribute-Finish",
@@ -1528,58 +1557,49 @@
   "neon": {
    "configurator": [
     {
-     "allowed_values_json": "[\n {\n  \"code\": \"30\",\n  \"is_default\": 0,\n  \"label\": \"3000K\",\n  \"value\": \"3000K\"\n },\n {\n  \"code\": \"27\",\n  \"is_default\": 1,\n  \"label\": \"2700K\",\n  \"value\": \"2700K\"\n }\n]",
-     "depends_on_step": 0,
-     "is_required": 1,
-     "option_description": null,
-     "option_label": "CCT",
-     "option_step": 1,
-     "option_type": "CCT"
-    },
-    {
-     "allowed_values_json": "[\n {\n  \"code\": \"04\",\n  \"is_default\": 0,\n  \"label\": \"400 lm/ft\",\n  \"value\": \"TAPE-400\"\n },\n {\n  \"code\": \"\",\n  \"is_default\": 0,\n  \"label\": \"99 lm/ft\",\n  \"value\": \"NOSKU\"\n }\n]",
-     "depends_on_step": 1,
-     "is_required": 1,
-     "option_description": null,
-     "option_label": "Output",
-     "option_step": 2,
-     "option_type": "Output Level"
-    },
-    {
-     "allowed_values_json": "[\n {\n  \"code\": \"SV\",\n  \"is_default\": 0,\n  \"label\": \"Silver\",\n  \"value\": \"Silver\"\n }\n]",
-     "depends_on_step": 0,
-     "is_required": 1,
-     "option_description": null,
-     "option_label": "Finish",
-     "option_step": 3,
-     "option_type": "Finish"
-    },
-    {
      "allowed_values_json": "[\n {\n  \"code\": \"65\",\n  \"is_default\": 0,\n  \"label\": \"IP65\",\n  \"value\": \"IP65\"\n }\n]",
      "depends_on_step": 0,
      "is_required": 1,
      "option_description": null,
      "option_label": "IP Rating",
-     "option_step": 4,
+     "option_step": 1,
      "option_type": "IP Rating"
     },
     {
-     "allowed_values_json": "[\n {\n  \"code\": \"E\",\n  \"is_default\": 0,\n  \"label\": \"End\",\n  \"value\": \"End\"\n },\n {\n  \"code\": \"B\",\n  \"is_default\": 0,\n  \"label\": \"Back\",\n  \"value\": \"Back\"\n }\n]",
-     "depends_on_step": 0,
-     "is_required": 0,
+     "allowed_values_json": "[\n {\n  \"code\": \"30\",\n  \"is_default\": 0,\n  \"label\": \"3000K\",\n  \"value\": \"3000K\"\n },\n {\n  \"code\": \"27\",\n  \"is_default\": 1,\n  \"label\": \"2700K\",\n  \"value\": \"2700K\"\n }\n]",
+     "depends_on_step": 1,
+     "is_required": 1,
      "option_description": null,
-     "option_label": "Start Feed Direction",
-     "option_step": 5,
-     "option_type": "Start Feed Direction"
+     "option_label": "CCT",
+     "option_step": 2,
+     "option_type": "CCT"
     },
     {
-     "allowed_values_json": "[\n {\n  \"code\": \"B\",\n  \"is_default\": 0,\n  \"label\": \"Back\",\n  \"value\": \"Back\"\n },\n {\n  \"code\": \"SD\",\n  \"is_default\": 1,\n  \"label\": \"Side\",\n  \"value\": \"Side\"\n }\n]",
+     "allowed_values_json": "[\n {\n  \"code\": \"04\",\n  \"is_default\": 0,\n  \"label\": \"400 lm/ft\",\n  \"value\": \"TAPE-400\"\n },\n {\n  \"code\": \"\",\n  \"is_default\": 0,\n  \"label\": \"99 lm/ft\",\n  \"value\": \"NOSKU\"\n }\n]",
+     "depends_on_step": 2,
+     "is_required": 1,
+     "option_description": null,
+     "option_label": "Output",
+     "option_step": 3,
+     "option_type": "Output Level"
+    },
+    {
+     "allowed_values_json": "[\n {\n  \"code\": \"S\",\n  \"is_default\": 0,\n  \"label\": \"Surface\",\n  \"value\": \"Surface\"\n }\n]",
      "depends_on_step": 0,
      "is_required": 1,
      "option_description": null,
-     "option_label": "End Feed Direction",
-     "option_step": 6,
-     "option_type": "End Feed Direction"
+     "option_label": "Mounting",
+     "option_step": 4,
+     "option_type": "Mounting Method"
+    },
+    {
+     "allowed_values_json": "[\n {\n  \"code\": \"SV\",\n  \"is_default\": 0,\n  \"label\": \"Silver\",\n  \"value\": \"Silver\"\n }\n]",
+     "depends_on_step": 0,
+     "is_required": 0,
+     "option_description": null,
+     "option_label": "Finish",
+     "option_step": 5,
+     "option_type": "Finish"
     },
     {
      "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"default_inches\": 48.0,\n  \"increment_inches\": 1.0,\n  \"label\": \"Length\",\n  \"max_inches\": 600.0,\n  \"min_inches\": 12.0,\n  \"value\": \"__length_metadata__\"\n }\n]",
@@ -1587,8 +1607,44 @@
      "is_required": 1,
      "option_description": null,
      "option_label": "Length",
-     "option_step": 7,
+     "option_step": 6,
      "option_type": "Length"
+    },
+    {
+     "allowed_values_json": "[\n {\n  \"code\": \"E\",\n  \"is_default\": 0,\n  \"label\": \"End\",\n  \"value\": \"End\"\n },\n {\n  \"code\": \"B\",\n  \"is_default\": 0,\n  \"label\": \"Back\",\n  \"value\": \"Back\"\n }\n]",
+     "depends_on_step": 0,
+     "is_required": 0,
+     "option_description": null,
+     "option_label": "Start Feed Direction",
+     "option_step": 7,
+     "option_type": "Feed Direction"
+    },
+    {
+     "allowed_values_json": "[\n {\n  \"code\": \"24\",\n  \"label\": \"24 in\",\n  \"value\": \"24 in\"\n }\n]",
+     "depends_on_step": 7,
+     "is_required": 0,
+     "option_description": null,
+     "option_label": "Start Feed Length",
+     "option_step": 8,
+     "option_type": "Feed Direction"
+    },
+    {
+     "allowed_values_json": "[\n {\n  \"code\": \"B\",\n  \"is_default\": 0,\n  \"label\": \"Back\",\n  \"value\": \"Back\"\n },\n {\n  \"code\": \"SD\",\n  \"is_default\": 1,\n  \"label\": \"Side\",\n  \"value\": \"Side\"\n }\n]",
+     "depends_on_step": 0,
+     "is_required": 0,
+     "option_description": null,
+     "option_label": "End Feed Direction",
+     "option_step": 9,
+     "option_type": "Feed Direction"
+    },
+    {
+     "allowed_values_json": "[\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
+     "depends_on_step": 9,
+     "is_required": 0,
+     "option_description": null,
+     "option_label": "End Feed Length",
+     "option_step": 10,
+     "option_type": "Feed Direction"
     }
    ],
    "specifications": [
@@ -1749,13 +1805,13 @@
   "tape": {
    "configurator": [
     {
-     "allowed_values_json": "[\n {\n  \"code\": \"20\",\n  \"is_default\": 1,\n  \"label\": \"Dry\",\n  \"value\": \"Dry\"\n },\n {\n  \"code\": \"67\",\n  \"is_default\": 0,\n  \"label\": \"Wet\",\n  \"value\": \"Wet\"\n }\n]",
+     "allowed_values_json": "[\n {\n  \"code\": \"65\",\n  \"is_default\": 0,\n  \"label\": \"IP65\",\n  \"value\": \"IP65\"\n }\n]",
      "depends_on_step": 0,
      "is_required": 1,
      "option_description": null,
-     "option_label": "Environment",
+     "option_label": "IP Rating",
      "option_step": 1,
-     "option_type": "Environment Rating"
+     "option_type": "IP Rating"
     },
     {
      "allowed_values_json": "[\n {\n  \"code\": \"30\",\n  \"is_default\": 0,\n  \"label\": \"3000K\",\n  \"value\": \"3000K\"\n },\n {\n  \"code\": \"27\",\n  \"is_default\": 1,\n  \"label\": \"2700K\",\n  \"value\": \"2700K\"\n }\n]",
@@ -1776,13 +1832,22 @@
      "option_type": "Output Level"
     },
     {
-     "allowed_values_json": "[\n {\n  \"code\": \"W\",\n  \"is_default\": 0,\n  \"label\": \"Wire\",\n  \"value\": \"Wire\"\n }\n]",
+     "allowed_values_json": "[\n {\n  \"code\": \"S\",\n  \"is_default\": 0,\n  \"label\": \"Surface\",\n  \"value\": \"Surface\"\n }\n]",
      "depends_on_step": 0,
      "is_required": 0,
      "option_description": null,
-     "option_label": "Power Feed Type",
+     "option_label": "Mounting",
      "option_step": 4,
-     "option_type": "Power Feed Type"
+     "option_type": "Mounting Method"
+    },
+    {
+     "allowed_values_json": "[\n {\n  \"code\": \"SV\",\n  \"is_default\": 0,\n  \"label\": \"Silver\",\n  \"value\": \"Silver\"\n }\n]",
+     "depends_on_step": 0,
+     "is_required": 1,
+     "option_description": null,
+     "option_label": "Finish",
+     "option_step": 5,
+     "option_type": "Finish"
     },
     {
      "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"default_inches\": 48.0,\n  \"increment_inches\": 0.5,\n  \"label\": \"Length\",\n  \"max_inches\": 120,\n  \"min_inches\": 12.0,\n  \"value\": \"__length_metadata__\"\n }\n]",
@@ -1790,8 +1855,44 @@
      "is_required": 1,
      "option_description": null,
      "option_label": "Length",
-     "option_step": 5,
+     "option_step": 6,
      "option_type": "Length"
+    },
+    {
+     "allowed_values_json": "[\n {\n  \"code\": \"E\",\n  \"is_default\": 0,\n  \"label\": \"End\",\n  \"value\": \"End\"\n },\n {\n  \"code\": \"B\",\n  \"is_default\": 0,\n  \"label\": \"Back\",\n  \"value\": \"Back\"\n }\n]",
+     "depends_on_step": 0,
+     "is_required": 0,
+     "option_description": null,
+     "option_label": "Start Feed Direction",
+     "option_step": 7,
+     "option_type": "Feed Direction"
+    },
+    {
+     "allowed_values_json": "[\n {\n  \"code\": \"24\",\n  \"label\": \"24 in\",\n  \"value\": \"24 in\"\n }\n]",
+     "depends_on_step": 7,
+     "is_required": 0,
+     "option_description": null,
+     "option_label": "Start Feed Length",
+     "option_step": 8,
+     "option_type": "Feed Direction"
+    },
+    {
+     "allowed_values_json": "[\n {\n  \"code\": \"B\",\n  \"is_default\": 0,\n  \"label\": \"Back\",\n  \"value\": \"Back\"\n },\n {\n  \"code\": \"SD\",\n  \"is_default\": 1,\n  \"label\": \"Side\",\n  \"value\": \"Side\"\n }\n]",
+     "depends_on_step": 0,
+     "is_required": 0,
+     "option_description": null,
+     "option_label": "End Feed Direction",
+     "option_step": 9,
+     "option_type": "Feed Direction"
+    },
+    {
+     "allowed_values_json": "[\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
+     "depends_on_step": 9,
+     "is_required": 0,
+     "option_description": null,
+     "option_label": "End Feed Length",
+     "option_step": 10,
+     "option_type": "Feed Direction"
     }
    ],
    "specifications": [
@@ -1850,22 +1951,6 @@
      "is_calculated": 1,
      "spec_label": "Beam Spread",
      "spec_value": "120°"
-    },
-    {
-     "attribute_doctype": "ilL-Attribute-Mounting Method",
-     "attribute_options_json": null,
-     "display_order": 80,
-     "is_calculated": 1,
-     "spec_label": "Mounting Options",
-     "spec_value": "Surface"
-    },
-    {
-     "attribute_doctype": "ilL-Attribute-Finish",
-     "attribute_options_json": null,
-     "display_order": 90,
-     "is_calculated": 1,
-     "spec_label": "Finish Options",
-     "spec_value": "Anodized Silver"
     },
     {
      "attribute_doctype": "ilL-Attribute-Output Voltage",
@@ -1945,7 +2030,7 @@
      "display_order": 0,
      "is_calculated": 1,
      "spec_label": "Existing",
-     "spec_value": "Beam Spread, Color Rendering (CRI), Dimensions, Dimming, Finish Options, Input Voltage, Light Color (CCT), Max Footage per 100W Supply, Max Run Length, Minimum Bending Diameter, Mounting Options, Operating Temperature, Output Options, Production Interval, Warranty, Watts per Foot"
+     "spec_value": "Beam Spread, Color Rendering (CRI), Dimensions, Dimming, Input Voltage, Light Color (CCT), Max Footage per 100W Supply, Max Run Length, Minimum Bending Diameter, Operating Temperature, Output Options, Production Interval, Warranty, Watts per Foot"
     },
     {
      "attribute_doctype": null,
@@ -1960,13 +2045,13 @@
   "tape_free_cutting_with_interval": {
    "configurator": [
     {
-     "allowed_values_json": "[\n {\n  \"code\": \"20\",\n  \"is_default\": 1,\n  \"label\": \"Dry\",\n  \"value\": \"Dry\"\n },\n {\n  \"code\": \"67\",\n  \"is_default\": 0,\n  \"label\": \"Wet\",\n  \"value\": \"Wet\"\n }\n]",
+     "allowed_values_json": "[\n {\n  \"code\": \"65\",\n  \"is_default\": 0,\n  \"label\": \"IP65\",\n  \"value\": \"IP65\"\n }\n]",
      "depends_on_step": 0,
      "is_required": 1,
      "option_description": null,
-     "option_label": "Environment",
+     "option_label": "IP Rating",
      "option_step": 1,
-     "option_type": "Environment Rating"
+     "option_type": "IP Rating"
     },
     {
      "allowed_values_json": "[\n {\n  \"code\": \"30\",\n  \"is_default\": 0,\n  \"label\": \"3000K\",\n  \"value\": \"3000K\"\n },\n {\n  \"code\": \"27\",\n  \"is_default\": 1,\n  \"label\": \"2700K\",\n  \"value\": \"2700K\"\n }\n]",
@@ -1987,13 +2072,22 @@
      "option_type": "Output Level"
     },
     {
-     "allowed_values_json": "[\n {\n  \"code\": \"W\",\n  \"is_default\": 0,\n  \"label\": \"Wire\",\n  \"value\": \"Wire\"\n }\n]",
+     "allowed_values_json": "[\n {\n  \"code\": \"S\",\n  \"is_default\": 0,\n  \"label\": \"Surface\",\n  \"value\": \"Surface\"\n }\n]",
      "depends_on_step": 0,
      "is_required": 0,
      "option_description": null,
-     "option_label": "Power Feed Type",
+     "option_label": "Mounting",
      "option_step": 4,
-     "option_type": "Power Feed Type"
+     "option_type": "Mounting Method"
+    },
+    {
+     "allowed_values_json": "[\n {\n  \"code\": \"SV\",\n  \"is_default\": 0,\n  \"label\": \"Silver\",\n  \"value\": \"Silver\"\n }\n]",
+     "depends_on_step": 0,
+     "is_required": 1,
+     "option_description": null,
+     "option_label": "Finish",
+     "option_step": 5,
+     "option_type": "Finish"
     },
     {
      "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"default_inches\": 48.0,\n  \"increment_inches\": 0.5,\n  \"label\": \"Length\",\n  \"max_inches\": 120,\n  \"min_inches\": 12.0,\n  \"value\": \"__length_metadata__\"\n }\n]",
@@ -2001,8 +2095,44 @@
      "is_required": 1,
      "option_description": null,
      "option_label": "Length",
-     "option_step": 5,
+     "option_step": 6,
      "option_type": "Length"
+    },
+    {
+     "allowed_values_json": "[\n {\n  \"code\": \"E\",\n  \"is_default\": 0,\n  \"label\": \"End\",\n  \"value\": \"End\"\n },\n {\n  \"code\": \"B\",\n  \"is_default\": 0,\n  \"label\": \"Back\",\n  \"value\": \"Back\"\n }\n]",
+     "depends_on_step": 0,
+     "is_required": 0,
+     "option_description": null,
+     "option_label": "Start Feed Direction",
+     "option_step": 7,
+     "option_type": "Feed Direction"
+    },
+    {
+     "allowed_values_json": "[\n {\n  \"code\": \"24\",\n  \"label\": \"24 in\",\n  \"value\": \"24 in\"\n }\n]",
+     "depends_on_step": 7,
+     "is_required": 0,
+     "option_description": null,
+     "option_label": "Start Feed Length",
+     "option_step": 8,
+     "option_type": "Feed Direction"
+    },
+    {
+     "allowed_values_json": "[\n {\n  \"code\": \"B\",\n  \"is_default\": 0,\n  \"label\": \"Back\",\n  \"value\": \"Back\"\n },\n {\n  \"code\": \"SD\",\n  \"is_default\": 1,\n  \"label\": \"Side\",\n  \"value\": \"Side\"\n }\n]",
+     "depends_on_step": 0,
+     "is_required": 0,
+     "option_description": null,
+     "option_label": "End Feed Direction",
+     "option_step": 9,
+     "option_type": "Feed Direction"
+    },
+    {
+     "allowed_values_json": "[\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
+     "depends_on_step": 9,
+     "is_required": 0,
+     "option_description": null,
+     "option_label": "End Feed Length",
+     "option_step": 10,
+     "option_type": "Feed Direction"
     }
    ],
    "specifications": [
@@ -2061,22 +2191,6 @@
      "is_calculated": 1,
      "spec_label": "Beam Spread",
      "spec_value": "120°"
-    },
-    {
-     "attribute_doctype": "ilL-Attribute-Mounting Method",
-     "attribute_options_json": null,
-     "display_order": 80,
-     "is_calculated": 1,
-     "spec_label": "Mounting Options",
-     "spec_value": "Surface"
-    },
-    {
-     "attribute_doctype": "ilL-Attribute-Finish",
-     "attribute_options_json": null,
-     "display_order": 90,
-     "is_calculated": 1,
-     "spec_label": "Finish Options",
-     "spec_value": "Anodized Silver"
     },
     {
      "attribute_doctype": "ilL-Attribute-Output Voltage",
@@ -2156,7 +2270,7 @@
      "display_order": 0,
      "is_calculated": 1,
      "spec_label": "Existing",
-     "spec_value": "Beam Spread, Color Rendering (CRI), Dimensions, Dimming, Finish Options, Input Voltage, Light Color (CCT), Max Footage per 100W Supply, Max Run Length, Minimum Bending Diameter, Mounting Options, Operating Temperature, Output Options, Production Interval, Warranty, Watts per Foot"
+     "spec_value": "Beam Spread, Color Rendering (CRI), Dimensions, Dimming, Input Voltage, Light Color (CCT), Max Footage per 100W Supply, Max Run Length, Minimum Bending Diameter, Operating Temperature, Output Options, Production Interval, Warranty, Watts per Foot"
     },
     {
      "attribute_doctype": null,
@@ -2171,13 +2285,13 @@
   "tape_hand_set": {
    "configurator": [
     {
-     "allowed_values_json": "[\n {\n  \"code\": \"20\",\n  \"is_default\": 1,\n  \"label\": \"Dry\",\n  \"value\": \"Dry\"\n },\n {\n  \"code\": \"67\",\n  \"is_default\": 0,\n  \"label\": \"Wet\",\n  \"value\": \"Wet\"\n }\n]",
+     "allowed_values_json": "[\n {\n  \"code\": \"65\",\n  \"is_default\": 0,\n  \"label\": \"IP65\",\n  \"value\": \"IP65\"\n }\n]",
      "depends_on_step": 0,
      "is_required": 1,
      "option_description": null,
-     "option_label": "Environment",
+     "option_label": "IP Rating",
      "option_step": 1,
-     "option_type": "Environment Rating"
+     "option_type": "IP Rating"
     },
     {
      "allowed_values_json": "[\n {\n  \"code\": \"30\",\n  \"is_default\": 0,\n  \"label\": \"3000K\",\n  \"value\": \"3000K\"\n },\n {\n  \"code\": \"27\",\n  \"is_default\": 1,\n  \"label\": \"2700K\",\n  \"value\": \"2700K\"\n }\n]",
@@ -2198,13 +2312,22 @@
      "option_type": "Output Level"
     },
     {
-     "allowed_values_json": "[\n {\n  \"code\": \"W\",\n  \"is_default\": 0,\n  \"label\": \"Wire\",\n  \"value\": \"Wire\"\n }\n]",
+     "allowed_values_json": "[\n {\n  \"code\": \"S\",\n  \"is_default\": 0,\n  \"label\": \"Surface\",\n  \"value\": \"Surface\"\n }\n]",
      "depends_on_step": 0,
      "is_required": 0,
      "option_description": null,
-     "option_label": "Power Feed Type",
+     "option_label": "Mounting",
      "option_step": 4,
-     "option_type": "Power Feed Type"
+     "option_type": "Mounting Method"
+    },
+    {
+     "allowed_values_json": "[\n {\n  \"code\": \"SV\",\n  \"is_default\": 0,\n  \"label\": \"Silver\",\n  \"value\": \"Silver\"\n }\n]",
+     "depends_on_step": 0,
+     "is_required": 1,
+     "option_description": null,
+     "option_label": "Finish",
+     "option_step": 5,
+     "option_type": "Finish"
     },
     {
      "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"default_inches\": 48.0,\n  \"increment_inches\": 0.5,\n  \"label\": \"Length\",\n  \"max_inches\": 120,\n  \"min_inches\": 12.0,\n  \"value\": \"__length_metadata__\"\n }\n]",
@@ -2212,8 +2335,44 @@
      "is_required": 1,
      "option_description": null,
      "option_label": "Length",
-     "option_step": 5,
+     "option_step": 6,
      "option_type": "Length"
+    },
+    {
+     "allowed_values_json": "[\n {\n  \"code\": \"E\",\n  \"is_default\": 0,\n  \"label\": \"End\",\n  \"value\": \"End\"\n },\n {\n  \"code\": \"B\",\n  \"is_default\": 0,\n  \"label\": \"Back\",\n  \"value\": \"Back\"\n }\n]",
+     "depends_on_step": 0,
+     "is_required": 0,
+     "option_description": null,
+     "option_label": "Start Feed Direction",
+     "option_step": 7,
+     "option_type": "Feed Direction"
+    },
+    {
+     "allowed_values_json": "[\n {\n  \"code\": \"24\",\n  \"label\": \"24 in\",\n  \"value\": \"24 in\"\n }\n]",
+     "depends_on_step": 7,
+     "is_required": 0,
+     "option_description": null,
+     "option_label": "Start Feed Length",
+     "option_step": 8,
+     "option_type": "Feed Direction"
+    },
+    {
+     "allowed_values_json": "[\n {\n  \"code\": \"B\",\n  \"is_default\": 0,\n  \"label\": \"Back\",\n  \"value\": \"Back\"\n },\n {\n  \"code\": \"SD\",\n  \"is_default\": 1,\n  \"label\": \"Side\",\n  \"value\": \"Side\"\n }\n]",
+     "depends_on_step": 0,
+     "is_required": 0,
+     "option_description": null,
+     "option_label": "End Feed Direction",
+     "option_step": 9,
+     "option_type": "Feed Direction"
+    },
+    {
+     "allowed_values_json": "[\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
+     "depends_on_step": 9,
+     "is_required": 0,
+     "option_description": null,
+     "option_label": "End Feed Length",
+     "option_step": 10,
+     "option_type": "Feed Direction"
     }
    ],
    "specifications": [
@@ -2272,22 +2431,6 @@
      "is_calculated": 1,
      "spec_label": "Beam Spread",
      "spec_value": "120°"
-    },
-    {
-     "attribute_doctype": "ilL-Attribute-Mounting Method",
-     "attribute_options_json": null,
-     "display_order": 80,
-     "is_calculated": 1,
-     "spec_label": "Mounting Options",
-     "spec_value": "Surface"
-    },
-    {
-     "attribute_doctype": "ilL-Attribute-Finish",
-     "attribute_options_json": null,
-     "display_order": 90,
-     "is_calculated": 1,
-     "spec_label": "Finish Options",
-     "spec_value": "Anodized Silver"
     },
     {
      "attribute_doctype": "ilL-Attribute-Output Voltage",
@@ -2367,7 +2510,7 @@
      "display_order": 0,
      "is_calculated": 1,
      "spec_label": "Existing",
-     "spec_value": "Beam Spread, Color Rendering (CRI), Dimensions, Dimming, Finish Options, Input Voltage, Light Color (CCT), Max Footage per 100W Supply, Max Run Length, Minimum Bending Diameter, Mounting Options, Operating Temperature, Output Options, Production Interval, Warranty, Watts per Foot"
+     "spec_value": "Beam Spread, Color Rendering (CRI), Dimensions, Dimming, Input Voltage, Light Color (CCT), Max Footage per 100W Supply, Max Run Length, Minimum Bending Diameter, Operating Temperature, Output Options, Production Interval, Warranty, Watts per Foot"
     },
     {
      "attribute_doctype": null,
@@ -2418,7 +2561,7 @@
       "idx": 4,
       "is_required": 1,
       "option_label": "Wireless Protocol",
-      "option_step": 6,
+      "option_step": 4,
       "option_type": "Wireless Protocol"
      }
     ],
@@ -2841,7 +2984,7 @@
       "allowed_values_json": "[\n {\n  \"code\": \"B\",\n  \"label\": \"Back\",\n  \"value\": \"Back\"\n },\n {\n  \"code\": \"E\",\n  \"label\": \"End\",\n  \"value\": \"End\"\n }\n]",
       "depends_on_step": 0,
       "idx": 8,
-      "is_required": 1,
+      "is_required": 0,
       "option_label": "Start Feed Direction",
       "option_step": 8,
       "option_type": "Feed Direction"
@@ -2850,7 +2993,7 @@
       "allowed_values_json": "[\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
       "depends_on_step": 8,
       "idx": 9,
-      "is_required": 1,
+      "is_required": 0,
       "option_label": "Start Feed Length",
       "option_step": 9,
       "option_type": "Feed Direction"
@@ -2859,7 +3002,7 @@
       "allowed_values_json": "[\n {\n  \"code\": \"B\",\n  \"label\": \"Back\",\n  \"value\": \"Back\"\n },\n {\n  \"code\": \"E\",\n  \"label\": \"End\",\n  \"value\": \"End\"\n },\n {\n  \"code\": \"CAP\",\n  \"label\": \"Endcap\",\n  \"value\": \"Endcap\"\n }\n]",
       "depends_on_step": 0,
       "idx": 10,
-      "is_required": 1,
+      "is_required": 0,
       "option_label": "End Feed Direction",
       "option_step": 10,
       "option_type": "Feed Direction"
@@ -2868,7 +3011,7 @@
       "allowed_values_json": "[\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
       "depends_on_step": 10,
       "idx": 11,
-      "is_required": 1,
+      "is_required": 0,
       "option_label": "End Feed Length",
       "option_step": 11,
       "option_type": "Feed Direction"
@@ -3745,7 +3888,7 @@
       "spec_group": "Physical",
       "spec_label": "Mounting",
       "spec_unit": "",
-      "spec_value": "Surface"
+      "spec_value": "Adhesive, Surface"
      },
      {
       "attribute_doctype": "ilL-Attribute-Finish",
@@ -3913,7 +4056,7 @@
       "spec_group": "Physical",
       "spec_label": "Mounting",
       "spec_unit": "",
-      "spec_value": "Surface"
+      "spec_value": "Adhesive, Surface"
      },
      {
       "attribute_doctype": "ilL-Attribute-Finish",
@@ -3997,67 +4140,94 @@
     ],
     "configurator_options": [
      {
-      "allowed_values_json": "[\n {\n  \"code\": \"30\",\n  \"is_default\": 0,\n  \"label\": \"3000K\",\n  \"value\": \"3000K\"\n },\n {\n  \"code\": \"27\",\n  \"is_default\": 1,\n  \"label\": \"2700K\",\n  \"value\": \"2700K\"\n }\n]",
+      "allowed_values_json": "[\n {\n  \"code\": \"65\",\n  \"is_default\": 0,\n  \"label\": \"IP65\",\n  \"value\": \"IP65\"\n }\n]",
       "depends_on_step": 0,
       "idx": 1,
       "is_required": 1,
-      "option_label": "CCT",
+      "option_label": "IP Rating",
       "option_step": 1,
+      "option_type": "IP Rating"
+     },
+     {
+      "allowed_values_json": "[\n {\n  \"code\": \"30\",\n  \"is_default\": 0,\n  \"label\": \"3000K\",\n  \"value\": \"3000K\"\n },\n {\n  \"code\": \"27\",\n  \"is_default\": 1,\n  \"label\": \"2700K\",\n  \"value\": \"2700K\"\n }\n]",
+      "depends_on_step": 1,
+      "idx": 2,
+      "is_required": 1,
+      "option_label": "CCT",
+      "option_step": 2,
       "option_type": "CCT"
      },
      {
       "allowed_values_json": "[\n {\n  \"code\": \"04\",\n  \"is_default\": 0,\n  \"label\": \"400 lm/ft\",\n  \"value\": \"TAPE-400\"\n },\n {\n  \"code\": \"\",\n  \"is_default\": 0,\n  \"label\": \"99 lm/ft\",\n  \"value\": \"NOSKU\"\n }\n]",
-      "depends_on_step": 1,
-      "idx": 2,
+      "depends_on_step": 2,
+      "idx": 3,
       "is_required": 1,
       "option_label": "Output",
-      "option_step": 2,
+      "option_step": 3,
       "option_type": "Output Level"
+     },
+     {
+      "allowed_values_json": "[\n {\n  \"code\": \"S\",\n  \"is_default\": 0,\n  \"label\": \"Surface\",\n  \"value\": \"Surface\"\n }\n]",
+      "depends_on_step": 0,
+      "idx": 4,
+      "is_required": 1,
+      "option_label": "Mounting",
+      "option_step": 4,
+      "option_type": "Mounting Method"
      },
      {
       "allowed_values_json": "[\n {\n  \"code\": \"SV\",\n  \"is_default\": 0,\n  \"label\": \"Silver\",\n  \"value\": \"Silver\"\n }\n]",
       "depends_on_step": 0,
-      "idx": 3,
-      "is_required": 1,
-      "option_label": "Finish",
-      "option_step": 3,
-      "option_type": "Finish"
-     },
-     {
-      "allowed_values_json": "[\n {\n  \"code\": \"65\",\n  \"is_default\": 0,\n  \"label\": \"IP65\",\n  \"value\": \"IP65\"\n }\n]",
-      "depends_on_step": 0,
-      "idx": 4,
-      "is_required": 1,
-      "option_label": "IP Rating",
-      "option_step": 4,
-      "option_type": "IP Rating"
-     },
-     {
-      "allowed_values_json": "[\n {\n  \"code\": \"E\",\n  \"is_default\": 0,\n  \"label\": \"End\",\n  \"value\": \"End\"\n },\n {\n  \"code\": \"B\",\n  \"is_default\": 0,\n  \"label\": \"Back\",\n  \"value\": \"Back\"\n }\n]",
-      "depends_on_step": 0,
       "idx": 5,
       "is_required": 1,
-      "option_label": "Start Feed Direction",
+      "option_label": "Finish",
       "option_step": 5,
-      "option_type": "Start Feed Direction"
-     },
-     {
-      "allowed_values_json": "[\n {\n  \"code\": \"B\",\n  \"is_default\": 0,\n  \"label\": \"Back\",\n  \"value\": \"Back\"\n },\n {\n  \"code\": \"SD\",\n  \"is_default\": 1,\n  \"label\": \"Side\",\n  \"value\": \"Side\"\n }\n]",
-      "depends_on_step": 0,
-      "idx": 6,
-      "is_required": 1,
-      "option_label": "End Feed Direction",
-      "option_step": 6,
-      "option_type": "End Feed Direction"
+      "option_type": "Finish"
      },
      {
       "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"default_inches\": 48.0,\n  \"increment_inches\": 1.0,\n  \"label\": \"Length\",\n  \"max_inches\": 600.0,\n  \"min_inches\": 12.0,\n  \"value\": \"__length_metadata__\"\n }\n]",
       "depends_on_step": 0,
-      "idx": 7,
+      "idx": 6,
       "is_required": 1,
       "option_label": "Length",
-      "option_step": 7,
+      "option_step": 6,
       "option_type": "Length"
+     },
+     {
+      "allowed_values_json": "[\n {\n  \"code\": \"E\",\n  \"is_default\": 0,\n  \"label\": \"End\",\n  \"value\": \"End\"\n },\n {\n  \"code\": \"B\",\n  \"is_default\": 0,\n  \"label\": \"Back\",\n  \"value\": \"Back\"\n }\n]",
+      "depends_on_step": 0,
+      "idx": 7,
+      "is_required": 0,
+      "option_label": "Start Feed Direction",
+      "option_step": 7,
+      "option_type": "Feed Direction"
+     },
+     {
+      "allowed_values_json": "[\n {\n  \"code\": \"24\",\n  \"label\": \"24 in\",\n  \"value\": \"24 in\"\n }\n]",
+      "depends_on_step": 7,
+      "idx": 8,
+      "is_required": 0,
+      "option_label": "Start Feed Length",
+      "option_step": 8,
+      "option_type": "Feed Direction"
+     },
+     {
+      "allowed_values_json": "[\n {\n  \"code\": \"B\",\n  \"is_default\": 0,\n  \"label\": \"Back\",\n  \"value\": \"Back\"\n },\n {\n  \"code\": \"SD\",\n  \"is_default\": 1,\n  \"label\": \"Side\",\n  \"value\": \"Side\"\n }\n]",
+      "depends_on_step": 0,
+      "idx": 9,
+      "is_required": 0,
+      "option_label": "End Feed Direction",
+      "option_step": 9,
+      "option_type": "Feed Direction"
+     },
+     {
+      "allowed_values_json": "[\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
+      "depends_on_step": 9,
+      "idx": 10,
+      "is_required": 0,
+      "option_label": "End Feed Length",
+      "option_step": 10,
+      "option_type": "Feed Direction"
      }
     ],
     "documents": [
@@ -4535,13 +4705,13 @@
     ],
     "configurator_options": [
      {
-      "allowed_values_json": "[\n {\n  \"code\": \"20\",\n  \"is_default\": 1,\n  \"label\": \"Dry\",\n  \"value\": \"Dry\"\n },\n {\n  \"code\": \"67\",\n  \"is_default\": 0,\n  \"label\": \"Wet\",\n  \"value\": \"Wet\"\n }\n]",
+      "allowed_values_json": "[\n {\n  \"code\": \"65\",\n  \"is_default\": 0,\n  \"label\": \"IP65\",\n  \"value\": \"IP65\"\n }\n]",
       "depends_on_step": 0,
       "idx": 1,
       "is_required": 1,
-      "option_label": "Environment",
+      "option_label": "IP Rating",
       "option_step": 1,
-      "option_type": "Environment Rating"
+      "option_type": "IP Rating"
      },
      {
       "allowed_values_json": "[\n {\n  \"code\": \"30\",\n  \"is_default\": 0,\n  \"label\": \"3000K\",\n  \"value\": \"3000K\"\n },\n {\n  \"code\": \"27\",\n  \"is_default\": 1,\n  \"label\": \"2700K\",\n  \"value\": \"2700K\"\n }\n]",
@@ -4562,22 +4732,67 @@
       "option_type": "Output Level"
      },
      {
-      "allowed_values_json": "[\n {\n  \"code\": \"W\",\n  \"is_default\": 0,\n  \"label\": \"Wire\",\n  \"value\": \"Wire\"\n }\n]",
+      "allowed_values_json": "[\n {\n  \"code\": \"S\",\n  \"is_default\": 0,\n  \"label\": \"Surface\",\n  \"value\": \"Surface\"\n }\n]",
       "depends_on_step": 0,
       "idx": 4,
       "is_required": 1,
-      "option_label": "Power Feed Type",
+      "option_label": "Mounting",
       "option_step": 4,
-      "option_type": "Power Feed Type"
+      "option_type": "Mounting Method"
+     },
+     {
+      "allowed_values_json": "[\n {\n  \"code\": \"SV\",\n  \"is_default\": 0,\n  \"label\": \"Silver\",\n  \"value\": \"Silver\"\n }\n]",
+      "depends_on_step": 0,
+      "idx": 5,
+      "is_required": 1,
+      "option_label": "Finish",
+      "option_step": 5,
+      "option_type": "Finish"
      },
      {
       "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"default_inches\": 48.0,\n  \"increment_inches\": 0.5,\n  \"label\": \"Length\",\n  \"max_inches\": 120,\n  \"min_inches\": 12.0,\n  \"value\": \"__length_metadata__\"\n }\n]",
       "depends_on_step": 0,
-      "idx": 5,
+      "idx": 6,
       "is_required": 1,
       "option_label": "Length",
-      "option_step": 5,
+      "option_step": 6,
       "option_type": "Length"
+     },
+     {
+      "allowed_values_json": "[\n {\n  \"code\": \"E\",\n  \"is_default\": 0,\n  \"label\": \"End\",\n  \"value\": \"End\"\n },\n {\n  \"code\": \"B\",\n  \"is_default\": 0,\n  \"label\": \"Back\",\n  \"value\": \"Back\"\n }\n]",
+      "depends_on_step": 0,
+      "idx": 7,
+      "is_required": 0,
+      "option_label": "Start Feed Direction",
+      "option_step": 7,
+      "option_type": "Feed Direction"
+     },
+     {
+      "allowed_values_json": "[\n {\n  \"code\": \"24\",\n  \"label\": \"24 in\",\n  \"value\": \"24 in\"\n }\n]",
+      "depends_on_step": 7,
+      "idx": 8,
+      "is_required": 0,
+      "option_label": "Start Feed Length",
+      "option_step": 8,
+      "option_type": "Feed Direction"
+     },
+     {
+      "allowed_values_json": "[\n {\n  \"code\": \"B\",\n  \"is_default\": 0,\n  \"label\": \"Back\",\n  \"value\": \"Back\"\n },\n {\n  \"code\": \"SD\",\n  \"is_default\": 1,\n  \"label\": \"Side\",\n  \"value\": \"Side\"\n }\n]",
+      "depends_on_step": 0,
+      "idx": 9,
+      "is_required": 0,
+      "option_label": "End Feed Direction",
+      "option_step": 9,
+      "option_type": "Feed Direction"
+     },
+     {
+      "allowed_values_json": "[\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
+      "depends_on_step": 9,
+      "idx": 10,
+      "is_required": 0,
+      "option_label": "End Feed Length",
+      "option_step": 10,
+      "option_type": "Feed Direction"
      }
     ],
     "documents": [
@@ -4677,32 +4892,10 @@
       "spec_value": "120°"
      },
      {
-      "attribute_doctype": "ilL-Attribute-Mounting Method",
-      "attribute_options_json": null,
-      "display_order": 80,
-      "idx": 9,
-      "is_calculated": 1,
-      "spec_group": "Physical",
-      "spec_label": "Mounting Options",
-      "spec_unit": "",
-      "spec_value": "Surface"
-     },
-     {
-      "attribute_doctype": "ilL-Attribute-Finish",
-      "attribute_options_json": null,
-      "display_order": 90,
-      "idx": 10,
-      "is_calculated": 1,
-      "spec_group": "Physical",
-      "spec_label": "Finish Options",
-      "spec_unit": "",
-      "spec_value": "Anodized Silver"
-     },
-     {
       "attribute_doctype": "ilL-Attribute-Output Voltage",
       "attribute_options_json": null,
       "display_order": 100,
-      "idx": 11,
+      "idx": 9,
       "is_calculated": 1,
       "spec_group": "Electrical",
       "spec_label": "Input Voltage",
@@ -4713,7 +4906,7 @@
       "attribute_doctype": "ilL-Attribute-Dimming Protocol",
       "attribute_options_json": null,
       "display_order": 110,
-      "idx": 12,
+      "idx": 10,
       "is_calculated": 1,
       "spec_group": "Control",
       "spec_label": "Dimming",
@@ -4724,7 +4917,7 @@
       "attribute_doctype": "",
       "attribute_options_json": null,
       "display_order": 120,
-      "idx": 13,
+      "idx": 11,
       "is_calculated": 1,
       "spec_group": "Physical",
       "spec_label": "Dimensions",
@@ -4735,7 +4928,7 @@
       "attribute_doctype": "",
       "attribute_options_json": null,
       "display_order": 125,
-      "idx": 14,
+      "idx": 12,
       "is_calculated": 1,
       "spec_group": "Physical",
       "spec_label": "Minimum Bending Diameter",
@@ -4746,7 +4939,7 @@
       "attribute_doctype": "",
       "attribute_options_json": null,
       "display_order": 130,
-      "idx": 15,
+      "idx": 13,
       "is_calculated": 1,
       "spec_group": "Physical",
       "spec_label": "Production Interval",
@@ -4757,7 +4950,7 @@
       "attribute_doctype": "",
       "attribute_options_json": null,
       "display_order": 140,
-      "idx": 16,
+      "idx": 14,
       "is_calculated": 1,
       "spec_group": "Environmental",
       "spec_label": "Operating Temperature",
@@ -4768,7 +4961,7 @@
       "attribute_doctype": "",
       "attribute_options_json": null,
       "display_order": 150,
-      "idx": 17,
+      "idx": 15,
       "is_calculated": 1,
       "spec_group": "Performance",
       "spec_label": "Warranty",
@@ -4963,32 +5156,10 @@
       "spec_value": "120°"
      },
      {
-      "attribute_doctype": "ilL-Attribute-Mounting Method",
-      "attribute_options_json": null,
-      "display_order": 80,
-      "idx": 9,
-      "is_calculated": 1,
-      "spec_group": "Physical",
-      "spec_label": "Mounting Options",
-      "spec_unit": "",
-      "spec_value": "Surface"
-     },
-     {
-      "attribute_doctype": "ilL-Attribute-Finish",
-      "attribute_options_json": null,
-      "display_order": 90,
-      "idx": 10,
-      "is_calculated": 1,
-      "spec_group": "Physical",
-      "spec_label": "Finish Options",
-      "spec_unit": "",
-      "spec_value": "Anodized Silver"
-     },
-     {
       "attribute_doctype": "ilL-Attribute-Output Voltage",
       "attribute_options_json": null,
       "display_order": 100,
-      "idx": 11,
+      "idx": 9,
       "is_calculated": 1,
       "spec_group": "Electrical",
       "spec_label": "Input Voltage",
@@ -4999,7 +5170,7 @@
       "attribute_doctype": "ilL-Attribute-Dimming Protocol",
       "attribute_options_json": null,
       "display_order": 110,
-      "idx": 12,
+      "idx": 10,
       "is_calculated": 1,
       "spec_group": "Control",
       "spec_label": "Dimming",
@@ -5010,7 +5181,7 @@
       "attribute_doctype": "",
       "attribute_options_json": null,
       "display_order": 120,
-      "idx": 13,
+      "idx": 11,
       "is_calculated": 1,
       "spec_group": "Physical",
       "spec_label": "Dimensions",
@@ -5021,7 +5192,7 @@
       "attribute_doctype": "",
       "attribute_options_json": null,
       "display_order": 125,
-      "idx": 14,
+      "idx": 12,
       "is_calculated": 1,
       "spec_group": "Physical",
       "spec_label": "Minimum Bending Diameter",
@@ -5032,7 +5203,7 @@
       "attribute_doctype": "",
       "attribute_options_json": null,
       "display_order": 130,
-      "idx": 15,
+      "idx": 13,
       "is_calculated": 1,
       "spec_group": "Physical",
       "spec_label": "Production Interval",
@@ -5043,7 +5214,7 @@
       "attribute_doctype": "",
       "attribute_options_json": null,
       "display_order": 140,
-      "idx": 16,
+      "idx": 14,
       "is_calculated": 1,
       "spec_group": "Environmental",
       "spec_label": "Operating Temperature",
@@ -5054,7 +5225,7 @@
       "attribute_doctype": "",
       "attribute_options_json": null,
       "display_order": 150,
-      "idx": 17,
+      "idx": 15,
       "is_calculated": 1,
       "spec_group": "Performance",
       "spec_label": "Warranty",

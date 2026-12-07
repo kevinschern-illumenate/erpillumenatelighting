@@ -25,9 +25,12 @@ from template_calculation_cases import (
 	_dict,
 	load,
 	new_product,
+	option,
 	product_rows,
 	product_site_data,
 	rows,
+	controller_template,
+	option,
 	scenarios,
 	site,
 	tape_template,
@@ -118,6 +121,21 @@ class TemplateCalculations(unittest.TestCase):
 			self.assertEqual(
 				(kit.name, kit.product_name, kit.product_type), ("template:K", "K", "Extrusion Kit")
 			)
+
+	def test_led_tape_mounting_and_finish_rows_are_its_pcb_options(self):
+		# Owner, 2026-12-02: LED and COB Tape take PCB Mounting and PCB Finish.
+		template = tape_template(
+			allowed_options=rows(
+				option("PCB Mounting", pcb_mounting="3M Adhesive Backing"),
+				option("PCB Finish", pcb_finish="White"),
+				option("Mounting Method", mounting_method="Surface"),
+			)
+		)
+		with site():
+			specifications, _steps = outcome(lambda: load(LISTING).compute(template))
+		found = {row["spec_label"]: row["spec_value"] for row in specifications}
+		self.assertEqual(found.get("Mounting Options"), "3M Adhesive Backing")
+		self.assertEqual(found.get("Finish Options"), "White")
 
 	def test_products_saved_on_their_own_fill_their_tables_as_before(self):
 		for name, (product_name, product_type, field, template_name) in PRODUCT_CASES.items():
@@ -425,3 +443,106 @@ class ExportTemplateRecord(unittest.TestCase):
 
 if __name__ == "__main__":
 	unittest.main()
+
+
+class ControllerSteps(unittest.TestCase):
+	"""A controller's Part Number Builder comes from its Allowed Options, labelled with their option types."""
+
+	def steps(self, allowed_options):
+		with site():
+			calculations = load(CALCULATIONS)
+			template = controller_template(allowed_options=rows(*allowed_options))
+			calculator = calculations.TemplateCalculator.for_template(template)
+			calculator.populate_controller_configurator_options()
+			return [
+				(
+					row.option_label,
+					[value["code"] for value in json.loads(row.allowed_values_json)],
+				)
+				for row in calculator.configurator_options
+			]
+
+	def test_controller_steps_use_the_allowed_option_type_names(self):
+		self.assertEqual(
+			self.steps(
+				[
+					option("Controller Type", attribute_link="PWM", option_code="PWM"),
+					option("Channels", option_value="5", option_code="5C"),
+					option("Mounting Type", attribute_link="Surface Mount", option_code="SF"),
+				]
+			),
+			[("Controller Type", ["PWM"]), ("Channels", ["5C"]), ("Mounting Type", ["SF"])],
+		)
+
+	def test_zones_and_wireless_protocol_still_make_steps_when_present(self):
+		labels = [
+			label
+			for label, _ in self.steps(
+				[
+					option("Controller Type", attribute_link="PWM", option_code="PWM"),
+					option("Zones", option_value="1", option_code="1Z"),
+					option("Wireless Protocol", option_value="Bluetooth", option_code="BT"),
+				]
+			)
+		]
+		self.assertEqual(labels, ["Controller Type", "Zones", "Wireless Protocol"])
+
+	def test_steps_follow_the_row_order_of_the_allowed_options(self):
+		options = [
+			option("Controller Type", attribute_link="SPLIT", option_code="SPLIT"),
+			option("Output Count", option_value="2", option_code="2"),
+			option("Finish", attribute_link="Black", attribute_doctype="ilL-Attribute-Finish", option_code="BK"),
+			option("Mounting Type", attribute_link="DIN Rail", option_code="DIN"),
+		]
+		self.assertEqual(
+			self.steps(options),
+			[
+				("Controller Type", ["SPLIT"]),
+				("Output Count", ["2"]),
+				("Finish", ["BK"]),
+				("Mounting Type", ["DIN"]),
+			],
+		)
+		self.assertEqual([label for label, _ in self.steps(list(reversed(options)))], [
+			"Mounting Type", "Finish", "Output Count", "Controller Type",
+		])
+
+	def test_step_numbers_count_the_rows_in_order_and_skip_empty_types(self):
+		with site():
+			calculations = load(CALCULATIONS)
+			template = controller_template(
+				allowed_options=rows(
+					*[
+						option("Controller Type", attribute_link="PWM", option_code="PWM"),
+						option("Zones", option_value="1", option_code="1Z", is_active=0),
+						option("Finish", attribute_link="Black", attribute_doctype="ilL-Attribute-Finish", option_code="BK"),
+						option("Mounting Type", attribute_link="Surface Mount", option_code="SF"),
+					]
+				)
+			)
+			calculator = calculations.TemplateCalculator.for_template(template)
+			calculator.populate_controller_configurator_options()
+			self.assertEqual(
+				[(row.option_step, row.option_label) for row in calculator.configurator_options],
+				[(1, "Controller Type"), (2, "Finish"), (3, "Mounting Type")],
+			)
+
+	def test_channels_and_zones_depend_on_the_controller_type_step(self):
+		with site():
+			calculations = load(CALCULATIONS)
+			template = controller_template(
+				allowed_options=rows(
+					*[
+						option("Finish", attribute_link="Black", attribute_doctype="ilL-Attribute-Finish", option_code="BK"),
+						option("Controller Type", attribute_link="PWM", option_code="PWM"),
+						option("Channels", option_value="5", option_code="5C"),
+					]
+				)
+			)
+			calculator = calculations.TemplateCalculator.for_template(template)
+			calculator.populate_controller_configurator_options()
+			self.assertEqual(
+				[(row.option_label, row.option_step, row.depends_on_step) for row in calculator.configurator_options],
+				[("Finish", 1, 0), ("Controller Type", 2, 0), ("Channels", 3, 2)],
+			)
+

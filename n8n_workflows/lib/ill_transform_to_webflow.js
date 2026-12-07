@@ -8,7 +8,6 @@ const payload = data.payload || {};
 const product = data.enriched_product || {};
 const tpl = payload.template || null;
 const brand = data.brand;
-const everPublished = Boolean(payload.webflow_state && payload.webflow_state.ever_published);
 
 const baseUrl = String((payload.brand && payload.brand.erpnext_base_url) || 'https://stagingillumenate.v.frappe.cloud').replace(/\/$/, '');
 // Spaces and other characters Webflow cannot fetch are percent-encoded; existing %XX escapes,
@@ -17,10 +16,10 @@ const encodeUrl = url => String(url).replace(/[^A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,
 const fullUrl = path => (!path ? null : encodeUrl(/^https?:\/\//.test(path) ? path : baseUrl + (path.startsWith('/') ? '' : '/') + path));
 const json = list => (Array.isArray(list) && list.length ? JSON.stringify(list) : '');
 
-// --- Status (plan 4.19 Q1): Published/Discontinued are published; a Webflow Draft is staged
-// only, or published hidden once it was ever published; Archived is archived. Unknown values
-// fail closed (never public).
-let isDraft = false;
+// --- Status (plan 4.19 Q1; owner, 2026-12-01): Published/Discontinued are published; a Webflow
+// Draft is published with hidden-from-public on; Archived is archived. Unknown values fail
+// closed (never public).
+const isDraft = false;
 let isArchived = false;
 let hiddenFromPublic = true;
 // The template's Product Status can override the product's Webflow Status (owner, 2026-11-08,
@@ -34,8 +33,7 @@ switch ((effectiveStatus != null ? effectiveStatus : product.custom_webflow_stat
   case 'Archived':
     isArchived = true;
     break;
-  default: // Webflow Draft, empty or unknown
-    isDraft = !everPublished;
+  default: // Webflow Draft, empty or unknown: published, hidden
 }
 
 // --- Kit components: grouped by component type in template order, the same output as the
@@ -67,6 +65,19 @@ const generatedSlug = product.product_slug || String(product.name || '').toLower
 const pt = new Date(new Date().toLocaleString('en-US', {timeZone: 'America/Los_Angeles'}));
 const finalSyncDate = `${pt.getFullYear()}-${String(pt.getMonth() + 1).padStart(2, '0')}-${String(pt.getDate()).padStart(2, '0')}T12:00:00.000Z`;
 
+// A controller's Series step (owner, 2026-12-04): the page's Series card takes its code from the
+// template's Series (ilL-Attribute-Series code), not the product slug, and a step 0 "Series" entry
+// is what makes the page do that. No Series on the template: no entry, the page keeps the slug.
+const seriesStep = tpl && tpl.doctype === 'ilL-Controller-Template' && tpl.series_code
+  ? [{
+      option_step: 0, option_type: 'Series', option_label: 'Series', is_required: 1, depends_on_step: 0,
+      allowed_values_json: JSON.stringify([{
+        value: tpl.series_code, code: tpl.series_code, is_default: true,
+        label: tpl.display_name || product.product_name || product.name,
+      }]),
+    }]
+  : [];
+
 const fieldData = {
   // 1, 2, 12, 14
   name: (tpl && tpl.display_name) || product.product_name || product.name,
@@ -97,14 +108,32 @@ const fieldData = {
   'web-badge': product.webflow_badge || '',
   // 16, 18, 22, 23 (template)
   'certifications-json': json(((tpl && tpl.certifications) || []).map(row => ({...row, badge_image: fullUrl(row.badge_image)}))),
-  'configurator-options-json': json(tpl ? tpl.configurator : []),
+  'configurator-options-json': json([...seriesStep, ...((tpl && tpl.configurator) || [])]),
   'kit-components-json': json(kitGroups(tpl ? tpl.kit_components : [])),
   'specifications-json': json(tpl ? tpl.specifications : []),
+  // Not synced any more; sent empty so old rows on the item can't override the configurator
+  // options' lengths and Required flags on the product page (owner, 2026-12-01).
+  'feed-lengths-json': '',
 };
 // 25: template Price per Foot (MSRP), else Base Price (MSRP)
 if (tpl && tpl.price_per_foot_msrp != null) fieldData['price-per-foot-msrp'] = tpl.price_per_foot_msrp;
 // 6: category reference (this brand's category item)
 if (product.category_webflow_item_id) fieldData.category = product.category_webflow_item_id;
+// 5: product type, as its Webflow option ID (owner, 2026-12-01). Webflow has no COB Tape option,
+// so COB Tape is sent as LED Tape. An unknown type is not sent, so Webflow keeps its value.
+const PRODUCT_TYPE_OPTIONS = {
+  'Fixture Template': '6ebdd5760554efa8efb93aada3926cce',
+  Driver: '9a641944635868dc39dffe2ad9415bcf',
+  Controller: 'ba7c9b585c4ba0bbccab8b1b72e875b6',
+  'Extrusion Kit': '6f4f583d1e51922eab3650ff577d8bad',
+  'LED Tape': '8301e740e645d6301a6ecb5f9d432d60',
+  'COB Tape': '8301e740e645d6301a6ecb5f9d432d60',
+  'LED Neon': '6569a2d428ac1771ae30d0956860f454',
+  'LED Sheet': '60bc531bcb3fe5837cdebc71213fdb9f',
+  Component: 'b99785bb4359ee22d84a82e11e1bcc91',
+  Accessory: '2feafa65b6cd0e6b5629d6ff60934aa1',
+};
+if (PRODUCT_TYPE_OPTIONS[product.product_type]) fieldData['product-type'] = PRODUCT_TYPE_OPTIONS[product.product_type];
 
 return {
   json: {

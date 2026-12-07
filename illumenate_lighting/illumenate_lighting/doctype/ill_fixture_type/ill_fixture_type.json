@@ -1,0 +1,312 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "FT-.####",
+ "creation": "2026-12-01 12:00:00.000000",
+ "description": "Another manufacturer's fixture kept in a fixture type library (Company or Global): its schedule fields, spec sheet and drawn symbol. Specification only, never priced. Portal users reach it only through portal/fixture_types.py.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "code",
+  "description",
+  "scope",
+  "company",
+  "column_break_main",
+  "active",
+  "version",
+  "size_rule",
+  "spec_sheet",
+  "spec_sheet_file",
+  "spec_sheet_name",
+  "spec_sheet_sha256",
+  "other_section",
+  "manufacturer_name",
+  "fixture_model_number",
+  "trim_info",
+  "housing_model_number",
+  "column_break_other",
+  "driver_model_number",
+  "lamp_info",
+  "dimming_protocol",
+  "input_voltage",
+  "other_finish",
+  "dealer_design_data_section",
+  "watts_each",
+  "input_voltage_v",
+  "voltage_class",
+  "column_break_dealer_design_data",
+  "third_party_drive",
+  "third_party_ma",
+  "third_party_dimming",
+  "notes_section",
+  "notes",
+  "symbol_json"
+ ],
+ "fields": [
+  {
+   "fieldname": "code",
+   "fieldtype": "Data",
+   "label": "Code",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "search_index": 1,
+   "length": 20,
+   "description": "The schedule Type: A-Z, 0-9 and dashes, starting with a letter or digit (D1, F12-EM). Unique within the company, or among Global types."
+  },
+  {
+   "fieldname": "description",
+   "fieldtype": "Data",
+   "label": "Description",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "scope",
+   "fieldtype": "Select",
+   "label": "Scope",
+   "options": "Company\nGlobal",
+   "default": "Company",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "label": "Company",
+   "options": "Customer",
+   "search_index": 1,
+   "in_standard_filter": 1,
+   "depends_on": "eval:doc.scope=='Company'",
+   "mandatory_depends_on": "eval:doc.scope=='Company'",
+   "description": "The dealer company whose library this is (Company scope)."
+  },
+  {
+   "fieldname": "column_break_main",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "active",
+   "fieldtype": "Check",
+   "label": "Active",
+   "default": "1",
+   "in_list_view": 1,
+   "description": "Retired types stay on the lines made from them but are no longer offered."
+  },
+  {
+   "fieldname": "version",
+   "fieldtype": "Int",
+   "label": "Version",
+   "default": "1",
+   "read_only": 1,
+   "no_copy": 1,
+   "description": "Starts at 1 and goes up by one on every save that changes the type."
+  },
+  {
+   "fieldname": "size_rule",
+   "fieldtype": "Select",
+   "label": "Size Rule",
+   "options": "symbol\nreal",
+   "default": "symbol",
+   "description": "symbol: scales with the drawing's symbol scale; real: drawn at true size."
+  },
+  {
+   "fieldname": "spec_sheet",
+   "fieldtype": "Attach",
+   "label": "Spec Sheet",
+   "read_only": 1
+  },
+  {
+   "fieldname": "spec_sheet_file",
+   "fieldtype": "Link",
+   "label": "Spec Sheet File",
+   "options": "File",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "spec_sheet_name",
+   "fieldtype": "Data",
+   "label": "Spec Sheet Name",
+   "read_only": 1
+  },
+  {
+   "fieldname": "spec_sheet_sha256",
+   "fieldtype": "Data",
+   "label": "Spec Sheet SHA-256",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "other_section",
+   "fieldtype": "Section Break",
+   "label": "Other Manufacturer"
+  },
+  {
+   "fieldname": "manufacturer_name",
+   "fieldtype": "Data",
+   "label": "Manufacturer Name",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "fixture_model_number",
+   "fieldtype": "Data",
+   "label": "Fixture Model Number",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "trim_info",
+   "fieldtype": "Data",
+   "label": "Trim Information"
+  },
+  {
+   "fieldname": "housing_model_number",
+   "fieldtype": "Data",
+   "label": "Housing Model Number"
+  },
+  {
+   "fieldname": "column_break_other",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "driver_model_number",
+   "fieldtype": "Data",
+   "label": "Driver Model Number"
+  },
+  {
+   "fieldname": "lamp_info",
+   "fieldtype": "Data",
+   "label": "Lamp Information"
+  },
+  {
+   "fieldname": "dimming_protocol",
+   "fieldtype": "Data",
+   "label": "Dimming Protocol"
+  },
+  {
+   "fieldname": "input_voltage",
+   "fieldtype": "Data",
+   "label": "Input Voltage"
+  },
+  {
+   "fieldname": "other_finish",
+   "fieldtype": "Data",
+   "label": "Finish"
+  },
+  {
+   "fieldname": "dealer_design_data_section",
+   "fieldtype": "Section Break",
+   "label": "Design Data (Data by dealer)",
+   "description": "Copied onto schedule lines for the System Designer and labelled \"Data by dealer\" on every output."
+  },
+  {
+   "fieldname": "watts_each",
+   "fieldtype": "Float",
+   "label": "Watts Each"
+  },
+  {
+   "fieldname": "input_voltage_v",
+   "fieldtype": "Float",
+   "label": "Input Voltage (V)"
+  },
+  {
+   "fieldname": "voltage_class",
+   "fieldtype": "Select",
+   "label": "Voltage Class",
+   "options": "\nLow Voltage\nLine Voltage"
+  },
+  {
+   "fieldname": "column_break_dealer_design_data",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "third_party_drive",
+   "fieldtype": "Select",
+   "label": "Drive",
+   "options": "\nCV\nCC\nIntegral Driver"
+  },
+  {
+   "fieldname": "third_party_ma",
+   "fieldtype": "Float",
+   "label": "Drive Current (mA)",
+   "depends_on": "eval:doc.third_party_drive=='CC'"
+  },
+  {
+   "fieldname": "third_party_dimming",
+   "fieldtype": "Link",
+   "label": "Dimming Protocol (design)",
+   "options": "ilL-Attribute-Dimming Protocol"
+  },
+  {
+   "fieldname": "notes_section",
+   "fieldtype": "Section Break",
+   "label": "Notes and Symbol"
+  },
+  {
+   "fieldname": "notes",
+   "fieldtype": "Small Text",
+   "label": "Notes"
+  },
+  {
+   "fieldname": "symbol_json",
+   "fieldtype": "Long Text",
+   "label": "Symbol JSON",
+   "description": "The drawn symbol relative to its insertion point, as the CAD toolkit exports it: {\"entities\": [...]} of line, circle, arc, pline and text."
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-01 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "ilLumenate Lighting",
+ "name": "ilL-Fixture-Type",
+ "naming_rule": "Expression (old style)",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "ilL Sales Review",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "ilL Order Approver",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "search_fields": "description,manufacturer_name,fixture_model_number",
+ "show_title_field_in_link": 0,
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "code",
+ "track_changes": 1
+}

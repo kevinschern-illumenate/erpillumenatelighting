@@ -83,6 +83,39 @@ source, sheets and layouts, so it matches 0.4.x for an unchanged drawing. A cata
 ILCHECK warning `TOOLKIT_OUTDATED`. The bundle zip is reproducible and committed as
 `public/cad_toolkit/ilLumenate-cad-toolkit-0.5.0.zip` (CI checks its name and version match `*il-version*`).
 
+**0.8.0** (2026-12-01) combines everything released on `main` (multi-run groups in 0.6.0, linear fixture styles in 0.7.0) with the custom styles, custom max-run override and real-size cabinets built on a branch as 0.6.0 to 0.6.2 (never released). ILSTYLE offers saved preset, new tape or neon style, new linear fixture style and custom style (no template). A group's runs need catalog styles: a custom style in a group is an import error until it is mapped to a preset. Bundle `ilLumenate-cad-toolkit-0.8.0.zip`; set `ill_cad_min_versions` to `{"autocad": "0.8.0"}` once pilots have it. The two notes below describe the branch work under its old numbers.
+
+**0.10.0** (2026-12-01, CAD catalog template export, `docs/CAD_CATALOG_TEMPLATE_EXPORT_PLAN.md`): ILSTYLE builds
+extrusion kit + tape styles from the catalog's kit choices (finish, lens, mounting, then a compatible tape);
+ILCHECK adds `KIT_OPTION_GONE`, `KIT_TAPE_NOT_LISTED`, `KIT_TAPE_UNVERIFIED`, `PROFILE_OVER_WATTS`,
+`RUN_UNDER_MIN_LENGTH` and `RUN_OVER_MAX_LENGTH` (ported to the server); ILCATALOG lists changed templates,
+ILFEED offers standard leads, ILPSU the style's listed supplies, ILOUT spec sheet links; ILRECEIPT marks styles
+the import saved as presets. Server side: the catalog exports kit choices, compatible tapes (new kit template
+table, seeded by `tools/seed_imports/kit_compatible_tapes.py`), IP ratings, template details and `features`, and
+leaves out templates marked Exclude from CAD catalog; LED Neon runs carry their IP rating onto every segment
+(they failed import before); open kit options are import choices (`kit.<key>`); "Save styles from this drawing"
+keeps drawn styles as presets (kit presets keep their tape; staff can make presets global); the CAD Catalog
+Readiness report lists missing template data. Bundle `ilLumenate-cad-toolkit-0.10.0.zip`; set
+`ill_cad_min_versions` to `{"autocad": "0.10.0"}` once pilots have it.
+
+**0.6.0** (custom styles): ILSTYLE "Custom style (no template)" builds a style with no catalog template
+(name, family, colour, W/ft, voltage, cut increment, max run, part number, option notes; code = unique
+upper-case slug of the name), and "Recent style in this drawing" can edit one (code kept). Its numbers
+drive the hints, cut snap, run split and PSU load (`il-custom-variant`); its runs draw in its colour when
+ok or imported; ILCHECK skips template, bend, profile and tape-width rules for it and adds the info
+`CUSTOM_STYLE` (ported to `drawing_checks.py`, parity cases in `check-cases.json`). The package writes
+`family: "Custom"` with the `custom` definition; the import maps it to a preset or adds a custom line for
+Sales to price. Older servers reject custom styles.
+
+**0.6.2** (cabinets at real size): ILCAB draws a cabinet as a closed outline on `E-POWR-CABN` at true size
+(two corners, Size = width and depth then a centre, or Point = the last size, kept in the drawing settings
+as `cabinet_w_in`/`cabinet_d_in`, 24 x 18 in at first), so PSUs and controls are placed inside it; its
+label is the owned block `IL-CABTAG` above the top edge, redrawn by ILUPDATE (stretched outlines are read
+from their geometry). ILCAB Edit changes rating, access note and size and turns an old `IL-CABINET`
+block into an outline (id, room, rating and note kept). A PSU or control inside an outline, and a wire end
+picked in one, belongs to that cabinet. `IL-CABINET` lost its cross line for new drawings. The `ilq/2`
+cabinet fields are unchanged.
+
 ### Phase 4 — Round trip and outputs
 
 ILRISER attaches the designer's riser (saved from its DXF as DWG); ILOUT draws the run schedule and cut
@@ -194,6 +227,44 @@ Turning it on: deploy the server first (older servers refuse packages with group
 `ill_portal_fixture_groups` on where drawings use groups, publish 0.6.0, then raise
 `ill_cad_min_versions` to `{"autocad": "0.6.0"}` once pilots have it. Staging acceptance: the "Drawn
 multi-run groups" row in `docs/B2B_CLOUD_ACCEPTANCE.md`.
+
+## Linear fixture styles in ILSTYLE, toolkit 0.7.0 (2026-11-25)
+
+ILSTYLE could only make tape and neon styles; linear fixtures needed a saved preset. "New linear
+fixture style" now walks a linear template's options as the portal's linear configurator does.
+
+| Part | Built | Where |
+| --- | --- | --- |
+| Catalog | `fixture_templates[].linear`: LED packages (from the template's allowed tape offerings, disabled tape Items left out), environments, CCTs, lenses with `transmission_pct`, mountings, finishes, feed types (active allowed options, all records when the template lists none), feed directions, defaults, and `combos` of (package, environment, CCT, lens) with their delivered outputs. CCTs and outputs follow `get_ccts_for_template` and `get_delivered_outputs_for_template`: a multi-CCT package's own CCT list, else its list met with the offerings' CCTs, active CCTs only; output = tape lm/ft x lens transmission, nearest fixture-level output. Only combinations that deliver an output are listed (the portal's "every output level" fallback builds no tape). A template with none has no `linear` and is not offered. | `system_design/cad_catalog.py` (`linear_options`, `load_linear`) |
+| AutoCAD | ILSTYLE "New linear fixture style": template, LED package, environment, CCT, lens (shown with its transmission), delivered output, mounting, finish, feed type, feed direction, name. A choice with one value is taken without asking. | `il-catalog.lsp`, `il-commands.lsp` (`il-new-linear-style`) |
+| Import | No change: the style's selections are the configurator's engine keys (`fixture_template_code`, `led_package_code`, `environment_rating_code`, `cct_code`, `lens_appearance_code`, `delivered_output_value`, `mounting_method_code`, `finish_code`); `_fixture_payload_from_engine_selections` picks the tape from the output, the endcap color comes from the finish, and the feed type and direction go on each run's segments. Linear styles also work in groups (the same keys are the group's shared options). | `portal/drawing_import.py requests_for` |
+
+Bundle `public/cad_toolkit/ilLumenate-cad-toolkit-0.7.0.zip`. Download the catalog again after deploying:
+older catalogs have no `linear` data, so the new option says there is nothing to configure.
+
+## Other-manufacturer fixture types, toolkit 0.9.0 (2026-12-01)
+
+PDR: "AutoCAD Lighting Design: Other-Manufacturer Fixtures". Designers draw any symbol, make it a fixture
+type carrying every field of the portal's other-manufacturer line, place and amend instances, and one
+import makes one other-manufacturer line per type at the drawn count, beside the ilLumenate lines from
+runs. Decision (2026-12-01): these lines stay specification only (never priced; quotes and orders keep
+excluding them).
+
+| Part | Built | Where |
+| --- | --- | --- |
+| Package | `fixture_types` (code, description, variant `base`, `library` {id, version}, `size_rule`, `line_key`, `spec_sheet_url`, every other-manufacturer field, optional `symbol.entities`) and `fixtures` (id, type, handle, sheet, room, point, rotation, label, mount, aim, circuit, zone, note). No quantity is sent; the server counts. One Type code space across runs, groups, `other_lines` and types. `other_lines` gains the same fields. Absent field = keep the line's value, `null` = clear it | `ilq.ts`, `ilq_schema.py`, fixtures in `tools/system_designer/fixtures/cad/packages` |
+| AutoCAD | `ILTYPE` New, Place, Edit, Symbol, Variant, Library, Adopt, List, Delete; `ILAMEND` (placement details, variant, move to type); type data in a carrier inside block `ILX-<code>` so it travels with copy-paste, indexed in the `TYPES` record; instances on `E-LITE-FIXT`; ILCHECK fixture codes; ILRECEIPT stamps line keys; ILOUT fixture types table; ILOTHER uses the same field prompts | `tools/cad_toolkit/lisp`, README "Fixture types (0.9.0)" |
+| Checks | Ported: `TYPE_MISSING_FIELDS`, `TYPE_DEALER_DATA` (the `dealer_data` rules), `TYPE_NO_LOAD_DATA`, `FIXTURE_NO_ROOM`; parity cases in `check-cases.json` | `system_design/drawing_checks.py` |
+| Import | One line per type (`cad_run_id` `OTHER.<code>`), quantity counted, location from rooms, `cad_count_detail` (by sheet and room, placement summaries), dealer-data validation in the preview, field changes shown with Keep portal values, renames by stamped line_key, variants as their own lines, library spec sheets attached, Save to my library, receipt `fixture_types` | `portal/drawing_import.py` |
+| Library | `ilL-Fixture-Type` (company types and Global ones ilLumenate publishes; versioned; symbol and spec sheet), portal page `/portal/fixture-types`, Add line From library, Save as library type, library types in the CAD catalog (`library_types`) | `portal/fixture_types.py`, `templates/pages/fixture_types.*` |
+| DXF | INSERTs on `ILM-FIX-<code>` count against the user's library type of that code | `portal/dxf_ingest.py` |
+
+After deploying: migrate (new doctype and line fields), re-sync the command center Server Scripts
+(`cc_gateway.py` lists the new doctype), download the CAD catalog again, and publish toolkit 0.9.0;
+raise `ill_cad_min_versions` to `{"autocad": "0.9.0"}` once pilots have it. Older servers refuse a
+package that has fixture types (strict schema). Run the ILSPIKE block cases on LT and Mac before pilots
+(capability matrix below). Not in this release (PDR phase 3): fixtures in ILZONE zones, System
+Designer placement of each instance, Bluebeam Count markups.
 
 ## Phase 0 live data (read-only, 2026-11-20)
 

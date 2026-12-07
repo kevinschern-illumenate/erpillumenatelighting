@@ -275,6 +275,7 @@
     "template": "non-pnc-sw",
     "selections": {
      "cct": "2700K",
+     "ip_rating": "IP67",
      "output_level": "200 lm/ft"
     }
    },

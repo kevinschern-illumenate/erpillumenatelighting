@@ -72,6 +72,19 @@ const HIGHLIGHT_RULES = {
         { spec: 'Finish Options', step_type: 'Finish' },
     ],
 };
+// LED and COB Tape (owner, 2026-12-02). Watts per Foot, Max Run Length and Max Footage list one
+// value per output in the Output step's order, so the nth value takes the nth output ("byIndex").
+// With an Output Options table those rows are not listed; the table is tagged below (E5).
+const TAPE_RULES = [
+    { spec: 'Light Color (CCT)', step_type: 'CCT' },
+    { spec: 'Mounting Options', step_type: 'PCB Mounting' },
+    { spec: 'Finish Options', step_type: 'PCB Finish' },
+    { spec: 'Watts per Foot', step_type: 'Output Level', byIndex: true },
+    { spec: 'Max Run Length', step_type: 'Output Level', byIndex: true },
+    { spec: 'Max Footage per 100W Supply', step_type: 'Output Level', byIndex: true },
+];
+HIGHLIGHT_RULES['LED Tape'] = TAPE_RULES;
+HIGHLIGHT_RULES['COB Tape'] = TAPE_RULES;
 const parseValues = opt => {
     if (Array.isArray(opt.allowed_values)) return opt.allowed_values;
     try { const v = JSON.parse(opt.allowed_values_json || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; }
@@ -84,6 +97,7 @@ erpData.spec_highlights = {};
     const token = v => step.option_step + ':' + String(v.code || v.value).trim();
     erpData.spec_highlights[rule.spec] = rule.whole
         ? { whole: values.map(token).join(' ') }
+        : rule.byIndex ? { byIndex: values.map(token) }
         : { byLabel: Object.fromEntries(values.filter(v => v.label).map(v => [String(v.label).trim().toLowerCase(), token(v)])) };
 });
 
@@ -113,6 +127,18 @@ const optionTokens = type => {
     });
     return tokens;
 };
+// Tape highlight tokens (owner, 2026-12-02): the Output step for the Output Options table, and
+// the Dry/Damp/Wet Rated badges by the IP Rating step: an environment rating's code is the IP
+// code (environment_ratings, from the template's allowed tape specs).
+if (['LED Tape', 'COB Tape'].includes(erpData.product_type)) {
+    const ipStep = (erpData.configurator_options || []).find(o => o.option_type === 'IP Rating');
+    const ipCodes = optionTokens('IP Rating').byCode;
+    const rating = {};
+    Object.entries(erpData.environment_ratings || {}).forEach(([name, code]) => {
+        if (ipStep && ipCodes[String(code)]) rating[String(name).trim().toLowerCase()] = ipCodes[String(code)];
+    });
+    erpData.tape_tokens = { output: optionTokens('Output Level'), rating };
+}
 if (erpData.product_type === 'Fixture Template') {
     erpData.fixture_tokens = {
         rating: optionTokens('Environment Rating'),
@@ -156,6 +182,7 @@ const mappingScript = `<script>
 
       // Fixture highlight tags (owner, 2026-11-24): see fixture_tokens in the Format node.
       const fx = data.fixture_tokens || null;
+      const tp = data.tape_tokens || null;
       const tag = (el, value) => { if (el && value) el.setAttribute('data-highlight', value); };
       // On text (table cells, titles) the tag goes on an inline-block span around the text, so
       // the PDF generator's box fits the text rather than the whole cell.
@@ -236,6 +263,12 @@ const mappingScript = `<script>
                           if (rule && rule.whole) {
                               valueEl.textContent = '';
                               valueEl.appendChild(tagged(finalValue, rule.whole));
+                          } else if (rule && rule.byIndex) {
+                              valueEl.textContent = '';
+                              String(finalValue).split(', ').forEach((part, i) => {
+                                  if (i) valueEl.appendChild(document.createTextNode(', '));
+                                  valueEl.appendChild(tagged(part, rule.byIndex[i]));
+                              });
                           } else if (rule && rule.byLabel) {
                               valueEl.textContent = '';
                               String(finalValue).split(', ').forEach((part, i) => {
@@ -259,10 +292,13 @@ const mappingScript = `<script>
       if (builderSection && Array.isArray(data.configurator_options) && data.configurator_options.length > 0) {
           
           // 1. Setup Fixed Series Block
-          const seriesSlug = (data.product_slug || "").toUpperCase();
+          // A controller's block is its template's Series (owner, 2026-12-02), not the template
+          // code: BLED, "ilLumenate Bluetooth Mesh Decoder". Without a Series, the code and name.
+          const controllerSeries = data.product_type === 'Controller' && data.series_code;
+          const seriesSlug = controllerSeries ? String(data.series_code).toUpperCase() : (data.product_slug || "").toUpperCase();
           const seriesCodes = builderSection.querySelectorAll('#series-code');
           seriesCodes.forEach(el => el.innerText = seriesSlug);
-          setText('series-desc', "ilLumenate " + (data.product_name || ""));
+          setText('series-desc', "ilLumenate " + (controllerSeries ? (data.series_name || data.product_name || "") : (data.product_name || "")));
           
           // Radio button colour for the PDF generator (owner, 2026-11-18): linear fixtures
           // #ffac33, LED Neon, LED Tape, COB Tape and LED Sheet #ff990a (owner, 2026-11-19); other
@@ -572,7 +608,10 @@ const mappingScript = `<script>
               const img = icon.tagName === 'IMG' ? icon : icon.querySelector('img');
               if (img) { img.src = url; img.removeAttribute('srcset'); img.removeAttribute('loading'); }
               // Dry/Wet (fixtures): "Dry Rated" is the Dry option, and so on.
-              if (fx) tag(icon, fx.rating.byLabel[String(cert.certification || '').trim().toLowerCase().replace(/\\s*rated$/, '')]);
+              const ratingName = String(cert.certification || '').trim().toLowerCase().replace(/\\s*rated$/, '');
+              if (fx) tag(icon, fx.rating.byLabel[ratingName]);
+              // Tape: "Dry Rated" is the IP Rating option of the Dry environment rating.
+              else if (tp) tag(icon, tp.rating[ratingName]);
               anchor.parentNode.insertBefore(icon, anchor.nextSibling);
               anchor = icon;
           });
@@ -585,6 +624,9 @@ const mappingScript = `<script>
       // #dimension-title, then one #spec-dims-img-other copy per drawing; a row without a title
       // goes under the title before it (owner, 2026-11-25: one item per drawing, then per title,
       // sat side by side in the list wrapper's wrapping row). No rows: the item stays hidden.
+      // The page may hold several #dimension-item boxes (owner, 2026-12-04, for the Designer
+      // layout): the first is the pattern, the rest would print their placeholders.
+      document.querySelectorAll('[id="dimension-item"]').forEach((el, i) => { if (i) el.remove(); });
       const dimItem = document.getElementById('dimension-item');
       if (dimItem) {
           const rows = (Array.isArray(data.spec_gallery) ? data.spec_gallery : [])
@@ -593,6 +635,35 @@ const mappingScript = `<script>
           const imgPattern = dimItem.querySelector('#spec-dims-img-other');
           if (!rows.length || !imgPattern) {
               dimItem.style.display = 'none';
+          } else if (data.product_type === 'Controller') {
+              // Controllers (owner, 2026-12-03): one .dimension-item.other per title, so the
+              // list wrapper's wrapping row puts Top View and Bottom View side by side. A drawing
+              // without a title goes under the title before it. Fixtures keep the one stacked item.
+              let item = null;
+              let lastTitle = null;
+              rows.forEach(row => {
+                  const title = String(row.title || '').trim();
+                  if (!item || (title && title !== lastTitle)) {
+                      item = dimItem.cloneNode(true);
+                      item.removeAttribute('id');
+                      const titleEl = item.querySelector('#dimension-title');
+                      if (titleEl) {
+                          if (title) { titleEl.removeAttribute('id'); titleEl.innerText = title; }
+                          else titleEl.remove();
+                      }
+                      const patternImg = item.querySelector('#spec-dims-img-other');
+                      if (patternImg) patternImg.remove();
+                      dimItem.parentNode.insertBefore(item, dimItem);
+                  }
+                  if (title) lastTitle = title;
+                  const imgEl = imgPattern.cloneNode(false);
+                  imgEl.removeAttribute('id');
+                  imgEl.src = row.image;
+                  imgEl.removeAttribute('srcset');
+                  imgEl.removeAttribute('loading');
+                  item.appendChild(imgEl);
+              });
+              dimItem.remove();
           } else {
               let lastTitle = null;
               rows.forEach(row => {
@@ -725,6 +796,42 @@ const mappingScript = `<script>
       gallerySection('emission-angle', 'emission-item', 'emission-title', 'emission-img', 'Emission Angle');
       gallerySection('bend-diameter', 'benddia-item', 'benddia-title', 'benddia-img', 'Bend Diameter(s)');
 
+      // Wiring diagrams (controllers; owner, 2026-12-04): #wiring-diagram-item is the pattern,
+      // one per Spec Gallery row of the Section "Wiring Diagram" (title in #wiring-diagram-title).
+      gallerySection('wiring-diagram', 'wiring-diagram-item', 'wiring-diagram-title', 'wiring-diagram-img', 'Wiring Diagram');
+
+      // --- E3d2. PRODUCT OVERVIEW (controllers; owner, 2026-12-02 / 12-03) ---
+      // The section holds one image, found by its class (.overview-dims-img;
+      // owner, 2026-12-03), with the id as a fallback. The first Spec Gallery row of its Section
+      // fills that image itself; further rows are copies (same class, no id). Image
+      // size comes from the template's CSS only (owner, 2026-12-04). No rows: the section is hidden.
+      [['product-overview', 'overview-dims-img', 'product-overview-img', 'Overview']].forEach(([sectionId, imgClass, imgId, sectionName]) => {
+          const section = document.getElementById(sectionId);
+          if (!section) return;
+          const pattern = section.querySelector('.' + imgClass) || section.querySelector('#' + imgId);
+          const rows = (Array.isArray(data.spec_gallery) ? data.spec_gallery : [])
+              .filter(row => row.section === sectionName && row.image);
+          if (!pattern || rows.length === 0) {
+              section.style.display = 'none';
+              return;
+          }
+          const copy = pattern.cloneNode(false);
+          copy.removeAttribute('id');
+          let anchor = pattern;
+          rows.forEach((row, i) => {
+              const imgEl = i === 0 ? pattern : copy.cloneNode(false);
+              imgEl.src = row.image;
+              imgEl.removeAttribute('srcset');
+              imgEl.removeAttribute('loading');
+              imgEl.removeAttribute('width');
+              imgEl.removeAttribute('height');
+              if (i > 0) {
+                  anchor.parentNode.insertBefore(imgEl, anchor.nextSibling);
+                  anchor = imgEl;
+              }
+          });
+      });
+
       // --- E3e. MOUNTING ACCESSORIES (LED Neon; owner, 2026-11-19) ---
       // #mounting-acc: the first .component-option is the row pattern, copied once per accessory
       // (#acc-code: the item code; #acc-desc: its Item Name); the last row gets last-row.
@@ -805,6 +912,7 @@ const mappingScript = `<script>
                   cell.removeAttribute('id');
                   cell.innerText = column;
                   if (fx) tagText(cell, fx.output.byCode[String(column)]);
+                  else if (tp) tagText(cell, tp.output.byCode[String(column)]);
                   head.appendChild(cell);
               });
               // Fixtures: a value cell needs its column's output and its row's lens ("(White
@@ -834,6 +942,7 @@ const mappingScript = `<script>
                       cell.removeAttribute('id');
                       cell.innerText = value;
                       if (fx) tagText(cell, both(fx.output.byCode[String(columns[c])], lensTokens));
+                      else if (tp) tagText(cell, tp.output.byCode[String(columns[c])]);
                       line.appendChild(cell);
                   });
                   body.appendChild(line);

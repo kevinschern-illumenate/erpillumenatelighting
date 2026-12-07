@@ -86,6 +86,7 @@ QUOTE_FINAL = ("Won", "Lost", "Expired", "Cancelled")
 WON_STATUSES = ("Ordered", "Partially Ordered")
 DEFAULT_FOLLOW_UP_DAYS = 7
 JOB_ID = "ill-order-stage-refresh"
+AVAILABILITY_REFRESH = "illumenate_lighting.illumenate_lighting.api.availability.desk.refresh_open_orders"
 
 
 # ---------------------------------------------------------------------------
@@ -127,7 +128,8 @@ def sales_order_stage(order, board=None, paid=False):
 	"""Stage fields for one Sales Order.
 
 	``board`` is the Production Board's view of an open order: ``{"status": code,
-	"work_orders": count, "eta": date | None, "no_po": [items]}``; None when the
+	"work_orders": count, "missing_work_orders": build lines without one, "eta": date | None,
+	"no_po": [items]}``; None when the
 	order is not on the board (draft, closed or fully delivered). ``paid`` says
 	whether a Proforma order has been paid in full.
 	"""
@@ -164,8 +166,15 @@ def sales_order_stage(order, board=None, paid=False):
 		if marked == "Proforma" and not paid:
 			return _result(dt, "Proforma - Awaiting Payment")
 		return _result(dt, "Pend-Ship")
-	if status == pb.PEND_PROD and not board.get("work_orders"):
-		return _result(dt, "Needs Work Orders", [partial])
+	missing = int(board.get("missing_work_orders") or 0)
+	if status == pb.PEND_PROD and (missing or not board.get("work_orders")):
+		# Some lines have Work Orders and some do not: say how many are left.
+		left = (
+			f"{missing} build line{'s' if missing != 1 else ''} without a Work Order"
+			if missing and board.get("work_orders")
+			else ""
+		)
+		return _result(dt, "Needs Work Orders", [left, partial])
 	notes = [partial]
 	if status == pb.WFP:
 		eta = _date(board.get("eta"))
@@ -230,22 +239,23 @@ def board_view():
 		return pb.as_date(order.get("ill_estimated_ship_date") or order.get("delivery_date"))
 
 	ranked = sorted(orders, key=lambda o: (esd_of(o) or date.max, o.name))
-	needs = pb.material_needs(wos)
-	items = {item for bucket in needs.values() for item in bucket}
-	shortages = pb.allocate(
-		[o.name for o in ranked], needs, pb.stock_on_hand(items), pb.incoming_purchases(items)
-	)
+	# Same rule as the board ("Current" or "Availability engine"), so stage and board agree.
+	shortages = pb.shortages_for([o.name for o in ranked], wos)
 	painting = pb.paint_jobs(names, build_points.settings().get("paint_supplier_group"))
+	unbuilt = pb.missing_work_orders(names, wos)
 	view = {}
 	for order in orders:
-		gap = shortages.get(order.name) or {"short": {}, "eta": None, "no_po": []}
+		gap = shortages.get(order.name) or pb.EMPTY_GAP
 		mine = by_order.get(order.name, [])
 		# The board's rule without the override: the override is applied by sales_order_stage.
 		plain = dict(order)
 		plain.pop(OVERRIDE, None)
 		view[order.name] = {
-			"status": pb.order_status(plain, mine, bool(gap["short"]), bool(painting.get(order.name))),
+			"status": pb.order_status(
+				plain, mine, bool(gap["short"]), bool(painting.get(order.name)), bool(unbuilt.get(order.name))
+			),
 			"work_orders": len(mine),
+			"missing_work_orders": len(unbuilt.get(order.name, [])),
 			"eta": gap["eta"],
 			"no_po": gap["no_po"],
 		}
@@ -409,7 +419,20 @@ def refresh_quotations():
 
 def refresh_all():
 	"""Queue worker and cron sweep."""
-	return {"sales_orders": refresh_sales_orders(), "quotations": refresh_quotations()}
+	return {
+		"sales_orders": refresh_sales_orders(),
+		"quotations": refresh_quotations(),
+		"availability": refresh_availability(),
+	}
+
+
+def refresh_availability():
+	"""Keep every open Sales Order's Availability status current (never breaks the stage sweep)."""
+	try:
+		return frappe.get_attr(AVAILABILITY_REFRESH)()
+	except Exception:
+		frappe.log_error(title="Availability refresh failed", message=frappe.get_traceback())
+		return None
 
 
 # ---------------------------------------------------------------------------

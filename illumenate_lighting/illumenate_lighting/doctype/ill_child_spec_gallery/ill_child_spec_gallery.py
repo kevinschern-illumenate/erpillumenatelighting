@@ -17,7 +17,7 @@ class ilLChildSpecGallery(Document):
 		from frappe.types import DF
 
 		gallery_img: DF.Attach
-		gallery_section: DF.Literal["Dimensions", "Accessories Dimensions", "Bend Diameter(s)", "Overview", "Emission Angle"]
+		gallery_section: DF.Literal["Dimensions", "Accessories Dimensions", "Bend Diameter(s)", "Overview", "Wiring Diagram", "Emission Angle"]
 		gallery_title: DF.Data | None
 		parent: DF.Data
 		parentfield: DF.Data

@@ -207,9 +207,10 @@ class Presets(unittest.TestCase):
 			mine = self.store("P1", label="b mine")
 			gone = self.store("P2", label="a gone", request={"family": "Linear Fixture", "template": "FT-OLD"})
 			shared = self.store("P3", user="colleague@example.com", shared=1, label="a shared")
-			frappe.get_all.side_effect = [[mine, gone], [shared]]
+			frappe.get_all.side_effect = [[mine, gone], [shared], []]
 			presets = module.list_presets(family="Linear Fixtures")["presets"]
-			own, company = frappe.get_all.call_args_list
+			own, company, everyone = frappe.get_all.call_args_list
+			self.assertEqual(everyone.kwargs["filters"], {"family": "Linear Fixture", "is_global": 1})
 			self.assertEqual(own.kwargs["filters"], {"family": "Linear Fixture", "user": "buyer@example.com"})
 			self.assertEqual(
 				company.kwargs["filters"],
@@ -226,7 +227,11 @@ class Presets(unittest.TestCase):
 			self.actor = Record(user="buyer@example.com", customer=None, is_dealer=False, is_internal=False)
 			frappe.get_all.return_value = []
 			module.list_presets()
-			self.assertEqual(frappe.get_all.call_count, 1)
+			self.assertEqual(frappe.get_all.call_count, 2, "their own, and the global ones")
+			frappe.db.has_column.return_value = False
+			frappe.get_all.reset_mock()
+			module.list_presets()
+			self.assertEqual(frappe.get_all.call_count, 1, "before the migration: their own only")
 
 	def test_load_drops_options_the_template_no_longer_offers(self):
 		with load_service(MODULE, self.extras) as (module, frappe):
@@ -285,6 +290,94 @@ class Presets(unittest.TestCase):
 		if pluck:
 			return [row.get(pluck) for row in rows]
 		return rows
+
+	# -- Kit presets keep their tape; staff make presets global (CAD catalog plan WP5) -------------------
+
+	def kit_request(self, tape=None):
+		return {
+			"family": "Extrusion Kit",
+			"template": "KIT-1",
+			"selections": {"finish": "Black", "lens_appearance": "White", "mounting_method": "Mounting Clip"},
+			"tape": tape if tape is not None else {"family": "LED Tape", "template": "TN-1", "selections": {"cct": "3000K", "unit_price": 3}},
+		}
+
+	def kit_ready(self):
+		self.families |= {"Extrusion Kit", "COB Tape", "LED Neon"}
+		self.visible |= {"KIT-1", "TN-OLD"}
+		self.active.update({"KIT-1": 1, "TN-OLD": 1})
+
+	def test_a_kit_preset_keeps_its_price_free_tape(self):
+		self.kit_ready()
+		with load_service(MODULE, self.extras) as (module, frappe):
+			self.wire(frappe)
+			module.save_preset("Cove kit", self.kit_request())
+			stored = json.loads(frappe.get_doc.call_args.args[0]["request_json"])
+			self.assertEqual(stored["tape"], {"family": "LED Tape", "template": "TN-1", "selections": {"cct": "3000K"}})
+			for tape, message in (
+				({"family": "LED Neon", "template": "TN-1"}, "LED or COB"),
+				({"family": "LED Tape"}, "tape template"),
+				("led", "must be an object"),
+			):
+				with self.assertRaisesRegex(ValueError, message):
+					module.save_preset("Bad", self.kit_request(tape))
+			self.visible.discard("TN-OLD")
+			with self.assertRaisesRegex(ValueError, "no longer offered"):
+				module.save_preset("Gone", self.kit_request({"family": "LED Tape", "template": "TN-OLD"}))
+			module.save_preset("Tape", {**self.request(), "tape": {"family": "LED Tape", "template": "TN-1"}})
+			self.assertNotIn("tape", json.loads(frappe.get_doc.call_args.args[0]["request_json"]), "only kits keep a tape")
+
+	def test_a_kit_preset_whose_tape_is_gone_is_still_a_kit(self):
+		self.kit_ready()
+		with load_service(MODULE, self.extras) as (module, _frappe):
+			request, problems = module.revalidate(self.kit_request())
+			self.assertEqual(request["tape"]["template"], "TN-1")
+			self.assertEqual(problems, [])
+			self.visible.discard("TN-1")
+			request, problems = module.revalidate(self.kit_request())
+			self.assertNotIn("tape", request)
+			self.assertEqual(problems, ["Tape TN-1 is no longer offered; choose it again"])
+
+	def test_only_staff_make_global_presets_and_never_shared_ones(self):
+		with load_service(MODULE, self.extras) as (module, frappe):
+			self.wire(frappe)
+			with self.assertRaisesRegex(ValueError, "Only ilLumenate staff"):
+				module.save_preset("A", self.request(), is_global=1)
+			self.actor = Record(user="staff@example.com", customer=None, is_dealer=False, is_internal=True)
+			frappe.get_all.side_effect = self.get_all
+			doc = Record(name="G1", label="A", user="staff@example.com", is_global=1, cad_code="COVE", family="Linear Fixture")
+			frappe.get_doc.return_value.insert.return_value = doc
+			module.code_clashes = lambda code: ["CUST-A"]
+			result = module.save_preset("A", self.request(), is_global="1", cad_code="cove")
+			values = frappe.get_doc.call_args.args[0]
+			self.assertEqual((values["is_global"], values["customer"], values["cad_code"]), (1, None, "COVE"))
+			self.assertEqual(result["warnings"], ["Drawing code COVE is also a preset of CUST-A; their own preset wins for their users"])
+
+	def test_global_codes_are_unique_among_global_presets(self):
+		with load_service(MODULE, self.extras) as (module, frappe):
+			self.wire(frappe)
+			frappe.get_all.side_effect = self.get_all
+			self.actor = Record(user="staff@example.com", customer=None, is_dealer=False, is_internal=True)
+			self.store("G1", user="other-staff@example.com", customer=None)["is_global"] = 1
+			self.rows["G1"]["cad_code"] = "COVE"
+			with self.assertRaisesRegex(ValueError, "COVE is already used by another preset made global"):
+				module.save_preset("Mine", self.request(), is_global=1, cad_code="COVE")
+			module.save_preset("Mine", self.request(), cad_code="COVE")  # not global: only their own count
+
+	def test_everyone_sees_global_presets_after_their_own_and_their_company(self):
+		with load_service(MODULE, self.extras) as (module, frappe):
+			self.wire(frappe)
+			frappe.get_all.side_effect = self.get_all
+			self.store("G1", user="staff@example.com", customer=None, label="global")["is_global"] = 1
+			self.rows["G1"]["cad_code"] = "COVE"
+			self.assertEqual(module.find_by_cad_code("COVE"), "G1")
+			self.store("SHARED", user="colleague@example.com", shared=1)["cad_code"] = "COVE"
+			self.assertEqual(module.find_by_cad_code("COVE"), "SHARED", "the company's own code wins (O4)")
+			listed = {row["name"]: row for row in module.list_presets()["presets"]}
+			self.assertTrue(listed["G1"]["global"])
+			self.assertFalse(listed["G1"]["mine"])
+			self.assertEqual(module.get_preset("G1")["preset"]["name"], "G1", "a global preset can be opened by anyone")
+			with self.assertRaises(LookupError):
+				module.delete_preset("G1")
 
 	def test_cad_codes_are_uppercased_and_validated(self):
 		with load_service(MODULE, self.extras) as (module, _frappe):
@@ -412,7 +505,7 @@ class Presets(unittest.TestCase):
 			mine = self.store("P1", label="mine")
 			mine.update(cad_code="HD27", cad_enabled=0)
 			legacy = self.store("P2", label="legacy")
-			frappe.get_all.side_effect = [[mine, legacy], []]
+			frappe.get_all.side_effect = [[mine, legacy], [], []]
 			presets = {row["name"]: row for row in module.list_presets()["presets"]}
 			self.assertIn("cad_code", frappe.get_all.call_args_list[0].kwargs["fields"])
 			self.assertIn("cad_enabled", frappe.get_all.call_args_list[0].kwargs["fields"])

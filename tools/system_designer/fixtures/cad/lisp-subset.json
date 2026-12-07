@@ -419,5 +419,32 @@
     "min_arc_radius_in": null
    }
   }
+ ],
+ "kit_quantity": [
+  {
+   "length_in": 78.74,
+   "stock_in": 78.7402,
+   "expected": 1
+  },
+  {
+   "length_in": 78.75,
+   "stock_in": 78.7402,
+   "expected": 2
+  },
+  {
+   "length_in": 240,
+   "stock_in": 78.7402,
+   "expected": 4
+  },
+  {
+   "length_in": 0,
+   "stock_in": 78.7402,
+   "expected": 1
+  },
+  {
+   "length_in": 24,
+   "stock_in": 0,
+   "expected": null
+  }
  ]
 }

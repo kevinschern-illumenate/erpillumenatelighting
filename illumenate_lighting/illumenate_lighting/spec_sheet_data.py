@@ -135,7 +135,20 @@ def template_section(template):
 		key: _clean(value) for key, value in data.items() if key not in DOC_META and not key.startswith("__")
 	}
 	result["doctype"] = template.doctype
+	if template.doctype == "ilL-Controller-Template":
+		result.update(series_details(result.get("series")))
 	return result
+
+
+def series_details(series):
+	"""A controller sheet's SERIES block: the template's Series link as its code and name
+	(owner, 2026-12-02). Empty without a Series, so the sheet keeps the template code."""
+	if not series:
+		return {}
+	found = frappe.db.get_value("ilL-Attribute-Series", series, ["code", "series_name"], as_dict=True)
+	if not found:
+		return {}
+	return {"series_code": found.get("code") or "", "series_name": found.get("series_name") or ""}
 
 
 def led_packages(template):
@@ -155,6 +168,21 @@ def led_packages(template):
 	if specs:
 		packages += frappe.get_all("ilL-Spec-LED Tape", filters={"name": ["in", specs]}, pluck="led_package")
 	return sorted({package for package in packages if package})
+
+
+def environment_ratings(template):
+	"""{environment rating: its code} for the ratings of the template's allowed tape specs
+	(Tape/Neon). The code is the IP Rating step's code (Dry 20, Damp 54, Wet 67), so the spec
+	sheet can tie the Dry/Damp/Wet Rated badges to the IP Rating step (owner, 2026-12-02)."""
+	names = sorted(
+		{row.get("environment_rating") for row in template.get("allowed_tape_specs") or [] if row.get("environment_rating")}
+	)
+	if not names:
+		return {}
+	rows = frappe.get_all(
+		"ilL-Attribute-Environment Rating", filters={"name": ["in", names]}, fields=["name", "code"]
+	)
+	return {row.name: row.code for row in rows if row.code}
 
 
 def mounting_accessories(template):
@@ -338,6 +366,8 @@ def build(template, product, brand, legacy=None):
 			"led_packages": led_packages(template),
 			# Mounting Accessories section (LED Neon; owner, 2026-11-19).
 			"mounting_accessories": mounting_accessories(template),
+			# Dry/Damp/Wet Rated badges follow the IP Rating step (Tape; owner, 2026-12-02).
+			"environment_ratings": environment_ratings(template),
 			# The PDF's file name: <Brand>_<Display Name>_Spec Sheet.pdf (owner, 2026-11-03).
 			**spec_sheet_naming(template, brand),
 			# Images and files are stored as /files/...; prefix this to make them absolute.

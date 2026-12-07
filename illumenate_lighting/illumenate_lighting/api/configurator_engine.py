@@ -126,6 +126,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, now
 
+from illumenate_lighting.illumenate_lighting.api.cable_materials import jumper_item
 from illumenate_lighting.illumenate_lighting.api.item_availability import (
 	allowed_tape_offering_rows,
 	enabled_rows,
@@ -2280,6 +2281,38 @@ def _compute_multisegment_outputs(
 	}
 
 
+def _default_power_feed_type(template_doc):
+	"""The template's default allowed Power Feed Type, else its first active one."""
+	rows = [
+		row
+		for row in (template_doc.get("allowed_options") or [])
+		if row.get("option_type") == "Power Feed Type" and row.get("is_active") and row.get("power_feed_type")
+	]
+	for row in rows:
+		if row.get("is_default"):
+			return row.power_feed_type
+	return rows[0].power_feed_type if rows else None
+
+
+def _pick_leader_item(leader_candidates, environment_rating_code, start_feed, template_doc):
+	"""Leader cable Item for the first segment's start power feed type.
+
+	A chosen feed never borrows another feed's cable (a DC jack order must not ship a
+	bare soldered lead). With no feed chosen, the template's default feed type is used,
+	then any environment-compatible row.
+	"""
+	env_ok = [
+		row for row in leader_candidates
+		if not row.get("environment_rating") or row.get("environment_rating") == environment_rating_code
+	]
+	feed = start_feed or _default_power_feed_type(template_doc)
+	preferred = [row for row in env_ok if feed and row.get("power_feed_type") == feed]
+	for row in preferred if start_feed else (preferred or env_ok):
+		if row.get("leader_item"):
+			return row.get("leader_item")
+	return None
+
+
 def _resolve_multisegment_items(
 	fixture_template_code: str,
 	finish_code: str,
@@ -2538,18 +2571,10 @@ def _resolve_multisegment_items(
 		)
 		leader_candidates = enabled_rows(leader_candidates, "leader_item")
 
-		# Prefer the map row for the first segment's start power feed type, then
-		# fall back to any environment-compatible row.
 		start_feed = (segments[0].get("start_power_feed_type") if segments else None) or None
-		env_ok = [
-			row for row in leader_candidates
-			if not row.get("environment_rating") or row.environment_rating == environment_rating_code
-		]
-		preferred = [row for row in env_ok if start_feed and row.get("power_feed_type") == start_feed]
-		for leader_row in preferred or env_ok:
-			if leader_row.get("leader_item"):
-				resolved["leader_item"] = leader_row.leader_item
-				break
+		resolved["leader_item"] = _pick_leader_item(
+			leader_candidates, environment_rating_code, start_feed, template_doc
+		)
 
 	if not resolved.get("leader_item"):
 		messages.append({
@@ -2721,7 +2746,7 @@ def _create_or_update_multisegment_fixture(
 			"end_endcap_item": end_endcap_item,
 			"start_leader_item": (seg.get("start_leader_item") or resolved_items.get("leader_item")) if seg_start_leader_len else None,
 			"start_leader_len_mm": seg_start_leader_len,
-			"end_jumper_item": (seg.get("end_jumper_item") or resolved_items.get("leader_item")) if seg_end_jumper_len else None,
+			"end_jumper_item": (seg.get("end_jumper_item") or jumper_item(resolved_items.get("leader_item"))) if seg_end_jumper_len else None,
 			"end_jumper_len_mm": seg_end_jumper_len,
 			"notes": seg.get("notes", ""),
 		})

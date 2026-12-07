@@ -5,4 +5,3 @@
 <p>{% if c.order.hold_message %}{{ c.order.hold_message }}{% else %}We need a quick answer from you before we can move your order forward. Reply to this email and we'll sort it out.{% endif %}</p>
 {% if c.order.ship_date %}<p>{{ c.order.ship_date_label }}: {{ c.order.ship_date }}. A quick reply helps us keep that date.</p>{% endif %}
 {% if c.portal_url %}<p><a href="{{ c.portal_url }}">View the order in the dealer portal</a></p>{% endif %}
-{{ c.blocks.signature }}

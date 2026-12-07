@@ -11,6 +11,7 @@
   "user",
   "customer",
   "shared_with_company",
+  "is_global",
   "column_break_main",
   "family",
   "template",
@@ -53,6 +54,13 @@
    "label": "Shared With Company",
    "default": "0",
    "in_list_view": 1
+  },
+  {
+   "default": "0",
+   "description": "ilLumenate staff only: every configurator user sees this preset, and the CAD catalog lists it for everyone. A company's own preset with the same drawing code wins for that company.",
+   "fieldname": "is_global",
+   "fieldtype": "Check",
+   "label": "Global (Everyone)"
   },
   {
    "fieldname": "column_break_main",
@@ -118,7 +126,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-21 00:00:00.000000",
+ "modified": "2026-12-01 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "ilLumenate Lighting",
  "name": "ilL-Configuration-Preset",

@@ -571,7 +571,10 @@
     const t = btn ? btn.textContent : ''; if (btn) { btn.disabled = true; btn.textContent = '…'; }
     try {
       const r = await puPost(method, args), [lbl, sl] = PU_MADE[method] || ['Record', ''];
-      closeSheet(); toast(`Draft ${esc(lbl)} ${esc(r.name)} created, not submitted · <a target="_blank" rel="noopener" href="/app/${sl}/${encodeURIComponent(r.name)}">Open in ERPNext</a>`);
+      const open = n => `<a target="_blank" rel="noopener" href="/app/${sl}/${encodeURIComponent(n)}">${r.names && r.names.length > 1 ? esc(n) : 'Open in ERPNext'}</a>`;
+      closeSheet(); toast(r.names && r.names.length > 1
+        ? `Draft ${esc(lbl)}s created, not submitted (one per allocation basis) · ${r.names.map(open).join(', ')}`
+        : `Draft ${esc(lbl)} ${esc(r.name)} created, not submitted · ${open(r.name)}`);
       if (method === 'draft_material_request') PU.sel = {};
       puFetch(); return r;
     } catch (e) { toast('Could not create: ' + esc(e.message)); if (btn) { btn.disabled = false; btn.textContent = t; } }
@@ -646,13 +649,15 @@
   const pbEsd = r => { if (!r.esd) return '<span class="calc">—</span>'; const k = r.esd < PB.data.today ? 'pb-late' : r.esd === PB.data.today ? 'pb-today' : '';
     return `<span class="${k}" title="${r.esd_is_ship_date ? 'Estimated ship date' : 'No ship date set: delivery date'}">${fmtd(r.esd)}${r.esd_is_ship_date ? '' : '*'}</span>`; };
   const pbWarn = r => r.warnings && r.warnings.length ? ` <span class="badge warn" title="${esc(r.warnings.join('\n'))}">!</span>` : '';
+  /* Build lines with no work order yet (the order may have others): same wording as the warehouse flow. */
+  const pbNeedsWo = r => { const m = r.missing_work_orders || []; return m.length ? `<div class="m">Needs a work order: ${m.slice(0, 2).map(n => `${esc(n.item_name || n.item)} × ${pbNum(n.qty, 2)}`).join('; ')}${m.length > 2 ? `; + ${m.length - 2} more` : ''}</div>` : ''; };
   PB.queueRows = () => {
     const X = PB.data, flag = X.settings.commission_flag_pct;
     let rows = X.queue.filter(r => (PB.filter === 'all' || String(r.status) === PB.filter) && rowOK(r));
     const by = { esd: (a, b) => String(a.esd || '9').localeCompare(String(b.esd || '9')), worth: (a, b) => (b.worth || 0) - (a.worth || 0), points: (a, b) => b.points - a.points };
     rows = rows.slice().sort(by[PB.sort] || by.esd);
     return rows.map(r => `<tr class="${r.past_due ? 'pb-row-late' : ''}"><td>${link('sales-order', r.so, short(r.so))}${pbWarn(r)}<div class="m">${esc(r.customer || '')}</div></td>
-      <td class="num">${pbMoney(r.amount)}</td><td class="num">${pbPct(r.com_pct, flag)}</td><td>${pbEsd(r)}</td><td>${badge(PB_ST[r.status][0], PB_ST[r.status][1])}</td>
+      <td class="num">${pbMoney(r.amount)}</td><td class="num">${pbPct(r.com_pct, flag)}</td><td>${pbEsd(r)}</td><td>${badge(PB_ST[r.status][0], PB_ST[r.status][1])}${pbNeedsWo(r)}</td>
       ${PB_RUNS.map(([k]) => pbCountCell(r, k)).join('')}
       <td class="num"><b>${pbNum(r.points)}</b>${pbAdjusted(r) ? `<div class="pb-adjm" title="${esc(r.adjust_note || 'Adjusted by hand')}">adjusted</div>` : ''}</td><td class="num">${pbNum(r.hours)}</td><td class="num">${r.worth == null ? '<span class="calc">—</span>' : money(r.worth)}</td><td class="pb-notes">${esc(r.notes)}</td>
       ${X.can_adjust ? `<td class="no-print"><button class="cc-btn soft pb-adjb" data-pbadj="${esc(r.so)}" title="Correct the 2C–6C runs and adders for this order">Edit</button></td>` : ''}</tr>`);
@@ -1048,7 +1053,7 @@
     });
   };
   // Manufacturing and Shipping: a click on a document link opens its side sheet (details, child tables, the fields
-  // that can change, + To-do, + Add to agenda, Open in ERPNext) instead of a new tab. Ctrl/⌘/Shift-click still opens
+  // that can change, + Add to agenda, Open in ERPNext) instead of a new tab. Ctrl/⌘/Shift-click still opens
   // ERPNext, and doctypes the Workbench doesn't cover (or before its config has loaded) open ERPNext as before.
   const FL_SHEET_VIEWS = ['mfg', 'ship'];
   const flDt = slugged => slugged.split('-').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
@@ -1535,14 +1540,46 @@
       ${done.length ? `<div class="card flush" style="margin-top:20px"><details class="more"><summary>Recently completed (${done.length})</summary><div class="chipwrap">${done.map(p => `<a class="pchip" href="#p-${esc(p.name)}">✓ ${esc(p.project_name)}</a>`).join('')}</div></details></div>` : ''}`;
   };
 
+  /* Task sort for a project's Board and List. Empty values always go last, whichever direction.
+     Remembered per user in this browser. */
+  const PSORT = [['', 'ERPNext order'], ['name', 'Name (A–Z)'], ['owner', 'Owner'], ['status', 'Status'], ['start', 'Start date'], ['due', 'Due date'], ['priority', 'Priority']];
+  const P_STAT = ['Overdue', 'Open', 'Working', 'Pending Review', 'Completed', 'Cancelled'], P_PRI = ['Urgent', 'High', 'Medium', 'Low'];
+  S.psort = { k: '', dir: 1 };
+  try { const x = JSON.parse(localStorage.getItem('cc.proj.sort.' + USER) || 'null'); if (x && PSORT.some(o => o[0] === x.k)) S.psort = { k: x.k, dir: x.dir === -1 ? -1 : 1 }; } catch (e) { }
+  const pSortKey = (t, k) => {
+    if (k === 'name') return String(t.subject || '').toLowerCase();
+    if (k === 'owner') return t.owners.length ? t.owners.map(u => String(SHORT[u] || u).toLowerCase()).sort()[0] : null;
+    if (k === 'status') { const i = P_STAT.indexOf(tOver(t) ? 'Overdue' : t.status); return i < 0 ? P_STAT.length : i; }
+    if (k === 'start') return t.start;
+    if (k === 'due') return t.end;
+    if (k === 'priority') { const i = P_PRI.indexOf(t.priority); return i < 0 ? null : i; }
+    return null;
+  };
+  const pCmp = (a, b) => a == null ? (b == null ? 0 : 1) : b == null ? -1 : typeof a === 'number' ? a - b : String(a).localeCompare(String(b));
+  function sortTasks(tasks) {
+    const { k, dir } = S.psort; if (!k) return tasks;
+    return tasks.map((t, i) => ({ t, i, v: pSortKey(t, k) })).sort((x, y) => {
+      if (x.v == null || y.v == null) { const c = pCmp(x.v, y.v); if (c) return c; } else { const c = pCmp(x.v, y.v) * dir; if (c) return c; }
+      return pCmp(x.t.end, y.t.end) || String(x.t.subject || '').localeCompare(String(y.t.subject || '')) || x.i - y.i;
+    }).map(x => x.t);
+  }
+  function setPSort(k, toggle) {
+    S.psort = toggle && S.psort.k === k ? { k, dir: -S.psort.dir } : { k, dir: S.psort.k === k ? S.psort.dir : 1 };
+    try { localStorage.setItem('cc.proj.sort.' + USER, JSON.stringify(S.psort)); } catch (e) { }
+    render();
+  }
+  const pSortCtl = () => `<div class="psort"><label class="small" for="psortk">Sort</label><select id="psortk" data-psortk>${PSORT.map(([k, n]) => `<option value="${k}" ${S.psort.k === k ? 'selected' : ''}>${n}</option>`).join('')}</select>${S.psort.k ? `<button class="cc-btn soft" data-psortdir title="Reverse the order" aria-label="${S.psort.dir === 1 ? 'Ascending, click for descending' : 'Descending, click for ascending'}">${S.psort.dir === 1 ? '↑' : '↓'}</button>` : ''}</div>`;
+  const pSortTh = (k, label) => `<button class="psort-h ${S.psort.k === k ? 'on' : ''}" data-psorth="${k}" title="Sort by ${label.toLowerCase()}">${label}${S.psort.k === k ? (S.psort.dir === 1 ? ' ↑' : ' ↓') : ''}</button>`;
+
   V.project = (m, id) => {
     const p = D.projects.find(x => x.name === id);
     if (!p) return header('Project not found', `${esc(id)} isn't an open or recently completed project.`) + '<a href="#projects">← All projects</a>';
-    let tasks = p.tasks.filter(t => (!S.pperson || t.owners.includes(S.pperson)) && rowOK(t));
     const mode = S.pmode || 'board';
+    let tasks = p.tasks.filter(t => (!S.pperson || t.owners.includes(S.pperson)) && rowOK(t));
+    if (mode !== 'timeline') tasks = sortTasks(tasks);
     const tools = `<div class="toolbar"><div class="seg">${['board', 'timeline', 'list'].map(k => `<button data-pmode="${k}" class="${mode === k ? 'on' : ''}">${k[0].toUpperCase() + k.slice(1)}</button>`).join('')}</div>
       ${pBtn('+ Add task', `data-newtask="${esc(p.name)}"`, true)}<a class="cc-btn soft" target="_blank" rel="noopener" href="/app/project/${encodeURIComponent(p.name)}" style="text-decoration:none">Open in ERPNext</a></div>`;
-    const people = `<div class="pfilter"><span class="small">Filter:</span><button data-pp="" class="${!S.pperson ? 'on' : ''}">Everyone</button>${p.team.map(u => `<button data-pp="${esc(u)}" class="${S.pperson === u ? 'on' : ''}">${avatar(u)}${esc(SHORT[u] || u)}</button>`).join('')}</div>`;
+    const people = `<div class="pfilter"><span class="small">Filter:</span><button data-pp="" class="${!S.pperson ? 'on' : ''}">Everyone</button>${p.team.map(u => `<button data-pp="${esc(u)}" class="${S.pperson === u ? 'on' : ''}">${avatar(u)}${esc(SHORT[u] || u)}</button>`).join('')}${mode !== 'timeline' ? pSortCtl() : ''}</div>`;
     let body = '';
     if (mode === 'board') {
       const cols = COLS.concat(tasks.some(t => t.status === 'Overdue') ? [] : []);
@@ -1565,7 +1602,7 @@
           <div class="gt"><i style="left:${X(s)}%;width:max(10px, ${X(addDays(e, 1)) - X(s)}%);background:${col}" title="${esc(t.subject)} · ${fmtd(s)} → ${fmtd(e)} · ${esc(t.status)}"></i></div></div>`; }).join('') || '<div class="empty">No tasks with dates</div>'}</div>
         ${tasks.length > dated.length ? `<p class="calc">${tasks.length - dated.length} task(s) without dates aren't shown.</p>` : ''}</div>`;
     } else {
-      body = tableCard('Tasks', '', ['Task', 'Owners', 'Status', 'Start', 'Due', 'Priority'], tasks.map(t => `<tr data-task="${esc(t.name)}" style="cursor:pointer"><td><b style="font-weight:500">${esc(t.subject)}</b>${t.deps.length ? `<div class="m">Waits on ${t.deps.join(', ')}</div>` : ''}</td><td>${avs(t.owners)}</td>
+      body = tableCard('Tasks', '', [pSortTh('name', 'Task'), pSortTh('owner', 'Owners'), pSortTh('status', 'Status'), pSortTh('start', 'Start'), pSortTh('due', 'Due'), pSortTh('priority', 'Priority')], tasks.map(t => `<tr data-task="${esc(t.name)}" style="cursor:pointer"><td><b style="font-weight:500">${esc(t.subject)}</b>${t.deps.length ? `<div class="m">Waits on ${t.deps.join(', ')}</div>` : ''}</td><td>${avs(t.owners)}</td>
         <td>${sdot(tOver(t) ? 'Overdue' : t.status, tOver(t) ? 'bad' : t.status === 'Completed' ? 'good' : t.status === 'Working' ? 'info' : 'mute')}</td><td>${fmtd(t.start)}</td><td>${tOver(t) ? badge(fmtd(t.end), 'bad') : fmtd(t.end)}</td><td>${esc(t.priority || '')}</td></tr>`), '', 's12');
     }
     return `<a href="#work" class="small" style="display:inline-block;margin-bottom:10px">← All projects</a>` + header(esc(p.project_name), `${esc(p.name)}${p.customer ? ' · ' + cust(p.customer) : ''} · ${p.start ? fmtd(p.start) : '—'} → ${p.end ? fmtd(p.end) : 'no end date'} · ${badge(p.status, p.status === 'Completed' ? 'good' : 'info')}`, tools) + `
@@ -1600,6 +1637,22 @@
   const sel = (name, opts, cur) => `<select name="${name}">${opts.map(o => { const [v, l] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(l)}</option>`; }).join('')}</select>`;
   const val = (el, n) => (el.querySelector(`[name="${n}"]`) || {}).value || '';
   const checked = el => [...el.querySelectorAll('input[name=own]:checked')].map(i => i.value);
+  // A ToDo has a single allocated_to, so a to-do for several owners is one ToDo per owner (as the desk's
+  // assign_to does). They share the "[ad-hoc] Owners:" line, so prep() folds them back into one task row.
+  // Throws only if none was saved (the form stays open and a retry makes no duplicates); a partial save
+  // is reported by todoToast instead.
+  async function addTodos(base, owners) {
+    const made = [], failed = []; let err = null;
+    for (const o of owners) {
+      try { await call('frappe.client.insert', { doc: Object.assign({}, base, { allocated_to: o }) }); made.push(o); }
+      catch (e) { failed.push(o); err = err || e; }
+    }
+    if (!made.length) throw err;
+    return { made, failed, err };
+  }
+  const ownerNames = list => list.map(o => esc(SHORT[o] || o)).join(', ');
+  const todoToast = (lead, r) => `${lead} · ${r.made.length} to-do${r.made.length === 1 ? '' : 's'} for ${ownerNames(r.made)}` +
+    (r.failed.length ? ` · <b>not saved for ${ownerNames(r.failed)}</b>: ${esc(r.err.message)}` : '');
 
   function newProject() {
     sheet('New project', 'Creates an ERPNext Project. Add tasks to it right after.', `
@@ -1668,6 +1721,9 @@
     root.querySelectorAll('[data-newtask]').forEach(b => b.onclick = () => newTask(b.dataset.newtask));
     root.querySelectorAll('[data-pmode]').forEach(b => b.onclick = () => { S.pmode = b.dataset.pmode; render(); });
     root.querySelectorAll('[data-pp]').forEach(b => b.onclick = () => { S.pperson = b.dataset.pp; render(); });
+    root.querySelectorAll('[data-psortk]').forEach(x => x.onchange = () => setPSort(x.value));
+    root.querySelectorAll('[data-psortdir]').forEach(b => b.onclick = () => setPSort(S.psort.k, true));
+    root.querySelectorAll('[data-psorth]').forEach(b => b.onclick = () => setPSort(b.dataset.psorth, true));
     root.querySelectorAll('[data-task]').forEach(c => { c.onclick = () => editTask(c.dataset.task); c.ondragstart = e => { e.dataTransfer.setData('text/plain', c.dataset.task); c.classList.add('drag'); }; c.ondragend = () => c.classList.remove('drag'); });
     root.querySelectorAll('.bcol').forEach(col => { col.ondragover = e => { if (LOGGED) { e.preventDefault(); col.classList.add('over'); } }; col.ondragleave = () => col.classList.remove('over');
       col.ondrop = e => { e.preventDefault(); col.classList.remove('over'); moveTask(e.dataTransfer.getData('text/plain'), col.dataset.col); }; });
@@ -1962,10 +2018,10 @@
     sheet('Add a to-do for this order', esc(short(so)), `${fld('To-do', '<input type="text" name="tt" placeholder="What needs to happen?">')}<div class="cc-field"><span>Owners</span>${ownerChips()}</div>
       <div class="cc-row2">${fld('Due', '<input type="date" name="td">')}${fld('Priority', sel('tp', ['Medium', 'High', 'Low'], 'Medium'))}</div>${fld('Notes', '<textarea name="tn" rows="2"></textarea>')}`, async el => {
       const title = val(el, 'tt').trim(), own = checked(el); if (!title || !own.length) throw new Error('add a title and at least one owner');
-      const doc = { doctype: 'ToDo', status: 'Open', allocated_to: own[0], priority: val(el, 'tp'), assigned_by: USER, reference_type: 'Sales Order', reference_name: so,
+      const doc = { doctype: 'ToDo', status: 'Open', priority: val(el, 'tp'), assigned_by: USER, reference_type: 'Sales Order', reference_name: so,
         description: `<p><b>${esc(title)}</b></p>${val(el, 'tn').trim() ? `<p>${esc(val(el, 'tn').trim())}</p>` : ''}<p>[ad-hoc] Owners: ${own.join(', ')}</p>` };
       if (val(el, 'td')) doc.date = val(el, 'td');
-      await call('frappe.client.insert', { doc }); toast('To-do added · ' + own.length + ' notified');
+      toast(todoToast('Saved to ERPNext', await addTodos(doc, own)));
     }, 'Add to-do');
   }
   function bindPipe() {
@@ -2046,8 +2102,19 @@
   const slaBadge = r => { if (!r.sla_deadline || !DR_OPEN.includes(r.status)) return ''; const d = String(r.sla_deadline).slice(0, 10);
     return d < TODAY ? badge('SLA ' + fmtd(d), 'bad') : `<span class="small">SLA ${fmtd(d)}</span>`; };
   const tkCountPill = list => { const o = (list || []).filter(t => !DONE_TK.includes(t.status)); return (list || []).length ? `<span class="pill">✉ ${list.length} ticket${list.length > 1 ? 's' : ''}${o.length ? ' · ' + o.length + ' open' : ''}</span>` : ''; };
-  const plCol = (title, sub, cards, k) => `<div class="bcol"><div class="lane-h"><span><span class="dot ${k}"></span> ${title}</span><span class="ct">${cards.length}</span></div>${sub ? `<div class="small" style="margin:-4px 0 10px">${sub}</div>` : ''}${cards.join('') || '<div class="drop-hint">Nothing here</div>'}</div>`;
-  const plBoard = (cols, n) => `<div class="board" style="grid-template-columns:repeat(${n || cols.length},minmax(230px,1fr))">${cols.join('')}</div>`;
+  // pipeline boards are a fixed height: each column scrolls on its own and has its own search box.
+  // The search text is kept per view + column (PLQ) so it survives re-renders.
+  const PLQ = {};
+  const plCol = (title, sub, cards, k) => { const key = String(S.view).split('/')[0] + '|' + title;
+    return `<div class="bcol"><div class="lane-h"><span><span class="dot ${k}"></span> ${title}</span><span class="ct" data-n="${cards.length}">${cards.length}</span></div>${sub ? `<div class="small" style="margin:-4px 0 8px">${sub}</div>` : ''}${cards.length ? `<input type="search" class="bcol-q" placeholder="Search ${cards.length} card${cards.length > 1 ? 's' : ''}…" aria-label="Search ${esc(title)}" data-plq="${esc(key)}" value="${esc(PLQ[key] || '')}">` : ''}<div class="bcol-list">${cards.join('') || '<div class="drop-hint">Nothing here</div>'}${cards.length ? '<div class="drop-hint bcol-none" hidden>No matches</div>' : ''}</div></div>`; };
+  const plBoard = (cols, n) => `<div class="board pl" style="grid-template-columns:repeat(${n || cols.length},minmax(230px,1fr))">${cols.join('')}</div>`;
+  // every word typed must appear somewhere on the card (case-insensitive)
+  function plFilter(inp) {
+    const col = inp.closest('.bcol'), words = inp.value.toLowerCase().split(/\s+/).filter(Boolean), cards = [...col.querySelectorAll('.bcol-list > .tcard')];
+    let shown = 0; cards.forEach(c => { const hit = words.every(w => c.textContent.toLowerCase().includes(w)); c.hidden = !hit; if (hit) shown++; });
+    const ct = col.querySelector('.lane-h .ct'); ct.textContent = words.length ? `${shown}/${ct.dataset.n}` : ct.dataset.n;
+    col.querySelector('.bcol-none').hidden = shown > 0;
+  }
   const plNote = () => PL.busy && !PL.data ? '<div class="card empty"><span class="cc-spin"></span> Loading portal requests from ERPNext…</div>'
     : PL.err ? `<div class="callout"><div>Portal requests couldn't load from the Command Center gateway (${esc(PL.err)}). Showing what the older data feed has.</div></div>` : '';
   const sec = (title, sub, right = '') => `<div class="card-h" style="margin:28px 0 12px"><div><h2 style="font-size:17px">${title}</h2>${sub ? `<div class="sub">${sub}</div>` : ''}</div>${right}</div>`;
@@ -2087,10 +2154,10 @@
     sheet('Add a to-do', `${esc(wbLabel(dt))} ${esc(name)}`, `${fld('To-do', '<input type="text" name="tt" placeholder="What needs to happen?">')}<div class="cc-field"><span>Owners</span>${ownerChips()}</div>
       <div class="cc-row2">${fld('Due', '<input type="date" name="td">')}${fld('Priority', sel('tp', ['Medium', 'High', 'Low'], 'Medium'))}</div>${fld('Notes', '<textarea name="tn" rows="2"></textarea>')}`, async el => {
       const title = val(el, 'tt').trim(), own = checked(el); if (!title || !own.length) throw new Error('add a title and at least one owner');
-      const doc = { doctype: 'ToDo', status: 'Open', allocated_to: own[0], priority: val(el, 'tp'), assigned_by: USER, reference_type: dt, reference_name: name,
+      const doc = { doctype: 'ToDo', status: 'Open', priority: val(el, 'tp'), assigned_by: USER, reference_type: dt, reference_name: name,
         description: `<p><b>${esc(title)}</b></p>${val(el, 'tn').trim() ? `<p>${esc(val(el, 'tn').trim())}</p>` : ''}<p>[ad-hoc] Owners: ${own.join(', ')}</p>` };
       if (val(el, 'td')) doc.date = val(el, 'td');
-      await call('frappe.client.insert', { doc }); toast('To-do added · ' + own.length + ' notified');
+      toast(todoToast('Saved to ERPNext', await addTodos(doc, own)));
     }, 'Add to-do');
   }
   async function plDetail(dt, name) { if (!WB.cfg) { try { WB.cfg = await gw('config'); } catch (e) { toast('Could not open: ' + esc(e.message)); return; } } if (!WB.cfg.doctypes[dt]) { window.open(docUrl(dt, name), '_blank'); return; } wbOpen(dt, name); }
@@ -2099,6 +2166,10 @@
     root.querySelectorAll('[data-pldetail]').forEach(b => b.onclick = e => { e.preventDefault(); const [dt, n] = b.dataset.pldetail.split('|'); plDetail(dt, n); });
     root.querySelectorAll('[data-pltodo]').forEach(b => b.onclick = e => { e.preventDefault(); const [dt, n] = b.dataset.pltodo.split('|'); refTodo(dt, n); });
     root.querySelectorAll('[data-tksheet]').forEach(b => b.onclick = e => { e.preventDefault(); tkSheet(b.dataset.tksheet); });
+    root.querySelectorAll('[data-plq]').forEach(el => { el.oninput = () => { PLQ[el.dataset.plq] = el.value; plFilter(el); };
+      el.onfocus = () => { PLQ._f = el.dataset.plq; }; el.onblur = () => { if (PLQ._f === el.dataset.plq) PLQ._f = null; };
+      if (el.value) plFilter(el);
+      if (PLQ._f === el.dataset.plq) { el.focus(); const n = el.value.length; el.setSelectionRange(n, n); } });  // keep typing through a background refresh
     root.querySelectorAll('[data-ibf]').forEach(el => el.onchange = () => { IB[el.dataset.ibf] = el.value; render(); });
     root.querySelectorAll('[data-ibmode]').forEach(b => b.onclick = () => { IB.mode = b.dataset.ibmode; render(); });
     root.querySelectorAll('[data-ibroute]').forEach(f => f.onsubmit = e => { e.preventDefault(); ibRoute(f); });
@@ -2542,11 +2613,11 @@
     const title = $('#tTitle').value.trim(), owners = [...root.querySelectorAll('#tOwners input:checked')].map(i => i.value), msg = $('#tMsg');
     if (!title || !owners.length) { msg.textContent = 'Add a title and at least one owner.'; return; }
     const due = $('#tDue').value || null, pri = $('#tPri').value, proj = $('#tProj').value, notes = $('#tNotes').value.trim();
-    const doc = { doctype: 'ToDo', status: 'Open', allocated_to: owners[0], priority: pri, assigned_by: USER,
+    const doc = { doctype: 'ToDo', status: 'Open', priority: pri, assigned_by: USER,
       description: `<p><b>${esc(title)}</b></p>${notes ? `<p>${esc(notes)}</p>` : ''}<p>[ad-hoc] Owners: ${owners.join(', ')}</p>` };
     if (due) doc.date = due; if (proj) { doc.reference_type = 'Project'; doc.reference_name = proj; }
     const b = $('#tSave'); b.disabled = true; b.textContent = 'Saving…';
-    try { await call('frappe.client.insert', { doc }); closeModal(); toast(`Saved to ERPNext · ${owners.length} owner${owners.length > 1 ? 's' : ''} notified`); location.hash = 'tasks'; await load(); }
+    try { const r = await addTodos(doc, owners); closeModal(); toast(todoToast('Saved to ERPNext', r)); location.hash = 'tasks'; await load(); }
     catch (err) { msg.textContent = 'Not saved: ' + err.message; }
     finally { b.disabled = false; b.textContent = 'Save to ERPNext'; }
   }
@@ -2573,7 +2644,13 @@
   const wbAreaOf = v => { const p = String(v || '').split('/')[1]; return p === '~ill' ? 'ill' : p === '~pipeline' ? 'pipeline' : null; };
   const wbSecs = info => (info && (info.sections || [info.section])) || [];
   const wbLabel = dt => String(dt).replace(/^ilL-/, '').replace(/-/g, ' ');
-  const wbPlain = v => String(v == null ? '' : v).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  // Plain text from stored HTML: drop tags, then decode entities once (Comment content from the gateway is
+  // already escaped, so "->" arrives as "-&gt;"). Callers still esc() the result. A detached <textarea>
+  // parses its content as text only: no elements are made, nothing runs or loads.
+  const wbDecoder = document.createElement('textarea');
+  const wbPlain = v => { const s = String(v == null ? '' : v).replace(/<[^>]+>/g, ' ');
+    if (s.includes('&')) { wbDecoder.innerHTML = s; return wbDecoder.value.replace(/\s+/g, ' ').trim(); }
+    return s.replace(/\s+/g, ' ').trim(); };
   const wbKind = s => {
     s = String(s || '');
     if (/^inactive$/i.test(s)) return 'mute';

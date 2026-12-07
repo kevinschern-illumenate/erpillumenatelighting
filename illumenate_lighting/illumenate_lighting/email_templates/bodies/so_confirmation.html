@@ -20,4 +20,3 @@
 {% if c.blocks.lines %}<p><strong>Items</strong></p>{{ c.blocks.lines }}{% endif %}
 <p>Please check the items, quantities and ship-to address{% if c.pdf.so %} on the <a href="{{ c.pdf.so }}">order acknowledgement (PDF)</a>{% endif %} and reply within one business day if anything is wrong. Made-to-order fixtures go into production from these details.</p>
 {% if c.portal_url %}<p><a href="{{ c.portal_url }}">Track this order in the dealer portal</a></p>{% endif %}
-{{ c.blocks.signature }}

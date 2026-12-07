@@ -23,6 +23,7 @@
   "control_section",
   "channels",
   "zones",
+  "scenes",
   "column_break_control",
   "input_protocols",
   "output_protocols",
@@ -34,6 +35,12 @@
   "column_break_physical",
   "weight_grams",
   "mounting_type",
+  "sheet_section",
+  "dimming_range",
+  "protection",
+  "column_break_sheet",
+  "operating_temp_min_c",
+  "operating_temp_max_c",
   "compatibility_section",
   "compatible_drivers",
   "notes",
@@ -157,6 +164,12 @@
    "label": "Zones"
   },
   {
+   "description": "Number of scenes the controller stores",
+   "fieldname": "scenes",
+   "fieldtype": "Int",
+   "label": "Scenes"
+  },
+  {
    "fieldname": "column_break_control",
    "fieldtype": "Column Break"
   },
@@ -215,6 +228,35 @@
    "fieldtype": "Select",
    "label": "Mounting Type",
    "options": "Wall Mount\nIn-Wall\nSurface\nDIN Rail\nPortable"
+  },
+  {
+   "fieldname": "sheet_section",
+   "fieldtype": "Section Break",
+   "label": "Spec Sheet"
+  },
+  {
+   "fieldname": "dimming_range",
+   "fieldtype": "Data",
+   "label": "Dimming Range"
+  },
+  {
+   "fieldname": "protection",
+   "fieldtype": "Small Text",
+   "label": "Protection"
+  },
+  {
+   "fieldname": "column_break_sheet",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "operating_temp_min_c",
+   "fieldtype": "Float",
+   "label": "Operating Temp Min (°C)"
+  },
+  {
+   "fieldname": "operating_temp_max_c",
+   "fieldtype": "Float",
+   "label": "Operating Temp Max (°C)"
   },
   {
    "collapsible": 1,

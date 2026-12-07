@@ -200,8 +200,19 @@ details summary { cursor: pointer; }
 #cc .pfilter button:first-of-type { padding-left: 11px; }
 #cc .pfilter button.on { border-color: var(--s1); background: var(--infob); color: var(--infot); }
 #cc .pfilter .avatar { width: 20px; height: 20px; font-size: 10px; }
+#cc .pfilter .psort { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
+#cc .pfilter .psort select { border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; font-size: 12.5px; background: #fff; color: var(--ink2); }
+#cc .pfilter .psort .cc-btn { padding: 3px 10px; border-radius: 8px; }
+#cc .psort-h { border: 0; background: none; padding: 0; font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit; cursor: pointer; }
+#cc .psort-h:hover, #cc .psort-h.on { color: var(--ink); }
 #cc .board { display: grid; grid-template-columns: repeat(4, minmax(230px, 1fr)); gap: 14px; overflow-x: auto; padding-bottom: 6px; }
 #cc .bcol { background: #f9fafb; border: 1px solid var(--line); border-radius: var(--r); padding: 12px; min-height: 220px; transition: background .12s, border-color .12s; }
+#cc .board.pl .bcol { display: flex; flex-direction: column; height: clamp(420px, 70vh, 760px); min-height: 0; }
+#cc .board.pl .bcol-list { flex: 1; min-height: 0; overflow-y: auto; margin: 0 -6px; padding: 2px 6px; overscroll-behavior: contain; }
+#cc .board.pl .tcard:hover { transform: none; }
+#cc .bcol-q { width: 100%; box-sizing: border-box; margin: 0 0 10px; padding: 6px 10px; font-size: 12.5px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); }
+#cc .bcol-q:focus { outline: none; border-color: var(--s1); box-shadow: 0 0 0 3px var(--infob); }
+#cc .tcard[hidden], #cc .drop-hint[hidden] { display: none; }
 #cc .bcol.over { background: var(--infob); border-color: var(--s1); }
 #cc .bcol .lane-h .ct { font-size: 11px; background: #fff; border: 1px solid var(--line); border-radius: 9px; padding: 0 7px; color: var(--ink2); }
 #cc .tcard { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 12px 13px; margin-bottom: 9px; cursor: pointer; box-shadow: 0 1px 2px rgba(16,24,40,.05); transition: box-shadow .12s, transform .12s; }

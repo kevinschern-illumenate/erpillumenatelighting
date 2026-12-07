@@ -22,7 +22,6 @@ import json
 
 import frappe
 
-from illumenate_lighting.illumenate_lighting.api.configuration_contract import is_tape_category
 from illumenate_lighting.illumenate_lighting.api.tape_selection import closest_tape, transmission_fraction
 from illumenate_lighting.illumenate_lighting.web_listing_schema import (
 	CONFIGURATOR_FIELD,
@@ -114,6 +113,24 @@ MANAGED_LABELS = (
 	"Max Assembled Length",
 	"Cuttable",
 	"Lens Interface",
+	# Controller spec sheet rows (owner, 2026-12-02 and 2026-12-03); "Available Models" is dropped for
+	# controllers (SKIPPED_LINKED_ROWS), so an old calculated row is rebuilt away.
+	"Input Signal",
+	"Output Protocol",
+	"Input Protocols",
+	"Output Protocols",
+	"Amp Max Load",
+	"Wattage Max Load",
+	"Current Load",
+	"Power per Channel",
+	"Output Power",
+	"Wireless Protocols",
+	"Zones",
+	"Scenes",
+	"Dimming Range",
+	"Protection",
+	"Weight",
+	"Available Models",
 )
 
 # Environment Ratings are always listed Dry, Damp, Wet (owner, 2026-11-03); others follow A-Z.
@@ -123,6 +140,9 @@ ENVIRONMENT_ORDER = ("Dry", "Damp", "Wet")
 # Certifications & Ratings; the Webflow export still adds it for kit products).
 SKIPPED_LINKED_ROWS = {
 	"Extrusion Kit": ("Certifications & Ratings",),
+	# The controller spec sheet shows 9 rows and no model list (owner, 2026-12-02); the Webflow
+	# export still adds "Available Models".
+	"Controller": ("Available Models",),
 	# The calculation has "Color Rendering (CRI)" already (owner, 2026-11-13; Tape/Neon
 	# 2026-11-19).
 	"Fixture Template": ("Color Rendering",),
@@ -1094,10 +1114,18 @@ class TemplateCalculator:
 			else:
 				record(debug, "Beam Spread", 0, skip_reason="Template has no beam_angle")
 
+			# LED and COB Tape take their PCB Mounting and PCB Finish options; LED Neon its
+			# Mounting Method and Finish (owner, 2026-12-02).
+			is_tape = self.product_type in ("LED Tape", "COB Tape")
+			mount_type, mount_field, mount_doctype = (
+				("PCB Mounting", "pcb_mounting", "ilL-Attribute-PCB Mounting")
+				if is_tape
+				else ("Mounting Method", "mounting_method", "ilL-Attribute-Mounting Method")
+			)
 			mount_values = set()
 			for o_row in template_doc.get("allowed_options") or []:
-				if o_row.get("option_type") == "Mounting Method" and o_row.get("mounting_method"):
-					mount_values.add(o_row.get("mounting_method"))
+				if o_row.get("option_type") == mount_type and o_row.get(mount_field):
+					mount_values.add(o_row.get(mount_field))
 			if mount_values:
 				append_spec(
 					self,
@@ -1106,7 +1134,7 @@ class TemplateCalculator:
 					", ".join(sorted(mount_values)),
 					"",
 					80,
-					"ilL-Attribute-Mounting Method",
+					mount_doctype,
 				)
 				record(debug, "Mounting Options", len(mount_values), sorted(mount_values), appended=True)
 			else:
@@ -1114,7 +1142,10 @@ class TemplateCalculator:
 
 			finish_values = set()
 			for o_row in template_doc.get("allowed_options") or []:
-				if o_row.get("option_type") == "Finish" and o_row.get("finish"):
+				if is_tape:
+					if o_row.get("option_type") == "PCB Finish" and o_row.get("pcb_finish"):
+						finish_values.add(o_row.get("pcb_finish"))
+				elif o_row.get("option_type") == "Finish" and o_row.get("finish"):
 					disp = frappe.db.get_value(
 						"ilL-Attribute-Finish", o_row.get("finish"), "finish_name"
 					) or o_row.get("finish")
@@ -1127,7 +1158,7 @@ class TemplateCalculator:
 					", ".join(sorted(finish_values)),
 					"",
 					90,
-					"ilL-Attribute-Finish",
+					"ilL-Attribute-PCB Finish" if is_tape else "ilL-Attribute-Finish",
 				)
 				record(debug, "Finish Options", len(finish_values), sorted(finish_values), appended=True)
 			else:
@@ -1382,7 +1413,8 @@ class TemplateCalculator:
 
 			mount_values = set()
 			for o_row in template_doc.get("allowed_options") or []:
-				if o_row.get("option_type") == "Mounting Method":
+				# The sheet's option type is "Mounting" ("Mounting Method" on older rows).
+				if o_row.get("option_type") in ("Mounting", "Mounting Method"):
 					mv = o_row.get("attribute_link") or o_row.get("mounting_method")
 					if mv:
 						mount_values.add(mv)
@@ -1813,7 +1845,7 @@ class TemplateCalculator:
 						"option_step": step,
 						"option_type": option_type,
 						"option_label": label,
-						"is_required": existing_is_required.get(step, 1),
+						"is_required": existing_is_required.get(step, default_required(option_type)),
 						"depends_on_step": depends_on,
 						"allowed_values_json": frappe.as_json(allowed_values),
 					},
@@ -1920,19 +1952,21 @@ class TemplateCalculator:
 	def populate_controller_configurator_options(self):
 		"""Populate configurator options from the linked Controller template.
 
-		Controller flow: Controller Type → Channels → Zones → Input Protocol →
-		Output Protocol → Wireless Protocol → Mounting Type. Channels and Zones
-		depend on Controller Type; the rest are independent.
+		The steps follow the row order of the template's Allowed Options (owner, 2026-12-03), one
+		step per option type with active values, numbered 1, 2, 3...: the part number reads in the
+		order the rows are listed. Channels and Zones depend on the Controller Type step when the
+		template has one.
 		"""
 		template = self._template_doc("ilL-Controller-Template", self.controller_template)
+		order = []
+		for row in template.allowed_options or []:
+			option_type = getattr(row, "option_type", None)
+			if option_type and option_type not in order and self._get_variant_allowed_values(template, option_type):
+				order.append(option_type)
+		type_step = order.index("Controller Type") + 1 if "Controller Type" in order else 0
 		option_flow = [
-			(1, "Controller Type", "Controller Type", 0),
-			(2, "Channels", "Channels", 1),
-			(3, "Zones", "Zones", 1),
-			(4, "Input Protocol", "Input Protocol", 0),
-			(5, "Output Protocol", "Output Protocol", 0),
-			(6, "Wireless Protocol", "Wireless Protocol", 0),
-			(7, "Mounting Type", "Mounting Type", 0),
+			(step, option_type, option_type, type_step if option_type in ("Channels", "Zones") else 0)
+			for step, option_type in enumerate(order, start=1)
 		]
 		self._populate_variant_configurator_options(template, option_flow)
 
@@ -2116,39 +2150,28 @@ class TemplateCalculator:
 	def populate_tape_neon_configurator_options(self):
 		"""Populate configurator options from tape/neon template's allowed options.
 
-		LED Tape / COB Tape flow: Environment → CCT → Output → Power Feed Type → Length.
-		LED Neon flow: CCT → Output → Finish → IP Rating → Feed Direction → Length.
-
-		Mounting selection (PCB Mounting for tape, Mounting Method for neon) has been
-		moved to a post-configuration mounting accessory step.
+		The fixture template's steps in its order (owner, 2026-11-30), without its Lens step and
+		its Endcap Color and Fixture Output Level lookups, numbered 1-10: IP Rating takes Environment's
+		place, Output follows CCT, Feed Direction (steps 7-10) replaces Power Feed Type, and PCB
+		Mounting / PCB Finish take the Mounting / Finish steps when the template has them. A step
+		with no allowed values is left out.
 
 		User-overridden is_required values are preserved across saves so that, for
 		example, Feed Direction can be marked as optional by unchecking the checkbox.
 		"""
 		template = self._template_doc("ilL-Tape-Neon-Template", self.tape_neon_template)
-
-		if is_tape_category(self.product_type):
-			option_flow = [
-				(1, "Environment Rating", "Environment", 0),
-				(2, "CCT", "CCT", 1),
-				(3, "Output Level", "Output", 2),
-				(4, "Power Feed Type", "Power Feed Type", 0),
-				(5, "Length", "Length", 0),
-			]
-		else:
-			# LED Neon
-			# Feed Direction is split into Start/End so Webflow can render two
-			# distinct cards. The values are filtered by ``feed_position`` on each
-			# ilL-Child-Tape-Neon-Allowed-Option row (Both | Start | End).
-			option_flow = [
-				(1, "CCT", "CCT", 0),
-				(2, "Output Level", "Output", 1),
-				(3, "Finish", "Finish", 0),
-				(4, "IP Rating", "IP Rating", 0),
-				(5, "Start Feed Direction", "Start Feed Direction", 0),
-				(6, "End Feed Direction", "End Feed Direction", 0),
-				(7, "Length", "Length", 0),
-			]
+		option_flow = [
+			(1, ("IP Rating",), "IP Rating", 0),
+			(2, ("CCT",), "CCT", 1),
+			(3, ("Output Level",), "Output", 2),
+			(4, ("PCB Mounting", "Mounting Method"), "Mounting", 0),
+			(5, ("PCB Finish", "Finish"), "Finish", 0),
+			(6, ("Length",), "Length", 0),
+			(7, ("Feed Direction",), "Start Feed Direction", 0),
+			(8, ("Feed Direction",), "Start Feed Length", 7),
+			(9, ("Feed Direction",), "End Feed Direction", 0),
+			(10, ("Feed Direction",), "End Feed Length", 9),
+		]
 
 		# Preserve any user-modified is_required values from the database
 		existing_is_required = self._get_existing_is_required()
@@ -2156,22 +2179,44 @@ class TemplateCalculator:
 		# Clear existing and rebuild
 		self.configurator_options = []
 
-		for step, option_type, label, depends_on in option_flow:
-			allowed_values = self._get_tape_neon_allowed_values(template, option_type)
+		for step, option_types, label, depends_on in option_flow:
+			for option_type in option_types:
+				if label.endswith("Feed Length"):
+					allowed_values = self._get_tape_neon_feed_lengths(template, step)
+				elif label.endswith("Feed Direction"):
+					allowed_values = self._get_tape_neon_allowed_values(template, label)
+				else:
+					allowed_values = self._get_tape_neon_allowed_values(template, option_type)
+				if allowed_values:
+					break
 			if allowed_values:
-				# Use the previously saved is_required value if present; default to 1
-				is_required = existing_is_required.get(step, 1)
 				self.append(
 					"configurator_options",
 					{
 						"option_step": step,
 						"option_type": option_type,
 						"option_label": label,
-						"is_required": is_required,
+						"is_required": existing_is_required.get(step, default_required(option_type)),
 						"depends_on_step": depends_on,
 						"allowed_values_json": frappe.as_json(allowed_values),
 					},
 				)
+
+	def _get_tape_neon_feed_lengths(self, template, step: int) -> list:
+		"""A feed length step's values: the template's Feed Lengths for that step (8 or 10), else the
+		fixture's standard leader lengths. Only offered when the template has an active Feed Direction."""
+		if not self._get_tape_neon_allowed_values(template, "Feed Direction"):
+			return []
+		rows = sorted(
+			(row for row in template.get("feed_lengths") or [] if row.get("step") == step),
+			key=lambda row: (row.get("display_order") or 0, row.get("idx") or 0),
+		)
+		if not rows:
+			return self._get_feed_direction_values(9)  # the fixture's leader lengths
+		return [
+			{"value": row.get("label"), "label": row.get("label"), "code": row.get("code") or ""}
+			for row in rows
+		]
 
 	def _get_tape_neon_allowed_values(self, template, option_type: str) -> list:
 		"""Extract allowed values from tape/neon template's allowed_options child table.
@@ -2693,6 +2738,12 @@ def neon_step_types(template):
 	return keys
 
 
+def default_required(option_type):
+	"""A new configurator step's "Is Required": feed steps (Start/End Feed Direction and Feed
+	Length) start optional, the rest required (owner, 2026-12-02). A saved choice is kept."""
+	return 0 if option_type == "Feed Direction" else 1
+
+
 def neon_step_order(template):
 	"""Number an LED Neon template's steps 1, 2, ... in ``neon_step_types`` order, skipping types
 	with no step.
@@ -2712,6 +2763,7 @@ def neon_step_order(template):
 						"option_type": "Feed Direction",
 						"option_label": label,
 						"option_step": 99,
+						"is_required": 0,
 						"allowed_values_json": "[]",
 					},
 				)

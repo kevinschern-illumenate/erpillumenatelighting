@@ -89,7 +89,7 @@ def template_section(product, include_configurator=True):
 		else {}
 	)
 	series = template.get("series")
-	return {
+	section = {
 		"doctype": doctype,
 		"name": name,
 		"display_name": template.get("display_name") or template.get("template_name") or name,
@@ -107,3 +107,9 @@ def template_section(product, include_configurator=True):
 		],
 		"certifications": certification_rows(certifications, details),
 	}
+	# A controller's Series code, for the product page's Series card; other types keep their payload as is.
+	if doctype == "ilL-Controller-Template":
+		section["series_code"] = (
+			(frappe.db.get_value("ilL-Attribute-Series", series, "code") or "") if series else ""
+		)
+	return section

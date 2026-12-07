@@ -30,6 +30,7 @@ lengths, splits, watts and part numbers are returned.
 
 import base64
 import binascii
+import copy
 import hashlib
 import json
 import math
@@ -41,6 +42,11 @@ from frappe import _
 from frappe.rate_limiter import rate_limit
 
 from illumenate_lighting.illumenate_lighting.api.build_artifacts import atomic_build
+from illumenate_lighting.illumenate_lighting.system_design.drawing_checks import (
+	OTHER_FIXTURE_FIELDS,
+	dealer_data_problems,
+	type_issues,
+)
 
 DOCTYPE = "ilL-CAD-Import"
 CONTROLLER = "ilL-Spec-Controller"
@@ -51,6 +57,7 @@ MAX_DXF_BYTES = 20 * 1024 * 1024
 MM_PER_IN = 25.4
 MM_PER_FT = 304.8
 TAPE_FAMILIES = ("LED Tape", "COB Tape", "LED Neon")
+NEON = "LED Neon"
 KIT = "Extrusion Kit"
 LINEAR = "Linear Fixture"
 KIT_SUFFIX = ".K"
@@ -63,8 +70,13 @@ EDITABLE = ("DRAFT", "READY")
 # Scale trust, best first (WP 1.3): a sheet's worst status is the drawing's.
 SCALE_ORDER = ("verified", "declared", "unverified")
 TAPE_TEMPLATE = "ilL-Tape-Neon-Template"
+CUSTOM = "Custom"
+# Custom-style lines carry this at the start of their notes, so a re-import can tell them apart.
+CUSTOM_NOTE_PREFIX = "Custom drawing style"
+CONFIGURED_LINKS = ("configured_fixture", "configured_tape_neon", "configured_group", "ill_item_code")
 # CAD feed direction → configurator segment keys per family (tape: inches, linear: millimetres).
 TAPE_SEGMENT_KEYS = (
+	"ip_rating",
 	"start_feed_direction",
 	"start_lead_length_inches",
 	"end_type",
@@ -73,6 +85,63 @@ TAPE_SEGMENT_KEYS = (
 )
 LINEAR_START_KEYS = ("start_feed_direction", "start_power_feed_type", "start_leader_cable_length_mm")
 LINEAR_END_KEYS = ("end_feed_direction", "end_power_feed_type", "end_jumper_cable_length_mm")
+# Fixture types (ILTYPE): another manufacturer's fixture drawn as a block, one OTHER line per type.
+TYPE_FAMILY = "TYPE"
+MAX_TEXT = 140
+LINE_TEXT_FIELDS = (
+	"manufacturer_name",
+	"fixture_model_number",
+	"trim_info",
+	"housing_model_number",
+	"driver_model_number",
+	"lamp_info",
+	"other_finish",
+	"dimming_protocol",
+	"input_voltage",
+)
+DEALER_FIELDS = (
+	"watts_each",
+	"input_voltage_v",
+	"voltage_class",
+	"third_party_drive",
+	"third_party_ma",
+	"third_party_dimming",
+)
+NUMBER_FIELDS = frozenset({"qty", "watts_each", "input_voltage_v", "third_party_ma", "fixture_type_version"})
+# What a placed fixture's notes may say, summarised on the line's count detail (value: count).
+PLACEMENTS = (
+	("mount", "Mount"),
+	("label", "Labels"),
+	("aim", "Aim"),
+	("circuit", "Circuit"),
+	("zone", "Zone"),
+	("note", "Notes"),
+)
+FIELD_LABELS = {
+	"line_id": "Type",
+	"qty": "Qty",
+	"location": "Location",
+	"notes": "Notes",
+	"manufacturer_name": "Manufacturer",
+	"fixture_model_number": "Model",
+	"trim_info": "Trim",
+	"housing_model_number": "Housing",
+	"driver_model_number": "Driver",
+	"lamp_info": "Lamp",
+	"other_finish": "Finish",
+	"dimming_protocol": "Dimming",
+	"input_voltage": "Input voltage",
+	"watts_each": "Watts each",
+	"input_voltage_v": "Input volts",
+	"voltage_class": "Voltage class",
+	"third_party_drive": "Drive",
+	"third_party_ma": "Drive mA",
+	"third_party_dimming": "Dimming (design)",
+	"cad_type_code": "Drawing type",
+	"cad_count_detail": "Count detail",
+	"fixture_type_ref": "Library type",
+	"fixture_type_version": "Library version",
+}
 
 
 # --- Reading the package -----------------------------------------------------------------------
@@ -185,6 +254,28 @@ def tape_segments(run, style):
 	return result
 
 
+def fill_neon_ip_rating(request):
+	"""LED Neon segments carry the style's IP rating: the neon configurator requires one on every segment.
+
+	A segment that already has one (a preset's own segments) keeps it. Other families are untouched.
+	"""
+	if request.get("family") != NEON:
+		return request
+	rating = (request.get("selections") or {}).get("ip_rating")
+	if rating:
+		for segment in request.get("segments") or []:
+			if not segment.get("ip_rating"):
+				segment["ip_rating"] = rating
+	return request
+
+
+def missing_ip_rating(request):
+	"""True when an LED Neon request still has a segment without an IP rating (a choice to ask for)."""
+	return request.get("family") == NEON and any(
+		not segment.get("ip_rating") for segment in request.get("segments") or []
+	)
+
+
 def linear_segments(run, style):
 	"""Linear fixture engine segments: whole millimetres; start/end details from CAD, else the style."""
 	result = []
@@ -232,12 +323,14 @@ def requests_for(run):
 		return [
 			(
 				"tape",
-				{
-					"family": tape["family"],
-					"template": tape["template"],
-					"selections": tape_selections,
-					"segments": tape_segments(run, {}),
-				},
+				fill_neon_ip_rating(
+					{
+						"family": tape["family"],
+						"template": tape["template"],
+						"selections": tape_selections,
+						"segments": tape_segments(run, {}),
+					}
+				),
 			),
 			("kit", {"family": KIT, "template": style["template"], "selections": kit}),
 		]
@@ -260,14 +353,40 @@ def requests_for(run):
 	return [
 		(
 			"build",
-			{
-				"family": style["family"],
-				"template": style["template"],
-				"selections": selections,
-				"segments": tape_segments(run, style),
-			},
+			fill_neon_ip_rating(
+				{
+					"family": style["family"],
+					"template": style["template"],
+					"selections": selections,
+					"segments": tape_segments(run, style),
+				}
+			),
 		)
 	]
+
+
+# What a kit needs chosen (the kit configurator's required keys besides the template). In the import
+# dialog's choices they are namespaced ``kit.<key>`` so they never mix with the tape's own options.
+KIT_CHOICE_KEYS = ("finish", "lens_appearance", "mounting_method")
+KIT_CHOICE_PREFIX = "kit."
+
+
+def kit_missing(selections):
+	"""The kit choices a kit request still lacks, as dialog keys (``kit.finish`` ...)."""
+	return [KIT_CHOICE_PREFIX + key for key in KIT_CHOICE_KEYS if not selections.get(key)]
+
+
+def style_text(style):
+	"""How the preview names a run's style: the preset, or the template; a kit adds its choices and tape."""
+	text = style.get("preset") or style.get("template")
+	if style.get("family") == KIT and not style.get("preset"):
+		selections = style.get("selections") or {}
+		chosen = [str(selections[key]) for key in KIT_CHOICE_KEYS if selections.get(key)]
+		tape = (style.get("tape") or {}).get("template")
+		text = f"{text} ({', '.join(chosen)})" if chosen else text
+		if tape:
+			text = f"{text} + {tape}"
+	return text
 
 
 def cad_id(run_id, part):
@@ -291,12 +410,12 @@ def group_members(group, runs_by_id):
 			continue
 		copies = int(run.get("copies") or 1)
 		stem = str(run.get("label") or "").strip()
-		for copy in range(1, copies + 1):
+		for number in range(1, copies + 1):
 			if stem:
-				label = f"{stem} {copy}" if copies > 1 else stem
+				label = f"{stem} {number}" if copies > 1 else stem
 			else:
-				label = f"{run_id} ({copy})" if copies > 1 else run_id
-			members.append((run, copy, label[:100], f"{run_id}#{copy}"))
+				label = f"{run_id} ({number})" if copies > 1 else run_id
+			members.append((run, number, label[:100], f"{run_id}#{number}"))
 	return members
 
 
@@ -309,7 +428,10 @@ def group_member_segments(run, style, family):
 	if family == LINEAR:
 		return linear_segments(run, style)
 	segments = []
-	for item in tape_segments(run, style):
+	built = fill_neon_ip_rating(
+		{"family": family, "selections": style.get("selections") or {}, "segments": tape_segments(run, style)}
+	)
+	for item in built["segments"]:
 		item = dict(item)
 		inches = item.pop("tape_length_value")
 		item.pop("tape_length_unit", None)
@@ -469,11 +591,19 @@ def summarize_build(family, result):
 class Planner:
 	"""Plans a package against a schedule; lookups are shared across runs."""
 
-	def __init__(self, schedule, package, is_sales_staff, choices=None):
+	def __init__(self, schedule, package, is_sales_staff, choices=None, type_options=None):
 		self.schedule = schedule
 		self.package = package
 		self.is_sales_staff = is_sales_staff
 		self.choices = choices or {}
+		self.type_options = type_options or {}
+		self.replaced = []
+		# Lines a fixture type took over by its receipt line_key (a renamed type keeps its line).
+		self.claimed = set()
+		# Keys whose lines stay although their row is an error (an error is never a removal).
+		self.held = set()
+		self.libraries = {}
+		self.dimmings = {}
 		self.templates = {}
 		self.kit_stock = {}
 		self.controls = {}
@@ -536,14 +666,22 @@ class Planner:
 
 		return validate_kit_configuration(dict(selections))
 
-	def apply_choices(self, run, request):
+	def apply_choices(self, run, request, kit=False):
+		"""The run's answered choices merged into REQUEST's selections. Kit choices are ``kit.<key>`` in
+		the dialog: they go to the kit request only (``kit``), the rest to the build or tape request."""
 		chosen = self.choices.get(run["id"]) or {}
 		if isinstance(chosen, dict):
 			clean, _dropped = clean_selections(chosen)
-			request["selections"] = {
-				**request["selections"],
-				**{k: v for k, v in clean.items() if v not in (None, "")},
-			}
+			picked = {}
+			for key, value in clean.items():
+				if value in (None, ""):
+					continue
+				if str(key).startswith(KIT_CHOICE_PREFIX):
+					if kit:
+						picked[str(key)[len(KIT_CHOICE_PREFIX) :]] = value
+				elif not kit:
+					picked[key] = value
+			request["selections"] = {**request["selections"], **picked}
 		return request
 
 	def plan_run(self, run):
@@ -554,7 +692,7 @@ class Planner:
 			"room": run.get("room"),
 			"family": run["style"]["family"],
 			"template": run["style"]["template"],
-			"style": run["style"].get("preset") or run["style"]["template"],
+			"style": style_text(run["style"]),
 			"drawn_length_in": drawn_length_in(run),
 			"status": "ok",
 			"messages": [],
@@ -565,9 +703,14 @@ class Planner:
 			row["messages"].append(_("Ignored price fields in the style: {0}").format(", ".join(dropped)))
 		saves = []
 		for part, request in requests_for(run):
-			request = self.apply_choices(run, request) if part != "kit" else request
+			request = self.apply_choices(run, request, kit=part == "kit")
+			fill_neon_ip_rating(request)
 			problem = self.template_problem(request["family"], request["template"])
 			line = self.match(run, part)
+			if line is not None and is_custom_line(line):
+				# Now built from a preset: the custom line goes and a configured build takes its place.
+				self.replaced.append(line)
+				line = None
 			entry = {
 				"part": part,
 				"family": request["family"],
@@ -581,7 +724,14 @@ class Planner:
 				row["messages"].append(problem)
 				row["parts"].append(entry)
 				continue
-			if part == "kit":
+			if part == "kit" and kit_missing(request["selections"]):
+				# Asked for, not refused: a style that leaves a kit option open (an older kit preset).
+				missing = kit_missing(request["selections"])
+				if row["status"] != "error":
+					row["status"] = "needs_choice"
+				entry["missing"] = missing
+				row["messages"].append(_("Choose {0} for this kit").format(", ".join(missing)))
+			elif part == "kit":
 				result = self.validate_kit(request["selections"])
 				qty = kit_quantity(row["drawn_length_in"], self.kit_stock_length(request["template"]))
 				if not result.get("is_valid"):
@@ -599,6 +749,12 @@ class Planner:
 							qty, request["template"], row["drawn_length_in"]
 						)
 					)
+			elif missing_ip_rating(request):
+				# Asked for, not refused: the neon configurator would only say "Missing fields: ip_rating".
+				if row["status"] != "error":
+					row["status"] = "needs_choice"
+				entry["missing"] = ["ip_rating"]
+				row["messages"].append(_("Choose {0} for this run").format("ip_rating"))
 			else:
 				result = self.calculate(request)
 				validation = result.get("validation") or {}
@@ -712,6 +868,17 @@ class Planner:
 			row["messages"].append(issue["text"])
 			if issue["severity"] == "error":
 				row["status"] = "error"
+		custom = sorted(
+			{run["style"]["custom"]["label"] for run, *_rest in members if run["style"]["family"] == CUSTOM}
+		)
+		if custom:
+			# A group is built by the configurator, so every member needs a catalog style.
+			row["status"] = "error"
+			row["messages"].append(
+				_("A group's runs need a catalog style: build custom style {0} from a preset").format(
+					", ".join(custom)
+				)
+			)
 		if not fixture_groups_enabled():
 			row["status"] = "error"
 			row["messages"].append(_("Multi-run groups are not enabled for this site"))
@@ -740,7 +907,11 @@ class Planner:
 		_part, probe = requests_for(first)[0]
 		probe = self.apply_choices({"id": group["id"]}, probe)
 		probe["selections"] = {**probe["selections"], "include_power_supply": include}
-		result = self.calculate(probe)
+		fill_neon_ip_rating(probe)
+		if missing_ip_rating(probe):
+			result = {"success": False, "validation": {"missing_fields": ["ip_rating"]}}
+		else:
+			result = self.calculate(probe)
 		if not result.get("success"):
 			validation = result.get("validation") or {}
 			missing = validation.get("missing_fields") or []
@@ -753,7 +924,8 @@ class Planner:
 			return row, []
 		template = self.template_name(style["family"], style["template"])
 		family = configuration.family_for_template(style["family"], template)
-		geometry = [(member, group_member_segments(member[0], style, family)) for member in members]
+		chosen = {**style, "selections": probe["selections"]}
+		geometry = [(member, group_member_segments(member[0], chosen, family)) for member in members]
 		request, ignored = group_request_for(group, geometry, family, template, probe["selections"])
 		if ignored:
 			row["messages"].append(_("Not used by a group: {0}").format(", ".join(ignored)))
@@ -806,6 +978,10 @@ class Planner:
 		return row, [{"part": "group", "request": build, "entry": entry, "run": meta, "group": group}]
 
 	def plan_other(self, other):
+		"""An other-manufacturer line the drawing lists but does not draw (ILOTHER).
+
+		A field the package leaves out keeps the line's value; a field sent as null clears it.
+		"""
 		key = (OTHER_PREFIX + other["fixture_type"])[:40]
 		line = self.by_cad_id.get(key)
 		row = {
@@ -819,19 +995,271 @@ class Planner:
 				filter(None, (other.get("manufacturer_name"), other.get("fixture_model_number")))
 			),
 		}
-		line_data = {
-			"line_id": other["fixture_type"],
-			"qty": other["qty"],
-			"location": other.get("location") or None,
-			"manufacturer_type": "OTHER",
-			"manufacturer_name": other["manufacturer_name"],
-			"fixture_model_number": other.get("fixture_model_number"),
-			"notes": other.get("notes"),
-			"watts_each": other.get("watts_each"),
-			"input_voltage_v": other.get("input_voltage_v"),
-			"voltage_class": other.get("voltage_class"),
+		line_data = {"line_id": other["fixture_type"], "qty": other["qty"], "manufacturer_type": "OTHER"}
+		for field in ("location", *OTHER_FIXTURE_FIELDS):
+			if field in other:
+				line_data[field] = other[field]
+		if line is not None and line.get("cad_type_code"):
+			# Drawn as a fixture type before, listed (ILOTHER) now: no longer counted from the drawing.
+			line_data.update(cad_type_code=None, cad_count_detail=None)
+		problems = self.line_problems(line_data, line)
+		if problems:
+			return self.error_row(row, key, problems), None
+		if line is not None and not line_changes(line, line_data):
+			row["action"] = "unchanged"
+		return row, {"cad_run_id": key, "line": line, "line_data": line_data, "action": row["action"]}
+
+	def error_row(self, row, key, problems):
+		"""A row whose values break the line rules: an error to fix in the drawing, its line kept."""
+		row["status"] = "error"
+		row.pop("action", None)
+		row["messages"].extend(problems)
+		self.held.add(key)
+		return row
+
+	def dimming_exists(self, name):
+		from illumenate_lighting.illumenate_lighting.system_design.dealer_data import DIMMING_DOCTYPE
+
+		if name not in self.dimmings:
+			self.dimmings[name] = bool(frappe.db.exists(DIMMING_DOCTYPE, name))
+		return self.dimmings[name]
+
+	def line_problems(self, values, line):
+		"""The dealer-data rules and the 140-character limits on what the line would hold."""
+		merged = merged_values(line, values)
+		problems = [_(text) for text in dealer_data_problems(merged)]
+		dimming = merged.get("third_party_dimming")
+		if not problems and not _blank(dimming) and not self.dimming_exists(str(dimming).strip()):
+			problems.append(_("Choose a dimming protocol from the list ({0})").format(dimming))
+		for field in ("line_id", "location", *LINE_TEXT_FIELDS):
+			value = values.get(field)
+			if value is not None and len(str(value)) > MAX_TEXT:
+				problems.append(
+					_("{0} is longer than {1} characters").format(FIELD_LABELS.get(field, field), MAX_TEXT)
+				)
+		return problems
+
+	# --- Fixture types ---------------------------------------------------------------------------
+
+	def library(self, ref):
+		"""The library type the drawing placed (``library``), as the user may use it, or None."""
+		if not ref:
+			return None
+		if ref["id"] not in self.libraries:
+			from illumenate_lighting.illumenate_lighting.portal import fixture_types
+
+			self.libraries[ref["id"]] = fixture_types.library_summary(ref["id"])
+		return self.libraries[ref["id"]]
+
+	def match_types(self, kinds):
+		"""``{code: line}``: a type's line by its receipt ``line_key`` first, then by ``OTHER.<code>``."""
+		matched = {}
+		for kind in sorted(kinds, key=lambda item: not item.get("line_key")):
+			key = (OTHER_PREFIX + kind["code"])[:40]
+			line = None
+			candidate = self.by_line_key.get(kind.get("line_key")) if kind.get("line_key") else None
+			if candidate is not None and candidate.get("manufacturer_type") == "OTHER":
+				line = candidate
+			if line is None or id(line) in self.claimed:
+				line = self.by_cad_id.get(key)
+			if line is not None and id(line) not in self.claimed:
+				self.claimed.add(id(line))
+				matched[kind["code"]] = line
+		return matched
+
+	def plan_types(self):
+		kinds = self.package.get("fixture_types") or []
+		if not kinds:
+			return []
+		rooms = {room["id"]: room.get("name") or room["id"] for room in self.package.get("rooms") or []}
+		sheets = {
+			sheet["id"]: sheet.get("label") or sheet["id"] for sheet in self.package.get("sheets") or []
 		}
-		return row, {"cad_run_id": key, "line": line, "line_data": line_data}
+		placed = {}
+		for fixture in self.package.get("fixtures") or []:
+			placed.setdefault(fixture["type"], []).append(fixture)
+		by_code = {kind["code"]: kind for kind in kinds}
+		matched = self.match_types(kinds)
+		return [
+			self.plan_type(
+				kind, matched.get(kind["code"]), placed.get(kind["code"]) or [], rooms, sheets, by_code
+			)
+			for kind in kinds
+		]
+
+	def plan_type(self, kind, line, fixtures, rooms, sheets, by_code):
+		"""One fixture type: one OTHER line, its quantity the fixtures drawn (rules in the module doc)."""
+		code = kind["code"]
+		key = (OTHER_PREFIX + code)[:40]
+		options = self.type_options.get(code) or {}
+		counted = room_counts(fixtures, rooms)
+		location = type_location(counted)
+		renamed = line is not None and line.get("cad_run_id") != key
+		row = {
+			"id": key,
+			"code": code,
+			"fixture_type": code,
+			"family": TYPE_FAMILY,
+			"base": kind.get("base"),
+			"description": kind.get("description"),
+			"count": len(fixtures),
+			"rooms": [{"room": name, "count": count} for name, count in counted],
+			"location": location,
+			"status": "ok",
+			"messages": [],
+			"changes": [],
+			"action": "update" if line is not None else "add",
+			"line_key": line.get("line_key") if line is not None else None,
+			"library": None,
+			"keep_portal_values": False,
+			"save_to_library": False,
+		}
+		values = {
+			"line_id": code,
+			"qty": len(fixtures),
+			"cad_type_code": code,
+			"cad_count_detail": count_detail(fixtures, rooms, sheets),
+		}
+		if location is not None:
+			values["location"] = location
+		values.update(type_line_values(kind, by_code.get(kind.get("base"))))
+		ref = kind.get("library")
+		library = self.library(ref)
+		if ref:
+			latest = int(library.get("version") or 1) if library else None
+			row["library"] = {
+				"id": ref["id"],
+				"version": ref["version"],
+				"latest_version": latest,
+				"code": library.get("code") if library else None,
+			}
+			if library is None:
+				row["status"] = "warning"
+				row["messages"].append(
+					_("Library fixture type {0} is not in your library; the line is not linked to it").format(
+						ref["id"]
+					)
+				)
+			else:
+				values["fixture_type_ref"] = library["name"]
+				values["fixture_type_version"] = ref["version"]
+				if latest > ref["version"]:
+					row["status"] = "warning"
+					row["messages"].append(
+						_("The library has version {0} of {1}; the drawing placed version {2}").format(
+							latest, code, ref["version"]
+						)
+					)
+		spec = self.type_spec(kind, line, library, options)
+		row["spec_sheet"] = {"state": spec["state"], "file_name": spec.get("file_name")}
+		if spec.get("message"):
+			row["messages"].append(spec["message"])
+		url = kind.get("spec_sheet_url")
+		if url and spec["state"] == "missing":
+			# No spec sheet file on the line: the drawing's link goes into the notes, once.
+			current = (
+				values["notes"] if "notes" in values else (line.get("notes") if line is not None else None)
+			)
+			marker = _("Spec sheet: {0}").format(url)
+			if marker not in (current or ""):
+				values["notes"] = f"{current}\n{marker}" if current else marker
+		changes = line_changes(line, values) if line is not None else []
+		row["changes"] = [
+			{
+				"field": field,
+				"label": FIELD_LABELS.get(field, field),
+				"line": line.get(field),
+				"drawing": values[field],
+			}
+			for field in changes
+		]
+		keep = line is not None and _truthy(options.get("keep_portal_values"))
+		applied = values
+		if keep:
+			row["keep_portal_values"] = True
+			owned = ("qty", "location", "cad_count_detail", "cad_type_code") + (
+				("line_id",) if renamed else ()
+			)
+			applied = {field: values[field] for field in owned if field in values}
+			row["messages"].append(_("Keeps the line's portal values; takes the count and rooms only"))
+		merged = merged_values(line, applied)
+		row["summary"] = " ".join(
+			filter(None, (merged.get("manufacturer_name"), merged.get("fixture_model_number")))
+		)
+		problems = [
+			_(issue["text"]) for issue in type_issues(code, merged) if issue["code"] == "TYPE_MISSING_FIELDS"
+		]
+		problems += self.line_problems(applied, line)
+		if problems:
+			return self.error_row(row, key, problems), None
+		if renamed:
+			row["messages"].append(
+				_("Renamed from {0}: the line keeps its place on quotes and orders").format(
+					line.get("line_id") or line.get("cad_run_id")
+				)
+			)
+		if kind.get("base"):
+			row["messages"].append(_("Variant of {0}: its own line").format(kind["base"]))
+		no_room = sum(1 for fixture in fixtures if not fixture.get("room"))
+		if no_room and rooms:
+			row["messages"].append(_("{0} of them are in no room").format(no_room))
+		save = _truthy(options.get("save_to_library"))
+		if save and library is not None:
+			row["messages"].append(_("Already in the library as {0}").format(library["name"]))
+			save = False
+		elif save and not library_company(self.schedule):
+			return self.error_row(
+				row,
+				key,
+				[_("There is no company library to keep {0} in; import it without saving").format(code)],
+			), None
+		elif save:
+			row["save_to_library"] = True
+			row["messages"].append(_("Kept in your company's fixture type library on import"))
+		if (
+			line is not None
+			and not renamed
+			and not line_changes(line, applied)
+			and not spec.get("attach")
+			and not save
+		):
+			row["action"] = "unchanged"
+		data = {
+			"kind": "type",
+			"cad_run_id": key,
+			"code": code,
+			"line": line,
+			"line_key": row["line_key"],
+			"line_data": {**values, "manufacturer_type": "OTHER"},
+			"values": applied,
+			"attach": spec.get("attach"),
+			"save_to_library": save,
+			"type": kind,
+			"action": row["action"],
+		}
+		return row, data
+
+	def type_spec(self, kind, line, library, options):
+		"""Where the line's spec sheet comes from: the line's own, an upload, the library, or none."""
+		from illumenate_lighting.illumenate_lighting.portal import fixture_types
+
+		has_line = bool(line is not None and line.get("spec_sheet"))
+		upload = options.get("spec_sheet_file_id")
+		if upload:
+			if has_line and not _truthy(options.get("replace_spec_sheet")):
+				return {
+					"state": "line",
+					"file_name": _file_name(line.get("spec_sheet")),
+					"message": _("The line already has a spec sheet; choose replace to use the upload"),
+				}
+			name = frappe.db.get_value("File", upload, "file_name") or str(upload)
+			return {"state": "line", "file_name": name, "attach": {"upload": str(upload)}}
+		if has_line:
+			return {"state": "line", "file_name": _file_name(line.get("spec_sheet"))}
+		file = fixture_types.library_file(library)
+		if file:
+			return {"state": "library", "file_name": file.get("file_name"), "attach": {"library": file}}
+		return {"state": "missing", "file_name": None}
 
 	def control_spec(self, code):
 		"""The active ``ilL-Spec-Controller`` of an Item, with its port names, or ``None``."""
@@ -947,7 +1375,7 @@ class Planner:
 		rows = []
 		for line in self.schedule.lines:
 			key = line.get("cad_run_id")
-			if key and key not in kept:
+			if key and key not in kept and id(line) not in self.claimed:
 				group = grouped.get(key[: -len(KIT_SUFFIX)] if key.endswith(KIT_SUFFIX) else key)
 				rows.append(
 					{
@@ -959,6 +1387,10 @@ class Planner:
 						"messages": [
 							_("This run is now part of group {0}").format(group["id"])
 							if group
+							else _("Fixture type {0} is no longer in the drawing").format(
+								line.get("cad_type_code")
+							)
+							if line.get("cad_type_code")
 							else _("This run is no longer in the drawing")
 						],
 					}
@@ -972,6 +1404,12 @@ class Planner:
 		for run in self.package["runs"]:
 			if run["id"] in grouped:
 				continue  # Planned with its group below.
+			if run["style"]["family"] == CUSTOM:
+				row, data = self.plan_custom(run)
+				rows.append(row)
+				if data:
+					others.append(data)
+				continue
 			row, run_saves = self.plan_run(run)
 			rows.append(row)
 			saves.extend(run_saves)
@@ -979,11 +1417,17 @@ class Planner:
 			row, group_saves = self.plan_group(group, runs_by_id)
 			rows.append(row)
 			saves.extend(group_saves)
+		type_rows = []
+		for row, data in self.plan_types():
+			type_rows.append(row)
+			if data:
+				others.append(data)
 		other_rows = []
 		for other in self.package.get("other_lines") or []:
 			row, data = self.plan_other(other)
 			other_rows.append(row)
-			others.append(data)
+			if data:
+				others.append(data)
 		rooms = {room["id"]: room for room in self.package.get("rooms") or []}
 		for control in self.package.get("controls") or []:
 			row, data = self.plan_control(control, rooms)
@@ -1003,13 +1447,68 @@ class Planner:
 		kept = {
 			cad_id(run["id"], part)
 			for run in self.package["runs"]
-			if run["id"] not in grouped
+			if run["id"] not in grouped and run["style"]["family"] != CUSTOM
 			for part, _r in requests_for(run)
 		}
 		kept |= {group["id"] for group in self.package.get("groups") or []}
 		kept |= {data["cad_run_id"] for data in others}
 		kept |= {control["id"] for control in self.package.get("controls") or []}
-		return rows, other_rows, self.removals(kept, grouped), saves, others
+		kept |= self.held
+		removals = self.removals(kept, grouped) + self.replacements()
+		return rows, other_rows, type_rows, removals, saves, others
+
+	def replacements(self):
+		"""Lines whose run changed between a configured build and a custom line: removed, then re-added."""
+		return [
+			{
+				"id": line.get("cad_run_id"),
+				"line_key": line.get("line_key"),
+				"fixture_type": line.get("line_id"),
+				"action": "remove",
+				"status": "ok",
+				"messages": [_("Replaced: the run's style changed between a custom style and a built one")],
+			}
+			for line in self.replaced
+		]
+
+	def plan_custom(self, run):
+		"""A run in a custom style nobody mapped to a preset: a schedule line for ilLumenate to price."""
+		custom = run["style"]["custom"]
+		line = self.by_cad_id.get(run["id"])
+		if line is not None and is_configured_line(line):
+			self.replaced.append(line)
+			line = None
+		data = custom_line_data(run)
+		row = {
+			"id": run["id"],
+			"handle": run["handle"],
+			"fixture_type": run["fixture_type"],
+			"room": run.get("room"),
+			"family": "CUSTOM",
+			"template": custom["code"],
+			"style": _("{0} (custom)").format(custom["label"]),
+			"drawn_length_in": drawn_length_in(run),
+			"status": "ok",
+			"action": "update" if line is not None else "add",
+			"messages": [
+				_(
+					"Custom style: imported as a line for ilLumenate to price. Map it to a preset to build it now."
+				)
+			],
+			"parts": [
+				{
+					"part": "custom",
+					"cad_run_id": run["id"],
+					"line_key": line.get("line_key") if line else None,
+				}
+			],
+		}
+		if run.get("_map_error"):
+			row["status"] = "error"
+			row.pop("action")
+			row["messages"] = [run["_map_error"]]
+			return row, None
+		return row, {"kind": "custom", "cad_run_id": run["id"], "line": line, "line_data": data}
 
 
 def _same_request(stored, request):
@@ -1035,6 +1534,611 @@ def _same_meta(line, run):
 
 def _location(run):
 	return run.get("location") or None
+
+
+# --- Other-manufacturer lines and fixture types -------------------------------------------------
+
+
+def _blank(value):
+	return value is None or (isinstance(value, str) and not value.strip())
+
+
+def _norm(field, value):
+	"""A comparable value: blank and zero numbers are "not set", numbers compare as numbers."""
+	if field in NUMBER_FIELDS:
+		if _blank(value):
+			return None
+		try:
+			number = round(float(value), 6)
+		except (TypeError, ValueError):
+			return str(value).strip()
+		return number or None
+	if _blank(value):
+		return None
+	return str(value).strip()
+
+
+def effective_dealer(values):
+	"""The dealer design data as ``dealer_data.clean`` stores it (class from volts, mA only for CC)."""
+	volts = _norm("input_voltage_v", values.get("input_voltage_v"))
+	drive = _norm("third_party_drive", values.get("third_party_drive"))
+	voltage_class = _norm("voltage_class", values.get("voltage_class"))
+	if voltage_class is None and isinstance(volts, float):
+		voltage_class = "Low Voltage" if volts <= 48 else "Line Voltage"
+	return {
+		"watts_each": _norm("watts_each", values.get("watts_each")),
+		"input_voltage_v": volts,
+		"voltage_class": voltage_class,
+		"third_party_drive": drive,
+		"third_party_ma": _norm("third_party_ma", values.get("third_party_ma")) if drive == "CC" else None,
+		"third_party_dimming": _norm("third_party_dimming", values.get("third_party_dimming")),
+	}
+
+
+def merged_values(line, values):
+	"""What the line holds once ``values`` are applied: a field not in ``values`` keeps its value."""
+	merged = {
+		field: line.get(field) if line is not None else None
+		for field in ("line_id", "qty", "location", *OTHER_FIXTURE_FIELDS)
+	}
+	merged.update(values)
+	return merged
+
+
+def line_changes(line, values):
+	"""The fields of ``values`` the line would change (dealer data compared as it is stored)."""
+	changed = [
+		field
+		for field, value in values.items()
+		if field not in DEALER_FIELDS
+		and field != "manufacturer_type"
+		and _norm(field, line.get(field)) != _norm(field, value)
+	]
+	if any(field in values for field in DEALER_FIELDS):
+		before = effective_dealer({field: line.get(field) for field in DEALER_FIELDS})
+		after = effective_dealer(merged_values(line, values))
+		changed += [field for field in DEALER_FIELDS if before[field] != after[field]]
+	return changed
+
+
+def write_line(line, values):
+	"""Apply ``values`` to an existing line (absent fields keep theirs); True when anything changed."""
+	from illumenate_lighting.illumenate_lighting.system_design import dealer_data
+
+	changed = line_changes(line, values)
+	if not changed:
+		return False
+	for field, value in values.items():
+		if field in DEALER_FIELDS or field == "manufacturer_type":
+			continue
+		if field in changed:
+			line.set(field, value)
+	dealer = {field: values[field] for field in DEALER_FIELDS if field in values}
+	if dealer and any(field in changed for field in DEALER_FIELDS):
+		dealer_data.apply(line, dealer)
+	return True
+
+
+def _set(line, field, value):
+	if _norm(field, line.get(field)) == _norm(field, value):
+		return False
+	line.set(field, value)
+	return True
+
+
+def _file_name(url):
+	return str(url or "").rsplit("/", 1)[-1] or None
+
+
+def room_counts(fixtures, rooms):
+	"""``[(room name, count)]`` largest first; fixtures in no room are left out."""
+	counts = {}
+	for fixture in fixtures:
+		if fixture.get("room"):
+			name = rooms.get(fixture["room"]) or fixture["room"]
+			counts[name] = counts.get(name, 0) + 1
+	return sorted(counts.items(), key=lambda item: (-item[1], item[0].lower()))
+
+
+def type_location(counted, limit=MAX_TEXT):
+	"""``Kitchen (6), Dining (2)``, cut to ``limit`` characters with ``+N more``; None without rooms."""
+	parts = [f"{name} ({count})" for name, count in counted]
+	if not parts:
+		return None
+	for keep in range(len(parts), 0, -1):
+		text = ", ".join(parts[:keep])
+		if keep < len(parts):
+			text += f", +{len(parts) - keep} more"
+		if len(text) <= limit:
+			return text
+	suffix = f", +{len(parts) - 1} more" if len(parts) > 1 else ""
+	return parts[0][: limit - len(suffix)] + suffix
+
+
+def _tally(values):
+	counts = {}
+	for value in values:
+		counts[value] = counts.get(value, 0) + 1
+	return sorted(counts.items(), key=lambda item: (-item[1], str(item[0]).lower()))
+
+
+def _rooms_text(fixtures, rooms):
+	parts = [f"{name} {count}" for name, count in room_counts(fixtures, rooms)]
+	unplaced = sum(1 for fixture in fixtures if not fixture.get("room"))
+	if unplaced and parts:
+		parts.append(f"no room {unplaced}")
+	return ", ".join(parts)
+
+
+def count_detail(fixtures, rooms, sheets):
+	"""How the drawing counts one type: by room, by sheet and room, and each placement value's count.
+
+	``Rooms: Kitchen 6, Dining 2`` / ``Sheet A1.01: 6 (Kitchen 4, Dining 2)`` / ``Mount 9 ft AFF: 8,
+	12 ft: 4``. It never sets the quantity or the notes.
+	"""
+	lines = []
+	by_room = _rooms_text(fixtures, rooms)
+	if by_room:
+		lines.append(f"Rooms: {by_room}")
+	if any(fixture.get("sheet") for fixture in fixtures):
+		for sheet, count in _tally(fixture.get("sheet") or "" for fixture in fixtures):
+			members = [fixture for fixture in fixtures if (fixture.get("sheet") or "") == sheet]
+			label = sheets.get(sheet) or sheet or "no sheet"
+			text = _rooms_text(members, rooms)
+			lines.append(f"Sheet {label}: {count}" + (f" ({text})" if text else ""))
+	for key, label in PLACEMENTS:
+		values = [str(fixture[key]).strip() for fixture in fixtures if not _blank(fixture.get(key))]
+		if values:
+			lines.append(f"{label} " + ", ".join(f"{value}: {count}" for value, count in _tally(values)))
+	return "\n".join(lines) or None
+
+
+def _show(value):
+	if isinstance(value, float) and value.is_integer():
+		return str(int(value))
+	return str(value)
+
+
+def variant_summary(kind, base):
+	"""``Model DRD2-EM, Watts each 12``: the fields a variant sets differently from its base."""
+	parts = [
+		f"{FIELD_LABELS[field]} {_show(kind[field])}"
+		for field in OTHER_FIXTURE_FIELDS
+		if field != "notes"
+		and not _blank(kind.get(field))
+		and _norm(field, kind.get(field)) != _norm(field, (base or {}).get(field))
+	]
+	return ", ".join(parts)
+
+
+def type_line_values(kind, base=None):
+	"""The line fields a fixture type owns (rule: present sets, null clears, absent leaves the line's).
+
+	The line's notes are the type's description, then its notes; a variant's start ``Variant of D1:``
+	and what differs from D1.
+	"""
+	values = {field: kind[field] for field in OTHER_FIXTURE_FIELDS if field != "notes" and field in kind}
+	if kind.get("base") or "notes" in kind or "description" in kind:
+		prefix = None
+		if kind.get("base"):
+			summary = variant_summary(kind, base)
+			prefix = f"Variant of {kind['base']}: {summary}" if summary else f"Variant of {kind['base']}"
+		values["notes"] = (
+			"\n".join(filter(None, (prefix, kind.get("description"), kind.get("notes")))) or None
+		)
+	return values
+
+
+# --- Custom styles: mapped to presets, or schedule lines for ilLumenate to price ----------------
+
+
+def is_custom_line(line):
+	return str(line.get("notes") or "").startswith(CUSTOM_NOTE_PREFIX)
+
+
+def is_configured_line(line):
+	return any(line.get(field) for field in CONFIGURED_LINKS)
+
+
+def _number(value, digits=2):
+	return f"{round(float(value), digits):g}"
+
+
+def custom_note(run):
+	"""What Sales needs to price a custom run, as the schedule line's notes."""
+	custom = run["style"]["custom"]
+	length_in = drawn_length_in(run)
+	parts = [
+		_("{0} {1} ({2}): {3} in drawn ({4} ft) in {5} segment(s)").format(
+			CUSTOM_NOTE_PREFIX,
+			custom["label"],
+			custom["code"],
+			_number(length_in),
+			_number(length_in / 12),
+			len(run["segments"]),
+		)
+	]
+	if custom.get("w_per_ft") is not None:
+		parts.append(_("{0} W/ft").format(_number(custom["w_per_ft"])))
+	if custom.get("voltage_v") is not None:
+		parts.append(_("{0} V").format(_number(custom["voltage_v"])))
+	parts.append(
+		_("cut every {0} in").format(_number(custom["cut_in"])) if custom.get("cut_in") else _("free cut")
+	)
+	if custom.get("max_run_ft") is not None:
+		parts.append(_("max run {0} ft").format(_number(custom["max_run_ft"])))
+	if custom.get("part_number"):
+		parts.append(_("part {0}").format(custom["part_number"]))
+	text = "; ".join(parts) + "."
+	if custom.get("notes"):
+		text += " " + custom["notes"]
+	if run.get("notes"):
+		text += " " + run["notes"]
+	return text
+
+
+def custom_line_data(run):
+	"""The schedule line a custom run becomes: pending ilLumenate product, or another make for Other."""
+	custom = run["style"]["custom"]
+	feet = drawn_length_in(run) / 12
+	watts = round(float(custom["w_per_ft"]) * feet, 2) if custom.get("w_per_ft") is not None else None
+	voltage = custom.get("voltage_v")
+	data = {
+		"line_id": run["fixture_type"],
+		"qty": 1,
+		"location": _location(run),
+		"notes": custom_note(run),
+		"watts_each": watts,
+		"input_voltage_v": voltage,
+		"voltage_class": ("Low Voltage" if voltage <= 60 else "Line Voltage") if voltage else None,
+	}
+	if custom["family"] == "Other":
+		data.update(
+			manufacturer_type="OTHER",
+			manufacturer_name=custom["label"],
+			fixture_model_number=custom.get("part_number"),
+		)
+	else:
+		data.update(
+			manufacturer_type="ILLUMENATE", product_type=custom["family"], configuration_status="Pending"
+		)
+	return data
+
+
+CUSTOM_FIELDS = (
+	"line_id",
+	"qty",
+	"location",
+	"notes",
+	"manufacturer_type",
+	"manufacturer_name",
+	"fixture_model_number",
+	"product_type",
+	"configuration_status",
+	"watts_each",
+	"input_voltage_v",
+	"voltage_class",
+)
+
+
+def write_custom_line(line, line_data):
+	"""Set a custom line's fields (new or re-imported); it keeps its line_key. True when changed."""
+	changed = False
+	for field in CUSTOM_FIELDS:
+		changed = _set(line, field, line_data.get(field)) or changed
+	return changed
+
+
+def map_custom_styles(package, style_map):
+	"""``(package, mapped)``: runs in a custom style the user mapped get that preset's style.
+
+	``style_map`` is ``{custom code: preset name}``. A preset that cannot be used leaves the run custom
+	with ``_map_error`` set, so its row is an error rather than a silent custom line.
+	"""
+	from illumenate_lighting.illumenate_lighting.portal import presets
+
+	style_map = {str(code): str(name) for code, name in (style_map or {}).items() if name}
+	if not style_map or not any(run["style"]["family"] == CUSTOM for run in package["runs"]):
+		return package, {}
+	package = copy.deepcopy(package)
+	loaded, mapped = {}, {}
+	for run in package["runs"]:
+		style = run["style"]
+		name = style_map.get(style["template"]) if style["family"] == CUSTOM else None
+		if not name:
+			continue
+		if name not in loaded:
+			loaded[name] = presets.load(name)
+		preset = loaded[name]
+		request = preset.get("request")
+		if not request:
+			run["_map_error"] = _("Custom style {0}: preset {1} cannot be used: {2}").format(
+				style["custom"]["label"], name, "; ".join(preset.get("problems") or [_("not found")])
+			)
+			continue
+		mapped[run["id"]] = style["custom"]["label"]
+		run["style"] = {
+			"preset": preset.get("label") or name,
+			"family": request["family"],
+			"template": request["template"],
+			"selections": request.get("selections") or {},
+		}
+		if request.get("segments"):
+			run["style"]["segments"] = request["segments"]
+	return package, mapped
+
+
+def custom_styles(package, style_map=None):
+	"""The custom styles a package uses, with run counts, for the dialog's preset pickers."""
+	found = {}
+	for run in package["runs"]:
+		custom = run["style"].get("custom")
+		if run["style"]["family"] != CUSTOM or not custom:
+			continue
+		entry = found.setdefault(
+			custom["code"],
+			{
+				"code": custom["code"],
+				"label": custom["label"],
+				"family": custom["family"],
+				"runs": 0,
+				"mapped_to": (style_map or {}).get(custom["code"]) or None,
+			},
+		)
+		entry["runs"] += 1
+	return sorted(found.values(), key=lambda item: item["code"])
+
+
+# --- Styles drawn in CAD, saved back as presets (CAD catalog plan WP5) ---------------------------
+
+MAX_SAVED_STYLES = 50
+
+
+def style_request(style):
+	"""The configurator request a drawn style stands for: what a preset of it keeps (price-free)."""
+	selections, _dropped = clean_selections(style.get("selections"))
+	request = {"family": style["family"], "template": style["template"], "selections": selections}
+	if style.get("segments"):
+		request["segments"] = style["segments"]
+	tape = style.get("tape")
+	if style["family"] == KIT and isinstance(tape, dict):
+		tape_selections, _dropped = clean_selections(tape.get("selections"))
+		request["tape"] = {
+			"family": tape["family"],
+			"template": tape["template"],
+			"selections": tape_selections,
+		}
+	return request
+
+
+def _comparable(request):
+	"""A request as compared with saved presets: what it builds, not its feed defaults or version."""
+	from illumenate_lighting.illumenate_lighting.api.configuration_contract import canonical_json
+
+	return canonical_json(
+		{key: request.get(key) for key in ("family", "template", "selections", "tape") if request.get(key)}
+	)
+
+
+def style_key(style):
+	"""A short stable id for a drawn style (the same style in two runs has one key)."""
+	return hashlib.sha1(_comparable(style_request(style)).encode("utf-8")).hexdigest()[:16]
+
+
+def suggested_label(style):
+	"""A preset name for a drawn style, like the toolkit's own default style names."""
+	selections = style.get("selections") or {}
+	if style["family"] == KIT:
+		tape = style.get("tape") or {}
+		tape_selections = tape.get("selections") or {}
+		parts = [
+			style["template"],
+			selections.get("finish"),
+			selections.get("lens_appearance"),
+			"+",
+			tape.get("template"),
+			tape_selections.get("cct"),
+			tape_selections.get("output_level"),
+		]
+	elif style["family"] == LINEAR:
+		output = selections.get("delivered_output_value")
+		parts = [
+			style["template"],
+			selections.get("cct_code"),
+			f"{output}lm" if output not in (None, "") else None,
+			selections.get("lens_appearance_code"),
+		]
+	else:
+		parts = [
+			style["template"],
+			*(value for value in selections.values() if isinstance(value, (str, int, float))),
+		]
+	return " ".join(str(part) for part in parts if part not in (None, ""))[:140]
+
+
+def suggested_code(label, taken=()):
+	"""A drawing code from LABEL: upper-case letters, digits and dashes, at most 24, unique among TAKEN."""
+	slug = re.sub(r"[^A-Z0-9]+", "-", str(label or "").upper()).strip("-")[:24].strip("-") or "STYLE"
+	code, number = slug, 1
+	while code in taken:
+		number += 1
+		suffix = f"-{number}"
+		code = slug[: 24 - len(suffix)].strip("-") + suffix
+	return code
+
+
+def style_entries(styles):
+	"""``{key: entry}`` for ``[(style, run id or None, label or None, code or None)]``: each distinct style
+	once, with its family, template, preview text, a label and drawing code (the given ones, else suggested;
+	codes made unique), the runs drawn in it and its preset ``request``."""
+	from illumenate_lighting.illumenate_lighting.portal.presets import CAD_CODE
+
+	found = {}
+	codes = set()
+	for style, run_id, label, code in styles:
+		key = style_key(style)
+		entry = found.get(key)
+		if entry is None:
+			label = str(label or "").strip()[:140] or suggested_label(style)
+			code = str(code or "").strip().upper()
+			code = (
+				code if CAD_CODE.match(code) and code not in codes else suggested_code(code or label, codes)
+			)
+			entry = found[key] = {
+				"key": key,
+				"family": style["family"],
+				"template": style["template"],
+				"style": style_text(style),
+				"label": label,
+				"cad_code": code,
+				"runs": [],
+				"request": style_request(style),
+			}
+			codes.add(code)
+		if run_id:
+			entry["runs"].append(run_id)
+	return found
+
+
+def drawing_styles(package):
+	"""``{key: entry}`` for every style drawn without a preset (tape, linear, kit + tape): what the user may
+	save as presets (:func:`style_entries`). Custom styles are left out (they map to a preset instead)."""
+	return style_entries(
+		(run["style"], run["id"], None, None)
+		for run in package["runs"]
+		if not run["style"].get("preset") and run["style"]["family"] != CUSTOM
+	)
+
+
+def saved_preset_names(requests, user=None):
+	"""``{comparable request: preset label}`` among the presets the user sees (own, company, global)."""
+	from illumenate_lighting.illumenate_lighting.portal import presets
+	from illumenate_lighting.illumenate_lighting.portal.access import get_actor
+
+	wanted = {_comparable(request) for request in requests}
+	if not wanted or not frappe.db.exists("DocType", presets.DOCTYPE):
+		return {}
+	actor = get_actor(user)
+	scopes = [{"user": actor.user}]
+	if actor.customer and not actor.is_internal:
+		scopes.append({"customer": actor.customer, "shared_with_company": 1})
+	if presets.global_supported():
+		scopes.append({presets.GLOBAL: 1})
+	families = sorted({request["family"] for request in requests})
+	found = {}
+	for scope in scopes:
+		for row in frappe.get_all(
+			presets.DOCTYPE,
+			filters={**scope, "family": ["in", families]},
+			fields=["name", "label", "request_json"],
+		):
+			try:
+				stored = json.loads(row.get("request_json") or "{}")
+			except ValueError:
+				continue
+			if isinstance(stored, dict):
+				comparable = _comparable(stored)
+				if comparable in wanted:
+					found.setdefault(comparable, row.get("label") or row.get("name"))
+	return found
+
+
+def preview_styles(package):
+	"""The drawn styles the preview offers to save, each marked with a preset already holding it."""
+	return preview_entries(drawing_styles(package))
+
+
+def preview_entries(styles):
+	"""Style entries as the dialogs list them (no request), each with the preset already holding it."""
+	saved = saved_preset_names([entry["request"] for entry in styles.values()])
+	return [
+		{
+			**{key: value for key, value in entry.items() if key != "request"},
+			"saved_as": saved.get(_comparable(entry["request"])),
+		}
+		for entry in sorted(styles.values(), key=lambda item: (item["family"], item["label"]))
+	]
+
+
+def _can_save_global():
+	"""Staff may save a drawn style as a global preset (everyone's CAD catalog)."""
+	from illumenate_lighting.illumenate_lighting.portal.access import get_actor
+
+	return bool(getattr(get_actor(), "is_internal", False))
+
+
+def _save_style_options(options):
+	"""The dialog's ``save_styles``: ``[{key, label, cad_code, shared, global}]``."""
+	value = _options(options).get("save_styles") or []
+	if not isinstance(value, list) or len(value) > MAX_SAVED_STYLES:
+		frappe.throw(_("Invalid styles to save"))
+	result = []
+	for item in value:
+		if not isinstance(item, dict) or not item.get("key"):
+			frappe.throw(_("Invalid styles to save"))
+		result.append(
+			{
+				"key": str(item["key"])[:40],
+				"label": str(item.get("label") or "")[:140],
+				"cad_code": str(item.get("cad_code") or "").strip()[:40] or None,
+				"shared": _truthy(item.get("shared")),
+				"global": _truthy(item.get("global")),
+			}
+		)
+	return result
+
+
+def save_drawing_styles(package, wanted):
+	"""Save the drawn styles the user ticked as presets: ``(saved, warnings)``.
+
+	``saved`` is ``[{runs, preset, label, cad_code, scope}]`` for the receipt (ILRECEIPT marks the drawing's
+	style with its preset). One style that cannot be saved (a taken code, too many presets) is a warning,
+	not a failed import (O5); each save runs in its own savepoint.
+	"""
+	if not wanted:
+		return [], []
+	return save_style_entries(drawing_styles(package), wanted)
+
+
+def save_style_entries(styles, wanted):
+	"""Save the ticked entries of ``styles`` (:func:`style_entries`) as presets: ``(saved, warnings)``."""
+	from illumenate_lighting.illumenate_lighting.portal import presets
+	from illumenate_lighting.illumenate_lighting.portal.access import get_actor
+
+	actor = get_actor()
+	saved, warnings = [], []
+	for index, item in enumerate(wanted):
+		entry = styles.get(item["key"])
+		if entry is None:
+			warnings.append(_("A style to save was not found"))
+			continue
+		label = item["label"] or entry["label"]
+		savepoint = f"cad_style_{index}"
+		frappe.db.savepoint(savepoint)
+		try:
+			doc = presets.save(
+				actor,
+				label,
+				entry["request"],
+				shared_with_company="1" if item["shared"] else "0",
+				cad_code=item["cad_code"] or "",
+				is_global="1" if item["global"] else None,
+			)
+		except Exception as error:
+			frappe.db.rollback(save_point=savepoint)
+			warnings.append(_("Style {0} was not saved as a preset: {1}").format(label, error))
+			continue
+		warnings.extend(presets.global_code_warnings(doc))
+		saved.append(
+			{
+				"runs": entry["runs"],
+				"preset": doc.get("name"),
+				"label": doc.get("label") or label,
+				"cad_code": doc.get("cad_code") or None,
+				"scope": "global" if item["global"] else "company" if item["shared"] else "mine",
+			}
+		)
+	return saved, warnings
 
 
 # --- Site (rooms, cabinets, measured home runs) ---------------------------------------------
@@ -1378,14 +2482,37 @@ def choice_groups(rows, option_values=None):
 
 
 def option_values(rows):
-	"""``{(family, template): {key: [values]}}`` for the tape and neon templates of rows needing a choice."""
-	from illumenate_lighting.illumenate_lighting.system_design import cad_catalog
+	"""``{(family, template): {key: [values]}}`` for the rows needing a choice.
 
+	Tape and neon rows get their template's options. A kit row gets its kit's choices (``kit.finish``,
+	``kit.lens_appearance``, ``kit.mounting_method``, as the CAD catalog lists them) and its tape's options.
+	"""
 	wanted = {
 		(row.get("family"), row.get("template"))
 		for row in rows
 		if row.get("status") == "needs_choice" and row.get("family") in TAPE_FAMILIES
 	}
+	kits = {}
+	for row in rows:
+		if row.get("status") == "needs_choice" and row.get("family") == KIT:
+			tape = next((part for part in row.get("parts") or [] if part.get("part") == "tape"), {})
+			kits.setdefault(row.get("template"), (tape.get("family"), tape.get("template")))
+	tape_codes = {(family, code) for family, code in wanted} | {
+		tape for tape in kits.values() if tape[0] in TAPE_FAMILIES
+	}
+	tapes = _tape_option_values(tape_codes)
+	result = {key: tapes[key] for key in wanted if key in tapes}
+	if kits:
+		choices = _kit_option_values(sorted(kit for kit in kits if kit))
+		for kit, tape in kits.items():
+			result[(KIT, kit)] = {**(tapes.get(tape) or {}), **(choices.get(kit) or {})}
+	return result
+
+
+def _tape_option_values(wanted):
+	"""``{(family, code): {key: [values]}}``: each tape or neon template's options (code or name)."""
+	from illumenate_lighting.illumenate_lighting.system_design import cad_catalog
+
 	if not wanted:
 		return {}
 	codes = sorted({template for _family, template in wanted if template})
@@ -1423,7 +2550,84 @@ def option_values(rows):
 				option["key"]: option["values"]
 				for option in cad_catalog.template_options(children.get(match) or [])
 			}
+	for (family, _code), values in result.items():
+		if family == NEON and not values.get("ip_rating"):
+			# The template lists no IP ratings: offer every one the neon configurator knows.
+			values["ip_rating"] = ip_rating_names()
 	return result
+
+
+def _kit_option_values(names):
+	"""``{kit template: {"kit.finish": [...], ...}}``: the kit configurator's choices, as the CAD catalog
+	precomputes them (``cad_catalog.kit_options``)."""
+	from illumenate_lighting.illumenate_lighting.system_design import cad_catalog
+
+	if not names:
+		return {}
+	templates = frappe.get_all(
+		"ilL-Extrusion-Kit-Template",
+		filters={"name": ["in", names]},
+		fields=["name", "default_profile_family"],
+		ignore_permissions=True,
+	)
+	kits = cad_catalog.load_kits([row["name"] for row in templates])
+	result = {}
+	for template in templates:
+		options = cad_catalog.kit_options(template, kits) or {}
+		result[template["name"]] = {
+			KIT_CHOICE_PREFIX + key: [entry["value"] for entry in options.get(list_key) or []]
+			for key, list_key in (
+				("finish", "finishes"),
+				("lens_appearance", "lenses"),
+				("mounting_method", "mountings"),
+			)
+		}
+	return result
+
+
+def ip_rating_names():
+	"""Every IP rating record (the neon configurator's own list), else IP67 and IP68."""
+	if frappe.db.exists("DocType", "ilL-Attribute-IP Rating"):
+		names = frappe.get_all(
+			"ilL-Attribute-IP Rating", pluck="name", order_by="name asc", ignore_permissions=True
+		)
+		if names:
+			return names
+	return ["IP67", "IP68"]
+
+
+def _style_map(options):
+	"""``{custom style code: preset name}`` from the dialog's options (custom styles, mapped)."""
+	value = _options(options).get("style_map") or {}
+	if not isinstance(value, dict):
+		frappe.throw(_("Invalid style map"))
+	return {str(code)[:40]: str(name)[:140] for code, name in value.items() if name}
+
+
+def note_mapped(rows, mapped):
+	for row in rows:
+		if row["id"] in mapped:
+			row.setdefault("messages", []).insert(
+				0, _("Mapped from custom style {0}").format(mapped[row["id"]])
+			)
+
+
+def previous_style_map(schedule_name):
+	"""The custom-style mapping of the schedule's newest import, to prefill the dialog."""
+	if not frappe.db.exists("DocType", DOCTYPE):
+		return {}
+	rows = frappe.get_all(
+		DOCTYPE,
+		filters={"schedule": schedule_name},
+		fields=["style_map_json"],
+		order_by="creation desc",
+		limit=1,
+	)
+	try:
+		value = json.loads((rows[0].get("style_map_json") if rows else None) or "{}")
+	except ValueError:
+		return {}
+	return value if isinstance(value, dict) else {}
 
 
 def previous_choices(schedule_name):
@@ -1455,9 +2659,11 @@ def on_behalf_of(doc, user=None):
 	return None
 
 
-def _counts(rows, other_rows, removals):
+def _counts(rows, other_rows, removals, type_rows=()):
+	"""Rows by status (``warning`` rows still import) and, for rows that import, by action."""
 	counts = {
 		"ok": 0,
+		"warning": 0,
 		"needs_choice": 0,
 		"error": 0,
 		"add": 0,
@@ -1465,21 +2671,23 @@ def _counts(rows, other_rows, removals):
 		"unchanged": 0,
 		"remove": len(removals),
 	}
-	for row in rows + other_rows:
-		counts[row["status"]] += 1
-		if row.get("action") in counts and row["status"] == "ok":
+	for row in [*rows, *other_rows, *type_rows]:
+		counts[row["status"]] = counts.get(row["status"], 0) + 1
+		if row.get("action") in counts and row["status"] in ("ok", "warning"):
 			counts[row["action"]] += 1
 	return counts
 
 
-def _plan(doc, package, choices):
+def _plan(doc, package, choices, type_options=None):
+	"""``(rows, other_rows, type_rows, removals, saves, others)`` for ``package`` on ``doc``."""
 	from illumenate_lighting.illumenate_lighting.portal.configurator_access import FLAG
 
 	# The configurators check access again; an editor of this schedule may configure for it.
 	frappe.flags[FLAG] = doc.name
-	rows, other_rows, removals, saves, others = Planner(doc, package, _sales_staff(), choices).plan()
+	planner = Planner(doc, package, _sales_staff(), choices, type_options)
+	rows, other_rows, type_rows, removals, saves, others = planner.plan()
 	saves = apply_checks(package, rows, other_rows, server_issues(package), saves)
-	return rows, other_rows, removals, saves, others
+	return rows, other_rows, type_rows, removals, saves, others
 
 
 def server_issues(package):
@@ -1495,9 +2703,13 @@ def server_issues(package):
 	if not catalog:
 		return []
 	issues = drawing_checks.check_package(package, catalog)
-	# Group rules are the planner's own (plan_group runs them whether or not a catalog exists).
-	codes = drawing_checks.PORTED_CODES - drawing_checks.GROUP_CODES
-	issues = [issue for issue in issues if issue["code"] in codes]
+	# Group rules are the planner's own (plan_group runs them whether or not a catalog exists); info notes
+	# (CUSTOM_STYLE) repeat what the preview row already says. Keep errors and warnings.
+	# Fixture type rules are the planner's own too (plan_type validates each type's line).
+	codes = drawing_checks.PORTED_CODES - drawing_checks.GROUP_CODES - drawing_checks.FIXTURE_CODES
+	issues = [
+		issue for issue in issues if issue["code"] in codes and issue["severity"] in ("error", "warning")
+	]
 	return drawing_checks.apply_overrides(issues, (package.get("check") or {}).get("overrides") or [])
 
 
@@ -1537,7 +2749,27 @@ def _choices(value):
 
 
 def _truthy(value):
-	return str(value or "").strip().lower() in ("1", "true", "yes", "on")
+	return value is True or str(value or "").strip().lower() in ("1", "true", "yes", "on")
+
+
+TYPE_OPTION_KEYS = ("keep_portal_values", "save_to_library", "spec_sheet_file_id", "replace_spec_sheet")
+
+
+def _type_options(options):
+	"""``{code: {keep_portal_values, save_to_library, spec_sheet_file_id, replace_spec_sheet}}``."""
+	value = _options(options).get("type_options") or {}
+	if not isinstance(value, dict):
+		frappe.throw(_("Invalid fixture type options"))
+	result = {}
+	for code, chosen in value.items():
+		if not isinstance(chosen, dict):
+			frappe.throw(_("Invalid fixture type options"))
+		result[str(code).strip().upper()[:20]] = {
+			key: (str(chosen[key])[:140] if key == "spec_sheet_file_id" else _truthy(chosen[key]))
+			for key in TYPE_OPTION_KEYS
+			if chosen.get(key) not in (None, "", False)
+		}
+	return result
 
 
 # --- Endpoints -------------------------------------------------------------------------------
@@ -1561,13 +2793,19 @@ def preview_drawing_import(schedule, filename, content, choices=None, options=No
 			details={"file_type": _extension(filename), "error": str(error)[:200]},
 		)
 		raise
-	rows, other_rows, removals, _saves, _others = _plan(doc, package, _choices(choices))
+	style_map = _style_map(options)
+	listed = custom_styles(package, style_map)
+	package, mapped = map_custom_styles(package, style_map)
+	rows, other_rows, type_rows, removals, _saves, _others = _plan(
+		doc, package, _choices(choices), _type_options(options)
+	)
+	note_mapped(rows, mapped)
 	problem = _editable_problem(doc)
 	scale = scale_summary(package)
 	warnings = _catalog_check(package, doc.name) + scale_messages(package, rows, scale)
 	warnings += version_check(package)[1]
 	blocking = _toolkit_check(package)
-	counts = _counts(rows, other_rows, removals)
+	counts = _counts(rows, other_rows, removals, type_rows)
 	groups = choice_groups(rows, option_values(rows) if counts["needs_choice"] else {})
 	telemetry.record(
 		"cad_preview",
@@ -1580,6 +2818,10 @@ def preview_drawing_import(schedule, filename, content, choices=None, options=No
 			"groups": len(package.get("groups") or []),
 			"counts": counts,
 			"blocking": len(blocking),
+			"custom_styles": len(listed),
+			"mapped_runs": len(mapped),
+			"fixture_types": len(type_rows),
+			"fixtures": len(package.get("fixtures") or []),
 		},
 	)
 	return strip_prices(
@@ -1593,10 +2835,15 @@ def preview_drawing_import(schedule, filename, content, choices=None, options=No
 			"scale": {"status": scale["status"]},
 			"rows": rows,
 			"other_lines": other_rows,
+			"fixture_types": type_rows,
 			"removals": removals,
 			"counts": counts,
 			"choice_groups": groups,
 			"previous_choices": previous_choices(doc.name),
+			"custom_styles": listed,
+			"previous_style_map": previous_style_map(doc.name),
+			"drawing_styles": preview_styles(package),
+			"can_save_global": _can_save_global(),
 			"layers": report.get("layers") or [],
 			"warnings": warnings,
 			"blocking": blocking,
@@ -1663,17 +2910,15 @@ def _save_build(schedule_name, request, entry, run, digest, start_modified, expe
 	)
 
 
-OTHER_FIELDS = ("qty", "location", "manufacturer_name", "fixture_model_number", "notes")
+OTHER_FIELDS = ("line_id", "qty", "location", *LINE_TEXT_FIELDS, "notes", "cad_type_code", "cad_count_detail")
 
 
 def update_other_line(line, line_data):
-	"""Apply a re-imported other-manufacturer line to its existing row."""
-	from illumenate_lighting.illumenate_lighting.system_design import dealer_data
-
-	for field in OTHER_FIELDS:
-		if field in line_data:
-			line.set(field, line_data[field])
-	dealer_data.apply(line, line_data)
+	"""Apply a re-imported other-manufacturer line to its existing row: a field the package left out
+	keeps the line's value, one sent as null clears it. True when anything changed."""
+	return write_line(
+		line, {field: line_data[field] for field in (*OTHER_FIELDS, *DEALER_FIELDS) if field in line_data}
+	)
 
 
 CONTROL_FIELDS = (
@@ -1687,10 +2932,74 @@ CONTROL_FIELDS = (
 
 
 def update_control_line(line, line_data):
-	"""Apply a re-imported control to its existing accessory line."""
+	"""Apply a re-imported control to its existing accessory line; True when anything changed."""
+	changed = False
 	for field in CONTROL_FIELDS:
 		if field in line_data:
-			line.set(field, line_data[field])
+			changed = _set(line, field, line_data[field]) or changed
+	return changed
+
+
+# Line fields only a fixture type writes (``append_line`` leaves them alone).
+TYPE_ONLY_FIELDS = ("cad_type_code", "cad_count_detail", "fixture_type_ref", "fixture_type_version")
+
+
+def library_company(doc):
+	"""The company whose fixture type library a drawing's types are kept in: the dealer's own, or for
+	staff the schedule's customer."""
+	from illumenate_lighting.illumenate_lighting.portal.access import get_actor
+
+	actor = get_actor()
+	if actor.customer and not actor.is_internal:
+		return actor.customer
+	return doc.get("customer") or actor.customer
+
+
+def commit_type(doc, line, data, library):
+	"""Write one fixture type's OTHER line (new, or in place keeping its line_key); ``(line, changed)``.
+
+	A renamed type's line takes its new Type and ``cad_run_id``. Spec sheets: an upload chosen in the
+	preview becomes the primary document (replacing one only when asked, as planned); a line without one
+	gets the library type's. ``save_to_library`` keeps the type in the company library and links it.
+	"""
+	from illumenate_lighting.illumenate_lighting.portal import fixture_types
+	from illumenate_lighting.illumenate_lighting.portal.line_add import append_line
+
+	if line is None:
+		line_data = {key: value for key, value in data["line_data"].items() if key not in TYPE_ONLY_FIELDS}
+		error = append_line(doc, line_data, _sales_staff())
+		if error:
+			frappe.throw(_("Fixture type {0}: {1}").format(data["code"], error))
+		line = doc.lines[-1]
+		if not line.get("line_key"):
+			line.line_key = uuid.uuid4().hex
+		for field in TYPE_ONLY_FIELDS:
+			if field in data["line_data"]:
+				line.set(field, data["line_data"][field])
+		changed = True
+	else:
+		changed = write_line(line, data["values"])
+	changed = _set(line, "cad_run_id", data["cad_run_id"]) or changed
+	attach = data.get("attach") or {}
+	attached = None
+	if attach.get("upload"):
+		# Uploaded in the preview against the schedule the dialog opened; a commit into a new version
+		# takes it from there.
+		attached = fixture_types.finalize_schedule_upload(
+			attach["upload"], doc.name, library.get("source") or doc.name
+		)
+		changed = fixture_types.attach_primary(doc.name, line, attached, replace=True) or changed
+	elif attach.get("library") and not line.get("spec_sheet"):
+		attached = attach["library"]
+		changed = fixture_types.attach_primary(doc.name, line, attached, replace=False) or changed
+	if data.get("save_to_library"):
+		library["company"] = library["company"] or library_company(doc)
+		spec = attached or (fixture_types.line_spec_file(doc.name, line) if line.get("spec_sheet") else None)
+		name, version = fixture_types.save_from_drawing(data["type"], library["company"], spec)
+		library["saved"].append(name)
+		changed = _set(line, "fixture_type_ref", name) or changed
+		changed = _set(line, "fixture_type_version", version) or changed
+	return line, changed
 
 
 def _remove_lines(doc, keys):
@@ -1788,6 +3097,7 @@ def commit_drawing_import(
 
 	doc = _schedule(schedule, lock=True)
 	require_fresh(doc, expected_modified)
+	source_schedule = doc.name
 	package, digest = read_package(filename, content, options)
 	plan = read_plan_pdf(plan_pdf)
 	blocking = _toolkit_check(package)
@@ -1799,13 +3109,20 @@ def commit_drawing_import(
 			return {"success": False, "error": problem, "new_version_required": True}
 		doc = _new_version(doc)
 	choices = _choices(choices)
-	rows, other_rows, removals, saves, others = _plan(doc, package, choices)
-	counts = _counts(rows, other_rows, removals)
+	style_map = _style_map(options)
+	type_options = _type_options(options)
+	style_saves = _save_style_options(options)
+	package, mapped = map_custom_styles(package, style_map)
+	rows, other_rows, type_rows, removals, saves, others = _plan(doc, package, choices, type_options)
+	note_mapped(rows, mapped)
+	counts = _counts(rows, other_rows, removals, type_rows)
 	if counts["error"] or counts["needs_choice"]:
 		return {
 			"success": False,
 			"error": _("Fix the runs with errors or choices before importing"),
 			"rows": rows,
+			"other_lines": other_rows,
+			"fixture_types": type_rows,
 			"counts": counts,
 		}
 	if removals and not _truthy(confirm_removals):
@@ -1837,19 +3154,45 @@ def commit_drawing_import(
 	from illumenate_lighting.illumenate_lighting.portal.configuration import schedule_context
 
 	doc = schedule_context(doc.name, write=True, lock=True)
+	# An unchanged drawing writes nothing: the schedule is saved only when a line changed.
+	changed = False
 	by_key = {line.get("line_key"): line for line in doc.lines}
 	for cad_key, line_key in line_keys.items():
 		line = by_key.get(line_key)
 		if line is not None:
-			line.cad_run_id = cad_key
+			changed = _set(line, "cad_run_id", cad_key) or changed
+	replaced_keys = {row["line_key"] for row in removals if row.get("line_key")}
+	library = {"saved": [], "company": None, "source": source_schedule}
 	for data in others:
-		line = next((item for item in doc.lines if item.get("cad_run_id") == data["cad_run_id"]), None)
-		if line is not None:
+		line = by_key.get(data["line_key"]) if data.get("line_key") else None
+		if line is None:
+			line = next(
+				(
+					item
+					for item in doc.lines
+					if item.get("cad_run_id") == data["cad_run_id"]
+					and item.get("line_key") not in replaced_keys
+				),
+				None,
+			)
+		if data.get("action") == "unchanged" and line is not None:
+			line_keys[data["cad_run_id"]] = line.line_key
+			continue
+		if data.get("kind") == "custom":
+			if line is None:
+				line = doc.append("lines", {})
+				line.line_key = uuid.uuid4().hex
+				line.cad_run_id = data["cad_run_id"]
+			changed = write_custom_line(line, data["line_data"]) or changed
+		elif data.get("kind") == "type":
+			line, wrote = commit_type(doc, line, data, library)
+			changed = changed or wrote
+		elif line is not None:
 			# Update in place: the line keeps its line_key, so quotes and orders stay linked.
 			if data.get("kind") == "control":
-				update_control_line(line, data["line_data"])
+				changed = update_control_line(line, data["line_data"]) or changed
 			else:
-				update_other_line(line, data["line_data"])
+				changed = update_other_line(line, data["line_data"]) or changed
 		else:
 			error = append_line(doc, data["line_data"], _sales_staff())
 			if error:
@@ -1858,12 +3201,29 @@ def commit_drawing_import(
 			line.cad_run_id = data["cad_run_id"]
 			if not line.get("line_key"):
 				line.line_key = uuid.uuid4().hex
+			changed = True
 		line_keys[data["cad_run_id"]] = line.line_key
 	removed_keys = [row["line_key"] for row in removals if row.get("line_key")]
 	if removed_keys:
 		_remove_lines(doc, removed_keys)
-	doc.save(ignore_permissions=True)
-	record = _store(doc, package, digest, rows, other_rows, removals, line_keys, others, choices=choices)
+		changed = True
+	if changed:
+		doc.save(ignore_permissions=True)
+	saved_styles, style_warnings = save_drawing_styles(package, style_saves)
+	record = _store(
+		doc,
+		package,
+		digest,
+		rows,
+		other_rows,
+		removals,
+		line_keys,
+		others,
+		choices=choices,
+		style_map=style_map,
+		type_rows=type_rows,
+		styles=saved_styles,
+	)
 	if plan is not None:
 		store_plan_pdf(record, doc, plan)
 	receipt = json.loads(record.receipt_json)
@@ -1887,15 +3247,25 @@ def commit_drawing_import(
 			"source_version": package["source"]["version"],
 			"scale": record.scale_status,
 			"on_behalf": bool(record.on_behalf),
+			"fixture_types": len(type_rows),
+			"fixtures": len(package.get("fixtures") or []),
+			"types_added": sum(1 for row in type_rows if row.get("action") == "add"),
+			"types_updated": sum(1 for row in type_rows if row.get("action") == "update"),
+			"library_saved": len(library["saved"]),
 		},
 	)
-	return {
+	result = {
 		"success": True,
 		"schedule": doc.name,
 		"modified": str(doc.modified),
 		"receipt": receipt,
 		"import": record.name,
 	}
+	if saved_styles:
+		result["saved_styles"] = saved_styles
+	if style_warnings:
+		result["style_warnings"] = style_warnings
+	return result
 
 
 # --- Receipt and record ------------------------------------------------------------------------
@@ -1936,7 +3306,9 @@ def receipt_for(doc, package, rows, removals, line_keys, import_name):
 	"""What ILRECEIPT stamps back into the drawing, per run: keys, part numbers, server lengths.
 
 	A grouped run points at its group's line and lists its members (a stacked run has one per copy);
-	``groups`` gives each group's line, members and shared supplies.
+	``groups`` gives each group's line, members and shared supplies. ``fixture_types`` gives each
+	type's line key (a renamed type finds its line by it), ``fixture_counts`` the fixtures counted and
+	``fixture_type_library`` the library type and version each type's line is linked to.
 	"""
 	by_key = {line.get("line_key"): line for line in doc.lines}
 	runs = []
@@ -2016,10 +3388,42 @@ def receipt_for(doc, package, rows, removals, line_keys, import_name):
 		"controls": {
 			control["id"]: line_keys.get(control["id"]) for control in package.get("controls") or []
 		},
+		"fixture_types": {
+			kind["code"]: line_keys.get((OTHER_PREFIX + kind["code"])[:40])
+			for kind in package.get("fixture_types") or []
+		},
+		"fixture_counts": fixture_counts(package),
+		"fixture_type_library": {
+			kind["code"]: {"id": line.get("fixture_type_ref"), "version": line.get("fixture_type_version")}
+			for kind in package.get("fixture_types") or []
+			if (line := by_key.get(line_keys.get((OTHER_PREFIX + kind["code"])[:40])))
+			and line.get("fixture_type_ref")
+		},
 	}
 
 
-def _store(doc, package, digest, rows, other_rows, removals, line_keys, others=(), choices=None):
+def fixture_counts(package):
+	"""``{type code: fixtures placed}`` for every fixture type of the package."""
+	counts = {kind["code"]: 0 for kind in package.get("fixture_types") or []}
+	for fixture in package.get("fixtures") or []:
+		counts[fixture["type"]] = counts.get(fixture["type"], 0) + 1
+	return counts
+
+
+def _store(
+	doc,
+	package,
+	digest,
+	rows,
+	other_rows,
+	removals,
+	line_keys,
+	others=(),
+	choices=None,
+	style_map=None,
+	type_rows=(),
+	styles=(),
+):
 	from frappe.utils import now_datetime
 
 	from illumenate_lighting.illumenate_lighting.api.configuration_contract import canonical_json
@@ -2029,7 +3433,7 @@ def _store(doc, package, digest, rows, other_rows, removals, line_keys, others=(
 		frappe.db.set_value(DOCTYPE, name, "status", "Superseded", update_modified=False)
 	run_line_keys = {run["id"]: line_keys.get(run["id"]) for run in package["runs"]}
 	run_line_keys.update({group["id"]: line_keys.get(group["id"]) for group in package.get("groups") or []})
-	counts = _counts(rows, other_rows, removals)
+	counts = _counts(rows, other_rows, removals, type_rows)
 	source = package.get("source") or {}
 	customer = on_behalf_of(doc)
 	record = frappe.get_doc(
@@ -2053,11 +3457,13 @@ def _store(doc, package, digest, rows, other_rows, removals, line_keys, others=(
 			"on_behalf": 1 if customer else 0,
 			"on_behalf_customer": customer,
 			"choices_json": canonical_json(choices or {}),
+			"style_map_json": canonical_json(style_map or {}),
+			"fixture_counts_json": canonical_json(fixture_counts(package)),
 			"runs_added": counts["add"],
 			"runs_updated": counts["update"],
 			"runs_unchanged": counts["unchanged"],
 			"lines_removed": counts["remove"],
-			"other_lines": len(other_rows),
+			"other_lines": len(other_rows) + len(type_rows),
 			"check_errors": package["check"]["errors"],
 			"check_warnings": package["check"]["warnings"],
 			"package_sha256": digest,
@@ -2067,6 +3473,9 @@ def _store(doc, package, digest, rows, other_rows, removals, line_keys, others=(
 	record.flags.cad_import_service_write = True
 	record.insert(ignore_permissions=True)
 	receipt = receipt_for(doc, package, rows, removals, line_keys, record.name)
+	if styles:
+		# Styles saved as presets in this import: ILRECEIPT marks the drawing's styles with them.
+		receipt["styles"] = list(styles)
 	record.receipt_json = canonical_json(receipt)
 	controls = {
 		data["cad_run_id"]: {**data["control"], "lineKey": line_keys.get(data["cad_run_id"])}
@@ -2212,6 +3621,22 @@ def diff_receipts(older, newer):
 			for run_id in sorted(set(before) - set(after))
 		],
 		"changed": changed,
+		"fixture_types": diff_fixture_counts(older, newer),
+	}
+
+
+def diff_fixture_counts(older, newer):
+	"""Fixture types added, removed and recounted between two receipts (``fixture_counts``)."""
+	before = (older or {}).get("fixture_counts") or {}
+	after = (newer or {}).get("fixture_counts") or {}
+	return {
+		"added": [{"code": code, "count": after[code]} for code in sorted(set(after) - set(before))],
+		"removed": [{"code": code, "count": before[code]} for code in sorted(set(before) - set(after))],
+		"changed": [
+			{"code": code, "from": before[code], "to": after[code]}
+			for code in sorted(set(before) & set(after))
+			if before[code] != after[code]
+		],
 	}
 
 
@@ -2266,7 +3691,7 @@ def replay_drawing_import(cad_import):
 		choices = json.loads(record.choices_json or "{}")
 	except ValueError:
 		choices = {}
-	rows, other_rows, removals, _saves, _others = _plan(doc, package, choices)
+	rows, other_rows, type_rows, removals, _saves, _others = _plan(doc, package, choices)
 	return strip_prices(
 		{
 			"success": True,
@@ -2274,8 +3699,9 @@ def replay_drawing_import(cad_import):
 			"schedule": doc.name,
 			"rows": rows,
 			"other_lines": other_rows,
+			"fixture_types": type_rows,
 			"removals": removals,
-			"counts": _counts(rows, other_rows, removals),
+			"counts": _counts(rows, other_rows, removals, type_rows),
 			"scale": scale_summary(package),
 		}
 	)

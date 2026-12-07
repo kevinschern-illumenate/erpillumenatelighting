@@ -202,7 +202,7 @@ class Reopen(unittest.TestCase):
 		adapter.FAMILIES = {"LED Tape": ("configured_tape_neon", "ilL-Configured-Tape-Neon", "tape_neon_template")}
 		adapter.resolve_line = adapter.schedule_context = lambda *a: None
 		planner = types.ModuleType(ROOT + ".api.power_planner")
-		planner.GROUPED = "GROUPED"
+		planner.GROUPED, planner.PER_RUN = "GROUPED", "PER_RUN"
 		return load_service(
 			ROOT + ".portal.configuration_reopen",
 			{ROOT + ".portal.configuration": adapter, ROOT + ".api.power_planner": planner},
@@ -222,6 +222,39 @@ class Reopen(unittest.TestCase):
 			segment = reopen.for_line(line)["segments"][0]
 		self.assertEqual((segment["tape_length_unit"], segment["tape_length_value"]), ("in", 24.0))
 		self.assertEqual(segment["end_feed_length_inches"], 6)
+
+	def test_saved_requests_without_grouping_reopen_one_output_per_run(self):
+		# The configurator now starts grouped, so saved per-run work must say per-run explicitly.
+		with self.reopen() as (reopen, _):
+			saved = {"family": "LED Tape", "selections": {"cct": "30K", "power_allocation": None}}
+			line = Record(ill_configurator_request=json.dumps(saved))
+			self.assertEqual(reopen.for_line(line)["selections"], {"cct": "30K", "power_allocation": "PER_RUN"})
+			saved["selections"]["power_allocation"] = "grouped"
+			line = Record(ill_configurator_request=json.dumps(saved))
+			self.assertEqual(reopen.for_line(line)["selections"]["power_allocation"], "grouped")
+			# Families without planned supplies are left as saved.
+			kit = {"family": "Extrusion Kit", "selections": {"finish": "BLK"}}
+			self.assertEqual(reopen.for_line(Record(ill_configurator_request=json.dumps(kit))), kit)
+
+	def test_saved_group_requests_pin_per_run_on_their_shared_power(self):
+		group = {"family": "LED Tape", "power": {"include_power_supply": True}, "members": []}
+		saved = {"schema_version": 3, "family": "LED Tape", "selections": {"group_request": group}}
+		with self.reopen() as (reopen, _):
+			reopened = reopen.for_line(Record(ill_configurator_request=json.dumps(saved)))
+			self.assertEqual(reopened["selections"]["group_request"]["power"]["power_allocation"], "PER_RUN")
+			group["power"]["power_allocation"] = "grouped"
+			reopened = reopen.for_line(Record(ill_configurator_request=json.dumps(saved)))
+			self.assertEqual(reopened["selections"]["group_request"]["power"]["power_allocation"], "grouped")
+
+	def test_snapshot_fallback_reopens_the_planned_allocation(self):
+		with self.reopen() as (reopen, frappe):
+			line = Record(product_type="LED Tape", configured_tape_neon="CTN-1", tape_neon_template="TN")
+			frappe.get_doc.return_value = Record(build_snapshot_json="{}", assembly_mode=None, power_plan_json=None)
+			self.assertEqual(reopen.for_line(line)["selections"]["power_allocation"], "PER_RUN")
+			frappe.get_doc.return_value = Record(
+				build_snapshot_json="{}", assembly_mode=None, power_plan_json=json.dumps({"allocation": "GROUPED"})
+			)
+			self.assertEqual(reopen.for_line(line)["selections"]["power_allocation"], "GROUPED")
 
 
 if __name__ == "__main__":

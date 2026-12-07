@@ -33,7 +33,7 @@ test('the template wires the kill switches, containers, strings and scripts', ()
   assert.match(TEMPLATE, /"undo": \(undo_enabled \| default\(false\)\)/);
   assert.match(TEMPLATE, /\{% if undo_enabled \| default\(false\) %\}[\s\S]{0,200}<div id="scheduleUndoToast"[^>]*role="status"[^>]*hidden>/);
   assert.match(TEMPLATE, /<div class="alert alert-warning ill-conflict-notice" id="scheduleConflictNotice" role="alert" tabindex="-1" hidden><\/div>/);
-  assert.match(TEMPLATE, /"stale", "conflict", "undo", "activity", "keyboard"\]/);
+  assert.match(TEMPLATE, /"stale", "conflict", "undo", "activity", "keyboard"[\],]/);
   assert.match(TEMPLATE, /"Updated by \{0\} at \{1\}\.": _\("Updated by \{0\} at \{1\}\."\)/);
   assert.match(read('lines'), /ScheduleUndo\.offer\(r\.message\.undo\)/);
   assert.match(read('bulk'), /ScheduleUndo\.offer\(message\.undo\)/);

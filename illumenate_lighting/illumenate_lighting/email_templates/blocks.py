@@ -1,7 +1,9 @@
 # Copyright (c) 2026, ilLumenate Lighting and contributors
 # For license information, please see license.txt
 
-"""HTML pieces every email reuses: line tables, buttons, the signature. No Frappe imports.
+"""HTML pieces every email reuses: line tables, buttons, addresses. No Frappe imports.
+
+There is no sign-off: the person sending adds their own ERPNext email signature.
 
 Templates keep the wording; these keep the markup. Each returns "" when it has nothing
 to show, so a template can print ``{{ c.blocks.lines }}`` without an ``{% if %}``.
@@ -18,6 +20,7 @@ sent. Quill has no header cells and makes a new cell at every line break, so:
 - templates never put one table straight after another: Quill joins them into one table.
 """
 
+import re
 from html import escape
 
 TABLE = 'style="border-collapse:collapse;width:100%;max-width:640px;margin:8px 0 16px;font-size:14px"'
@@ -36,6 +39,33 @@ BUTTON = (
 
 def e(value):
 	return escape(str(value)) if value not in (None, "") else ""
+
+
+_JINJA_TAG = re.compile(r"\{%.*?%\}|\{#.*?#\}", re.S)
+_CELL = re.compile(r"<td\b[^>]*>(.*?)</td>", re.I)
+_MULTI_LINE = re.compile(r"<(br|div|p|table)[\s/>]", re.I)
+
+
+def editor_problems(html):
+	"""Where ``html`` breaks the rules above, as short messages; [] when Quill keeps it whole.
+
+	Works on rendered HTML and on a template's source: Jinja tags and comments are skipped,
+	so a ``{% endif %}`` between two tables still counts as one straight after the other.
+	"""
+	flat = re.sub(r"\s+", " ", _JINJA_TAG.sub("", html or ""))
+	problems = []
+	if re.search(r"<th[\s>]", flat, re.I):
+		problems.append("a header row uses <th> cells: Quill runs them together into one cell")
+	for cell in _CELL.findall(flat):
+		if _MULTI_LINE.search(cell):
+			text = re.sub(r"<[^>]+>", " ", cell)
+			problems.append(
+				"a cell holds more than one line (<br>, <p> or <div>), so Quill splits it into extra cells: "
+				+ " ".join(text.split())[:80]
+			)
+	if re.search(r"</table>\s*<table", flat, re.I):
+		problems.append("one table comes straight after another: Quill joins them into one table")
+	return problems
 
 
 def button(url, label):
@@ -199,20 +229,6 @@ def tracking(shipment):
 		label = "Tracking numbers" if len(packages) > 1 else "Tracking number"
 		parts.append(f"<strong>{label}:</strong> {shown}")
 	return "<p>" + "<br>".join(parts) + "</p>"
-
-
-def signature(poc, company="ilLumenate Lighting"):
-	"""Sign-off with the point of contact's name, title, email and phone."""
-	name = e(poc.get("name"))
-	lines = [name] if name else []
-	if poc.get("title"):
-		lines.append(e(poc["title"]))
-	lines.append(e(company or "ilLumenate Lighting"))
-	if poc.get("email"):
-		lines.append(link(f"mailto:{poc['email']}", poc["email"]))
-	if poc.get("phone"):
-		lines.append(e(poc["phone"]))
-	return "<p>Thank you,<br>" + "<br>".join(lines) + "</p>"
 
 
 def address(html):

@@ -305,6 +305,11 @@ def prepare_quotation(request_name, company):
 	)
 	if not counts.get("rows_added"):
 		frappe.throw("The request has no sellable configured lines")
+	# Fixture and accessory rows carry only an item_code; their price comes from the
+	# selling price list. Fetch it now, before totalling: calculate_taxes_and_totals
+	# turns a blank rate into 0.0, and ERPNext's save-time fetch only fills blank
+	# fields, so every such row would otherwise land on the Quotation at 0.00.
+	quotation.run_method("set_missing_item_details")
 	quotation.run_method("calculate_taxes_and_totals")
 	quotation.insert()
 	request.state, request.assigned_to = "UNDER_REVIEW", frappe.session.user
@@ -616,11 +621,14 @@ REMINDER_DAYS = (3, 1)
 
 
 def _buyers(offer):
-	requested_by = (
-		frappe.db.get_value(REQUEST, offer.quote_request, "requested_by") if offer.quote_request else None
-	)
-	candidates = {requested_by, frappe.db.get_value(SCHEDULE, offer.schedule, "owner")}
-	return sorted(user for user in candidates if user and can_read(offer, user))
+	"""Dealer-side users who may open ``offer``: the "Quote ready" audience, judged on the offer itself.
+
+	Staff often own the schedule or raise the quote request for a dealer; they
+	pass ``can_read`` on the staff branch but must not get the dealer reminder.
+	"""
+	from illumenate_lighting.illumenate_lighting.portal.notifications import schedule_recipients
+
+	return sorted(schedule_recipients(frappe.get_doc(SCHEDULE, offer.schedule), offer=offer))
 
 
 def remind_expiring():

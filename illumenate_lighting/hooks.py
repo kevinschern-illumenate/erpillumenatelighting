@@ -115,6 +115,12 @@ for _name, _script in (("Work Order", "public/js/work_order_labels.js"), ("Sales
     _scripts = doctype_js.get(_name, [])
     _scripts = [_scripts] if isinstance(_scripts, str) else _scripts
     doctype_js[_name] = [*_scripts, _script]
+# Availability section under the Items: ship from stock / ready to build / waiting on parts,
+# from raw materials (api/availability, docs/COMPONENT_AVAILABILITY_PDR_2026_12.md).
+for _name in ("Quotation", "Sales Order"):
+    _scripts = doctype_js.get(_name, [])
+    _scripts = [_scripts] if isinstance(_scripts, str) else _scripts
+    doctype_js[_name] = [*_scripts, "public/js/availability_panel.js"]
 # doctype_tree_js = {"doctype" : "public/js/doctype_tree.js"}
 # doctype_calendar_js = {"doctype" : "public/js/doctype_calendar.js"}
 
@@ -196,6 +202,7 @@ website_route_rules = [
 
 	# Resources
 	{"from_route": "/portal/resources", "to_route": "resources"},
+	{"from_route": "/portal/fixture-types", "to_route": "fixture_types"},
 
 	# Support
 	{"from_route": "/portal/support", "to_route": "ill_support"},
@@ -470,6 +477,8 @@ doc_events = {
 	"Purchase Receipt": {"on_submit": "illumenate_lighting.illumenate_lighting.api.purchasing.on_receipt_submit", "on_change": "illumenate_lighting.illumenate_lighting.api.order_stage.queue_refresh"},
 	# Material transfers and manufacture entries move Sales Orders into In-Prod and Pend-Ship.
 	"Stock Entry": {"on_change": "illumenate_lighting.illumenate_lighting.api.order_stage.queue_refresh"},
+	# Counted stock changes what is free for the Availability refresh.
+	"Stock Reconciliation": {"on_change": "illumenate_lighting.illumenate_lighting.api.order_stage.queue_refresh"},
 	# A paid Proforma order leaves Proforma - Awaiting Payment.
 	"Payment Entry": {"on_change": "illumenate_lighting.illumenate_lighting.api.order_stage.queue_refresh"},
 	"Communication": {
@@ -481,7 +490,10 @@ doc_events = {
 	},
 	# A blank Purchasing Email takes the primary contact's email.
 	"Supplier": {"validate": "illumenate_lighting.illumenate_lighting.email_templates.recipients.fill_supplier_purchasing_email"},
-	"Material Request": {"before_insert": "illumenate_lighting.illumenate_lighting.api.material_planning.validate_material_request"},
+	# Tables that Quill would break (email_templates/blocks.py rules) get a warning on save.
+	"Email Template": {"validate": "illumenate_lighting.illumenate_lighting.email_templates.editor_check.warn_if_not_editor_safe"},
+	# A submitted or ordered Material Request changes availability ("requested" vs "short").
+	"Material Request": {"before_insert": "illumenate_lighting.illumenate_lighting.api.material_planning.validate_material_request", "on_change": "illumenate_lighting.illumenate_lighting.api.order_stage.queue_refresh"},
 	"Quotation": {
 		# Configured rows follow their Item's build, then a draft linked to a Fixture
 		# Schedule pushes its row changes onto the schedule.
@@ -506,6 +518,9 @@ doc_events = {
 			"illumenate_lighting.illumenate_lighting.api.order_stage.quotation_on_cancel"],
 	},
 	"Sales Order": {
+		# Before ERPNext's own check: payment rows copied from an older Quotation can be due
+		# before the order date; move them forward (by their Payment Term, else to today).
+		"before_validate": "illumenate_lighting.illumenate_lighting.api.payment_schedule_dates.fix_past_due_dates",
 		"validate": [
 			"illumenate_lighting.illumenate_lighting.api.build_links.follow_items",
 			"illumenate_lighting.illumenate_lighting.portal.order_review.validate_order",

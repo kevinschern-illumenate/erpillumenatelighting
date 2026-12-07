@@ -2,9 +2,14 @@
 
 This is the single-line validator shared by "Add line" and the schedule import (plan 3.4). It
 returns an error message, or None once the line is appended; the caller saves the schedule.
+
+An OTHER line may name a library fixture type (``fixture_type_ref``, ``portal.fixture_types``): its
+empty other-manufacturer fields are filled from the type, the line records the type and version, and
+without an uploaded spec sheet the type's spec sheet becomes the line's primary document.
 """
 
 import json
+import uuid
 
 import frappe
 from frappe import _
@@ -18,6 +23,18 @@ def append_line(schedule, line_data, is_sales_staff):
 		is_extrusion_kit_group,
 		is_power_supply_group,
 	)
+
+	library = None
+	if line_data.get("fixture_type_ref"):
+		from illumenate_lighting.illumenate_lighting.portal.fixture_types import apply_library
+
+		if (line_data.get("manufacturer_type") or "OTHER") != "OTHER":
+			return _("A library fixture type is another manufacturer's fixture")
+		line_data, library = apply_library(
+			{**line_data, "manufacturer_type": "OTHER"}, line_data["fixture_type_ref"]
+		)
+		if library is None:
+			return _("Fixture type {0} is not in your library").format(line_data["fixture_type_ref"])
 
 	line = schedule.append("lines", {})
 	line.line_id = line_data.get("line_id")
@@ -95,5 +112,17 @@ def append_line(schedule, line_data, is_sales_staff):
 			frappe.throw(_("Upload the specification and provide its File ID."))
 		if line_data.get("spec_sheet_file_id"):
 			line.spec_sheet = finalize_spec(line_data["spec_sheet_file_id"], schedule.name)
+		if library is not None:
+			from illumenate_lighting.illumenate_lighting.portal.fixture_types import (
+				attach_primary,
+				library_file,
+			)
+
+			line.fixture_type_ref = library["name"]
+			line.fixture_type_version = int(library.get("version") or 1)
+			file = None if line_data.get("spec_sheet_file_id") else library_file(library)
+			if file:
+				line.line_key = line.get("line_key") or uuid.uuid4().hex
+				attach_primary(schedule.name, line, file)
 
 	return None

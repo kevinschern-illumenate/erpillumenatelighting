@@ -24,6 +24,7 @@ import math
 
 import frappe
 
+from illumenate_lighting.illumenate_lighting.api.cable_materials import cable_rows
 from illumenate_lighting.illumenate_lighting.api.configuration_contract import (
 	DEFAULT_UOM,
 	cable_stock_quantity,
@@ -271,7 +272,9 @@ def plan(doc, computed, components, cables, tape_item):
 
 	sticks = [sticks_for(length, limit) for length in lengths]
 	joints = sum(sticks) - len(sticks)
-	cable_items = {cut["item_code"] for cut in cables}
+	cable_items = {cut["item_code"] for cut in cables} | {
+		row["item_code"] for cut in cables for row in cut.get("components") or []
+	}
 	light_items = cable_items | ({tape_item} if tape_item else set())
 	kit = []
 	for row in components:
@@ -301,8 +304,9 @@ def plan(doc, computed, components, cables, tape_item):
 		rows = []
 		if tape_item and run["tape_mm"] > 0:
 			rows.append(length_row(tape_item, run["tape_mm"]))
-		rows.append(length_row(lead["item_code"], run["lead_mm"]))
-		rows.extend(length_row(cut["item_code"], cut["length_mm"]) for cut in run["jumpers"])
+		rows.extend(cable_rows(lead["item_code"], run["lead_mm"]))
+		for cut in run["jumpers"]:
+			rows.extend(cable_rows(cut["item_code"], cut["length_mm"]))
 		engines.append(
 			{
 				"run_index": run["run_index"],

@@ -44,7 +44,9 @@ class Schedule(Record):
 		return row
 
 
-class DrawingImport(unittest.TestCase):
+class ImportHarness(unittest.TestCase):
+	"""The Frappe boundary doubles every drawing import test runs against."""
+
 	def setUp(self):
 		self.enabled = True
 		self.schedule = Schedule(name="S1", status="DRAFT", is_locked=0, modified="m-0", version=1, lines=[])
@@ -61,6 +63,7 @@ class DrawingImport(unittest.TestCase):
 		self.group_error = None
 		self.groups_enabled = True
 		self.template_names = {}
+		self.saved_presets = []
 
 		def schedule_context(name, write=False, lock=False):
 			return self.versions[-1] if self.versions and name == self.versions[-1].name else self.schedule
@@ -200,7 +203,14 @@ class DrawingImport(unittest.TestCase):
 			ROOT + ".portal.presets": types.SimpleNamespace(
 				FAMILY_DOCTYPES={"LED Tape": 1, "COB Tape": 1, "LED Neon": 1, "Linear Fixture": 1, "Extrusion Kit": 1},
 				template_problem=template_problem,
+				load=lambda name: self.presets.get(name) or {"request": None, "problems": ["not found"]},
 				_template_name=lambda family, template: self.template_names.get(template, template),
+				DOCTYPE="ilL-Configuration-Preset",
+				CAD_CODE=__import__("re").compile(r"^[A-Z0-9][A-Z0-9-]{0,23}$"),
+				GLOBAL="is_global",
+				global_supported=lambda: True,
+				save=self._save_preset,
+				global_code_warnings=lambda doc: list(doc.get("warnings") or []),
 			),
 			ROOT + ".system_design.cad_access": types.SimpleNamespace(enabled_for=lambda user=None: self.enabled),
 			ROOT + ".portal.staff": types.SimpleNamespace(allowed=lambda role: False),
@@ -226,12 +236,33 @@ class DrawingImport(unittest.TestCase):
 				cad_catalog=lambda user=None: self.catalog,
 				TAPE_OPTIONS={"Finish": ("finish", "finish", "Finish")},
 				template_options=lambda rows: [{"key": "finish", "values": [row["finish"] for row in rows]}],
+				load_kits=lambda names: {"names": names},
+				kit_options=lambda template, kits: {
+					"finishes": [{"value": "Black"}, {"value": "Anodized Silver"}],
+					"lenses": [{"value": "White"}],
+					"mountings": [{"value": "Mounting Clip"}],
+				},
 			),
 		}
 		self.catalog = None
-		self.actor = types.SimpleNamespace(is_internal=False, customer="Dealer Co")
+		self.presets = {
+			"PRE-1": {
+				"label": "HD 27K Dry",
+				"request": {"family": "LED Tape", "template": "led-hd-sw", "selections": {"cct": "2700K"}},
+				"problems": [],
+			}
+		}
+		self.actor = types.SimpleNamespace(is_internal=False, customer="Dealer Co", user="dealer@example.com")
 		self.min_versions = {}
 		self.record_doc = record_doc
+
+	def _save_preset(self, actor, label, request, shared_with_company=None, preset=None, cad_code=None, cad_enabled=None, is_global=None):
+		if cad_code == "TAKEN":
+			raise ValueError("Drawing code TAKEN is already used by another preset")
+		self.saved_presets.append(
+			{"label": label, "request": request, "shared": shared_with_company, "cad_code": cad_code, "global": is_global}
+		)
+		return Record(name=f"PRE-{len(self.saved_presets)}", label=label, cad_code=cad_code or None)
 
 	def _group_preview(self, family, template, request):
 		"""Shaped like ``fixture_group_configurator.preview``: members in the dealer's order, a power plan."""
@@ -323,6 +354,9 @@ class DrawingImport(unittest.TestCase):
 			kwargs.setdefault("expected_modified", (self.versions[-1] if self.versions else self.schedule).modified)
 			return module.commit_drawing_import("S1", "job.ilq.json", encode(value or package()), **kwargs)
 
+
+
+class DrawingImport(ImportHarness):
 	# --- Preview -----------------------------------------------------------------------------
 
 	def test_preview_plans_every_run_and_strips_prices(self):
@@ -673,6 +707,185 @@ class DrawingImport(unittest.TestCase):
 		self.assertFalse(self.commit()["success"])
 		self.assertEqual(self.preview(self.sheeted(["verified"]))["blocking"], [])
 
+	# --- LED Neon: the configurator needs an IP rating on every segment (CAD catalog plan WP0) ------
+
+	def neon_package(self, selections=None):
+		value = package()
+		run = next(item for item in value["runs"] if item["id"] == "L3-01")
+		run["style"]["selections"] = selections or {"cct": "2700K", "output_level": "200 lm/ft"}
+		return value
+
+	def neon_call(self):
+		return [item for item in self.calls if item["template"] == "non-pnc-sw"][-1]
+
+	def test_neon_segments_carry_the_style_ip_rating(self):
+		result = self.preview()
+		row = next(item for item in result["rows"] if item["id"] == "L3-01")
+		self.assertEqual(row["status"], "ok")
+		self.assertEqual([segment["ip_rating"] for segment in self.neon_call()["segments"]], ["IP67"])
+
+	def test_neon_without_an_ip_rating_needs_a_choice_not_an_error(self):
+		def get_all(doctype, **kwargs):
+			if doctype == "ilL-Tape-Neon-Template":
+				return [Record(name="TPL-PNC", template_code="non-pnc-sw")]
+			return self._get_all(doctype, **kwargs)
+
+		with self.module() as module:
+			self.frappe.get_all.side_effect = get_all
+			self.frappe.db.exists.return_value = False
+			result = module.preview_drawing_import("S1", "job.ilq.json", encode(self.neon_package()))
+		row = next(item for item in result["rows"] if item["id"] == "L3-01")
+		self.assertEqual(row["status"], "needs_choice")
+		self.assertEqual(row["parts"][0]["missing"], ["ip_rating"])
+		self.assertFalse(any(item["template"] == "non-pnc-sw" for item in self.calls))
+		group = next(item for item in result["choice_groups"] if item["template"] == "non-pnc-sw")
+		self.assertEqual(group["keys"], [{"key": "ip_rating", "values": ["IP67", "IP68"]}])
+		result = self.preview(self.neon_package(), choices=json.dumps({"L3-01": {"ip_rating": "IP68"}}))
+		row = next(item for item in result["rows"] if item["id"] == "L3-01")
+		self.assertEqual(row["status"], "ok")
+		self.assertEqual(self.neon_call()["segments"][0]["ip_rating"], "IP68")
+
+	def test_a_preset_segment_ip_rating_is_kept(self):
+		with self.module() as module:
+			run = copy.deepcopy(next(item for item in package()["runs"] if item["id"] == "L3-01"))
+			run["style"]["segments"] = [{"ip_rating": "IP68", "unit_price": 3}]
+			(_part, request), = module.requests_for(run)
+		self.assertEqual(request["segments"][0]["ip_rating"], "IP68")
+		self.assertNotIn("unit_price", request["segments"][0])
+
+	def test_tape_and_cob_segments_get_no_ip_rating(self):
+		with self.module() as module:
+			run = copy.deepcopy(next(item for item in package()["runs"] if item["id"] == "L1-01"))
+			run["style"]["selections"]["ip_rating"] = "IP67"
+			(_part, request), = module.requests_for(run)
+		self.assertNotIn("ip_rating", request["segments"][0])
+
+	# --- Extrusion kits: open kit options are choices, kept apart from the tape's (CAD catalog WP4) ------
+
+	def kit_package(self, selections):
+		value = package()
+		for run in value["runs"]:
+			if run["style"]["family"] == "Extrusion Kit":
+				run["style"]["selections"] = dict(selections)
+		return value
+
+	def test_a_kit_style_with_open_options_needs_kit_choices(self):
+		def get_all(doctype, **kwargs):
+			if doctype == "ilL-Extrusion-Kit-Template":
+				return [Record(name="KIT-AZ01", default_profile_family="AZ01")]
+			return self._get_all(doctype, **kwargs)
+
+		with self.module() as module:
+			self.frappe.get_all.side_effect = get_all
+			result = module.preview_drawing_import("S1", "job.ilq.json", encode(self.kit_package({"finish": "Black"})))
+		row = next(item for item in result["rows"] if item["id"] == "L5-01")
+		self.assertEqual(row["status"], "needs_choice")
+		kit = next(part for part in row["parts"] if part["part"] == "kit")
+		self.assertEqual(kit["missing"], ["kit.lens_appearance", "kit.mounting_method"])
+		group = next(item for item in result["choice_groups"] if item["family"] == "Extrusion Kit")
+		self.assertEqual(
+			group["keys"],
+			[{"key": "kit.lens_appearance", "values": ["White"]}, {"key": "kit.mounting_method", "values": ["Mounting Clip"]}],
+		)
+		self.assertEqual(sorted(group["runs"]), ["L5-01", "L5-02"])
+
+	def test_kit_choices_go_to_the_kit_and_tape_choices_to_the_tape(self):
+		validated = []
+		self.extras[ROOT + ".api.extrusion_kit_configurator"] = types.SimpleNamespace(
+			validate_kit_configuration=lambda selections: validated.append(dict(selections))
+			or {"is_valid": True, "part_number": "KIT-" + selections["kit_template"]}
+		)
+		choice = {"kit.lens_appearance": "White", "kit.mounting_method": "Mounting Clip", "finish": "Gold"}
+		result = self.preview(
+			self.kit_package({"finish": "Black"}), choices=json.dumps({"L5-01": choice, "L5-02": choice})
+		)
+		row = next(item for item in result["rows"] if item["id"] == "L5-01")
+		self.assertEqual(row["status"], "ok", row["messages"])
+		self.assertEqual(
+			validated[-1],
+			{"kit_template": "KIT-AZ01", "finish": "Black", "lens_appearance": "White", "mounting_method": "Mounting Clip"},
+		)
+		tape = [call for call in self.calls if call["segments"] and call["segments"][0]["tape_length_value"] == 78.75][-1]
+		self.assertEqual(tape["selections"]["finish"], "Gold")
+		self.assertFalse(any(key.startswith("kit.") for key in tape["selections"]))
+
+	def test_a_kit_row_names_its_choices_and_tape(self):
+		row = next(item for item in self.preview()["rows"] if item["id"] == "L5-01")
+		self.assertEqual(row["style"], "KIT-AZ01 (Silver, Frosted, Surface) + led-hd-sw")
+
+	def test_a_neon_tape_in_a_kit_carries_its_ip_rating(self):
+		with self.module() as module:
+			run = copy.deepcopy(next(item for item in package()["runs"] if item["id"] == "L5-01"))
+			run["style"]["tape"] = {"family": "LED Neon", "template": "non-pnc-sw", "selections": {"ip_rating": "IP68"}}
+			parts = dict(module.requests_for(run))
+		self.assertEqual(parts["tape"]["segments"][0]["ip_rating"], "IP68")
+
+	# --- Styles drawn in CAD, saved as presets on import (CAD catalog plan WP5) ------------------------
+
+	def test_preview_lists_the_styles_drawn_without_a_preset(self):
+		result = self.preview()
+		styles = {item["template"]: item for item in result["drawing_styles"]}
+		kit = styles["KIT-AZ01"]
+		self.assertEqual(kit["family"], "Extrusion Kit")
+		self.assertEqual(kit["runs"], ["L5-01", "L5-02"])
+		self.assertEqual(kit["label"], "KIT-AZ01 Silver Frosted + led-hd-sw 2700K 300 lm/ft")
+		self.assertEqual(kit["cad_code"], "KIT-AZ01-SILVER-FROSTED")
+		self.assertIsNone(kit["saved_as"])
+		self.assertNotIn("request", kit)
+		self.assertNotIn("RA01 27K Frosted Surface", [item["style"] for item in result["drawing_styles"]], "presets are not offered")
+		self.assertEqual(len({item["cad_code"] for item in result["drawing_styles"]}), len(result["drawing_styles"]))
+
+	def test_a_style_already_saved_as_a_preset_says_so(self):
+		value = package()
+		kit_style = next(run["style"] for run in value["runs"] if run["id"] == "L5-01")
+		with self.module() as module:
+			request = module.style_request(kit_style)
+
+			def get_all(doctype, **kwargs):
+				if doctype == "ilL-Configuration-Preset":
+					return [Record(name="P9", label="Our kit", request_json=json.dumps({**request, "segments": [{"x": 1}]}))]
+				return self._get_all(doctype, **kwargs)
+
+			self.frappe.get_all.side_effect = get_all
+			result = module.preview_drawing_import("S1", "job.ilq.json", encode(value))
+		kit = next(item for item in result["drawing_styles"] if item["template"] == "KIT-AZ01")
+		self.assertEqual(kit["saved_as"], "Our kit")
+
+	def test_commit_saves_the_ticked_styles_and_the_receipt_names_them(self):
+		key = next(item["key"] for item in self.preview()["drawing_styles"] if item["template"] == "KIT-AZ01")
+		options = {
+			"save_styles": [
+				{"key": key, "label": "Cove kit", "cad_code": "COVE", "shared": 1},
+				{"key": key, "label": "Taken", "cad_code": "TAKEN"},
+				{"key": "gone", "label": "Gone"},
+			]
+		}
+		result = self.commit(options=json.dumps(options))
+		self.assertTrue(result["success"], result)
+		[saved] = self.saved_presets
+		self.assertEqual((saved["label"], saved["cad_code"], saved["shared"]), ("Cove kit", "COVE", "1"))
+		self.assertEqual(saved["request"]["tape"]["template"], "led-hd-sw")
+		self.assertEqual(saved["request"]["selections"]["finish"], "Silver")
+		self.assertEqual(
+			result["saved_styles"],
+			[{"runs": ["L5-01", "L5-02"], "preset": "PRE-1", "label": "Cove kit", "cad_code": "COVE", "scope": "company"}],
+		)
+		self.assertEqual(result["receipt"]["styles"], result["saved_styles"])
+		self.assertEqual(len(result["style_warnings"]), 2)
+		self.assertIn("Taken was not saved", result["style_warnings"][0])
+		self.frappe.db.rollback.assert_called_with(save_point="cad_style_1")
+
+	def test_style_codes_and_labels(self):
+		with self.module() as module:
+			self.assertEqual(module.suggested_code("Cove 24V 4.4 W/ft"), "COVE-24V-4-4-W-FT")
+			self.assertEqual(module.suggested_code("Cove", {"COVE", "COVE-2"}), "COVE-3")
+			self.assertEqual(module.suggested_code("!!"), "STYLE")
+			self.assertEqual(len(module.suggested_code("x" * 60, {"X" * 24})), 24)
+			linear = {"family": "Linear Fixture", "template": "ILL-RA01-SW", "selections": {"cct_code": "2700K", "delivered_output_value": 350, "lens_appearance_code": "White"}}
+			self.assertEqual(module.suggested_label(linear), "ILL-RA01-SW 2700K 350lm White")
+			with self.assertRaises(ValueError):
+				module._save_style_options({"save_styles": [{"label": "no key"}]})
+
 	def test_choice_groups_collect_runs_waiting_on_the_same_keys(self):
 		self.missing["led-hd-sw"] = ["finish"]
 
@@ -693,7 +906,7 @@ class DrawingImport(unittest.TestCase):
 		self.assertGreater(len(group["runs"]), 1)
 
 	def test_commit_records_source_scale_choices_and_on_behalf(self):
-		self.actor = types.SimpleNamespace(is_internal=True, customer=None)
+		self.actor = types.SimpleNamespace(is_internal=True, customer=None, user="staff@example.com")
 		self.schedule.customer = "Dealer Co"
 		self.missing["led-hd-sw"] = ["cct"]
 		choices = {row: {"cct": "2700K"} for row in ("L1-01",)}
@@ -744,7 +957,7 @@ class DrawingImport(unittest.TestCase):
 	def test_server_checks_turn_toolkit_errors_into_error_rows(self):
 		self.catalog = json.loads((PACKAGES.parent / "catalog.sample.json").read_text(encoding="utf-8"))
 		value = package("minimal.json")
-		value["runs"][0]["style"] = {"family": "LED Neon", "template": "non-pnc-sw", "selections": {"cct": "2700K", "output_level": "200 lm/ft"}}
+		value["runs"][0]["style"] = {"family": "LED Neon", "template": "non-pnc-sw", "selections": {"cct": "2700K", "ip_rating": "IP67", "output_level": "200 lm/ft"}}
 		value["runs"][0]["segments"][0]["min_arc_radius_in"] = 1.0
 		result = self.preview(value)
 		row = result["rows"][0]
@@ -755,6 +968,83 @@ class DrawingImport(unittest.TestCase):
 		self.assertEqual(self.preview(value)["rows"][0]["status"], "ok")
 
 
+	# --- Custom styles (no template): mapped to a preset, else a line for ilLumenate to price ---------
+
+	def custom_run(self, value):
+		return next(run for run in value["runs"] if run["style"]["family"] == "Custom")
+
+	def test_custom_runs_preview_as_lines_to_price_and_are_listed_for_mapping(self):
+		result = self.preview(package("custom-style.json"))
+		row = next(item for item in result["rows"] if item["id"] == "C1-01")
+		self.assertEqual((row["status"], row["family"], row["action"]), ("ok", "CUSTOM", "add"))
+		self.assertIn("(custom)", row["style"])
+		self.assertEqual(result["custom_styles"], [{"code": "COVE-2216", "label": "Cove 24V 4.4 W/ft", "family": "LED Tape", "runs": 1, "mapped_to": None}])
+		self.assertFalse(any(call["template"] == "COVE-2216" for call in self.calls))
+
+	def test_unmapped_custom_runs_import_as_pending_lines_with_their_numbers(self):
+		value = package("custom-style.json")
+		result = self.commit(value)
+		self.assertTrue(result["success"], result)
+		line = next(item for item in self.schedule.lines if item.get("cad_run_id") == "C1-01")
+		self.assertEqual((line["manufacturer_type"], line["product_type"], line["configuration_status"]), ("ILLUMENATE", "LED Tape", "Pending"))
+		self.assertTrue(line["notes"].startswith("Custom drawing style Cove 24V 4.4 W/ft (COVE-2216)"))
+		self.assertIn("part SAMPLE-2216", line["notes"])
+		length_ft = sum(segment["path_length_in"] for segment in self.custom_run(value)["segments"]) / 12
+		self.assertAlmostEqual(line["watts_each"], round(4.4 * length_ft, 2))
+		self.assertEqual((line["input_voltage_v"], line["voltage_class"]), (24, "Low Voltage"))
+		run = next(item for item in result["receipt"]["runs"] if item["id"] == "C1-01")
+		self.assertEqual(run["line_key"], line["line_key"])
+		self.assertEqual(json.loads(self.records[-1]["style_map_json"]), {})
+
+	def test_other_family_custom_runs_are_other_manufacturer_lines(self):
+		value = package("custom-style.json")
+		self.custom_run(value)["style"]["custom"]["family"] = "Other"
+		self.assertTrue(self.commit(value)["success"])
+		line = next(item for item in self.schedule.lines if item.get("cad_run_id") == "C1-01")
+		self.assertEqual((line["manufacturer_type"], line["manufacturer_name"], line["fixture_model_number"]), ("OTHER", "Cove 24V 4.4 W/ft", "SAMPLE-2216"))
+
+	def test_mapped_custom_styles_are_built_from_the_preset(self):
+		options = json.dumps({"style_map": {"COVE-2216": "PRE-1"}})
+		result = self.preview(package("custom-style.json"), options=options)
+		row = next(item for item in result["rows"] if item["id"] == "C1-01")
+		self.assertEqual((row["family"], row["template"], row["status"]), ("LED Tape", "led-hd-sw", "ok"))
+		self.assertIn("Mapped from custom style Cove 24V 4.4 W/ft", row["messages"])
+		self.assertEqual(result["custom_styles"][0]["mapped_to"], "PRE-1")
+		self.assertTrue(self.commit(package("custom-style.json"), options=options)["success"])
+		self.assertEqual(json.loads(self.records[-1]["style_map_json"]), {"COVE-2216": "PRE-1"})
+
+	def test_a_preset_that_cannot_be_used_is_an_error_not_a_silent_custom_line(self):
+		options = json.dumps({"style_map": {"COVE-2216": "GONE"}})
+		row = next(item for item in self.preview(package("custom-style.json"), options=options)["rows"] if item["id"] == "C1-01")
+		self.assertEqual(row["status"], "error")
+		self.assertIn("GONE", row["messages"][0])
+		self.assertFalse(self.commit(package("custom-style.json"), options=options)["success"])
+
+	def test_a_custom_run_later_mapped_replaces_its_custom_line(self):
+		self.assertTrue(self.commit(package("custom-style.json"))["success"])
+		custom_key = next(item for item in self.schedule.lines if item.get("cad_run_id") == "C1-01")["line_key"]
+		options = json.dumps({"style_map": {"COVE-2216": "PRE-1"}})
+		result = self.commit(package("custom-style.json"), options=options)
+		self.assertFalse(result["success"])
+		self.assertTrue(result.get("confirm_removals_required"))
+		self.assertTrue(self.commit(package("custom-style.json"), options=options, confirm_removals=1)["success"])
+		lines = [item for item in self.schedule.lines if item.get("cad_run_id") == "C1-01"]
+		self.assertEqual(len(lines), 1)
+		self.assertNotEqual(lines[0]["line_key"], custom_key)
+		self.assertFalse(lines[0].get("notes", "").startswith("Custom drawing style"))
+
+	def test_a_built_run_restyled_as_custom_replaces_its_build(self):
+		options = json.dumps({"style_map": {"COVE-2216": "PRE-1"}})
+		self.assertTrue(self.commit(package("custom-style.json"), options=options)["success"])
+		built = next(item for item in self.schedule.lines if item.get("cad_run_id") == "C1-01")
+		built["configured_tape_neon"] = "CTN-1"
+		result = self.preview(package("custom-style.json"))
+		self.assertTrue(any(row["line_key"] == built["line_key"] for row in result["removals"]))
+		self.assertTrue(self.commit(package("custom-style.json"), confirm_removals=1)["success"])
+		lines = [item for item in self.schedule.lines if item.get("cad_run_id") == "C1-01"]
+		self.assertEqual(len(lines), 1)
+		self.assertTrue(lines[0]["notes"].startswith("Custom drawing style"))
+		self.assertEqual(self.preview(package("custom-style.json"))["counts"]["remove"], 0)
 
 	# --- Multi-run groups ----------------------------------------------------------------------
 
@@ -874,6 +1164,18 @@ class DrawingImport(unittest.TestCase):
 		for run in kit["runs"]:
 			run["style"] = {"family": "Extrusion Kit", "template": "KIT-1", "selections": {}, "tape": {"family": "LED Tape", "template": "led-hd-sw", "selections": {}}}
 		self.assertIn("Extrusion Kit runs cannot be grouped", self.group_row(self.preview(kit))["messages"])
+
+	def test_a_group_needs_catalog_styles_until_its_custom_style_is_mapped(self):
+		custom = package("custom-style.json")["runs"][1]["style"]
+		value = package("group-stack.json")
+		for run in value["runs"]:
+			run["style"] = json.loads(json.dumps(custom))
+		row = self.group_row(self.preview(value))
+		self.assertEqual(row["status"], "error")
+		self.assertIn("A group's runs need a catalog style: build custom style Cove 24V 4.4 W/ft from a preset", row["messages"])
+		self.assertFalse(self.commit(value)["success"])
+		mapped = self.group_row(self.preview(value, options=json.dumps({"style_map": {"COVE-2216": "PRE-1"}})))
+		self.assertNotIn("A group's runs need a catalog style", " ".join(mapped["messages"]))
 
 	def test_groups_off_or_configurator_refusal_is_an_error_row(self):
 		self.groups_enabled = False
@@ -997,6 +1299,12 @@ class PureHelpers(unittest.TestCase):
 		linear = self.module.group_member_segments(run, run["style"], "Linear Fixture")
 		self.assertEqual(linear[0]["requested_length_mm"], 2438)
 
+	def test_group_member_segments_carry_a_neon_ip_rating(self):
+		run = package("group-stack.json")["runs"][0]
+		style = {**run["style"], "selections": {**(run["style"].get("selections") or {}), "ip_rating": "IP68"}}
+		self.assertEqual(self.module.group_member_segments(run, style, "LED Neon")[0]["ip_rating"], "IP68")
+		self.assertNotIn("ip_rating", self.module.group_member_segments(run, style, "LED Tape")[0])
+
 	def test_group_members_number_stacked_copies(self):
 		value = package("group-gather.json")
 		value["runs"][0].update(copies=2, label="Shelf")
@@ -1005,6 +1313,355 @@ class PureHelpers(unittest.TestCase):
 		self.assertEqual(
 			[(label, member_id) for _run, _copy, label, member_id in members],
 			[("Shelf 1", "T1-01#1"), ("Shelf 2", "T1-01#2"), ("T1-02", "T1-02#1"), ("T1-03", "T1-03#1")],
+		)
+
+
+class FixtureTypes(ImportHarness):
+	"""ILTYPE fixture types: one OTHER line per type, counted from the placed fixtures (never priced)."""
+
+	def setUp(self):
+		super().setUp()
+		self.library_rows = {
+			"FT-0001": Record(
+				name="FT-0001",
+				code="P1",
+				version=3,
+				spec_sheet="/private/files/kw.pdf",
+				spec_sheet_file="F-KW",
+				spec_sheet_name="kw.pdf",
+				spec_sheet_sha256="ab" * 32,
+			)
+		}
+		self.attached = []
+		self.library_saved = []
+		self.finalized = []
+
+		def library_file(row):
+			if not row or not row.get("spec_sheet_file"):
+				return None
+			return {"name": row["spec_sheet_file"], "file_name": row["spec_sheet_name"], "file_url": row["spec_sheet"], "sha256": row["spec_sheet_sha256"]}
+
+		def attach_primary(schedule_name, line, file, replace=True):
+			if line.get("spec_sheet") and not replace:
+				return False
+			self.attached.append((schedule_name, line["line_key"], file["name"], replace))
+			line.spec_sheet = file["file_url"]
+			return True
+
+		def save_from_drawing(kind, company, spec_file=None):
+			self.library_saved.append((kind["code"], company, spec_file, kind.get("symbol")))
+			return "FT-0100", 1
+
+		def finalize_schedule_upload(file_id, schedule_name, source_schedule=None):
+			self.finalized.append((file_id, schedule_name, source_schedule))
+			return {"name": file_id, "file_name": "upload.pdf", "file_url": "/private/files/upload.pdf", "sha256": "cd" * 32}
+
+		self.extras[ROOT + ".portal.fixture_types"] = types.SimpleNamespace(
+			library_summary=lambda name, user=None: self.library_rows.get(name),
+			library_file=library_file,
+			attach_primary=attach_primary,
+			line_spec_file=lambda schedule, line: {"name": "F-LINE", "file_name": "line.pdf", "file_url": line.get("spec_sheet"), "sha256": "ef" * 32},
+			save_from_drawing=save_from_drawing,
+			finalize_schedule_upload=finalize_schedule_upload,
+		)
+
+	def types_package(self):
+		return package("fixture-types.json")
+
+	def line(self, key):
+		return next((line for line in self.schedule.lines if line.get("cad_run_id") == key), None)
+
+	def options(self, **type_options):
+		return json.dumps({"type_options": type_options})
+
+	# --- Preview -----------------------------------------------------------------------------
+
+	def test_preview_lists_one_row_per_type_counted_by_room(self):
+		result = self.preview(self.types_package())
+		rows = {row["code"]: row for row in result["fixture_types"]}
+		self.assertEqual(list(rows), ["D1", "D1-EM", "P1"])
+		d1 = rows["D1"]
+		self.assertEqual((d1["id"], d1["family"], d1["count"], d1["action"]), ("OTHER.D1", "TYPE", 5, "add"))
+		self.assertEqual(d1["rooms"], [{"room": "Kitchen", "count": 3}, {"room": "Dining", "count": 2}])
+		self.assertEqual(d1["location"], "Kitchen (3), Dining (2)")
+		self.assertEqual(d1["summary"], "DMF DRD2M10D1027")
+		self.assertEqual(d1["spec_sheet"], {"state": "missing", "file_name": None})
+		self.assertIsNone(d1["library"])
+		self.assertEqual(rows["D1-EM"]["base"], "D1")
+		self.assertEqual(rows["P1"]["library"], {"id": "FT-0001", "version": 2, "latest_version": 3, "code": "P1"})
+		self.assertEqual(rows["P1"]["status"], "warning")
+		self.assertEqual(rows["P1"]["spec_sheet"], {"state": "library", "file_name": "kw.pdf"})
+		# 1 run, 1 other line and 3 types; warnings still import.
+		self.assertEqual((result["counts"]["add"], result["counts"]["warning"], result["counts"]["error"]), (5, 1, 0))
+		self.assertNotIn("price", json.dumps(result["fixture_types"]).lower())
+
+	def test_dealer_data_and_length_problems_are_preview_errors_not_commit_failures(self):
+		value = self.types_package()
+		value["fixture_types"][0]["watts_each"] = 0
+		value["fixture_types"][1]["input_voltage_v"] = 24  # 24 V is Low Voltage, not Line Voltage
+		value["other_lines"][0].update(third_party_drive="CC")  # constant current without its mA
+		result = self.preview(value)
+		rows = {row["code"]: row for row in result["fixture_types"]}
+		self.assertEqual(rows["D1"]["status"], "error")
+		self.assertIn("Watts each must be more than 0 and at most 2000", rows["D1"]["messages"])
+		self.assertIn("24 V is Low Voltage, not Line Voltage", rows["D1-EM"]["messages"])
+		other = result["other_lines"][0]
+		self.assertEqual(other["status"], "error")
+		self.assertIn("Constant-current fixtures need a drive current in mA", other["messages"])
+		self.assertEqual(result["counts"]["error"], 3)
+		commit = self.commit(value)
+		self.assertFalse(commit["success"])
+		self.assertEqual(len(commit["fixture_types"]), 3)
+		self.schedule.save.assert_not_called()
+
+	def test_missing_model_is_an_error(self):
+		value = self.types_package()
+		del value["fixture_types"][1]["fixture_model_number"]
+		row = self.preview(value)["fixture_types"][1]
+		self.assertEqual(row["status"], "error")
+		self.assertIn("Fixture type D1-EM has no model number", row["messages"])
+
+	# --- Commit ------------------------------------------------------------------------------
+
+	def test_commit_adds_one_other_line_per_type_with_its_count_and_receipt(self):
+		result = self.commit(self.types_package())
+		self.assertTrue(result["success"], result)
+		d1 = self.line("OTHER.D1")
+		self.assertEqual((d1["manufacturer_type"], d1["line_id"], d1["qty"]), ("OTHER", "D1", 5))
+		self.assertEqual(d1["location"], "Kitchen (3), Dining (2)")
+		self.assertEqual(d1["cad_type_code"], "D1")
+		self.assertEqual((d1["trim_info"], d1["watts_each"]), ("Round open, white", 10.5))
+		self.assertEqual(d1["notes"], "4 in recessed downlight\nIC rated\nSpec sheet: https://example.com/dmf-drd2.pdf")
+		self.assertEqual(d1["cad_count_detail"], "Rooms: Kitchen 3, Dining 2\nMount 9 ft AFF: 3")
+		variant = self.line("OTHER.D1-EM")
+		self.assertTrue(variant["notes"].startswith("Variant of D1: Model DRD2M10D1027-EM, Watts each 12\n"))
+		self.assertTrue(variant["notes"].endswith("90 minute battery"))
+		p1 = self.line("OTHER.P1")
+		self.assertEqual((p1["fixture_type_ref"], p1["fixture_type_version"]), ("FT-0001", 2))
+		self.assertEqual(p1["cad_count_detail"], "Rooms: Dining 1\nLabels Over island: 1")
+		self.assertEqual(self.attached, [("S1", p1["line_key"], "F-KW", False)])
+		self.assertEqual(p1["spec_sheet"], "/private/files/kw.pdf")
+		self.assertNotIn("Spec sheet:", p1.get("notes") or "")
+		receipt = result["receipt"]
+		self.assertEqual(receipt["fixture_types"], {"D1": d1["line_key"], "D1-EM": variant["line_key"], "P1": p1["line_key"]})
+		self.assertEqual(receipt["fixture_counts"], {"D1": 5, "D1-EM": 1, "P1": 1})
+		self.assertEqual(receipt["fixture_type_library"], {"P1": {"id": "FT-0001", "version": 2}})
+		record = self.records[-1]
+		self.assertEqual(json.loads(record["fixture_counts_json"]), {"D1": 5, "D1-EM": 1, "P1": 1})
+		self.assertEqual(record["runs_added"], 5)
+		details = self.extras[ROOT + ".system_design.telemetry"].record.call_args.kwargs["details"]
+		self.assertEqual((details["fixture_types"], details["fixtures"], details["types_added"]), (3, 7, 3))
+
+	def test_unchanged_drawing_reimport_writes_no_line(self):
+		self.assertTrue(self.commit(self.types_package())["success"])
+		saves = self.schedule.save.call_count
+		self.attached.clear()
+		result = self.preview(self.types_package())
+		self.assertEqual({row["action"] for row in result["fixture_types"]}, {"unchanged"})
+		self.assertEqual(result["other_lines"][0]["action"], "unchanged")
+		self.assertTrue(self.commit(self.types_package())["success"])
+		self.assertEqual(self.schedule.save.call_count, saves)
+		self.assertEqual(self.attached, [])
+
+	def test_present_fields_overwrite_absent_fields_stay_and_null_clears(self):
+		self.commit(self.types_package())
+		d1 = self.line("OTHER.D1")
+		key = d1["line_key"]
+		d1["lamp_info"] = "Portal lamp"
+		value = self.types_package()
+		kind = value["fixture_types"][0]
+		kind["fixture_model_number"] = "DRD2M10D1030"
+		del kind["lamp_info"]
+		kind["trim_info"] = None
+		value["fixtures"] = value["fixtures"][1:]  # one fewer: an update, not a removal
+		row = next(item for item in self.preview(value)["fixture_types"] if item["code"] == "D1")
+		self.assertEqual(row["action"], "update")
+		changes = {change["field"]: change for change in row["changes"]}
+		self.assertEqual((changes["fixture_model_number"]["line"], changes["fixture_model_number"]["drawing"]), ("DRD2M10D1027", "DRD2M10D1030"))
+		self.assertEqual(changes["fixture_model_number"]["label"], "Model")
+		self.assertIn("trim_info", changes)
+		self.assertNotIn("lamp_info", changes)
+		self.assertEqual(changes["qty"]["drawing"], 4)
+		self.assertTrue(self.commit(value)["success"])
+		d1 = self.line("OTHER.D1")
+		self.assertEqual((d1["line_key"], d1["qty"], d1["fixture_model_number"]), (key, 4, "DRD2M10D1030"))
+		self.assertIsNone(d1["trim_info"])
+		self.assertEqual(d1["lamp_info"], "Portal lamp")
+		self.assertEqual(d1["location"], "Dining (2), Kitchen (2)")
+
+	def test_keep_portal_values_takes_only_the_count_rooms_and_detail(self):
+		self.commit(self.types_package())
+		value = self.types_package()
+		value["fixture_types"][0]["fixture_model_number"] = "DRD2M10D1030"
+		value["fixtures"].append({"id": "FX-0099", "type": "D1", "handle": "199", "room": "RM-2", "at": [1, 1]})
+		options = self.options(D1={"keep_portal_values": True})
+		row = next(item for item in self.preview(value, options=options)["fixture_types"] if item["code"] == "D1")
+		self.assertTrue(row["keep_portal_values"])
+		self.assertIn("fixture_model_number", {change["field"] for change in row["changes"]})
+		self.assertTrue(self.commit(value, options=options)["success"])
+		d1 = self.line("OTHER.D1")
+		self.assertEqual((d1["fixture_model_number"], d1["qty"]), ("DRD2M10D1027", 6))
+		self.assertEqual(d1["location"], "Dining (3), Kitchen (3)")  # a tie goes by name
+
+	def test_a_renamed_type_finds_its_line_by_line_key(self):
+		result = self.commit(self.types_package())
+		key = result["receipt"]["fixture_types"]["D1"]
+		value = self.types_package()
+		value["fixture_types"][0].update(code="D9", line_key=key)
+		value["fixture_types"][1]["base"] = "D9"
+		for fixture in value["fixtures"]:
+			if fixture["type"] == "D1":
+				fixture["type"] = "D9"
+		preview = self.preview(value)
+		self.assertEqual(preview["removals"], [])
+		row = next(item for item in preview["fixture_types"] if item["code"] == "D9")
+		self.assertEqual((row["action"], row["line_key"]), ("update", key))
+		self.assertTrue(any("Renamed from D1" in text for text in row["messages"]))
+		result = self.commit(value)
+		self.assertTrue(result["success"], result)
+		line = next(line for line in self.schedule.lines if line.get("line_key") == key)
+		self.assertEqual((line["line_id"], line["cad_run_id"], line["cad_type_code"]), ("D9", "OTHER.D9", "D9"))
+		self.assertIsNone(self.line("OTHER.D1"))
+		self.assertEqual(result["receipt"]["fixture_types"]["D9"], key)
+
+	def test_an_other_line_later_drawn_as_a_type_keeps_its_line(self):
+		value = package()
+		self.commit(value)
+		key = self.line("OTHER.X1")["line_key"]
+		drawn = self.types_package()
+		drawn["fixture_types"].append({"code": "X1", "manufacturer_name": "Acme Lighting", "fixture_model_number": "DL-4"})
+		drawn["fixtures"].append({"id": "FX-0100", "type": "X1", "handle": "1FF", "room": "RM-1", "at": [0, 0]})
+		drawn["other_lines"] = []
+		self.assertTrue(self.commit(drawn, confirm_removals="1")["success"])
+		line = self.line("OTHER.X1")
+		self.assertEqual((line["line_key"], line["qty"], line["cad_type_code"]), (key, 1, "X1"))
+
+	def test_a_type_gone_from_the_drawing_is_a_confirmed_removal(self):
+		self.commit(self.types_package())
+		value = self.types_package()
+		value["fixture_types"] = value["fixture_types"][:2]
+		value["fixtures"] = [fixture for fixture in value["fixtures"] if fixture["type"] != "P1"]
+		result = self.commit(value)
+		self.assertTrue(result["confirm_removals_required"])
+		self.assertEqual([row["id"] for row in result["removals"]], ["OTHER.P1"])
+		self.assertIn("Fixture type P1 is no longer in the drawing", result["removals"][0]["messages"])
+		self.assertTrue(self.commit(value, confirm_removals="1")["success"])
+		self.assertIsNone(self.line("OTHER.P1"))
+
+	def test_uploaded_spec_sheet_is_attached_and_replaces_only_when_asked(self):
+		options = self.options(D1={"spec_sheet_file_id": "FILE-UP"})
+		row = next(item for item in self.preview(self.types_package(), options=options)["fixture_types"] if item["code"] == "D1")
+		self.assertEqual(row["spec_sheet"]["state"], "line")
+		self.assertTrue(self.commit(self.types_package(), options=options)["success"])
+		d1 = self.line("OTHER.D1")
+		self.assertEqual(self.finalized, [("FILE-UP", "S1", "S1")])
+		self.assertIn(("S1", d1["line_key"], "FILE-UP", True), self.attached)
+		self.assertNotIn("Spec sheet:", d1["notes"])
+		options = self.options(D1={"spec_sheet_file_id": "FILE-2"})
+		row = next(item for item in self.preview(self.types_package(), options=options)["fixture_types"] if item["code"] == "D1")
+		self.assertTrue(any("choose replace" in text for text in row["messages"]))
+		self.assertEqual(row["action"], "unchanged")
+		options = self.options(D1={"spec_sheet_file_id": "FILE-2", "replace_spec_sheet": True})
+		self.assertTrue(self.commit(self.types_package(), options=options)["success"])
+		self.assertIn(("S1", d1["line_key"], "FILE-2", True), self.attached)
+
+	def test_an_upload_made_on_a_quoted_schedule_goes_to_its_new_version(self):
+		self.schedule.status = "QUOTED"
+		options = self.options(D1={"spec_sheet_file_id": "FILE-UP"})
+		result = self.commit(self.types_package(), options=options, new_version="1")
+		self.assertTrue(result["success"], result)
+		self.assertEqual(result["schedule"], "S1-v2")
+		self.assertEqual(self.finalized, [("FILE-UP", "S1-v2", "S1")])
+
+	def test_a_type_listed_again_as_an_other_line_is_no_longer_drawn(self):
+		self.commit(self.types_package())
+		value = self.types_package()
+		value["fixture_types"] = value["fixture_types"][1:]
+		value["fixtures"] = [fixture for fixture in value["fixtures"] if fixture["type"] != "D1"]
+		value["fixture_types"][0].pop("base")
+		value["other_lines"].append({"fixture_type": "D1", "qty": 5, "manufacturer_name": "DMF"})
+		self.assertTrue(self.commit(value)["success"])
+		line = self.line("OTHER.D1")
+		self.assertEqual((line["qty"], line["cad_type_code"], line["cad_count_detail"]), (5, None, None))
+		self.assertEqual(line["fixture_model_number"], "DRD2M10D1027")
+
+	def test_save_to_library_keeps_the_type_and_links_the_line(self):
+		options = self.options(D1={"save_to_library": True})
+		row = next(item for item in self.preview(self.types_package(), options=options)["fixture_types"] if item["code"] == "D1")
+		self.assertTrue(row["save_to_library"])
+		result = self.commit(self.types_package(), options=options)
+		self.assertTrue(result["success"], result)
+		code, company, _spec, symbol = self.library_saved[0]
+		self.assertEqual((code, company), ("D1", "Dealer Co"))
+		self.assertEqual(symbol["entities"][0]["kind"], "circle")
+		d1 = self.line("OTHER.D1")
+		self.assertEqual((d1["fixture_type_ref"], d1["fixture_type_version"]), ("FT-0100", 1))
+		self.assertEqual(result["receipt"]["fixture_type_library"]["D1"], {"id": "FT-0100", "version": 1})
+		self.actor = types.SimpleNamespace(is_internal=True, customer=None, user="staff@example.com")
+		row = next(item for item in self.preview(self.types_package(), options=options)["fixture_types"] if item["code"] == "D1")
+		self.assertEqual(row["status"], "error")
+
+	def test_unknown_library_type_is_a_warning_and_not_linked(self):
+		self.library_rows.clear()
+		result = self.preview(self.types_package())
+		row = next(item for item in result["fixture_types"] if item["code"] == "P1")
+		self.assertEqual(row["status"], "warning")
+		self.assertEqual(row["spec_sheet"]["state"], "missing")
+		self.assertTrue(self.commit(self.types_package())["success"])
+		self.assertIsNone(self.line("OTHER.P1").get("fixture_type_ref"))
+
+	# --- Other lines: absent leaves, null clears ------------------------------------------------
+
+	def test_other_line_reimport_leaves_absent_fields_and_clears_nulls(self):
+		self.commit(package())
+		line = self.line("OTHER.X1")
+		line.update(notes="Dealer note", trim_info="Portal trim")
+		value = package()
+		del value["other_lines"][0]["location"]
+		value["other_lines"][0]["fixture_model_number"] = None
+		self.commit(value)
+		line = self.line("OTHER.X1")
+		self.assertEqual((line["notes"], line["trim_info"], line["location"]), ("Dealer note", "Portal trim", "Hall"))
+		self.assertIsNone(line["fixture_model_number"])
+
+	# --- Pure helpers ------------------------------------------------------------------------
+
+	def test_location_is_cut_to_140_characters_with_more(self):
+		with self.module() as module:
+			counted = [(f"Room number {index:02d}", 30 - index) for index in range(20)]
+			text = module.type_location(counted)
+			self.assertLessEqual(len(text), 140)
+			self.assertTrue(text.startswith("Room number 00 (30), Room number 01 (29)"))
+			self.assertRegex(text, r", \+\d+ more$")
+			self.assertIsNone(module.type_location([]))
+
+	def test_count_detail_breaks_down_sheets_rooms_and_placements(self):
+		fixtures = [
+			{"id": "1", "type": "D1", "room": "R1", "sheet": "S1", "mount": "9 ft AFF", "circuit": "A-1"},
+			{"id": "2", "type": "D1", "room": "R1", "sheet": "S1", "mount": "9 ft AFF"},
+			{"id": "3", "type": "D1", "room": "R2", "sheet": "S2", "mount": "12 ft"},
+			{"id": "4", "type": "D1", "sheet": "S2", "aim": "Art"},
+		]
+		with self.module() as module:
+			text = module.count_detail(fixtures, {"R1": "Kitchen", "R2": "Dining"}, {"S1": "A1.01", "S2": "A1.02"})
+		self.assertEqual(
+			text.split("\n"),
+			[
+				"Rooms: Kitchen 2, Dining 1, no room 1",
+				"Sheet A1.01: 2 (Kitchen 2)",
+				"Sheet A1.02: 2 (Dining 1, no room 1)",
+				"Mount 9 ft AFF: 2, 12 ft: 1",
+				"Aim Art: 1",
+				"Circuit A-1: 1",
+			],
+		)
+
+	def test_diff_receipts_lists_fixture_type_counts(self):
+		with self.module() as module:
+			diff = module.diff_receipts({"fixture_counts": {"D1": 5, "P1": 1}}, {"fixture_counts": {"D1": 4, "D2": 2}})
+		self.assertEqual(
+			diff["fixture_types"],
+			{"added": [{"code": "D2", "count": 2}], "removed": [{"code": "P1", "count": 1}], "changed": [{"code": "D1", "from": 5, "to": 4}]},
 		)
 
 

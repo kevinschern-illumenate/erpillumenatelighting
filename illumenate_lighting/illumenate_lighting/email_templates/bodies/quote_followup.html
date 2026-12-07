@@ -6,4 +6,3 @@
 {% if c.quote.valid_till and not c.quote.expired %}<p>Pricing is held until {{ c.quote.valid_till }}.</p>{% endif %}
 {% if c.pdf.quote %}<p><a href="{{ c.pdf.quote }}">View the quote (PDF)</a></p>{% endif %}
 <p>Reply to this email to approve the quote or with any questions.</p>
-{{ c.blocks.signature }}

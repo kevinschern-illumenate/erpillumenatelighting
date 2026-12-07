@@ -21,6 +21,14 @@ class PortalEmailQueue(EmailQueue):
 			frappe.log_error(
 				title="Could not send from the purchasing mailbox", message=frappe.get_traceback()
 			)
+		# Replies go to the sending account's inbox, not Frappe's default inbox (info@).
+		try:
+			from illumenate_lighting.illumenate_lighting.email_templates.reply_to import own_reply_to
+
+			own_reply_to(self)
+		except Exception:
+			# Never block an email over its Reply-To.
+			frappe.log_error(title="Could not set the Reply-To mailbox", message=frappe.get_traceback())
 		# Automatic email goes out as "ilLumenate Lighting"; a person's email keeps their name.
 		from illumenate_lighting.illumenate_lighting.email_templates.brand import rebrand_sender
 

@@ -22,6 +22,11 @@ Rules ported (code, severity):
   so the condition is not derivable from a valid package: the LISP's own writer would emit
   ``segments: []`` and the validator rejects it. The closest equivalent is reported: a run with no
   segments, which only an unvalidated package (an ingester's draft) can have.
+- ``CUSTOM_STYLE`` (info): the run's style is ``Custom`` (a style the user defined in CAD, ``style.custom``);
+  the import maps it to a preset or adds a custom line for Sales to price. Reported with or without a
+  catalog. A custom run has no template, bend radius, profile or tape width, so the four rules below
+  are skipped for it; its variant for the PSU load is made from its own numbers (``custom_variant``:
+  ``w_per_ft``, ``cut_mm = cut_in * 25.4``, free cut without ``cut_in``), as ``il-custom-variant`` does.
 - ``TEMPLATE_DISCONTINUED`` (error): the style's template, or a kit style's tape template, is not in
   the catalog (``il-cat-template``: tape families look in ``templates`` and match the family too,
   ``Linear Fixture`` in ``fixture_templates``, ``Extrusion Kit`` in ``kit_templates``; any other
@@ -32,12 +37,21 @@ Rules ported (code, severity):
   first best wins, the template's ``default_variant`` only when every variant conflicts.
 - ``PROFILE_NOT_CURVE_CAPABLE`` (error): the run has an arc and the style template's profile (a kit's
   or a linear fixture's ``profile``) is not ``curve_capable: true``.
-- ``TAPE_WIDER_THAN_PROFILE`` (error): the variant's ``width_in`` is over the profile's ``width_in``.
+- ``TAPE_WIDER_THAN_PROFILE`` (error): the variant's ``width_in`` is over the profile's ``width_in``. A
+  kit style's profile is its chosen finish's (``kit.finishes[].profile``), else the kit's default.
+- ``KIT_OPTION_GONE`` (error): a kit style's chosen finish, lens or mounting is not among its template's
+  ``kit`` choices (``il-kit-gone``; a value not chosen, or a catalog without ``kit``, is not checked).
+- ``KIT_TAPE_NOT_LISTED`` (warning): the kit lists compatible tapes (``tapes_verified``) and the style's
+  tape template is not one of them; ``KIT_TAPE_UNVERIFIED`` (info): the kit lists none (``il-kit-tape-status``).
+- ``RUN_UNDER_MIN_LENGTH`` / ``RUN_OVER_MAX_LENGTH`` (warnings): the run's shortest lit piece is under the
+  style template's ``min_length_in``, else its longest is over ``max_length_in`` (``il-length-limit``).
+- ``PROFILE_OVER_WATTS`` (warning): the variant's ``w_per_ft`` is over the profile's ``max_w_per_ft``.
 - ``PSU_OVERLOAD`` (warning): per PSU with an ``item_code`` that is a catalog driver with ``rated_w``
   (the last driver with that code, as the LISP's ``foreach`` keeps it), the runs it lists load
   ``round((snapped_in / 12) * w_per_ft, 2)`` W each, where ``snapped_in`` sums each segment's cut-snapped
   length (``il-cut-snap``: whole ``cut_mm`` increments, at least one, unless the variant is
-  ``free_cut``), times the run's stacked ``copies``; runs without a tape variant or ``w_per_ft`` add nothing. Over when the total (summed
+  ``free_cut``), times the run's stacked ``copies``; runs without a tape or custom variant or ``w_per_ft`` add
+  nothing. Over when the total (summed
   in the LISP's order) is over ``rated_w * usable_load_factor`` (factor 1.0 when absent).
 - ``CONTROL_UNKNOWN`` (error): a control's ``item_code`` is not in the catalog's ``controllers``.
 - ``DMX_UNIVERSE_FULL`` / ``DMX_ADDRESS_OVERLAP`` (errors): the DMX patch preview (``il-dmx-patch``):
@@ -65,6 +79,16 @@ Where the package differs from the LISP model:
   set without a universe is not in the package; such a control patches as universe 1, ``auto``.
 - Ids: a valid package has unique, non-empty run and control ids, so the LISP's ``RUN_MISSING_ID`` /
   ``RUN_DUPLICATE_ID`` paths (issues on a handle or a repeated id) do not arise.
+
+- Fixture types (another manufacturer's fixture drawn as a block, ``fixture_types`` and their placed
+  ``fixtures``; model only, no catalog): ``TYPE_MISSING_FIELDS`` (error, ref the type code: no
+  manufacturer, or no model number, so the schedule line could not be ordered from),
+  ``TYPE_DEALER_DATA`` (error: the portal's dealer-data rules of ``system_design/dealer_data.py``,
+  :func:`dealer_data_problems`: watts above 0 and at most 2000, input volts 12, 24, 48, 120, 208, 240
+  or 277, 48 V or less is Low Voltage, CC needs its mA), ``TYPE_NO_LOAD_DATA`` (info: no watts or no
+  input volts, so the System Designer cannot load it) and ``FIXTURE_NO_ROOM`` (info, ref the fixture
+  id: a placed fixture in no room, only when the drawing has rooms). The drawing import plans fixture
+  types itself (:data:`FIXTURE_CODES` are row errors there), so its server checks leave them out.
 
 Not ported (geometry-only or drawing-housekeeping hints the import decides itself): ``CATALOG_STALE``,
 ``SCALE_UNVERIFIED``, ``RUN_MISSING_ID``, ``RUN_DUPLICATE_ID``, ``RUN_MISSING_TYPE``, ``RUN_NO_ROOM``,
@@ -95,25 +119,76 @@ GROUP_CODES = frozenset(
 	}
 )
 
-PORTED_CODES = GROUP_CODES | frozenset(
-	{
-		"CATALOG_MISSING",
-		"RUN_NO_TAPE",
-		"TEMPLATE_DISCONTINUED",
-		"BEND_RADIUS",
-		"PROFILE_NOT_CURVE_CAPABLE",
-		"TAPE_WIDER_THAN_PROFILE",
-		"PSU_OVERLOAD",
-		"CONTROL_UNKNOWN",
-		"DMX_UNIVERSE_FULL",
-		"DMX_ADDRESS_OVERLAP",
-		"PROTOCOL_MISMATCH",
-	}
+# Fixture type rules: model only, so the drawing import runs them itself for each type row.
+FIXTURE_CODES = frozenset({"TYPE_MISSING_FIELDS", "TYPE_DEALER_DATA", "TYPE_NO_LOAD_DATA", "FIXTURE_NO_ROOM"})
+
+PORTED_CODES = (
+	GROUP_CODES
+	| FIXTURE_CODES
+	| frozenset(
+		{
+			"CATALOG_MISSING",
+			"RUN_NO_TAPE",
+			"CUSTOM_STYLE",
+			"TEMPLATE_DISCONTINUED",
+			"BEND_RADIUS",
+			"PROFILE_NOT_CURVE_CAPABLE",
+			"TAPE_WIDER_THAN_PROFILE",
+			"KIT_OPTION_GONE",
+			"KIT_TAPE_NOT_LISTED",
+			"KIT_TAPE_UNVERIFIED",
+			"PROFILE_OVER_WATTS",
+			"RUN_UNDER_MIN_LENGTH",
+			"RUN_OVER_MAX_LENGTH",
+			"PSU_OVERLOAD",
+			"CONTROL_UNKNOWN",
+			"DMX_UNIVERSE_FULL",
+			"DMX_ADDRESS_OVERLAP",
+			"PROTOCOL_MISMATCH",
+		}
+	)
 )
 
 TAPE_FAMILIES = ("LED Tape", "COB Tape", "LED Neon")
+CUSTOM_FAMILY = "Custom"
+# The numbers a custom style may carry: key -> (low, high, low allowed), as the ilq/2 schema bounds them
+# (*il-custom-numbers*).
+CUSTOM_NUMBERS = {
+	"w_per_ft": (0, 1000, True),
+	"voltage_v": (0, 1000, False),
+	"cut_in": (0, 1000, False),
+	"max_run_ft": (0, 10000, False),
+}
 MM_PER_IN = 25.4
 DMX_CHANNELS = 512
+
+# The other-manufacturer fields of a schedule line, shared by ``fixture_types`` and ``other_lines``
+# (ilq.ts ``OtherFixtureFields``), in the order the portal shows them.
+OTHER_FIXTURE_FIELDS = (
+	"manufacturer_name",
+	"fixture_model_number",
+	"trim_info",
+	"housing_model_number",
+	"driver_model_number",
+	"lamp_info",
+	"other_finish",
+	"dimming_protocol",
+	"input_voltage",
+	"watts_each",
+	"input_voltage_v",
+	"voltage_class",
+	"third_party_drive",
+	"third_party_ma",
+	"third_party_dimming",
+	"notes",
+)
+# The dealer design data rules (``system_design/dealer_data.py``), pure for the checks and the preview.
+DEALER_MAX_WATTS = 2000
+DEALER_VOLTAGES = (12, 24, 48, 120, 208, 240, 277)
+DEALER_LOW_VOLTAGE_MAX = 48
+DEALER_VOLTAGE_CLASSES = ("Low Voltage", "Line Voltage")
+DEALER_DRIVES = ("CV", "CC", "Integral Driver")
+DEALER_MAX_MA = 10000
 
 # Zone method -> the protocol a control port must send (*il-zone-protocols*; "none" wants none).
 ZONE_PROTOCOLS = {
@@ -264,8 +339,59 @@ def style_tape(style):
 	return _j(style, "tape") if _j(style, "family") == "Extrusion Kit" else style
 
 
+def is_custom(style):
+	"""``il-custom-p``: a style the user defined in CAD (no catalog template)."""
+	return _j(style, "family") == CUSTOM_FAMILY
+
+
+def _custom_number(custom, key):
+	"""``il-custom-number-ok``: the value when it is a number in the schema's range, else None."""
+	value = _j(custom, key)
+	low, high, low_ok = CUSTOM_NUMBERS[key]
+	if _number(value) and value <= high and (value >= low if low_ok else value > low):
+		return value
+	return None
+
+
+def custom_variant(style):
+	"""``il-custom-variant``: a custom style's variant from its own W/ft, cut increment and max run."""
+	custom = _j(style, "custom")
+	cut = _custom_number(custom, "cut_in")
+	return {
+		"id": f"custom:{_il_str(_j(style, 'template'))}",
+		"w_per_ft": _custom_number(custom, "w_per_ft"),
+		"cut_mm": cut * MM_PER_IN if cut is not None else None,
+		"free_cut": cut is None,
+		"max_run_vd_ft": _custom_number(custom, "max_run_ft"),
+		# The user's own max run always wins, over the 85 W per run rule too.
+		"max_run_override_ft": _custom_number(custom, "max_run_ft"),
+		"voltage_v": _custom_number(custom, "voltage_v"),
+	}
+
+
+def custom_label(style):
+	"""``il-custom-label``."""
+	label = _j(_j(style, "custom"), "label")
+	if isinstance(label, str) and label.strip(" \t\r\n") != "":
+		return label
+	if _j(style, "label"):
+		return _j(style, "label")
+	return _il_str(_j(style, "template"))
+
+
+def custom_issue_text(style):
+	"""``il-custom-issue-text``."""
+	return (
+		f"Uses custom style {custom_label(style)} ({_il_str(_j(style, 'template'))}); "
+		"the import maps it to a preset, or adds a custom line for Sales to price"
+	)
+
+
 def style_variant(catalog, style):
-	"""``il-style-variant``: the tape variant a style draws with (None for linear fixtures)."""
+	"""``il-style-variant``: the tape variant a style draws with (None for linear fixtures); a custom
+	style's own (``custom_variant``)."""
+	if is_custom(style):
+		return custom_variant(style)
 	tape = style_tape(style)
 	if tape is not None and _j(tape, "family") in TAPE_FAMILIES:
 		template = cat_template(catalog, _j(tape, "family"), _j(tape, "template"))
@@ -274,12 +400,76 @@ def style_variant(catalog, style):
 	return None
 
 
-def style_profile(catalog, style):
-	"""``il-style-profile``: the kit's or the linear template's profile."""
-	template = cat_template(catalog, _j(style, "family"), _j(style, "template"))
-	if template is not None and _j(template, "profile") is not None:
-		return _first(_j(catalog, "profiles"), "code", _j(template, "profile"))
+def kit_entry(template, list_key, value):
+	"""``il-kit-entry``: the kit choice of LIST_KEY whose value is VALUE, or None."""
+	if value is None:
+		return None
+	return _first(_j(_j(template, "kit"), list_key), "value", value)
+
+
+KIT_KEYS = (
+	("finish", "finishes", "finish"),
+	("lens_appearance", "lenses", "lens"),
+	("mounting_method", "mountings", "mounting"),
+)
+
+
+def kit_gone(template, selections):
+	"""``il-kit-gone``: the chosen kit options the catalog no longer offers, as ``["finish Silver", ...]``."""
+	if not _j(template, "kit"):
+		return []
+	gone = []
+	for key, list_key, label in KIT_KEYS:
+		value = _j(selections, key)
+		if value is not None and kit_entry(template, list_key, value) is None:
+			gone.append(f"{label} {_il_str(value)}")
+	return gone
+
+
+def kit_tape_status(template, tape):
+	"""``il-kit-tape-status``: "listed", "not_listed", "unverified", or None (no kit choices)."""
+	kit = _j(template, "kit")
+	if not kit:
+		return None
+	if _j(kit, "tapes_verified") is not True:
+		return "unverified"
+	for row in _items(_j(kit, "tapes")):
+		if _j(row, "family") == _j(tape, "family") and _j(row, "template") == _j(tape, "template"):
+			return "listed"
+	return "not_listed"
+
+
+def length_limit(template, pieces):
+	"""``il-length-limit``: ``(code, text)`` for the shortest piece under the template's minimum, else the
+	longest over its maximum, else None."""
+	if not pieces:
+		return None
+	low, high = _j(template, "min_length_in"), _j(template, "max_length_in")
+	shortest, longest = min(pieces), max(pieces)
+	code = _il_str(_j(template, "code"))
+	if low is not None and shortest < low:
+		return (
+			"RUN_UNDER_MIN_LENGTH",
+			f"A piece is {num_str(shortest, 2)} in; {code} is at least {num_str(low, 2)} in",
+		)
+	if high is not None and longest > high:
+		return (
+			"RUN_OVER_MAX_LENGTH",
+			f"A piece is {num_str(longest, 2)} in; {code} is at most {num_str(high, 2)} in",
+		)
 	return None
+
+
+def style_profile(catalog, style):
+	"""``il-style-profile``: a kit's chosen finish's profile, else the kit's or the linear template's."""
+	template = cat_template(catalog, _j(style, "family"), _j(style, "template"))
+	if template is None:
+		return None
+	entry = None
+	if _j(style, "family") == "Extrusion Kit":
+		entry = kit_entry(template, "finishes", _j(_j(style, "selections"), "finish"))
+	code = _j(entry, "profile") or _j(template, "profile")
+	return _first(_j(catalog, "profiles"), "code", code) if code is not None else None
 
 
 def cat_control(catalog, code):
@@ -307,7 +497,7 @@ def min_arc_radius_in(run):
 
 
 def run_load_w(run, catalog):
-	"""The run's watts as ``il-run-hint`` shows them, or None (no tape variant, no W/ft)."""
+	"""The run's watts as ``il-run-hint`` shows them, or None (no tape or custom variant, no W/ft)."""
 	style = run.get("style")
 	variant = style_variant(catalog, style) if isinstance(style, dict) else None
 	if variant is None:
@@ -337,6 +527,8 @@ def _run_issues(run, catalog):
 			)
 		)
 	style = run.get("style")
+	if isinstance(style, dict) and is_custom(style):
+		return [*issues, _issue("CUSTOM_STYLE", run_id, "info", custom_issue_text(style))]
 	if not isinstance(style, dict) or catalog is None:
 		return issues
 	if cat_template(catalog, _j(style, "family"), _j(style, "template")) is None:
@@ -375,6 +567,41 @@ def _run_issues(run, catalog):
 				f"{num_str(profile_width, 3)} in",
 			)
 		)
+	if _j(style, "family") == "Extrusion Kit":
+		template = cat_template(catalog, "Extrusion Kit", _j(style, "template"))
+		gone = kit_gone(template, _j(style, "selections"))
+		if gone:
+			text = f"{_il_str(_j(style, 'template'))} no longer offers {', '.join(gone)}; choose again with ILSTYLE"
+			issues.append(_issue("KIT_OPTION_GONE", run_id, "error", text))
+		tape = _j(style, "tape")
+		status = kit_tape_status(template, tape)
+		if status == "not_listed":
+			text = f"{_il_str(_j(tape, 'template'))} is not listed as compatible with {_il_str(_j(style, 'template'))}"
+			issues.append(_issue("KIT_TAPE_NOT_LISTED", run_id, "warning", text))
+		elif status == "unverified":
+			text = (
+				f"{_il_str(_j(style, 'template'))} lists no compatible tapes; check that "
+				f"{_il_str(_j(tape, 'template'))} fits"
+			)
+			issues.append(_issue("KIT_TAPE_UNVERIFIED", run_id, "info", text))
+	limit = length_limit(
+		cat_template(catalog, _j(style, "family"), _j(style, "template")), _segment_lengths(run)
+	)
+	if limit is not None:
+		issues.append(_issue(limit[0], run_id, "warning", limit[1]))
+	w_per_ft, rated = _j(variant, "w_per_ft"), _j(profile, "max_w_per_ft")
+	if (
+		profile is not None
+		and variant is not None
+		and _number(w_per_ft)
+		and _number(rated)
+		and w_per_ft > rated
+	):
+		text = (
+			f"Tape is {num_str(w_per_ft, 2)} W/ft; {_il_str(_j(profile, 'code'))} is rated for "
+			f"{num_str(rated, 2)} W/ft"
+		)
+		issues.append(_issue("PROFILE_OVER_WATTS", run_id, "warning", text))
 	return issues
 
 
@@ -630,13 +857,115 @@ def group_issues(package):
 	return issues
 
 
+# --- Fixture types (another manufacturer's fixtures, counted) ----------------------------------
+
+
+def _blank(value):
+	return value is None or (isinstance(value, str) and not value.strip())
+
+
+def _dealer_number(value, label, problems):
+	if _blank(value):
+		return None
+	try:
+		number = float(value)
+	except (TypeError, ValueError):
+		number = float("nan")
+	if number != number or number in (float("inf"), float("-inf")) or isinstance(value, bool):
+		problems.append(f"{label} must be a number")
+		return None
+	return number
+
+
+def dealer_data_problems(values):
+	"""Every way ``values`` breaks the dealer-data rules (``dealer_data.clean``), as texts; [] when fine.
+
+	The same rules and texts as ``dealer_data.clean``, which stops at the first; the dimming protocol's
+	existence is a database check the caller makes.
+	"""
+	problems = []
+	watts = _dealer_number(values.get("watts_each"), "Watts each", problems)
+	if watts is not None and not 0 < watts <= DEALER_MAX_WATTS:
+		problems.append(f"Watts each must be more than 0 and at most {DEALER_MAX_WATTS}")
+	volts = _dealer_number(values.get("input_voltage_v"), "Input voltage", problems)
+	if volts is not None and volts not in DEALER_VOLTAGES:
+		problems.append(f"Input voltage must be one of {', '.join(str(v) for v in DEALER_VOLTAGES)} V")
+		volts = None
+	voltage_class = values.get("voltage_class")
+	if _blank(voltage_class):
+		voltage_class = None
+	elif str(voltage_class).strip() not in DEALER_VOLTAGE_CLASSES:
+		problems.append(f"Voltage class must be one of: {', '.join(DEALER_VOLTAGE_CLASSES)}")
+		voltage_class = None
+	if voltage_class and volts is not None:
+		expected = "Low Voltage" if volts <= DEALER_LOW_VOLTAGE_MAX else "Line Voltage"
+		if str(voltage_class).strip() != expected:
+			problems.append(f"{int(volts)} V is {expected}, not {str(voltage_class).strip()}")
+	drive = values.get("third_party_drive")
+	drive = None if _blank(drive) else str(drive).strip()
+	if drive is not None and drive not in DEALER_DRIVES:
+		problems.append(f"Drive must be one of: {', '.join(DEALER_DRIVES)}")
+	milliamps = _dealer_number(values.get("third_party_ma"), "Drive current", problems)
+	if drive == "CC" and (milliamps is None or not 0 < milliamps <= DEALER_MAX_MA):
+		problems.append("Constant-current fixtures need a drive current in mA")
+	return problems
+
+
+def type_issues(code, values):
+	"""The fixture type rules for one type (``values``: its other-manufacturer fields), in order."""
+	issues = []
+	if _blank(values.get("manufacturer_name")):
+		issues.append(
+			_issue("TYPE_MISSING_FIELDS", code, "error", f"Fixture type {code} has no manufacturer")
+		)
+	if _blank(values.get("fixture_model_number")):
+		issues.append(
+			_issue("TYPE_MISSING_FIELDS", code, "error", f"Fixture type {code} has no model number")
+		)
+	problems = dealer_data_problems(values)
+	if problems:
+		issues.append(
+			_issue("TYPE_DEALER_DATA", code, "error", f"Fixture type {code}: {'; '.join(problems)}")
+		)
+	missing = [
+		label
+		for key, label in (("watts_each", "watts"), ("input_voltage_v", "input voltage"))
+		if values.get(key) is None
+	]
+	if missing:
+		issues.append(
+			_issue(
+				"TYPE_NO_LOAD_DATA",
+				code,
+				"info",
+				f"Fixture type {code} has no {' or '.join(missing)}; the System Designer leaves it out of loads",
+			)
+		)
+	return issues
+
+
+def fixture_issues(package):
+	"""Fixture type rules (ref: the type code), then placed fixtures in no room (ref: the fixture id)."""
+	issues = []
+	for kind in _items(package.get("fixture_types")):
+		if isinstance(kind, dict):
+			issues.extend(type_issues(_il_str(kind.get("code")), kind))
+	if _items(package.get("rooms")):
+		for fixture in _items(package.get("fixtures")):
+			if isinstance(fixture, dict) and not fixture.get("room"):
+				text = f"Fixture {_il_str(fixture.get('id'))} ({_il_str(fixture.get('type'))}) is in no room"
+				issues.append(_issue("FIXTURE_NO_ROOM", fixture.get("id"), "info", text))
+	return issues
+
+
 # --- Public API -------------------------------------------------------------------------------
 
 
 def check_package(package: dict, catalog: dict | None) -> list[dict]:
 	"""Every ported ILCHECK issue in PACKAGE (``ilq/2``, defaults filled) against CATALOG (``cad-catalog/1``).
 
-	Issues are ``{"code", "ref", "severity", "text"}`` in the LISP's order: runs, PSUs, controls, groups.
+	Issues are ``{"code", "ref", "severity", "text"}`` in the LISP's order: runs, PSUs, controls, groups,
+	then fixture types and placed fixtures.
 	Overrides are not applied; see :func:`apply_overrides`.
 	"""
 	issues = []
@@ -649,6 +978,7 @@ def check_package(package: dict, catalog: dict | None) -> list[dict]:
 	issues.extend(_psu_issues(package, catalog))
 	issues.extend(_control_issues(package, catalog))
 	issues.extend(group_issues(package))
+	issues.extend(fixture_issues(package))
 	return issues
 
 

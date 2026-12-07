@@ -563,7 +563,7 @@ Fields read from the staging site's Products collection (34, 2026-11-04). "Not s
 | 2 | `slug` (required) | Plain text | product `product_slug` | product `product_slug`, never changed once the item exists | keep |
 | 3 | `hidden-from-public` | Switch | from Webflow Status | the Phase 5 Webflow state | keep |
 | 4 | `fully-launched` | Switch | not sent | not sent (managed in Webflow) | keep |
-| 5 | `product-type` | Option | product type, as an option ID | **not sent** (owner: not needed; remove the Webflow field in cleanup) | drop |
+| 5 | `product-type` | Option | product type, as an option ID | sent (owner, 2026-12-01; was not sent); COB Tape goes as LED Tape | product |
 | 6 | `category` | Reference | category's Webflow item ID | same, from the category's sync row for the brand | keep |
 | 7 | `short-description` | Plain text | product `short_description` | product `short_description` | keep |
 | 8 | `featured-image` | Image | product `featured_image` | product `featured_image` (owner: the Hero Image is for spec sheets only) | change |
@@ -579,7 +579,7 @@ Fields read from the staging site's Products collection (34, 2026-11-04). "Not s
 | 18 | `configurator-options-json` | Plain text | product configurator (aliased to the template's) | template Part No. Configurator, only `option_step`, `option_label`, `is_required`, `depends_on_step`, `allowed_values_json` (empty when the brand gets none) | change |
 | 19 | `documents-json` | Plain text | product Documents | product Documents; the spec sheet row is `spec_sheet_public_url` | keep |
 | 20 | `features-json` | Plain text | product Features | product Features | keep |
-| 21 | `feed-lengths-json` | Plain text | not sent | **not sent** (owner: not needed; remove the Webflow field in cleanup) | drop |
+| 21 | `feed-lengths-json` | Plain text | not sent | **sent empty** (owner, 2026-12-01: clears old rows that overrode the configurator; remove the Webflow field in cleanup) | clear |
 | 22 | `kit-components-json` | Plain text | product Kit Components | template Kit Components, only `component_type`, `component_image`, `component_description`, grouped by component type in the node exactly as Get Product Info does (`[{hero_image}, {code, label}, ...]` per group) | change |
 | 23 | `specifications-json` | Plain text | product Specifications | template Specifications, only `spec_label`, `spec_value` and `order` (the row's position in the table, not `display_order`) | change |
 | 24 | `spec-sheet` | File | not sent | **not sent**; the spec sheet is only in `documents-json` as `spec_sheet_public_url` | drop |
@@ -661,7 +661,7 @@ Goal: one sync path from ERPNext to Webflow for ilLumenate (206 keeps its guarde
 
 - **Buttons (4.16):** template "Generate Spec & Sync to Webflow" when a Webflow Product is linked (generate, then sync through W2); product "Sync to Webflow" (W2 only, no spec generation). W1 never syncs; W2 never generates.
 - **Fields:** the signed-off 4.16 mapping, built in a new `(ilL) Transform to Webflow Format`; every spec sheet link is `spec_sheet_public_url`; the product's Certifications table is not sent.
-- **Draft or live (Q1):** a push follows the product's Webflow Status: Published or Discontinued = stage then publish; Webflow Draft = stage only (hidden); Archived = nothing. The buttons do the same.
+- **Draft or live (Q1):** a push follows the product's Webflow Status: Published or Discontinued = stage then publish; Webflow Draft = stage then publish with Hidden From Public on (owner, 2026-12-01; was stage only); Archived = nothing. The buttons do the same.
 - **When (Q2):** template saves always push to the linked Webflow Product. A product that has been synced (has a Webflow item) queues an automatic push 2 minutes after its last save; each save restarts the wait; the buttons push at once. Never-synced products push only from a button.
 - **Failures (Q3):** temporary failures (rate limit, timeout, n8n or Webflow 5xx) retry after 1, 5 and 15 minutes, then notify; permanent failures notify at once with the reason and a link; a newer save replaces a waiting failed push.
 - **Off switch (Q4):** site config `webflow_auto_push`, off at first. Off: buttons work, saves do not push; waiting pushes are held and go out when it is turned on; a running push is never cancelled.
@@ -1875,7 +1875,7 @@ This is the one list of open work and cleanup notes recorded during Phases 0 to 
 - `is_configurable`: move it to the template, and move its readers (dealer portal Configure button, catalog and product page; configurator pages; the product's step calculation; catalog repair; the Catalog Configurability report). The product's own check is freed for the owner's other purpose; the Webflow `is-configurable-3` flag is decided then.
 - `portal_item`: may be revisited.
 - **Unused Webflow Products fields (owner, 2026-11-06):** check which fields in the Products collection of each Webflow site are empty on every item or never sent by the sync (the 4.16 table lists what the sync sends), and remove them. A read-only n8n check can count the filled values per field.
-- **Webflow Products fields to remove (owner, 2026-11-04):** `product-type` and `feed-lengths-json` are no longer sent; remove them from the Webflow collection in cleanup.
+- **Webflow Products fields to remove (owner, 2026-11-04):** `feed-lengths-json` is sent empty to clear old rows (owner, 2026-12-01); remove it from the Webflow collection in cleanup. (`product-type` is sent again, owner 2026-12-01.)
 
 ---
 

@@ -310,6 +310,13 @@ def get_context(context):
 			"third_party_ma": line.get("third_party_ma"),
 			"third_party_dimming": line.get("third_party_dimming"),
 			"design_line_role": line.get("design_line_role"),
+			# Drawing import: a line drawn from a CAD fixture type ("OTHER.<code>") with its counted
+			# instances, and the library type it came from (shown as "Drawn" on the page).
+			"cad_run_id": line.get("cad_run_id"),
+			"cad_type_code": line.get("cad_type_code"),
+			"cad_count_detail": line.get("cad_count_detail"),
+			"fixture_type_ref": line.get("fixture_type_ref"),
+			"fixture_type_version": line.get("fixture_type_version"),
 			"cf_details": {},
 			# Included power supplies are their own lines under the fixture line.
 			"power_supply_for_line": line.get("power_supply_for_line"),
@@ -554,6 +561,8 @@ def get_context(context):
 		if line.get("stock_availability", {}).get("availability") == "unknown"
 	)
 	context.stock_shortages = schedule_stock.get("shortages") or []
+	# Week-rounded "parts expected" date; only present when the portal Availability switch is on.
+	context.stock_parts_eta_label = schedule_stock.get("parts_eta_label")
 	context.stock_scope = schedule_stock.get("scope")
 	context.schedule_status_class = schedule_status_class
 	context.schedule_status_label = schedule_status_label

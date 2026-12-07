@@ -1,0 +1,43 @@
+{#
+  ilL Quotation Image - MSRP - Lot: the MSRP quote layout with item images, priced as one
+  lot. Lines show quantities only (no unit prices, amounts or section subtotals); the quote's own subtotal,
+  discount, shipping and tax print at the bottom before the grand total, so line pricing can be
+  adjusted without revealing what each line costs.
+  Outline and design: docs/PRINT_FORMATS.md; layout: templates/print/ill_print.html.
+#}
+{%- from "illumenate_lighting/templates/print/ill_print.html" import styles, header, status_of, facts, parties, priced_items, totals, connected_load, terms, closing, money, date with context -%}
+{%- set project = ill_print_project(doc) -%}
+{%- set sums = ill_print_totals(doc) -%}
+{%- set status = status_of(quiet=("Open", "Replied", "Submitted", "Partially Ordered", "Ordered")) | trim -%}
+{%- set separate_ship = doc.shipping_address_name and doc.shipping_address_name != doc.customer_address -%}
+{#- The quote's own subtotal, relabelled; then discount, shipping and tax rows as quoted. -#}
+{%- set rows = ([("Lot price", sums.rows[0][1])] + sums.rows[1:]) if sums.rows else [] -%}
+{{ styles() }}
+<div class="ill-doc">
+	{{ header("Quotation", doc.name, status, subtitle="Lot pricing", tone=("alert" if status in ("Expired", "Lost", "Cancelled") else "")) }}
+
+	{{ facts([
+		("Quote date", date(doc.transaction_date)),
+		("Valid until", date(doc.valid_till)),
+		("Project", project.project),
+		("Fixture schedule", project.schedule),
+	]) }}
+
+	{{ parties([
+		("Your ilLumenate dealer", doc.customer_name, [doc.contact_display, doc.contact_email, doc.contact_mobile or doc.contact_phone]),
+		("Project site", "", ill_print_address(doc.shipping_address, doc.shipping_address_name) if separate_ship else []),
+	]) }}
+
+	{{ priced_items("lot", show_images=True) }}
+
+	{%- set left -%}
+	{{ connected_load() }}
+	<div class="ill-label">About this price</div>
+	<div class="ill-muted">The items above are priced together as one lot in {{ doc.currency or "USD" }}; individual line prices are not itemized. Shipping and sales tax, where quoted, are shown above the total.</div>
+	{%- endset -%}
+	{{ totals(rows, ("Grand total", sums.grand), left=left) }}
+
+	{{ terms("retail", title="Good to know") }}
+
+	{{ closing("Questions about this quotation? Contact " ~ (doc.customer_name or "your ilLumenate dealer") ~ (" (" ~ doc.contact_email ~ ")" if doc.contact_email else "") ~ ".") }}
+</div>

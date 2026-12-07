@@ -47,6 +47,10 @@
   "input_voltage",
   "other_finish",
   "spec_sheet",
+  "cad_type_code",
+  "fixture_type_ref",
+  "fixture_type_version",
+  "cad_count_detail",
   "dealer_design_data_section",
   "watts_each",
   "input_voltage_v",
@@ -348,6 +352,39 @@
    "label": "Spec Sheet"
   },
   {
+   "depends_on": "eval:doc.manufacturer_type=='OTHER' && doc.cad_type_code",
+   "fieldname": "cad_type_code",
+   "fieldtype": "Data",
+   "label": "Drawing Fixture Type",
+   "read_only": 1,
+   "description": "The fixture type code this line counts in the drawing (ILTYPE); set by the drawing import."
+  },
+  {
+   "depends_on": "eval:doc.manufacturer_type=='OTHER'",
+   "fieldname": "fixture_type_ref",
+   "fieldtype": "Link",
+   "label": "Library Fixture Type",
+   "options": "ilL-Fixture-Type",
+   "read_only": 1,
+   "description": "The fixture type library entry this line was made from."
+  },
+  {
+   "depends_on": "eval:doc.fixture_type_ref",
+   "fieldname": "fixture_type_version",
+   "fieldtype": "Int",
+   "label": "Library Version",
+   "read_only": 1,
+   "description": "The library entry's version the line was made from (or the drawing placed)."
+  },
+  {
+   "depends_on": "eval:doc.manufacturer_type=='OTHER' && doc.cad_count_detail",
+   "fieldname": "cad_count_detail",
+   "fieldtype": "Small Text",
+   "label": "Drawing Count Detail",
+   "read_only": 1,
+   "description": "How the drawing counts this type: by sheet and room, and its placements (mount, labels, aim, circuit, zone, notes). Never changes the quantity or the notes."
+  },
+  {
    "fieldname": "dealer_design_data_section",
    "fieldtype": "Section Break",
    "label": "Design Data (Data by dealer)",
@@ -535,7 +572,7 @@
  "index_web_pages_for_search": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-11-20 12:00:00.000000",
+ "modified": "2026-12-01 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "ilLumenate Lighting",
  "name": "ilL-Child-Fixture-Schedule-Line",

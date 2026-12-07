@@ -5,4 +5,3 @@
 {{ c.blocks.lines }}
 <p>The credit has been applied to your account{% if c.invoice.return_against %} and reduces what's owed on {{ c.invoice.return_against }}{% endif %}. If you'd prefer a refund instead, just reply.</p>
 {% if c.pdf.si %}<p><a href="{{ c.pdf.si }}">Credit note {{ c.name }} (PDF)</a></p>{% endif %}
-{{ c.blocks.signature }}

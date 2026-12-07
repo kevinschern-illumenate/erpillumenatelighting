@@ -277,7 +277,7 @@
   function mailCard(mailboxes) {
     const rows = (mailboxes || []).map(m => {
       const [tone, text] = MAIL_STATE[m.state] || ['mute', m.state];
-      const detail = m.state === 'connected' ? `${m.threads || 0} threads` : (m.error || '');
+      const detail = m.state === 'connected' ? `${m.threads || 0} threads${m.note ? ' · ' + m.note : ''}` : (m.error || '');
       const btn = m.state === 'connected' ? '' : `<button type="button" class="cc-btn soft" data-connect="${esc(m.mailbox)}">${m.state === 'not_set_up' ? 'Connect' : 'Reconnect'}</button>`;
       return `<li class="kd-mbox"><span class="dot ${tone}"></span><div class="kd-mbox-b"><div class="kd-mbox-t">${esc(m.mailbox)}</div>
         <div class="kd-mbox-m">${esc(text)}${detail ? ' · ' + esc(detail) : ''}</div></div>${btn}</li>`;

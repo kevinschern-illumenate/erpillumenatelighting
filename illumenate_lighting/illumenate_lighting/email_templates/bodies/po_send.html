@@ -16,4 +16,3 @@
 {% if c.purchase.drop_ship_customer %}<p><strong>This is a drop shipment</strong> to our customer {{ c.purchase.drop_ship_customer }}. Please ship it without pricing or invoices in the cartons.</p>{% endif %}
 {% if c.pdf.po %}<p><a href="{{ c.pdf.po }}">Download purchase order {{ c.name }} (PDF)</a></p>{% endif %}
 <p><strong>Please confirm this order</strong> by replying with your order / acknowledgement number and the date it will ship.</p>
-{{ c.blocks.signature }}

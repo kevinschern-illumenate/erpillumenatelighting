@@ -130,6 +130,29 @@ class Payload(unittest.TestCase):
 		)
 		self.assertEqual(self.module.mounting_accessories(Doc("ilL-Driver-Template", "X")), [])
 
+	def test_environment_ratings_are_the_allowed_tape_specs_ratings_and_codes(self):
+		# Owner, 2026-12-02: the Dry/Damp/Wet Rated badges follow the IP Rating step.
+		calls = []
+
+		def get_all(doctype, filters=None, fields=None):
+			calls.append((doctype, filters))
+			return [Row(name="Dry", code="20"), Row(name="Wet", code="67"), Row(name="Damp", code=None)]
+
+		self.frappe.get_all = get_all
+		template = Doc(
+			"ilL-Tape-Neon-Template",
+			"led-hd-sw",
+			allowed_tape_specs=[
+				Row(tape_spec="A", environment_rating="Dry"),
+				Row(tape_spec="B", environment_rating="Wet"),
+				Row(tape_spec="C", environment_rating="Dry"),
+				Row(tape_spec="D", environment_rating="Damp"),
+			],
+		)
+		self.assertEqual(self.module.environment_ratings(template), {"Dry": "20", "Wet": "67"})
+		self.assertEqual(calls, [("ilL-Attribute-Environment Rating", {"name": ["in", ["Damp", "Dry", "Wet"]]})])
+		self.assertEqual(self.module.environment_ratings(Doc("ilL-Fixture-Template", "X")), {})
+
 	def test_a_template_without_a_product(self):
 		data = self.module.build(Doc("ilL-Driver-Template", "PS-UNIV"), None, "illumenate")
 		self.assertIsNone(data["product"])
@@ -188,3 +211,35 @@ class Payload(unittest.TestCase):
 
 if __name__ == "__main__":
 	unittest.main()
+
+
+class ControllerSeries(unittest.TestCase):
+	def setUp(self):
+		context = load_service(ROOT + ".spec_sheet_data")
+		self.module, self.frappe = context.__enter__()
+		self.addCleanup(context.__exit__, None, None, None)
+
+	def test_series_details_for_a_controller_template(self):
+		self.frappe.db.get_value.return_value = {"code": "BLED", "series_name": "Bluetooth Mesh Decoder"}
+		self.assertEqual(
+			self.module.series_details("BLED"),
+			{"series_code": "BLED", "series_name": "Bluetooth Mesh Decoder"},
+		)
+		self.frappe.db.get_value.assert_called_once_with(
+			"ilL-Attribute-Series", "BLED", ["code", "series_name"], as_dict=True
+		)
+
+	def test_series_details_empty_without_a_series_or_record(self):
+		self.assertEqual(self.module.series_details(None), {})
+		self.frappe.db.get_value.return_value = None
+		self.assertEqual(self.module.series_details("GONE"), {})
+
+	def test_only_a_controller_template_section_carries_the_series(self):
+		self.frappe.db.get_value.return_value = {"code": "BLED", "series_name": "Bluetooth Mesh Decoder"}
+		controller = self.module.template_section(
+			Doc("ilL-Controller-Template", "BLED-PWM-5C-SF", series="BLED")
+		)
+		self.assertEqual(controller["series_code"], "BLED")
+		self.assertEqual(controller["series_name"], "Bluetooth Mesh Decoder")
+		fixture = self.module.template_section(Doc("ilL-Fixture-Template", "ILL-SH03-SW", series="SH03"))
+		self.assertNotIn("series_code", fixture)

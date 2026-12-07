@@ -20,6 +20,20 @@ class Status(unittest.TestCase):
 
 			self.assertEqual(pb.order_status(order, [], False), pb.PEND_PROD)
 			self.assertEqual(pb.order_status(Record(status="To Deliver", ill_build_points=0), [], False), pb.PEND_SHIP)
+			# Nothing to build but short stock (availability engine): waiting for parts.
+			stock_only = Record(status="To Deliver", ill_build_points=0)
+			self.assertEqual(pb.order_status(stock_only, [], True), pb.WFP)
+			# Every build done but a kit or stock line short: waiting for parts too.
+			done = [wo("Completed", made=1)]
+			self.assertEqual(pb.order_status(order, done, True), pb.WFP)
+			# A build with no Work Order still needs its Work Orders first, short or not.
+			self.assertEqual(pb.order_status(order, [], True), pb.PEND_PROD)
+			# Held and overrides still win over short stock.
+			self.assertEqual(pb.order_status(Record(status="On Hold", ill_build_points=0), [], True), pb.HELD)
+			self.assertEqual(
+				pb.order_status(Record(status="To Deliver", ill_stage_override="Pend-Ship"), [], True),
+				pb.PEND_SHIP,
+			)
 			self.assertEqual(pb.order_status(order, [wo("Not Started")], False), pb.PEND_PROD)
 			self.assertEqual(pb.order_status(order, [wo("Not Started")], True), pb.WFP)
 			self.assertEqual(pb.order_status(order, [wo("Not Started"), wo("In Process")], True), pb.IN_PROD)

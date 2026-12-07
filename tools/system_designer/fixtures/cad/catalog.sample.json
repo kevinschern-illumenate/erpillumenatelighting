@@ -87,37 +87,373 @@
   }
  ],
  "engine_contract": "catalog-1",
+ "features": [
+  "ip_rating",
+  "kit_options",
+  "kit_tapes",
+  "styles_scope",
+  "template_meta"
+ ],
  "fixture_templates": [
   {
    "code": "ILL-RA01-SW",
    "family": "Linear Fixture",
+   "feed_lengths": [
+    {
+     "code": "CUSTOM",
+     "label": "Custom"
+    }
+   ],
+   "leader_allowance_in": 5.9055,
+   "linear": {
+    "ccts": [
+     {
+      "label": "2700K Warm",
+      "value": "2700K"
+     },
+     {
+      "label": "3000K",
+      "value": "3000K"
+     }
+    ],
+    "combos": [
+     {
+      "cct": "2700K",
+      "environment": "Dry",
+      "led_package": "SW-2835",
+      "lens": "Frosted",
+      "outputs": [
+       250,
+       500
+      ]
+     },
+     {
+      "cct": "2700K",
+      "environment": "Dry",
+      "led_package": "SW-2835",
+      "lens": "White",
+      "outputs": [
+       150,
+       350
+      ]
+     },
+     {
+      "cct": "3000K",
+      "environment": "Wet",
+      "led_package": "SW-2835",
+      "lens": "Frosted",
+      "outputs": [
+       250
+      ]
+     },
+     {
+      "cct": "3000K",
+      "environment": "Wet",
+      "led_package": "SW-2835",
+      "lens": "White",
+      "outputs": [
+       150
+      ]
+     },
+     {
+      "cct": "2700K",
+      "environment": "Dry",
+      "led_package": "TW-2835",
+      "lens": "Frosted",
+      "outputs": [
+       350
+      ]
+     },
+     {
+      "cct": "2700K",
+      "environment": "Dry",
+      "led_package": "TW-2835",
+      "lens": "White",
+      "outputs": [
+       200
+      ]
+     },
+     {
+      "cct": "3000K",
+      "environment": "Dry",
+      "led_package": "TW-2835",
+      "lens": "Frosted",
+      "outputs": [
+       350
+      ]
+     },
+     {
+      "cct": "3000K",
+      "environment": "Dry",
+      "led_package": "TW-2835",
+      "lens": "White",
+      "outputs": [
+       200
+      ]
+     },
+     {
+      "cct": "2700K",
+      "environment": "Wet",
+      "led_package": "TW-2835",
+      "lens": "Frosted",
+      "outputs": [
+       350
+      ]
+     },
+     {
+      "cct": "2700K",
+      "environment": "Wet",
+      "led_package": "TW-2835",
+      "lens": "White",
+      "outputs": [
+       200
+      ]
+     },
+     {
+      "cct": "3000K",
+      "environment": "Wet",
+      "led_package": "TW-2835",
+      "lens": "Frosted",
+      "outputs": [
+       350
+      ]
+     },
+     {
+      "cct": "3000K",
+      "environment": "Wet",
+      "led_package": "TW-2835",
+      "lens": "White",
+      "outputs": [
+       200
+      ]
+     }
+    ],
+    "defaults": {
+     "environment": "Dry",
+     "feed_type": "Wire Leads",
+     "finish": "BK",
+     "lens": "Frosted",
+     "mounting": "Surface"
+    },
+    "environments": [
+     {
+      "label": "Dry Location",
+      "value": "Dry"
+     },
+     {
+      "label": "Wet Location",
+      "value": "Wet"
+     }
+    ],
+    "feed_directions": [
+     {
+      "label": "Back",
+      "value": "Back"
+     },
+     {
+      "label": "End",
+      "value": "End"
+     }
+    ],
+    "feed_types": [
+     {
+      "label": "Wire Leads",
+      "value": "Wire Leads"
+     },
+     {
+      "label": "Connector",
+      "value": "Connector"
+     }
+    ],
+    "finishes": [
+     {
+      "label": "Black",
+      "value": "BK"
+     },
+     {
+      "label": "White",
+      "value": "WH"
+     }
+    ],
+    "led_packages": [
+     {
+      "label": "SW-2835",
+      "value": "SW-2835"
+     },
+     {
+      "label": "TW-2835",
+      "value": "TW-2835"
+     }
+    ],
+    "lenses": [
+     {
+      "label": "Frosted",
+      "transmission_pct": 90.0,
+      "value": "Frosted"
+     },
+     {
+      "label": "White",
+      "transmission_pct": 56.0,
+      "value": "White"
+     }
+    ],
+    "mountings": [
+     {
+      "label": "Surface",
+      "value": "Surface"
+     },
+     {
+      "label": "Recessed",
+      "value": "Recessed"
+     }
+    ]
+   },
    "max_assembled_in": 98.4252,
+   "max_length_in": 236.2205,
    "name": "Rainier [SF] Static White",
    "profile": "CH-RA01-BK",
+   "series": "Rainier",
    "status": "Active",
-   "stock_length_in": 78.7402
+   "stock_length_in": 78.7402,
+   "updated_on": "2026-11-02"
   }
  ],
  "generated_at": "2026-11-20 09:00:00",
- "hash": "df12baf1a8f53bb5c6e7dcef43a255725295a60cd8f2bd46ea88ebeb2b189f57",
+ "hash": "876dff7765ae80a9f117638821d47409d2c328c2b5ca05b8bcd18d81f995648a",
  "kit_templates": [
   {
    "code": "KIT-AZ01",
    "family": "Extrusion Kit",
+   "kit": {
+    "defaults": {
+     "finish": "Black",
+     "lens_appearance": "White",
+     "mounting_method": "Mounting Clip"
+    },
+    "finishes": [
+     {
+      "endcap_color": "SV",
+      "label": "Anodized Silver",
+      "profile": "CH-AZ01-SV",
+      "value": "Anodized Silver"
+     },
+     {
+      "endcap_color": "BK",
+      "label": "Black",
+      "profile": "CH-AZ01-BK",
+      "value": "Black"
+     }
+    ],
+    "lenses": [
+     {
+      "label": "White",
+      "lens_spec": "LNS-AZ-WH",
+      "transmission_pct": 56.0,
+      "value": "White"
+     }
+    ],
+    "mountings": [
+     {
+      "label": "Drywall Mud-In",
+      "no_accessory": true,
+      "value": "Drywall Mud-In"
+     },
+     {
+      "label": "Mounting Clip",
+      "no_accessory": false,
+      "value": "Mounting Clip"
+     }
+    ],
+    "per_kit": {
+     "feed_endcaps": 2,
+     "lenses": 1,
+     "mounting_accessories": 6,
+     "profiles": 1,
+     "solid_endcaps": 2
+    },
+    "tapes": [
+     {
+      "default": true,
+      "family": "LED Tape",
+      "template": "led-hd-sw"
+     },
+     {
+      "family": "COB Tape",
+      "template": "cob-fc-sw"
+     }
+    ],
+    "tapes_verified": true
+   },
+   "lens_stock_length_in": 78.7402,
    "name": "Azurite Extrusion Kit",
    "profile": "CH-AZ01-SV",
+   "profile_family": "AZ01",
+   "series": "Azurite",
+   "spec_sheet_url": "https://example.test/spec-sheets/kit-az01.pdf",
+   "status": "Active",
+   "stock_length_in": 78.7402,
+   "updated_on": "2026-11-25"
+  },
+  {
+   "code": "KIT-NO01",
+   "family": "Extrusion Kit",
+   "name": "No Lens Kit",
+   "profile": "CH-AZ01-SV",
+   "profile_family": "NO01",
    "status": "Active",
    "stock_length_in": 78.7402
   }
  ],
  "profiles": [
   {
+   "code": "CH-AZ01-BK",
+   "curve_capable": false,
+   "environments": [
+    "Dry",
+    "Damp"
+   ],
+   "family": "AZ01",
+   "height_in": 0.2756,
+   "item": "CH-AZ01-BK",
+   "max_assembled_in": 98.4252,
+   "max_w_per_ft": 6,
+   "outline": {
+    "body": [
+     -0.342,
+     0.0,
+     0.342,
+     0.0,
+     0.342,
+     0.276,
+     -0.342,
+     0.276
+    ],
+    "lens": [
+     -0.3,
+     0.276,
+     0.3,
+     0.276,
+     0.3,
+     0.3,
+     -0.3,
+     0.3
+    ]
+   },
+   "stock_length_in": 78.7402,
+   "width_in": 0.685
+  },
+  {
    "code": "CH-AZ01-SV",
    "curve_capable": false,
+   "environments": [
+    "Dry",
+    "Damp"
+   ],
    "family": "AZ01",
    "height_in": 0.2756,
    "item": "CH-AZ01-SV",
    "max_assembled_in": 98.4252,
+   "max_w_per_ft": 6,
    "outline": {
     "body": [
      -0.342,
@@ -212,6 +548,15 @@
    "name": "Pinnacle Neon",
    "options": [
     {
+     "default": "IP67",
+     "key": "ip_rating",
+     "label": "IP rating",
+     "values": [
+      "IP67",
+      "IP68"
+     ]
+    },
+    {
      "default": "2700K",
      "key": "cct",
      "label": "CCT",
@@ -237,6 +582,7 @@
     }
    ],
    "status": "Active",
+   "updated_on": "2026-10-02",
    "variants": [
     {
      "cut_in": 0.9843,
@@ -258,10 +604,27 @@
   },
   {
    "code": "led-hd-sw",
+   "compatible_psus": [
+    "PS-24V-96W",
+    "PS-24V-60W"
+   ],
    "default_variant": "TEST-HD-SW-24|OFF-1",
    "family": "LED Tape",
+   "feed_lengths": [
+    {
+     "code": "2",
+     "ft": 2.0,
+     "label": "2ft"
+    },
+    {
+     "code": "10",
+     "ft": 10.0,
+     "label": "10ft"
+    }
+   ],
    "free_cut": false,
    "leader_allowance_in": 1.9685,
+   "min_length_in": 1.9685,
    "name": "High Density Static White",
    "options": [
     {
@@ -308,7 +671,11 @@
      ]
     }
    ],
+   "series": "HD",
+   "spec_sheet_url": "https://example.test/spec-sheets/led-hd-sw.pdf",
    "status": "Active",
+   "top_bend_radius_in": 0.3937,
+   "updated_on": "2026-11-25",
    "variants": [
     {
      "cct": "2700K",

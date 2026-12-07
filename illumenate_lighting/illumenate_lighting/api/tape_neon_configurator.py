@@ -192,6 +192,7 @@ def _compute_template_tape_neon_pricing(
 			"CCT": ("cct", selections.get("cct")),
 			"Output Level": ("output_level", selections.get("output_level")),
 			"Finish": ("finish", selections.get("finish")),
+			"Power Feed Type": ("power_feed_type", selections.get("feed_type")),
 		}
 	else:
 		option_map = {
@@ -805,9 +806,16 @@ def validate_tape_configuration(
             "field": "override_max_run_ft",
         })
 
+    # ── Leader cable for the chosen power feed type ──────────────────
+    try:
+        leader_cable_item, feed_code = _resolve_feed_leader(tape_neon_template, sel, tape_spec)
+    except ValueError as exc:
+        return {"success": False, "is_valid": False, "error": str(exc), "field": "feed_type"}
+
     # ── Build part number ─────────────────────────────────────────────
     part_number = _build_tape_part_number(
-        sel, tape_spec, tape_offering, manufacturable_length_mm, computed_segments
+        sel, tape_spec, tape_offering, manufacturable_length_mm, computed_segments,
+        feed_code=feed_code,
     )
 
     # ── Build description ─────────────────────────────────────────────
@@ -822,9 +830,8 @@ def validate_tape_configuration(
                                                 product_category=product_category)
 
     # ── Resolved items ────────────────────────────────────────────────
-    # The tape item is from the tape spec, leader cable item is also on the spec
+    # The tape item is from the tape spec; the leader follows the power feed type.
     tape_item = tape_spec.item
-    leader_cable_item = tape_spec.leader_cable_item
 
     return_result = {
         "success": True,
@@ -1351,8 +1358,16 @@ def validate_neon_configuration(
             "field": "override_max_run_ft",
         })
 
+    # ── Leader cable for the chosen power feed type ──────────────────
+    try:
+        leader_cable_item, feed_code = _resolve_feed_leader(tape_neon_template, sel, tape_spec)
+    except ValueError as exc:
+        return {"success": False, "is_valid": False, "error": str(exc), "field": "feed_type"}
+
     # ── Build part number & description ───────────────────────────────
-    part_number = _build_neon_part_number(sel, tape_spec, tape_offering, computed_segments)
+    part_number = _build_neon_part_number(
+        sel, tape_spec, tape_offering, computed_segments, feed_code=feed_code
+    )
     build_description = _build_neon_description(
         sel, tape_spec, tape_offering, computed_segments,
         is_free_cutting=is_free_cutting,
@@ -1361,7 +1376,6 @@ def validate_neon_configuration(
 
     # ── Resolved items ────────────────────────────────────────────────
     tape_item = tape_spec.item
-    leader_cable_item = tape_spec.leader_cable_item
 
     mfg_length_ft = total_mfg_mm / MM_PER_FOOT
 
@@ -1662,17 +1676,25 @@ def create_tape_neon_so_lines(so, line, config_data: dict, qty_multiplier: float
     items_added = 0
     messages = []
 
+    from illumenate_lighting.illumenate_lighting.api.cable_materials import cable_rows, jumper_item
+
+    def add_cable(item, inches, description):
+        """One SO line per material: the stocked pigtail, or wire cut to length plus a jack."""
+        nonlocal items_added
+        for row in cable_rows(item, flt(inches) * MM_PER_INCH):
+            so_item = so.append("items", {})
+            so_item.item_code = row["item_code"]
+            so_item.qty = row["qty"] * qty_multiplier
+            so_item.description = description
+            items_added += 1
+
     if is_tape_category(product_category):
         lead_length_in = computed.get("lead_length_inches", 0)
         mfg_length_in = computed.get("manufacturable_length_in", 0)
 
         # Line 1: Leader cable
         if leader_cable_item and lead_length_in > 0:
-            so_item = so.append("items", {})
-            so_item.item_code = leader_cable_item
-            so_item.qty = stock_quantity(leader_cable_item, lead_length_in) * qty_multiplier
-            so_item.description = f"Leader Cable for {part_number} – {lead_length_in}\" lead"
-            items_added += 1
+            add_cable(leader_cable_item, lead_length_in, f"Leader Cable for {part_number} – {lead_length_in}\" lead")
         elif not leader_cable_item:
             messages.append("Warning: No leader cable item defined on tape spec")
 
@@ -1698,14 +1720,10 @@ def create_tape_neon_so_lines(so, line, config_data: dict, qty_multiplier: float
 
             # Leader cable for this segment
             if leader_cable_item and lead_in > 0:
-                so_item = so.append("items", {})
-                so_item.item_code = leader_cable_item
-                so_item.qty = stock_quantity(leader_cable_item, lead_in) * qty_multiplier
-                so_item.description = (
-                    f"Leader Cable for {part_number} Seg {seg_idx} – "
-                    f"{lead_in}\" lead"
+                add_cable(
+                    leader_cable_item, lead_in,
+                    f"Leader Cable for {part_number} Seg {seg_idx} – {lead_in}\" lead",
                 )
-                items_added += 1
 
             # Neon tape for this segment
             if tape_item and mfg_in > 0:
@@ -1718,17 +1736,13 @@ def create_tape_neon_so_lines(so, line, config_data: dict, qty_multiplier: float
                 )
                 items_added += 1
 
-            # Jumper cable (end feed) – uses same leader cable item
+            # Jumper cable (end feed) – the leader's plain wire, never a jack pigtail
             end_feed_in = seg.get("end_feed_length_inches", 0)
             if leader_cable_item and end_feed_in > 0:
-                so_item = so.append("items", {})
-                so_item.item_code = leader_cable_item
-                so_item.qty = stock_quantity(leader_cable_item, end_feed_in) * qty_multiplier
-                so_item.description = (
-                    f"Jumper Cable for {part_number} Seg {seg_idx} → "
-                    f"Seg {seg_idx + 1} – {end_feed_in}\" jumper"
+                add_cable(
+                    jumper_item(leader_cable_item), end_feed_in,
+                    f"Jumper Cable for {part_number} Seg {seg_idx} → Seg {seg_idx + 1} – {end_feed_in}\" jumper",
                 )
-                items_added += 1
 
     # ── Mounting accessory SO line (Phase 7b) ─────────────────────────
     mounting_item = config_data.get("selections", {}).get("mounting_accessory_item")
@@ -2622,6 +2636,8 @@ def _build_template_options(
 
         # Feed Type
         feed_type_rows = grouped.get("Power Feed Type", [])
+        # The portal shows a feed picker only for feeds the template offers.
+        options["feed_types_offered"] = bool(feed_type_rows)
         if feed_type_rows:
             options["feed_types"] = [
                 {
@@ -2665,6 +2681,19 @@ def _build_template_options(
             ]
         else:
             options["ip_ratings"] = _get_ip_ratings()
+
+        # Power Feed Type — only the feeds the template offers (e.g. Soldered-End, DC-Jack)
+        neon_feed_rows = grouped.get("Power Feed Type", [])
+        options["feed_types_offered"] = bool(neon_feed_rows)
+        options["feed_types"] = [
+            {
+                "value": r.power_feed_type,
+                "label": r.power_feed_type,
+                "is_default": bool(r.is_default),
+                "msrp_adder": r.msrp_adder or 0,
+            }
+            for r in neon_feed_rows if r.power_feed_type
+        ]
 
         # Feed Direction — split into start and end lists
         fd_rows = grouped.get("Feed Direction", [])
@@ -2856,6 +2885,9 @@ def _tape_neon_snapshot(template, validation_result, is_neon):
         hash_parts.extend([
             sel.get("finish", ""),
         ])
+        if sel.get("feed_type"):
+            # Recorded only when chosen, so existing neon builds keep their identity.
+            hash_parts.append(f"feed:{sel.get('feed_type')}")
         # Include segment details in hash
         segments = computed.get("segments", [])
         for seg in segments:
@@ -3007,6 +3039,7 @@ def _create_or_reuse_configured_tape_neon(
 
     if is_neon:
         doc_data["finish"] = sel.get("finish")
+        doc_data["feed_type"] = sel.get("feed_type")
         doc_data["total_segments"] = computed.get("segment_count", 0)
         doc_data["assembly_mode"] = "ASSEMBLED"
         doc_data["requested_length_mm"] = computed.get("total_requested_length_mm", 0)
@@ -3626,6 +3659,49 @@ def _collect_attribute_options(offerings, field_name, doctype, fields) -> list:
     return sorted(result, key=lambda x: x.get("label", ""))
 
 
+def _template_feed_types(tape_neon_template) -> list:
+    """Active Power Feed Type names a tape/neon template offers, default first."""
+    if not tape_neon_template:
+        return []
+    rows = frappe.get_all(
+        "ilL-Child-Tape-Neon-Allowed-Option",
+        filters={
+            "parent": tape_neon_template,
+            "parenttype": "ilL-Tape-Neon-Template",
+            "option_type": "Power Feed Type",
+            "is_active": 1,
+        },
+        fields=["power_feed_type", "is_default", "idx"],
+        order_by="idx asc",
+        ignore_permissions=True,
+    )
+    names = [r.power_feed_type for r in rows if r.power_feed_type]
+    defaults = [r.power_feed_type for r in rows if r.power_feed_type and r.is_default]
+    return list(dict.fromkeys(defaults[:1] + names))
+
+
+def _resolve_feed_leader(tape_neon_template, sel, tape_spec):
+    """``(leader_cable_item, feed_code)`` for the chosen power feed type.
+
+    The feed must be one the template offers. ``feed_code`` is the feed's code when
+    it is not the template's default feed (it marks the part number, so a DC jack
+    build never shares a number with the soldered one); otherwise "".
+    """
+    from illumenate_lighting.illumenate_lighting.api.cable_materials import leader_for_feed
+
+    feed = sel.get("feed_type") or None
+    offered = _template_feed_types(tape_neon_template)
+    if feed and offered and feed not in offered:
+        raise ValueError(f"Power feed type '{feed}' is not offered on this template")
+    leader = leader_for_feed(
+        tape_spec.name, feed, tape_spec.leader_cable_item, sel.get("environment_rating")
+    )
+    feed_code = ""
+    if feed and (not offered or feed != offered[0]):
+        feed_code = _get_code("ilL-Attribute-Power Feed Type", feed) or ""
+    return leader, feed_code
+
+
 def _get_feed_types() -> list:
     """Get power feed type options."""
     if frappe.db.exists("DocType", "ilL-Attribute-Power Feed Type"):
@@ -3755,6 +3831,7 @@ def _build_tape_part_number(
     tape_offering,
     manufacturable_length_mm: float = 0,
     segments: list | None = None,
+    feed_code: str = "",
 ) -> str:
     """
     Build LED Tape part number.
@@ -3763,7 +3840,10 @@ def _build_tape_part_number(
         {tape_spec_item}[-{cct}-{output}]-{length_inches_or_xx}[-{feed_type_code}{leader_cable_ft}]-C
 
     Multi-segment (jumper-chained):
-        {tape_spec_item}[-{cct}-{output}]-{total_length_inches}-J({hash})
+        {tape_spec_item}[-{cct}-{output}]-{total_length_inches}[-{feed_code}]-J({hash})
+
+    ``feed_code`` is set only for a feed type other than the template default
+    (e.g. a DC jack), so default-feed jumpered numbers are unchanged.
 
     Uses the tape spec's Item code as the base, which already carries the CCT and
     output (CCT and output level codes follow it only when several offerings share
@@ -3812,6 +3892,8 @@ def _build_tape_part_number(
             })
         config_str = json.dumps(seg_data, sort_keys=True)
         seg_hash = hashlib.sha256(config_str.encode()).hexdigest()[:4].upper()
+        if feed_code:
+            parts.append(feed_code)
         parts.append(f"J({seg_hash})")
         return "-".join(parts)
 
@@ -3897,15 +3979,18 @@ def _build_tape_description(
     return " | ".join(lines)
 
 
-def _build_neon_part_number(sel, tape_spec, tape_offering, segments) -> str:
+def _build_neon_part_number(sel, tape_spec, tape_offering, segments, feed_code="") -> str:
     """
     Build LED Neon part number.
 
     Single-segment (endcapped):
-        {tape_spec_item}[-{cct}-{output}]-{total_length_inches}-{feed_dir_code}{leader_cable_ft}-C
+        {tape_spec_item}[-{cct}-{output}]-{total_length_inches}-[{feed_code}]{feed_dir_code}{leader_cable_ft}-C
 
     Multi-segment (jumpered):
-        {tape_spec_item}[-{cct}-{output}]-{total_length_inches}-J({hash})
+        {tape_spec_item}[-{cct}-{output}]-{total_length_inches}[-{feed_code}]-J({hash})
+
+    ``feed_code`` is set only for a power feed type other than the template default
+    (e.g. "D" for a DC jack), so default-feed numbers are unchanged.
 
     Uses the tape spec's Item code as the base, which already carries the CCT and
     output (CCT and output level codes follow it only when several offerings share
@@ -3953,7 +4038,9 @@ def _build_neon_part_number(sel, tape_spec, tape_offering, segments) -> str:
             else:
                 cable_str = f"{cable_ft:.1f}"
 
-            parts.append(f"{feed_dir_code}{cable_str}")
+            parts.append(f"{feed_code}{feed_dir_code}{cable_str}")
+        elif feed_code:
+            parts.append(feed_code)
 
         parts.append("C")
     else:
@@ -3971,6 +4058,8 @@ def _build_neon_part_number(sel, tape_spec, tape_offering, segments) -> str:
             })
         config_str = json.dumps(seg_data, sort_keys=True)
         seg_hash = hashlib.sha256(config_str.encode()).hexdigest()[:4].upper()
+        if feed_code:
+            parts.append(feed_code)
         parts.append(f"J({seg_hash})")
 
     return "-".join(parts)
@@ -3995,6 +4084,8 @@ def _build_neon_description(
     lines.append(f"CCT: {sel.get('cct', '-')}")
     lines.append(f"Output: {sel.get('output_level', '-')}")
     lines.append(f"Finish: {sel.get('finish', '-')}")
+    if sel.get("feed_type"):
+        lines.append(f"Feed Type: {sel.get('feed_type')}")
     lines.append(f"Segments: {len(segments)}")
 
     for seg in segments:

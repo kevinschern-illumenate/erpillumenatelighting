@@ -261,14 +261,19 @@ def get_brand_filtered_products(doctype, txt, searchfield, start, page_len, filt
     if not brands:
         return []
     
-    # Return products where at least one of their target_brands matches the current product's brands
+    # Products where at least one of their target_brands matches the current product's brands.
+    # The Product Name is the second column, which the dropdown shows under the ID (owner,
+    # 2026-12-01); typing matches either.
     query = """
-        SELECT parent 
-        FROM `tabilL-Child-Webflow-Brand-Target` 
-        WHERE parenttype = 'ilL-Webflow-Product' 
-        AND enabled = 1 
-        AND brand IN %s
-        AND parent LIKE %s
+        SELECT DISTINCT p.name, p.product_name
+        FROM `tabilL-Webflow-Product` p
+        JOIN `tabilL-Child-Webflow-Brand-Target` b
+            ON b.parent = p.name AND b.parenttype = 'ilL-Webflow-Product'
+        WHERE b.enabled = 1
+        AND b.brand IN %s
+        AND (p.name LIKE %s OR p.product_name LIKE %s)
+        ORDER BY p.name
         LIMIT %s OFFSET %s
     """
-    return frappe.db.sql(query, (tuple(brands), f"%{txt}%", page_len, start))
+    like = f"%{txt}%"
+    return frappe.db.sql(query, (tuple(brands), like, like, page_len, start))

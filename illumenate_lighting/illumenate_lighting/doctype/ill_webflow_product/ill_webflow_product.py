@@ -4,6 +4,7 @@
 import json
 
 import frappe
+from frappe import _
 from frappe.model.document import Document
 
 from illumenate_lighting.illumenate_lighting.api.configuration_contract import (
@@ -222,7 +223,23 @@ class ilLWebflowProduct(Document):
 		from illumenate_lighting.illumenate_lighting.template_link import validate_product_links
 
 		validate_product_links(self)
-	
+		self.validate_no_duplicate_compatible_products()
+
+	def validate_no_duplicate_compatible_products(self):
+		"""Block the same related product appearing twice, whatever its relationship type."""
+		seen = {}
+		for row in self.get("compatible_products") or []:
+			if not row.related_product:
+				continue
+			if row.related_product in seen:
+				frappe.throw(
+					_("Compatible Products: row {0} duplicates row {1} ({2}).").format(
+						row.idx, seen[row.related_product], row.related_product
+					),
+					title=_("Duplicate Compatible Product"),
+				)
+			seen[row.related_product] = row.idx
+
 	def onload(self):
 		pass
 		
