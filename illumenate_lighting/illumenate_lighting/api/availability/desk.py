@@ -44,8 +44,24 @@ def get_document_availability(doctype: str, name: str, basis: str | None = None)
 	result = document.evaluate(doc, basis=basis)
 	result["default_basis"] = default_basis(doc)
 	if basis == "queue" and supply.reserving(doc):
-		persist(doc, result)
+		try:
+			persist(doc, result)
+		except _deadlock_error():
+			# Opening the form right after Submit races the queued refresh that writes the
+			# same rows. The refresh keeps the result, so show it and drop this write
+			# rather than fail the form with "Deadlock Occurred".
+			frappe.db.rollback()
 	return result
+
+
+def _deadlock_error():
+	return getattr(frappe, "QueryDeadlockError", None) or type("QueryDeadlockError", (Exception,), {})
+
+
+def _commit():
+	"""Release this order's row locks before the next one (background sweep only)."""
+	if not frappe.flags.in_test:
+		frappe.db.commit()
 
 
 def refresh_open_orders():
@@ -57,9 +73,18 @@ def refresh_open_orders():
 	if not frappe.get_meta("Sales Order").has_field("ill_avail_summary"):
 		return 0
 	results = document.evaluate_open_orders()
+	kept = 0
 	for doc, result in results.values():
-		persist(doc, result)
-	return len(results)
+		# One short transaction per order: a sweep holding every open order's rows until
+		# the end deadlocked with Sales Order submits and form loads (2026-12-07).
+		try:
+			persist(doc, result)
+		except _deadlock_error():
+			frappe.db.rollback()
+			continue
+		_commit()
+		kept += 1
+	return kept
 
 
 def summary_text(summary):
@@ -81,7 +106,8 @@ def persist(doc, result):
 	"""Keep the last result on a submitted Sales Order for lists, reports and the portal.
 
 	Written with ``update_modified=False`` (as order stage does), so checking
-	availability never creates a new version or a save conflict.
+	availability never creates a new version or a save conflict. The order is
+	locked and written before its rows (see the lock below).
 	"""
 	if result.get("availability") != "known":
 		status_by_row = {row.name: ("unknown", None) for row in doc.get("items") or []}
@@ -90,19 +116,9 @@ def persist(doc, result):
 		for line in result["lines"]:
 			for row_name in line.get("rows") or [line["key"]]:
 				status_by_row[row_name] = (line["status"], line.get("eta"))
-	meta = frappe.get_meta("Sales Order Item")
-	if meta.has_field("ill_avail_status"):
-		for row in doc.get("items") or []:
-			status, eta = status_by_row.get(row.name, ("", None))
-			if (row.get("ill_avail_status") or "") != status or str(row.get("ill_avail_eta") or "") != str(
-				eta or ""
-			):
-				frappe.db.set_value(
-					"Sales Order Item",
-					row.name,
-					{"ill_avail_status": status, "ill_avail_eta": eta},
-					update_modified=False,
-				)
+	# Lock the order before its rows, the same order as every save of the order and the
+	# stage refresh: writing rows first deadlocked with a writer that held the order.
+	frappe.db.sql("select name from `tabSales Order` where name=%s for update", doc.name)
 	if frappe.get_meta("Sales Order").has_field("ill_avail_summary"):
 		summary = result.get("summary") or {}
 		frappe.db.set_value(
@@ -117,3 +133,16 @@ def persist(doc, result):
 			},
 			update_modified=False,
 		)
+	meta = frappe.get_meta("Sales Order Item")
+	if meta.has_field("ill_avail_status"):
+		for row in doc.get("items") or []:
+			status, eta = status_by_row.get(row.name, ("", None))
+			if (row.get("ill_avail_status") or "") != status or str(row.get("ill_avail_eta") or "") != str(
+				eta or ""
+			):
+				frappe.db.set_value(
+					"Sales Order Item",
+					row.name,
+					{"ill_avail_status": status, "ill_avail_eta": eta},
+					update_modified=False,
+				)
