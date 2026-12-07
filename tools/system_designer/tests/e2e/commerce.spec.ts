@@ -8,6 +8,9 @@ import { expect, test, type Browser, type Page } from '@playwright/test';
 // system_design/test_designs.py cover the same steps against Frappe.
 const OUT = resolve(import.meta.dirname, '../../../../illumenate_lighting/public/system_designer');
 const ORIGIN = 'https://portal.test';
+// Wide enough that the power board keeps the run pool beside the cabinets with the Checks panel open, so
+// both ends of a drag are on screen: a synthetic drag does not autoscroll the way a person's does.
+test.use({ viewport: { width: 1440, height: 900 } });
 const API = '/api/method/x.';
 const EXPANSION = JSON.parse(
   readFileSync(resolve(import.meta.dirname, '../../packages/core-schemas/fixtures/open-design/expected.json'), 'utf8'),
@@ -205,7 +208,10 @@ test('design, review, approve, write back, then the schedule can be ordered', as
   await page.getByRole('button', { name: 'Power' }).click();
   await page.getByTestId('board-C-1').getByRole('button', { name: 'Add supply' }).click();
   await page.getByRole('button', { name: 'Add Test 96 W supply' }).click();
-  await page.getByTestId('pool-a1linear:1:1').dragTo(page.getByTestId('output-PS-1-OUT1'));
+  await page.getByTestId('pool-d1group:1:2').dragTo(page.getByTestId('output-PS-3-OUT1'));
+  // The schedule's supplies came in carrying the wet tape run, which no wire can reach (W-03, an error
+  // that blocks review); the dealer takes it off before asking.
+  await page.getByRole('button', { name: 'Unassign TEST-TN-24-30K-WET.1' }).click();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect.poll(() => server.meta?.name).toBe('SYSD-1');
   await keepRiser(page);

@@ -6,6 +6,9 @@ import { expect, test, type Page } from '@playwright/test';
 const OUT = resolve(import.meta.dirname, '../../../../illumenate_lighting/public/system_designer');
 // HTTPS like the portal: crypto.randomUUID needs a secure context.
 const ORIGIN = 'https://portal.test';
+// Wide enough that the power board keeps the run pool beside the cabinets with the Checks panel open, so
+// both ends of a drag are on screen: a synthetic drag does not autoscroll the way a person's does.
+test.use({ viewport: { width: 1440, height: 900 } });
 const EXPANSION = JSON.parse(
   readFileSync(resolve(import.meta.dirname, '../../packages/core-schemas/fixtures/open-design/expected.json'), 'utf8'),
 );
@@ -55,6 +58,8 @@ async function serve(page: Page) {
           },
         },
       });
+    if (path === '/api/method/x.list_comments')
+      return route.fulfill({ json: { message: { success: true, data: [] } } });
     if (path === '/api/method/x.log_event')
       return route.fulfill({ json: { message: { success: true, data: { event_key: null } } } });
     if (path === '/api/method/x.eligible_supplies')
@@ -111,13 +116,17 @@ test('runs are dragged onto a supply output on the power board', async ({ page }
   await page.getByRole('button', { name: 'Power' }).click();
   await page.getByTestId('board-C-1').getByRole('button', { name: 'Add supply' }).click();
   await page.getByRole('button', { name: 'Add Test 96 W supply' }).click();
-  await page.getByTestId('pool-a1linear:1:1').dragTo(page.getByTestId('output-PS-1-OUT1'));
-  await expect(page.getByTestId('output-PS-1-OUT1')).toContainText('A1-1.1 · 26.4 W');
-  await expect(page.getByTestId('assigned-count')).toContainText('1 of');
-  // A second 26.4 W run fits; a third would pass the 76.8 W usable rating and is refused with the reason.
-  await page.getByTestId('pool-a1linear:1:2').dragTo(page.getByTestId('output-PS-1-OUT1'));
-  await page.getByTestId('pool-a1linear:2:1').dragTo(page.getByTestId('output-PS-1-OUT1'));
-  await expect(page.getByRole('alert')).toHaveText('PS-1/OUT1 would carry 79.2 W of its 76.8 W usable');
+  // The schedule's own supplies (PS-1, PS-2) arrive already carrying the linear runs; the one added here is PS-3.
+  await expect(page.getByTestId('assigned-count')).toContainText('6 of');
+  await page.getByTestId('pool-d1group:1:2').dragTo(page.getByTestId('output-PS-3-OUT1'));
+  await expect(page.getByTestId('output-PS-3-OUT1')).toContainText('TEST-TN-24-30K-6FT.1 · 26.4 W');
+  await expect(page.getByTestId('assigned-count')).toContainText('7 of');
+  // A 43.3 W run fits beside it; a 40 W one would pass the 76.8 W usable rating and is refused with the reason.
+  await page.getByTestId('pool-b1tape:1:2').dragTo(page.getByTestId('output-PS-3-OUT1'));
+  await page.getByTestId('pool-c1sheet:1:2').dragTo(page.getByTestId('output-PS-3-OUT1'));
+  await expect(page.locator('.ill-sd__error[role="alert"]')).toHaveText(
+    'PS-3/OUT1 would carry 109.7 W of its 76.8 W usable',
+  );
 });
 
 test('the Check step runs the engine in a worker and sizes an assigned run', async ({ page }) => {
@@ -131,7 +140,7 @@ test('the Check step runs the engine in a worker and sizes an assigned run', asy
   await page.getByRole('button', { name: 'Power' }).click();
   await page.getByTestId('board-C-1').getByRole('button', { name: 'Add supply' }).click();
   await page.getByRole('button', { name: 'Add Test 96 W supply' }).click();
-  await page.getByTestId('pool-a1linear:1:1').dragTo(page.getByTestId('output-PS-1-OUT1'));
+  await page.getByTestId('pool-d1group:1:2').dragTo(page.getByTestId('output-PS-3-OUT1'));
   await page.getByRole('navigation', { name: /Design steps|Design tabs/ }).getByRole('button', { name: 'Check' }).click();
   await expect(page.getByTestId('result-a1linear:1:1')).toContainText('18/2 CL3R');
   await expect(page.getByTestId('check-UNRESOLVED_REF-PS-1')).toContainText('PS-1 is not on a panel circuit yet.');
@@ -145,7 +154,7 @@ async function assignOneRun(page: Page) {
   await page.getByRole('button', { name: 'Power' }).click();
   await page.getByTestId('board-C-1').getByRole('button', { name: 'Add supply' }).click();
   await page.getByRole('button', { name: 'Add Test 96 W supply' }).click();
-  await page.getByTestId('pool-a1linear:1:1').dragTo(page.getByTestId('output-PS-1-OUT1'));
+  await page.getByTestId('pool-d1group:1:2').dragTo(page.getByTestId('output-PS-3-OUT1'));
 }
 
 test('the Views step draws the riser in a worker and downloads a PDF with its fonts', async ({ page }) => {
@@ -160,7 +169,8 @@ test('the Views step draws the riser in a worker and downloads a PDF with its fo
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Download PDF' }).click();
   const file = await download;
-  expect(file.suggestedFilename()).toBe('ilLumenate-System-Designer_SCH-0001_revdraft_Tabloid.pdf');
+  // Changing step saved the design (the fake server calls it revision A), so the file carries that revision.
+  expect(file.suggestedFilename()).toBe('ilLumenate-System-Designer_SCH-0001_revA_Tabloid.pdf');
   const bytes = readFileSync((await file.path())!);
   expect(bytes.subarray(0, 5).toString()).toBe('%PDF-');
   await expect(page.getByTestId('views-notice')).toHaveText('Downloaded. Save the design to keep its drawings on it.');
@@ -173,7 +183,7 @@ test('a dealer turns on engineering mode and edits equipment in the grid', async
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto(`${ORIGIN}/portal/schedules/SCH-0001/design`);
   await assignOneRun(page);
-  await page.getByRole('button', { name: 'View' }).click();
+  await page.getByRole('button', { name: 'View', exact: true }).click();
   await page.getByRole('menuitemcheckbox', { name: 'Engineering tools' }).click();
   await page.getByRole('navigation', { name: /Design steps|Design tabs/ }).getByRole('button', { name: 'Grids' }).click();
   await page.getByRole('tab', { name: 'Equipment' }).click();
