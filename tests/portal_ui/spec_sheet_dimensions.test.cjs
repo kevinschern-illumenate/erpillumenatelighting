@@ -26,7 +26,7 @@ const TEMPLATE = `<html><head></head><body>
 </div></div>
 </body></html>`;
 
-function render(gallery, productType = "Fixture Template") {
+function render(gallery, productType = "Fixture Template", template = TEMPLATE) {
   const product = {
     product_name: "Rainier [SF] Static White",
     product_slug: "ill-ra01-sw",
@@ -34,7 +34,7 @@ function render(gallery, productType = "Fixture Template") {
     spec_gallery: gallery,
   };
   const inputs = {
-    "(ilL) Fetch Webflow Template": { data: TEMPLATE },
+    "(ilL) Fetch Webflow Template": { data: template },
     "Get Product Info": { message: { products: [product] } },
   };
   const $ = (name) => ({ first: () => ({ json: inputs[name] }) });
@@ -140,5 +140,30 @@ test("controllers: one item per title, so the wrapping row puts them side by sid
       ["title:Top View", "img:/files/top.svg"],
       ["title:Bottom View", "img:/files/bottom.svg", "img:/files/bottom2.svg"],
     ]
+  );
+});
+
+// Fixture templates (owner, 2026-12-07): the pattern drawing is #linear-dims-img (full width),
+// not the 150px #spec-dims-img-other the other templates use.
+const LINEAR_TEMPLATE = TEMPLATE.replace(
+  '<img id="spec-dims-img-other" class="spec-dims-img other"',
+  '<img id="linear-dims-img" class="linear-dims-img"'
+);
+
+test("fixture templates take their drawings from #linear-dims-img", () => {
+  assert.deepEqual(
+    render(
+      [row("/files/side.jpg", "Side View"), row("/files/top.jpg", "Top View")],
+      "Fixture Template",
+      LINEAR_TEMPLATE
+    ),
+    [["title:Side View", "img:/files/side.jpg", "title:Top View", "img:/files/top.jpg"]]
+  );
+});
+
+test("other templates do not use #linear-dims-img", () => {
+  assert.deepEqual(
+    render([row("/files/top.svg", "Top View")], "Controller", LINEAR_TEMPLATE),
+    []
   );
 });
