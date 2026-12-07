@@ -700,6 +700,11 @@ warehouses listed under **ilL-Production-Settings → Availability → Availabil
   week. Dealers never see suppliers, PO/MR names or other customers' orders.
 - **Order Buildability** (report) lists open order lines by Availability status. The status is
   refreshed every 15 minutes.
+- **Production Board Shortages** (default **Current**) decides what drives "Waiting for parts" and
+  the parts ETA on the Production Board and the Sales Order stage. **Availability engine** uses the
+  Availability rule. It also checks stock lines and kits, so an order with nothing left to build but
+  short stock shows **Waiting for parts** instead of Pend-Ship. Before switching, check the
+  **Production Board Comparison** report daily for a week. Switching back is instant.
 
 Design and status: `docs/COMPONENT_AVAILABILITY_PDR_2026_12.md`.
 

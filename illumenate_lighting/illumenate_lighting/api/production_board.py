@@ -10,7 +10,9 @@ It mirrors the workbook the warehouse manager planned from:
 * **Queue** with build points by conductor count and adders (``build_points``),
   hours, and worth per point = (revenue - commission) / points.
 * **Waiting for parts**: Work Order material short after stock is handed out in
-  ship-date order; the ETA is when open Purchase Orders cover the shortage.
+  ship-date order; the ETA is when open Purchase Orders cover the shortage. With the
+  availability engine switched on, an order with nothing left to build (no Work Orders,
+  or all of them done) whose stock lines or kits are short waits for parts too.
 * **Capacity**: workload (in-house + this month's waiting-for-parts points) burned
   down by points per person per day x head count, over workdays, with what is left
   of today's shift and overtime.
@@ -147,9 +149,11 @@ def month_end(day):
 def order_status(order, work_orders, short, paint_open=False):
 	"""Workbook status code for one open Sales Order.
 
-	``work_orders`` are its non-cancelled Work Orders; ``short`` says whether any of
-	them still lacks material after stock is handed out; ``paint_open`` whether an
-	outside paint purchase order for it is still open.
+	``work_orders`` are its non-cancelled Work Orders; ``short`` says whether the order
+	still lacks material after stock is handed out (its Work Orders' parts under the
+	current rule; any line under the availability engine, so an order with nothing left
+	to build but short stock is Waiting for parts); ``paint_open`` whether an outside
+	paint purchase order for it is still open.
 	"""
 	override = OVERRIDES.get(order.get(OVERRIDE_FIELD) or "")
 	if override:
@@ -160,11 +164,16 @@ def order_status(order, work_orders, short, paint_open=False):
 		or any(w.get("status") == "Stopped" for w in work_orders)
 	):
 		return HELD
-	if not work_orders:
-		# Nothing to build (stock lines only) is ready to ship; a build without a WO waits for one.
-		return PEND_PROD if (order.get("ill_build_points") or 0) > 0 else PEND_SHIP
-	if all(w.get("status") == "Completed" or (w.get("produced_qty") or 0) >= (w.get("qty") or 0) for w in work_orders):
-		return PEND_SHIP
+	if not work_orders and (order.get("ill_build_points") or 0) > 0:
+		# A build without a WO waits for one.
+		return PEND_PROD
+	if not work_orders or all(
+		w.get("status") == "Completed" or (w.get("produced_qty") or 0) >= (w.get("qty") or 0)
+		for w in work_orders
+	):
+		# Nothing left to build: ready to ship unless stock it ships with (stock lines, kits)
+		# is short. Only the availability engine reports that; the current rule never does.
+		return WFP if short else PEND_SHIP
 	if paint_open:
 		return PAINT
 	if any(

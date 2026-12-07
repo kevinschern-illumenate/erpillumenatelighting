@@ -81,6 +81,12 @@ class SalesOrderStage(unittest.TestCase):
 			self.assertEqual(
 				stage.sales_order_stage(submitted(), board(pb.WFP))["ill_stage_note"], "No PO for short parts"
 			)
+			# Nothing to build, but short stock: waiting for parts, not Needs Work Orders.
+			result = stage.sales_order_stage(submitted(), board(pb.WFP, work_orders=0))
+			self.assertEqual(
+				(result["ill_stage"], result["ill_waiting_on"], result["ill_stage_note"]),
+				("Waiting for parts", "Vendor", "No PO for short parts"),
+			)
 			# Open but not on the board yet: leave it for the sweep.
 			self.assertIsNone(stage.sales_order_stage(submitted()))
 

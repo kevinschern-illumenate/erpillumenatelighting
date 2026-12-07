@@ -1239,8 +1239,17 @@ print-format tests.
   - If the stock scope is missing or the engine fails, it falls back to Current and logs the error,
     so the board always renders.
 
-The board payload carries `shortage_rule` (the rule used). The status rules themselves
-(`order_status`) are unchanged: shortages only matter for orders with unstarted Work Orders.
+The board payload carries `shortage_rule` (the rule used).
+
+**Status rule (approved 2026-12-07).** An order with **nothing left to build** (no Work Orders and
+no build points, or every Work Order done) whose stock is short is now **Waiting for parts** instead
+of Pend-Ship. Its stage reads "Waiting for parts" (waiting on Vendor) with the parts ETA, or "No PO
+for short parts". The other rules stay the same:
+
+- A build with no Work Order is still Pend-Prod / **Needs Work Orders**, short or not.
+- Holds, Stopped Work Orders and Stage Override still win over short stock.
+- Under **Current** the rule changes nothing, because that rule only checks Work Order parts. It
+  takes effect with **Availability engine**.
 
 **Production Board Comparison** (Script Report, Manufacturing roles). It shows each open order's
 status, ETA, short parts and parts not on a PO under both rules, and a "What differs" column. It
@@ -1257,6 +1266,19 @@ lists only the differences by default and writes nothing.
   `KIT-BN03-FR-MC-SV` need 24 × `ACC-BN03-MC`, which has no stock and nothing on order. The order
   has no packed-item rows for that kit, so ERPNext reserves nothing for it either.
 
+**Second comparison, with the status rule** (same day, same 12 orders): the **status now differs on 8**.
+All 8 move from Pend-Ship to Waiting for parts:
+
+- 6 orders with no Work Orders whose stock lines are short.
+- `…Olympic Home & Theater-00003`: both builds are done and shipped, and the kits are still short.
+- `…Technology Design Associates-00003-1`: three Work Orders are done and shipped. One undelivered
+  group (`ILL-GRP-e8cd…`) has no Work Order, and its tape is on `PUR-ORD-2026-00063` for Dec 19.
+  It shows Waiting for parts with an ETA of Dec 19. That group still needs a Work Order, which the
+  board cannot see: a done Work Order on one line hides a missing one on another. This was already
+  true under Current and is listed as a follow-up.
+
+The 3 Pend-Prod orders (builds with no Work Orders) and Myriad 00002 (nothing short) are unchanged.
+
 **Parallel run.**
 
 1. Deploy with the setting on **Current**.
@@ -1269,8 +1291,13 @@ lists only the differences by default and writes nothing.
 
 - 13 unit tests in `tests/portal_unit/test_production_board_availability.py`: the mapping, the
   switch, both fallbacks, stage and board agreement, the setting's options, and the report.
-- Existing board and stage tests are unchanged and green.
+- Existing board and stage tests are green. `test_production_board.test_status_rules` and
+  `test_order_stage.test_production_stages_follow_the_board` gained the nothing-left-to-build cases.
 - The bench test runs the comparison report and the engine rule on the real schema.
 
 **Still to do in WP 7.5:** the purchasing board's demand (pinned BOMs via `structure`), warehouse
 shelf stock, and the item-list "free" figure, each with its own comparison.
+
+**Follow-up (not in WP 7.5):** an order whose build lines are only partly covered by Work Orders
+reads as Pend-Ship or Pend-Prod from the Work Orders it has. It should be Needs Work Orders, for
+example by comparing Work Orders to build lines (`sales_order_item`).
