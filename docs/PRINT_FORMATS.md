@@ -189,7 +189,8 @@ draft: have counsel review it.
   purchasing@illumenate.lighting (`printing.COMPANY_FALLBACK`).
 - **Company > Invoice Payment Instructions** (custom field): printed in the invoice's "How to
   pay" box. It is empty today.
-- **Sales Invoice > QuickBooks Payment Link**: printed as "Pay online" on unpaid invoices.
+- **Sales Invoice > QuickBooks Payment Link**: printed as "Pay online" on unpaid invoices, set
+  off with a gold accent bar and a blue, clickable link so it stands out in the "How to pay" box.
 
 ## Paper and margins
 
