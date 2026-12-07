@@ -443,7 +443,7 @@ const TAPE = {
   specifications: [
     { spec_label: "Light Color (CCT)", spec_value: "2700K, 3000K", display_order: 40 },
     { spec_label: "Mounting Options", spec_value: "3M Adhesive Backing", display_order: 80 },
-    { spec_label: "Finish Options", spec_value: "White", display_order: 90 },
+    { spec_label: "Finish Options", spec_value: "White PCB", display_order: 90 },
     { spec_label: "Watts per Foot", spec_value: "0.8, 1.7, 2.5", display_order: 20 },
   ],
   configurator_options: [
@@ -464,7 +464,7 @@ test("tape: CCT, Mounting and Finish rows take their step; the output table its 
   const doc = render(TAPE);
   assert.equal(tagOf(specValue(doc, "Light Color (CCT)", "3000K")), "2:30K");
   assert.equal(tagOf(specValue(doc, "Mounting Options", "3M Adhesive Backing")), "4:3M");
-  assert.equal(tagOf(specValue(doc, "Finish Options", "White")), "5:WH");
+  assert.equal(tagOf(specValue(doc, "Finish Options", "White PCB")), "5:WH");
   const head = Array.from(doc.querySelectorAll("#output-options .table-title-wrapper .table-title")).slice(1);
   assert.deepEqual(head.map(tagOf), ["3:100", "3:200", "3:300"]);
   const row = doc.querySelector("#output-options .table-data-wrapper .table-item-wrapper");

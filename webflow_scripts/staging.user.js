@@ -994,6 +994,11 @@ document.addEventListener("DOMContentLoaded", () => {
                   val = seriesCode;
               }
 
+              // A picked blank option (feed length "Endcap"; owner, 2026-12-07) adds nothing.
+              if (card && card.hasAttribute('data-blank')) {
+                  span.textContent = '';
+                  continue;
+              }
               if (!val) val = isLengthStep ? "XXX.XX" : "XX";
 
               if (omitDash) {
@@ -1022,9 +1027,10 @@ document.addEventListener("DOMContentLoaded", () => {
     const selectedCode = inputEl.value;
 
     const cardCodeDisplay = card.querySelector('.options-title.part-no');
-    if (cardCodeDisplay) cardCodeDisplay.textContent = selectedCode;
+    if (cardCodeDisplay) cardCodeDisplay.textContent = selectedCode || 'Blank';
 
     card.setAttribute('data-selected-code', selectedCode);
+    card.toggleAttribute('data-blank', selectedCode === '');
 
     const cardStepData = configuratorData.find(c => c.step === parseInt(step));
     if (cardStepData && (cardStepData.label && (cardStepData.label.toLowerCase() === 'lens' || cardStepData.label.toLowerCase() === 'lens appearance'))) {
@@ -1184,7 +1190,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
           if (isRequired) {
               const selected = card.getAttribute('data-selected-code');
-              if (!selected || selected.trim() === "") isValid = false;
+              if (!card.hasAttribute('data-blank') && (!selected || selected.trim() === "")) isValid = false;
           }
       });
 
@@ -1264,6 +1270,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
               const hiddenLen = card.querySelector('input[type="hidden"].custom-length-input');
               if (!hiddenLen) card.removeAttribute('data-selected-code');
+              card.removeAttribute('data-blank');
 
               const hasTextInput = card.querySelector('input[type="number"].custom-length-input') !== null;
               const cardCodeDisplay = card.querySelector('.options-title.part-no');

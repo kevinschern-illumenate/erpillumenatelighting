@@ -78,7 +78,8 @@ const HIGHLIGHT_RULES = {
 const TAPE_RULES = [
     { spec: 'Light Color (CCT)', step_type: 'CCT' },
     { spec: 'Mounting Options', step_type: 'PCB Mounting' },
-    { spec: 'Finish Options', step_type: 'PCB Finish' },
+    // The spec row reads "White PCB" for the White option (owner, 2026-12-07).
+    { spec: 'Finish Options', step_type: 'PCB Finish', suffix: ' PCB' },
     { spec: 'Watts per Foot', step_type: 'Output Level', byIndex: true },
     { spec: 'Max Run Length', step_type: 'Output Level', byIndex: true },
     { spec: 'Max Footage per 100W Supply', step_type: 'Output Level', byIndex: true },
@@ -98,7 +99,7 @@ erpData.spec_highlights = {};
     erpData.spec_highlights[rule.spec] = rule.whole
         ? { whole: values.map(token).join(' ') }
         : rule.byIndex ? { byIndex: values.map(token) }
-        : { byLabel: Object.fromEntries(values.filter(v => v.label).map(v => [String(v.label).trim().toLowerCase(), token(v)])) };
+        : { byLabel: Object.fromEntries(values.filter(v => v.label).map(v => [(String(v.label).trim() + (rule.suffix || '')).toLowerCase(), token(v)])) };
 });
 
 // 3d. Fixture highlight tokens (owner, 2026-11-24): per step, its options' "<step>:<code>" tags

@@ -17,6 +17,7 @@ from illumenate_lighting.illumenate_lighting.doctype.ill_spec_profile.ill_spec_p
 	compute_profile_dimensions,
 )
 from illumenate_lighting.illumenate_lighting.template_calculations import (
+	BLANK_FEED_LENGTH,
 	MANAGED_LABELS,
 	TemplateCalculator,
 )
@@ -2005,7 +2006,7 @@ class ilLWebflowProduct(Document):
 							continue
 
 						if label == "Start Feed Length" or label == "End Feed Length":
-							values = [build_value("", "Endcap", 0)]
+							values = [build_value("", BLANK_FEED_LENGTH, 0)]
 							for fl in sorted(feed_lengths_by_step.get(cfg_row.option_step, []),
 											 key=lambda r: (r.display_order or 0, r.idx or 0)):
 								values.append(build_value(fl.code, fl.label, 0))
