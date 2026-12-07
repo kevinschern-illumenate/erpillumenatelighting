@@ -12,10 +12,12 @@ const script = fs.readFileSync(
 const escapeHtml = value => value.replace(/[&<>"']/g, ch => `&#${ch.charCodeAt(0)};`);
 const format = (text, args = []) => text.replace(/\{(\d+)\}/g, (_, i) => args[i]);
 
-function load(doc, { roleInfo = {} } = {}) {
+function load(doc, { roleInfo = {}, roles = [] } = {}) {
   const events = {}, buttons = {}, messages = [], comments = [];
   const frappe = {
     validated: true,
+    // Desk always has the session user; staff roles gate Request Quote for Dealer.
+    user: { has_role: wanted => [].concat(wanted).some(role => roles.includes(role)) },
     ui: { form: { on(doctype, handlers) { events[doctype] = handlers; } } },
     utils: { escape_html: escapeHtml },
     call({ callback }) { callback({ message: roleInfo }); },
@@ -71,4 +73,16 @@ test('draft schedules get no conversion button and non-dealers no user button', 
   const { frm, events, buttons } = load({ status: 'DRAFT', lines: [] });
   events.refresh(frm);
   assert.deepEqual(Object.keys(buttons), []);
+});
+
+test('sales staff may request a quote for a dealer on a draft schedule, but not convert it', () => {
+  const { frm, events, buttons } = load({ status: 'DRAFT', lines: [] }, { roles: ['ilL Sales Review'] });
+  events.refresh(frm);
+  assert.deepEqual(Object.keys(buttons), ['Actions/Request Quote for Dealer']);
+});
+
+test('a locked schedule offers no quote request even to staff', () => {
+  const { frm, events, buttons } = load({ status: 'READY', is_locked: 1, lines: [] }, { roles: ['System Manager'] });
+  events.refresh(frm);
+  assert.deepEqual(Object.keys(buttons), ['Actions/Convert to Sales Order']);
 });
