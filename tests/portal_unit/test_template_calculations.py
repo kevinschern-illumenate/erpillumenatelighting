@@ -135,7 +135,7 @@ class TemplateCalculations(unittest.TestCase):
 			specifications, _steps = outcome(lambda: load(LISTING).compute(template))
 		found = {row["spec_label"]: row["spec_value"] for row in specifications}
 		self.assertEqual(found.get("Mounting Options"), "3M Adhesive Backing")
-		self.assertEqual(found.get("Finish Options"), "White")
+		self.assertEqual(found.get("Finish Options"), "White PCB")
 
 	def test_products_saved_on_their_own_fill_their_tables_as_before(self):
 		for name, (product_name, product_type, field, template_name) in PRODUCT_CASES.items():

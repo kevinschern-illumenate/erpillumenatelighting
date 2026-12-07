@@ -1143,8 +1143,9 @@ class TemplateCalculator:
 			finish_values = set()
 			for o_row in template_doc.get("allowed_options") or []:
 				if is_tape:
+					# Tape finishes read "White PCB" (owner, 2026-12-07).
 					if o_row.get("option_type") == "PCB Finish" and o_row.get("pcb_finish"):
-						finish_values.add(o_row.get("pcb_finish"))
+						finish_values.add(f"{o_row.get('pcb_finish')} PCB")
 				elif o_row.get("option_type") == "Finish" and o_row.get("finish"):
 					disp = frappe.db.get_value(
 						"ilL-Attribute-Finish", o_row.get("finish"), "finish_name"
