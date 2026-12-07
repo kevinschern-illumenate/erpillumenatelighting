@@ -1332,7 +1332,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const closeModal = () => { const m = modalEl(); if (m) m.style.setProperty('display', 'none', 'important'); };
   const isOpen = () => { const m = modalEl(); return !!m && window.getComputedStyle(m).display !== 'none'; };
   let busy = false;
-  window.__illConfiguredSpec = '2026-11-24.1';
+  window.__illConfiguredSpec = '2026-12-07.1';
 
   // A spec sheet tag is space-separated alternatives; an alternative "<a>+<b>" needs every part
   // selected (fixtures' Output x Lens cells; owner, 2026-11-24). tokens: Set of "<step>:<code>".
@@ -1383,14 +1383,22 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   // --- 3. THE VISITOR'S SELECTIONS: {step: code} ---
+  // A picked blank option (a feed length's "None (Endcap)"; owner, 2026-12-07) has no code; it
+  // is kept as '' so its radio is still selected on the spec sheet.
   function selections() {
     const picked = {};
     document.querySelectorAll('.config-card[data-step]').forEach(card => {
       const code = (card.getAttribute('data-selected-code') || '').trim();
-      if (code) picked[card.getAttribute('data-step')] = code;
+      if (code || card.hasAttribute('data-blank')) picked[card.getAttribute('data-step')] = code;
     });
     return picked;
   }
+  // The spec sheet's radio for a blank code is named by its label: "None (Endcap)", or "Endcap"
+  // on sheets made before 2026-12-07.
+  const BLANK_OPTIONS = ['', 'none (endcap)', 'endcap', 'blank'];
+  const optionFor = (options, code) => options.find(opt => code
+    ? String(opt).toLowerCase() === code.toLowerCase()
+    : BLANK_OPTIONS.includes(String(opt).trim().toLowerCase()));
 
   // The input itself (an id can also sit on its wrapper in the Designer).
   const value = id => ((document.querySelector(`input#${id}, textarea#${id}`) || {}).value || '').trim();
@@ -1429,13 +1437,13 @@ document.addEventListener("DOMContentLoaded", () => {
       Object.entries(picked).forEach(([step, code]) => {
         const f = field(form, 'step_' + step);
         if (f && typeof f.select === 'function') {
-          const match = f.getOptions().find(opt => String(opt).toLowerCase() === code.toLowerCase());
-          if (match) f.select(match);
-        } else if (f && typeof f.setText === 'function') {
+          const match = optionFor(f.getOptions(), code);
+          if (match !== undefined) f.select(match);
+        } else if (f && typeof f.setText === 'function' && code) {
           f.setText(code);
         }
         const box = field(form, 'display_step_' + step);
-        if (box && typeof box.setText === 'function') box.setText(code.toUpperCase());
+        if (box && typeof box.setText === 'function' && code) box.setText(code.toUpperCase());
       });
 
       // C. Highlights over the spec values tied to the selections
