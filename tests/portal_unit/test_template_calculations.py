@@ -138,10 +138,10 @@ class TemplateCalculations(unittest.TestCase):
 		self.assertEqual(found.get("Finish Options"), "White PCB")
 
 	def test_feed_lengths_start_with_blank_endcap(self):
-		# Owner, 2026-12-07: Blank - Endcap (no code) is always the first feed length, once.
+		# Owner, 2026-12-07: "None (Endcap)" (no code) is always the first feed length, once.
 		with site():
 			calculations = load(CALCULATIONS)
-			blank = {"value": "Endcap", "label": "Endcap", "code": ""}
+			blank = {"value": "None (Endcap)", "label": "None (Endcap)", "code": ""}
 			two = {"value": "2ft", "label": "2ft", "code": "2"}
 			self.assertEqual(calculations.with_blank_endcap([dict(blank), two]), [blank, two])
 			self.assertEqual(calculations.with_blank_endcap([]), [])

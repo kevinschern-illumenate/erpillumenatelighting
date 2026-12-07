@@ -2749,12 +2749,15 @@ def default_required(option_type):
 	return 0 if option_type == "Feed Direction" else 1
 
 
+BLANK_FEED_LENGTH = "None (Endcap)"
+
+
 def with_blank_endcap(values):
-	"""A feed length step's values with Blank - Endcap first: no leader, so no code is added to the
-	part number (owner, 2026-12-07). Empty values stay empty (no feed step)."""
+	"""A feed length step's values with "None (Endcap)" first: no leader, so a blank code that adds
+	nothing to the part number (owner, 2026-12-07). Empty values stay empty (no feed step)."""
 	if not values:
 		return values
-	blank = {"value": "Endcap", "label": "Endcap", "code": ""}
+	blank = {"value": BLANK_FEED_LENGTH, "label": BLANK_FEED_LENGTH, "code": ""}
 	return [blank] + [value for value in values if (value.get("code") or "") != ""]
 
 
@@ -2967,7 +2970,7 @@ def _refresh_hand_set_values(template):
 			continue
 
 		if label == "Start Feed Length" or label == "End Feed Length":
-			values = [build_value("", "Endcap", 0)]
+			values = [build_value("", BLANK_FEED_LENGTH, 0)]
 			for fl in sorted(
 				feed_lengths_by_step.get(cfg_row.option_step, []),
 				key=lambda r: (r.display_order or 0, r.idx or 0),

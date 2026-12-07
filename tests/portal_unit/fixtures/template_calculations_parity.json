@@ -66,7 +66,7 @@
      "option_type": "Feed Direction"
     },
     {
-     "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"label\": \"Endcap\",\n  \"value\": \"Endcap\"\n },\n {\n  \"code\": \"24\",\n  \"label\": \"24 in\",\n  \"value\": \"24 in\"\n }\n]",
+     "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"label\": \"None (Endcap)\",\n  \"value\": \"None (Endcap)\"\n },\n {\n  \"code\": \"24\",\n  \"label\": \"24 in\",\n  \"value\": \"24 in\"\n }\n]",
      "depends_on_step": 7,
      "is_required": 0,
      "option_description": null,
@@ -84,7 +84,7 @@
      "option_type": "Feed Direction"
     },
     {
-     "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"label\": \"Endcap\",\n  \"value\": \"Endcap\"\n },\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
+     "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"label\": \"None (Endcap)\",\n  \"value\": \"None (Endcap)\"\n },\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
      "depends_on_step": 9,
      "is_required": 0,
      "option_description": null,
@@ -527,7 +527,7 @@
      "option_type": "Feed Direction"
     },
     {
-     "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"label\": \"Endcap\",\n  \"value\": \"Endcap\"\n },\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
+     "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"label\": \"None (Endcap)\",\n  \"value\": \"None (Endcap)\"\n },\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
      "depends_on_step": 8,
      "is_required": 0,
      "option_description": null,
@@ -545,7 +545,7 @@
      "option_type": "Feed Direction"
     },
     {
-     "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"label\": \"Endcap\",\n  \"value\": \"Endcap\"\n },\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
+     "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"label\": \"None (Endcap)\",\n  \"value\": \"None (Endcap)\"\n },\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
      "depends_on_step": 10,
      "is_required": 0,
      "option_description": null,
@@ -810,7 +810,7 @@
      "option_type": "Feed Direction"
     },
     {
-     "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"label\": \"Endcap\",\n  \"value\": \"Endcap\"\n },\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
+     "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"label\": \"None (Endcap)\",\n  \"value\": \"None (Endcap)\"\n },\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
      "depends_on_step": 8,
      "is_required": 0,
      "option_description": null,
@@ -828,7 +828,7 @@
      "option_type": "Feed Direction"
     },
     {
-     "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"label\": \"Endcap\",\n  \"value\": \"Endcap\"\n },\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
+     "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"label\": \"None (Endcap)\",\n  \"value\": \"None (Endcap)\"\n },\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
      "depends_on_step": 10,
      "is_required": 0,
      "option_description": null,
@@ -935,7 +935,7 @@
      "option_type": "Feed Direction"
     },
     {
-     "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"label\": \"Endcap\",\n  \"value\": \"Endcap\"\n },\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
+     "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"label\": \"None (Endcap)\",\n  \"value\": \"None (Endcap)\"\n },\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
      "depends_on_step": 8,
      "is_required": 0,
      "option_description": null,
@@ -953,7 +953,7 @@
      "option_type": "Feed Direction"
     },
     {
-     "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"label\": \"Endcap\",\n  \"value\": \"Endcap\"\n },\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
+     "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"label\": \"None (Endcap)\",\n  \"value\": \"None (Endcap)\"\n },\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
      "depends_on_step": 10,
      "is_required": 0,
      "option_description": null,
@@ -1620,7 +1620,7 @@
      "option_type": "Feed Direction"
     },
     {
-     "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"label\": \"Endcap\",\n  \"value\": \"Endcap\"\n },\n {\n  \"code\": \"24\",\n  \"label\": \"24 in\",\n  \"value\": \"24 in\"\n }\n]",
+     "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"label\": \"None (Endcap)\",\n  \"value\": \"None (Endcap)\"\n },\n {\n  \"code\": \"24\",\n  \"label\": \"24 in\",\n  \"value\": \"24 in\"\n }\n]",
      "depends_on_step": 7,
      "is_required": 0,
      "option_description": null,
@@ -1638,7 +1638,7 @@
      "option_type": "Feed Direction"
     },
     {
-     "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"label\": \"Endcap\",\n  \"value\": \"Endcap\"\n },\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
+     "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"label\": \"None (Endcap)\",\n  \"value\": \"None (Endcap)\"\n },\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
      "depends_on_step": 9,
      "is_required": 0,
      "option_description": null,
@@ -1868,7 +1868,7 @@
      "option_type": "Feed Direction"
     },
     {
-     "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"label\": \"Endcap\",\n  \"value\": \"Endcap\"\n },\n {\n  \"code\": \"24\",\n  \"label\": \"24 in\",\n  \"value\": \"24 in\"\n }\n]",
+     "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"label\": \"None (Endcap)\",\n  \"value\": \"None (Endcap)\"\n },\n {\n  \"code\": \"24\",\n  \"label\": \"24 in\",\n  \"value\": \"24 in\"\n }\n]",
      "depends_on_step": 7,
      "is_required": 0,
      "option_description": null,
@@ -1886,7 +1886,7 @@
      "option_type": "Feed Direction"
     },
     {
-     "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"label\": \"Endcap\",\n  \"value\": \"Endcap\"\n },\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
+     "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"label\": \"None (Endcap)\",\n  \"value\": \"None (Endcap)\"\n },\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
      "depends_on_step": 9,
      "is_required": 0,
      "option_description": null,
@@ -2108,7 +2108,7 @@
      "option_type": "Feed Direction"
     },
     {
-     "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"label\": \"Endcap\",\n  \"value\": \"Endcap\"\n },\n {\n  \"code\": \"24\",\n  \"label\": \"24 in\",\n  \"value\": \"24 in\"\n }\n]",
+     "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"label\": \"None (Endcap)\",\n  \"value\": \"None (Endcap)\"\n },\n {\n  \"code\": \"24\",\n  \"label\": \"24 in\",\n  \"value\": \"24 in\"\n }\n]",
      "depends_on_step": 7,
      "is_required": 0,
      "option_description": null,
@@ -2126,7 +2126,7 @@
      "option_type": "Feed Direction"
     },
     {
-     "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"label\": \"Endcap\",\n  \"value\": \"Endcap\"\n },\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
+     "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"label\": \"None (Endcap)\",\n  \"value\": \"None (Endcap)\"\n },\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
      "depends_on_step": 9,
      "is_required": 0,
      "option_description": null,
@@ -2348,7 +2348,7 @@
      "option_type": "Feed Direction"
     },
     {
-     "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"label\": \"Endcap\",\n  \"value\": \"Endcap\"\n },\n {\n  \"code\": \"24\",\n  \"label\": \"24 in\",\n  \"value\": \"24 in\"\n }\n]",
+     "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"label\": \"None (Endcap)\",\n  \"value\": \"None (Endcap)\"\n },\n {\n  \"code\": \"24\",\n  \"label\": \"24 in\",\n  \"value\": \"24 in\"\n }\n]",
      "depends_on_step": 7,
      "is_required": 0,
      "option_description": null,
@@ -2366,7 +2366,7 @@
      "option_type": "Feed Direction"
     },
     {
-     "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"label\": \"Endcap\",\n  \"value\": \"Endcap\"\n },\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
+     "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"label\": \"None (Endcap)\",\n  \"value\": \"None (Endcap)\"\n },\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
      "depends_on_step": 9,
      "is_required": 0,
      "option_description": null,
@@ -2990,7 +2990,7 @@
       "option_type": "Feed Direction"
      },
      {
-      "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"label\": \"Endcap\",\n  \"value\": \"Endcap\"\n },\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
+      "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"label\": \"None (Endcap)\",\n  \"value\": \"None (Endcap)\"\n },\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
       "depends_on_step": 8,
       "idx": 9,
       "is_required": 0,
@@ -3008,7 +3008,7 @@
       "option_type": "Feed Direction"
      },
      {
-      "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"label\": \"Endcap\",\n  \"value\": \"Endcap\"\n },\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
+      "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"label\": \"None (Endcap)\",\n  \"value\": \"None (Endcap)\"\n },\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
       "depends_on_step": 10,
       "idx": 11,
       "is_required": 0,
@@ -4203,7 +4203,7 @@
       "option_type": "Feed Direction"
      },
      {
-      "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"label\": \"Endcap\",\n  \"value\": \"Endcap\"\n },\n {\n  \"code\": \"24\",\n  \"label\": \"24 in\",\n  \"value\": \"24 in\"\n }\n]",
+      "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"label\": \"None (Endcap)\",\n  \"value\": \"None (Endcap)\"\n },\n {\n  \"code\": \"24\",\n  \"label\": \"24 in\",\n  \"value\": \"24 in\"\n }\n]",
       "depends_on_step": 7,
       "idx": 8,
       "is_required": 0,
@@ -4221,7 +4221,7 @@
       "option_type": "Feed Direction"
      },
      {
-      "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"label\": \"Endcap\",\n  \"value\": \"Endcap\"\n },\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
+      "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"label\": \"None (Endcap)\",\n  \"value\": \"None (Endcap)\"\n },\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
       "depends_on_step": 9,
       "idx": 10,
       "is_required": 0,
@@ -4456,7 +4456,7 @@
       "option_type": "Feed Direction"
      },
      {
-      "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"is_default\": 0,\n  \"label\": \"Endcap\",\n  \"value\": \"Endcap\"\n },\n {\n  \"code\": \"12\",\n  \"is_default\": 0,\n  \"label\": \"12 in\",\n  \"value\": \"12 in\"\n },\n {\n  \"code\": \"06\",\n  \"is_default\": 0,\n  \"label\": \"6 in\",\n  \"value\": \"6 in\"\n }\n]",
+      "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"is_default\": 0,\n  \"label\": \"None (Endcap)\",\n  \"value\": \"None (Endcap)\"\n },\n {\n  \"code\": \"12\",\n  \"is_default\": 0,\n  \"label\": \"12 in\",\n  \"value\": \"12 in\"\n },\n {\n  \"code\": \"06\",\n  \"is_default\": 0,\n  \"label\": \"6 in\",\n  \"value\": \"6 in\"\n }\n]",
       "idx": 5,
       "option_label": "Start Feed Length",
       "option_step": 6,
@@ -4768,7 +4768,7 @@
       "option_type": "Feed Direction"
      },
      {
-      "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"label\": \"Endcap\",\n  \"value\": \"Endcap\"\n },\n {\n  \"code\": \"24\",\n  \"label\": \"24 in\",\n  \"value\": \"24 in\"\n }\n]",
+      "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"label\": \"None (Endcap)\",\n  \"value\": \"None (Endcap)\"\n },\n {\n  \"code\": \"24\",\n  \"label\": \"24 in\",\n  \"value\": \"24 in\"\n }\n]",
       "depends_on_step": 7,
       "idx": 8,
       "is_required": 0,
@@ -4786,7 +4786,7 @@
       "option_type": "Feed Direction"
      },
      {
-      "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"label\": \"Endcap\",\n  \"value\": \"Endcap\"\n },\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
+      "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"label\": \"None (Endcap)\",\n  \"value\": \"None (Endcap)\"\n },\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
       "depends_on_step": 9,
       "idx": 10,
       "is_required": 0,
@@ -5010,7 +5010,7 @@
       "option_type": "Feed Direction"
      },
      {
-      "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"is_default\": 0,\n  \"label\": \"Endcap\",\n  \"value\": \"Endcap\"\n },\n {\n  \"code\": \"12\",\n  \"is_default\": 0,\n  \"label\": \"12 in\",\n  \"value\": \"12 in\"\n },\n {\n  \"code\": \"06\",\n  \"is_default\": 0,\n  \"label\": \"6 in\",\n  \"value\": \"6 in\"\n }\n]",
+      "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"is_default\": 0,\n  \"label\": \"None (Endcap)\",\n  \"value\": \"None (Endcap)\"\n },\n {\n  \"code\": \"12\",\n  \"is_default\": 0,\n  \"label\": \"12 in\",\n  \"value\": \"12 in\"\n },\n {\n  \"code\": \"06\",\n  \"is_default\": 0,\n  \"label\": \"6 in\",\n  \"value\": \"6 in\"\n }\n]",
       "idx": 5,
       "option_label": "Start Feed Length",
       "option_step": 6,
