@@ -633,7 +633,11 @@ const mappingScript = `<script>
           const rows = (Array.isArray(data.spec_gallery) ? data.spec_gallery : [])
               .filter(row => row.section === 'Dimensions' && row.image);
           const titlePattern = dimItem.querySelector('#dimension-title');
-          const imgPattern = dimItem.querySelector('#spec-dims-img-other');
+          // Fixture templates (owner, 2026-12-07) use #linear-dims-img, a full-width drawing;
+          // the other templates keep #spec-dims-img-other (150px wide).
+          const imgPattern = (data.product_type === 'Fixture Template'
+              && dimItem.querySelector('#linear-dims-img'))
+              || dimItem.querySelector('#spec-dims-img-other');
           if (!rows.length || !imgPattern) {
               dimItem.style.display = 'none';
           } else if (data.product_type === 'Controller') {
