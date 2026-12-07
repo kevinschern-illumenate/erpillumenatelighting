@@ -629,6 +629,9 @@ def fixture_template(**overrides):
 			option("Finish", finish="Black"),
 			option("Finish", finish="White"),
 			option("Endcap Style", endcap_style="Flat"),
+			# Feed steps follow the template's own Feed Direction rows (owner, 2026-12-07).
+			option("Feed Direction", feed_direction="End"),
+			option("Feed Direction", feed_direction="Back", feed_position="Start"),
 		),
 		certifications=rows({"certification": "UL"}, {"certification": ""}, {"certification": "ETL"}),
 		specifications=rows(

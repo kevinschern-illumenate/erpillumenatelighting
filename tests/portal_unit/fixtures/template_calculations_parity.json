@@ -518,7 +518,7 @@
      "option_type": "Length"
     },
     {
-     "allowed_values_json": "[\n {\n  \"code\": \"B\",\n  \"label\": \"Back\",\n  \"value\": \"Back\"\n },\n {\n  \"code\": \"E\",\n  \"label\": \"End\",\n  \"value\": \"End\"\n }\n]",
+     "allowed_values_json": "[\n {\n  \"code\": \"E\",\n  \"is_default\": 0,\n  \"label\": \"End\",\n  \"value\": \"End\"\n },\n {\n  \"code\": \"B\",\n  \"is_default\": 0,\n  \"label\": \"Back\",\n  \"value\": \"Back\"\n }\n]",
      "depends_on_step": 0,
      "is_required": 0,
      "option_description": null,
@@ -536,7 +536,7 @@
      "option_type": "Feed Direction"
     },
     {
-     "allowed_values_json": "[\n {\n  \"code\": \"B\",\n  \"label\": \"Back\",\n  \"value\": \"Back\"\n },\n {\n  \"code\": \"E\",\n  \"label\": \"End\",\n  \"value\": \"End\"\n },\n {\n  \"code\": \"CAP\",\n  \"label\": \"Endcap\",\n  \"value\": \"Endcap\"\n }\n]",
+     "allowed_values_json": "[\n {\n  \"code\": \"E\",\n  \"is_default\": 0,\n  \"label\": \"End\",\n  \"value\": \"End\"\n }\n]",
      "depends_on_step": 0,
      "is_required": 0,
      "option_description": null,
@@ -801,7 +801,7 @@
      "option_type": "Length"
     },
     {
-     "allowed_values_json": "[\n {\n  \"code\": \"B\",\n  \"label\": \"Back\",\n  \"value\": \"Back\"\n },\n {\n  \"code\": \"E\",\n  \"label\": \"End\",\n  \"value\": \"End\"\n }\n]",
+     "allowed_values_json": "[\n {\n  \"code\": \"E\",\n  \"is_default\": 0,\n  \"label\": \"End\",\n  \"value\": \"End\"\n },\n {\n  \"code\": \"B\",\n  \"is_default\": 0,\n  \"label\": \"Back\",\n  \"value\": \"Back\"\n }\n]",
      "depends_on_step": 0,
      "is_required": 0,
      "option_description": null,
@@ -819,7 +819,7 @@
      "option_type": "Feed Direction"
     },
     {
-     "allowed_values_json": "[\n {\n  \"code\": \"B\",\n  \"label\": \"Back\",\n  \"value\": \"Back\"\n },\n {\n  \"code\": \"E\",\n  \"label\": \"End\",\n  \"value\": \"End\"\n },\n {\n  \"code\": \"CAP\",\n  \"label\": \"Endcap\",\n  \"value\": \"Endcap\"\n }\n]",
+     "allowed_values_json": "[\n {\n  \"code\": \"E\",\n  \"is_default\": 0,\n  \"label\": \"End\",\n  \"value\": \"End\"\n }\n]",
      "depends_on_step": 0,
      "is_required": 0,
      "option_description": null,
@@ -924,42 +924,6 @@
      "option_label": "Length",
      "option_step": 7,
      "option_type": "Length"
-    },
-    {
-     "allowed_values_json": "[\n {\n  \"code\": \"B\",\n  \"label\": \"Back\",\n  \"value\": \"Back\"\n },\n {\n  \"code\": \"E\",\n  \"label\": \"End\",\n  \"value\": \"End\"\n }\n]",
-     "depends_on_step": 0,
-     "is_required": 0,
-     "option_description": null,
-     "option_label": "Start Feed Direction",
-     "option_step": 8,
-     "option_type": "Feed Direction"
-    },
-    {
-     "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"label\": \"None (Endcap)\",\n  \"value\": \"None (Endcap)\"\n },\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
-     "depends_on_step": 8,
-     "is_required": 0,
-     "option_description": null,
-     "option_label": "Start Feed Length",
-     "option_step": 9,
-     "option_type": "Feed Direction"
-    },
-    {
-     "allowed_values_json": "[\n {\n  \"code\": \"B\",\n  \"label\": \"Back\",\n  \"value\": \"Back\"\n },\n {\n  \"code\": \"E\",\n  \"label\": \"End\",\n  \"value\": \"End\"\n },\n {\n  \"code\": \"CAP\",\n  \"label\": \"Endcap\",\n  \"value\": \"Endcap\"\n }\n]",
-     "depends_on_step": 0,
-     "is_required": 0,
-     "option_description": null,
-     "option_label": "End Feed Direction",
-     "option_step": 10,
-     "option_type": "Feed Direction"
-    },
-    {
-     "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"label\": \"None (Endcap)\",\n  \"value\": \"None (Endcap)\"\n },\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
-     "depends_on_step": 10,
-     "is_required": 0,
-     "option_description": null,
-     "option_label": "End Feed Length",
-     "option_step": 11,
-     "option_type": "Feed Direction"
     },
     {
      "allowed_values_json": "[\n {\n  \"endcap_color\": \"EC-Black\",\n  \"endcap_color_code\": \"BK\",\n  \"endcap_color_label\": \"Black Cap\",\n  \"finish\": \"Black\",\n  \"is_default\": 1\n },\n {\n  \"endcap_color\": \"EC-White\",\n  \"endcap_color_code\": \"WH\",\n  \"endcap_color_label\": \"WH\",\n  \"finish\": \"White\",\n  \"is_default\": 0\n },\n {\n  \"endcap_color\": \"EC-Gone\",\n  \"endcap_color_code\": \"\",\n  \"endcap_color_label\": \"EC-Gone\",\n  \"finish\": \"Silver\",\n  \"is_default\": 0\n }\n]",
@@ -2981,7 +2945,7 @@
       "option_type": "Length"
      },
      {
-      "allowed_values_json": "[\n {\n  \"code\": \"B\",\n  \"label\": \"Back\",\n  \"value\": \"Back\"\n },\n {\n  \"code\": \"E\",\n  \"label\": \"End\",\n  \"value\": \"End\"\n }\n]",
+      "allowed_values_json": "[\n {\n  \"code\": \"E\",\n  \"is_default\": 0,\n  \"label\": \"End\",\n  \"value\": \"End\"\n },\n {\n  \"code\": \"B\",\n  \"is_default\": 0,\n  \"label\": \"Back\",\n  \"value\": \"Back\"\n }\n]",
       "depends_on_step": 0,
       "idx": 8,
       "is_required": 0,
@@ -2999,7 +2963,7 @@
       "option_type": "Feed Direction"
      },
      {
-      "allowed_values_json": "[\n {\n  \"code\": \"B\",\n  \"label\": \"Back\",\n  \"value\": \"Back\"\n },\n {\n  \"code\": \"E\",\n  \"label\": \"End\",\n  \"value\": \"End\"\n },\n {\n  \"code\": \"CAP\",\n  \"label\": \"Endcap\",\n  \"value\": \"Endcap\"\n }\n]",
+      "allowed_values_json": "[\n {\n  \"code\": \"E\",\n  \"is_default\": 0,\n  \"label\": \"End\",\n  \"value\": \"End\"\n }\n]",
       "depends_on_step": 0,
       "idx": 10,
       "is_required": 0,

@@ -15,6 +15,7 @@ _ALLOWED_OPTION_VALUE_FIELD = {
 	"Endcap Style": "endcap_style",
 	"Power Feed Type": "power_feed_type",
 	"Environment Rating": "environment_rating",
+	"Feed Direction": "feed_direction",
 }
 
 
@@ -51,6 +52,9 @@ class ilLFixtureTemplate(Document):
 			value_field = _ALLOWED_OPTION_VALUE_FIELD.get(option_type)
 			value = getattr(row, value_field, None) if value_field else None
 			key = (option_type, value)
+			if option_type == "Feed Direction":
+				# The same direction may be offered at the start and, separately, at the end.
+				key += (getattr(row, "feed_position", None) or "Both",)
 			if key in seen:
 				continue
 			seen.add(key)

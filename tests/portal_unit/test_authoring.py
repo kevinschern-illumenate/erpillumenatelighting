@@ -103,6 +103,21 @@ class Authoring(unittest.TestCase):
 			all(row["record"] == "driver" and row["field"] == "allowed_options" for row in issues)
 		)
 
+	def test_feed_directions_take_one_default_per_feed_position(self):
+		# Owner, 2026-12-07: a default Start and a default End feed direction are both fine.
+		def issues(*positions):
+			options = [
+				{"option_type": "Feed Direction", "feed_direction": "Back", "feed_position": p, "is_default": 1}
+				for p in positions
+			]
+			return record_issues("ilL-Fixture-Template", {"name": "fx", "allowed_options": options})
+
+		def messages(*positions):
+			return [row for row in issues(*positions) if row["field"] == "allowed_options"]
+
+		self.assertEqual(messages("Start", "End"), [])
+		self.assertEqual(len(messages("End", "End")), 1)
+
 	def test_sheet_csv_retains_full_panel_rating_protocol_cct_and_driver_associations(self):
 		config = FixtureBuilderConfig(
 			product_type="led-sheet",

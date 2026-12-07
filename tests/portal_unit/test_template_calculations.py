@@ -157,6 +157,24 @@ class TemplateCalculations(unittest.TestCase):
 		for values in lengths:
 			self.assertEqual(values[0], blank)
 
+	def test_fixture_feed_steps_follow_the_templates_feed_directions(self):
+		# Owner, 2026-12-07: a fixture's Start/End Feed Direction steps are its own Feed Direction
+		# rows by Feed Position, with no added Endcap; without rows there are no feed steps.
+		def feed_steps(template):
+			with site():
+				_specifications, steps = outcome(lambda: load(LISTING).compute(template))
+			return {
+				step["option_label"]: [value["code"] for value in json.loads(step["allowed_values_json"])]
+				for step in steps
+				if step["option_type"] == "Feed Direction"
+			}
+
+		found = feed_steps(scenarios()["fixture"])
+		self.assertEqual(found["Start Feed Direction"], ["E", "B"])
+		self.assertEqual(found["End Feed Direction"], ["E"])
+		self.assertEqual(found["End Feed Length"][0], "")
+		self.assertEqual(feed_steps(scenarios()["fixture_without_options"]), {})
+
 	def test_products_saved_on_their_own_fill_their_tables_as_before(self):
 		for name, (product_name, product_type, field, template_name) in PRODUCT_CASES.items():
 			with self.subTest(product=name), site(product_site_data()) as frappe:

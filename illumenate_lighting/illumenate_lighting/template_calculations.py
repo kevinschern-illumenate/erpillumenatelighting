@@ -2396,45 +2396,28 @@ class TemplateCalculator:
 					{"value": c.name, "label": c.get("display_name") or c.name, "code": c.get("code", "")}
 				)
 		elif option_type == "Feed Direction":
-			values = self._get_feed_direction_values(step)
+			# The template's own Feed Direction rows (owner, 2026-12-07): steps 8 and 10 are its
+			# Start and End directions by Feed Position; 9 and 11, the leader lengths, only follow
+			# a direction the template has.
+			direction_step = step if step in (8, 10) else step - 1
+			side = "Start Feed Direction" if direction_step == 8 else "End Feed Direction"
+			directions = self._get_tape_neon_allowed_values(template, side)
+			if step in (8, 10):
+				values = directions
+			elif directions:
+				values = self._get_feed_direction_values(step)
 		elif option_type == "Length":
 			values = self._get_length_metadata(template)
 
 		return values
 
 	def _get_feed_direction_values(self, step: int) -> list:
-		"""Get feed direction or feed length values depending on step.
-
-		Steps 8 (start feed), 10 (end feed) = directions (End, Back, etc.);
-		steps 9 (start leader), 11 (end leader) = standard leader lengths.
-		"""
-		if step in (8, 10):
-			# Direction options
-			if frappe.db.exists("DocType", "ilL-Attribute-Feed-Direction"):
-				directions = frappe.get_all(
-					"ilL-Attribute-Feed-Direction",
-					filters={"is_active": 1}
-					if frappe.db.has_column("ilL-Attribute-Feed-Direction", "is_active")
-					else {},
-					fields=["direction_name as name", "code", "description"],
-					order_by="direction_name",
-				)
-				values = [{"value": d.name, "label": d.name, "code": d.get("code", "")} for d in directions]
-			else:
-				values = [
-					{"value": "End", "label": "End", "code": "E"},
-					{"value": "Back", "label": "Back", "code": "B"},
-				]
-			# End feed direction can also be "Endcap" (no leader)
-			if step == 10:
-				values.append({"value": "Endcap", "label": "Endcap", "code": "CAP"})
-			return values
-		else:
-			# Leader length options (steps 9, 11)
-			standard_lengths = [2, 4, 6, 8, 10, 15, 20, 25, 30]
-			return with_blank_endcap(
-				[{"value": str(l), "label": f"{l} ft", "code": str(l)} for l in standard_lengths]
-			)
+		"""The standard leader lengths of a feed length step (9 or 11), "None (Endcap)" first.
+		Feed directions come from the template's own Feed Direction rows."""
+		standard_lengths = [2, 4, 6, 8, 10, 15, 20, 25, 30]
+		return with_blank_endcap(
+			[{"value": str(l), "label": f"{l} ft", "code": str(l)} for l in standard_lengths]
+		)
 
 	def _get_length_metadata(self, template) -> list:
 		"""Get length constraints as metadata for the Length step."""
