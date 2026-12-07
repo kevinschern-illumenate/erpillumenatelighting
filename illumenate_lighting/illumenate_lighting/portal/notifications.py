@@ -128,15 +128,98 @@ def notify_order_review(order, request):
 # ---------------------------------------------------------------------------
 
 
+def is_dealer_side(user):
+	"""A customer's portal account: a Website User, or a Dealer with no staff role.
+
+	Dealer-template emails go only to these. Staff (any ilL job role, System
+	Manager, Administrator) never get them, even if they also hold Dealer.
+	"""
+	if not user or user in SYSTEM_USERS:
+		return False
+	account = frappe.db.get_value("User", user, ["user_type", "enabled"], as_dict=True)
+	if not account or not account.enabled:
+		return False
+	from illumenate_lighting.illumenate_lighting.doctype.ill_project.ill_project import INTERNAL_ROLES
+	from illumenate_lighting.illumenate_lighting.portal.staff import CAPABILITIES
+
+	roles = set(frappe.get_roles(user))
+	if roles & (INTERNAL_ROLES | set().union(*CAPABILITIES.values())):
+		return False
+	return account.user_type == "Website User" or "Dealer" in roles
+
+
+def _customer_portal_users(customer):
+	"""Users of the Contacts linked to ``customer``."""
+	if not customer:
+		return set()
+	contacts = frappe.get_all(
+		"Dynamic Link",
+		filters={"parenttype": "Contact", "link_doctype": "Customer", "link_name": customer},
+		pluck="parent",
+		distinct=True,
+	)
+	if not contacts:
+		return set()
+	return set(frappe.get_all("Contact", filters={"name": ["in", contacts], "user": ["is", "set"]}, pluck="user"))
+
+
+def _quote_requesters(schedule):
+	"""Whoever raised a quote request for this schedule, or one offered on it."""
+	from illumenate_lighting.illumenate_lighting.portal.offers import DOCTYPE as OFFER
+	from illumenate_lighting.illumenate_lighting.portal.offers import REQUEST
+
+	requests = set(frappe.get_all(REQUEST, filters={"schedule": schedule.name}, pluck="name"))
+	requests.update(frappe.get_all(OFFER, filters={"schedule": schedule.name}, pluck="quote_request"))
+	requests.discard(None)
+	if not requests:
+		return set()
+	return set(frappe.get_all(REQUEST, filters={"name": ["in", sorted(requests)]}, pluck="requested_by"))
+
+
+def _active_collaborators(schedule):
+	if not schedule.get("ill_project") or not frappe.db.exists("ilL-Project", schedule.ill_project):
+		return set()
+	project = frappe.get_doc("ilL-Project", schedule.ill_project)
+	return {row.user for row in project.get("collaborators") or [] if row.is_active and row.user}
+
+
+def schedule_recipients(schedule):
+	"""Dealer-side users who may open this schedule's quotes: the dealer audience for its emails.
+
+	Candidates are the quote requester(s), the commercial customer's portal
+	contacts, the project's active collaborators and the schedule owner. Staff
+	are dropped (a staff owner or a staff-raised request is common), and the
+	rest must pass :func:`offers.can_read`, the check the portal quote page
+	uses: a Dealer of the commercial customer who can read the schedule. That
+	keeps out VIEW collaborators and same-company non-dealers, who see the
+	schedule without prices.
+	"""
+	from illumenate_lighting.illumenate_lighting.portal.offers import can_read, commercial_customer
+
+	customer = commercial_customer(schedule)
+	candidates = {schedule.owner}
+	candidates |= _quote_requesters(schedule)
+	candidates |= _customer_portal_users(customer)
+	candidates |= _active_collaborators(schedule)
+	# Every issued offer for this schedule is addressed to its commercial customer
+	# (offers.before_submit), so this stand-in answers as the real offer would.
+	scope = frappe._dict(customer=customer, schedule=schedule.name)
+	return {user for user in candidates if is_dealer_side(user) and can_read(scope, user)}
+
+
 def notify_schedule_status(schedule, new_status, sales_order=None):
-	"""Order / quote lifecycle emails for a fixture schedule."""
-	recipients = {schedule.owner}
-	if sales_order:
-		recipients = order_recipients(frappe.get_doc("Sales Order", sales_order))
+	"""Order / quote lifecycle emails for a fixture schedule, sent to the dealer side only."""
 	if new_status == "ORDERED":
 		# The immutable approval event owns this notification, avoiding a second
 		# send from schedule bookkeeping with a different reference/idempotency key.
 		return
+	if new_status not in ("QUOTED", "ISSUE"):
+		return
+	if sales_order:
+		recipients = order_recipients(frappe.get_doc("Sales Order", sales_order))
+	else:
+		recipients = schedule_recipients(schedule)
+	recipients = {user for user in recipients if is_dealer_side(user)}
 	recipients.discard(frappe.session.user)
 
 	from illumenate_lighting.illumenate_lighting.email_templates import brand
@@ -185,7 +268,7 @@ def notify_schedule_status(schedule, new_status, sales_order=None):
 	else:
 		return
 
-	for user in recipients:
+	for user in sorted(recipients):
 		notify_user(
 			user,
 			preference,
