@@ -110,7 +110,12 @@ def _record_errors(doctype, record, schema, path):
 				errors.append(f"{path}.{key}: invalid JSON")
 		elif not isinstance(value, str):
 			errors.append(f"{path}.{key}: expected text (quote numeric attribute names in YAML)")
-		elif kind == "Select" and value not in field.get("options", "").split("\n"):
+		elif (
+			kind == "Select"
+			# Like Frappe, a Select with no choices defined accepts any text.
+			and any(field.get("options", "").split("\n"))
+			and value not in field.get("options", "").split("\n")
+		):
 			errors.append(f"{path}.{key}: unsupported choice {value!r}")
 	if not errors:
 		errors.extend(f"{path}.{row['field']}: {row['message']}" for row in record_issues(doctype, record))

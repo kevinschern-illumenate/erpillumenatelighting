@@ -251,7 +251,8 @@ export function catalogIssues(catalog, schema, reference = null) {
       } else if (['Int', 'Float', 'Currency', 'Percent'].includes(field.fieldtype)) {
         if (typeof value !== 'number' || !Number.isFinite(value)) issues.push(`${location}: enter a finite number`);
         else if (field.fieldtype === 'Int' && !Number.isInteger(value)) issues.push(`${location}: enter a whole number`);
-      } else if (field.fieldtype === 'Select' && !field.options?.split('\n').includes(value)) {
+      } else if (field.fieldtype === 'Select' && field.options?.split('\n').some(Boolean) && !field.options.split('\n').includes(value)) {
+        // Like Frappe, a Select with no choices defined accepts any text.
         issues.push(`${location}: unsupported choice`);
       } else if (field.fieldtype === 'Check') {
         if (![0, 1, true, false].includes(value)) issues.push(`${location}: expected a checkbox value`);
