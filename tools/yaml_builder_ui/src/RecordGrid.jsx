@@ -1,5 +1,5 @@
 import { createContext, memo, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
-import schema from './catalog-schema.json';
+import schema from './schema.js';
 import { blankRecord, recordName, inReference, referenceSummary } from './catalog-model.js';
 import { RecordFields } from './RecordFields.jsx';
 import { namingField } from './rename-model.js';

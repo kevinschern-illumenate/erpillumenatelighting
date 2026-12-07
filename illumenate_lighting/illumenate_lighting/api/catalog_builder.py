@@ -104,6 +104,16 @@ def live_reference():
 
 
 @frappe.whitelist(methods=["GET"])
+def authoring_schema():
+	"""The field metadata Check and Import validate with, so the browser never lags the DocTypes.
+
+	The bundled browser snapshot is only a fallback for when this call fails.
+	"""
+	require("catalog")
+	return cached_schema()
+
+
+@frappe.whitelist(methods=["GET"])
 def record(doctype, name):
 	require("catalog")
 	return _full_record(doctype, name, cached_schema())

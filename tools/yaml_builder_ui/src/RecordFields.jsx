@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import schema from './catalog-schema.json';
+import schema from './schema.js';
 import { blankRecord, recordName, inReference, referenceSummary } from './catalog-model.js';
 
 export function RecordFields({ doctype, row, onChange, catalog, reference = null, filter = '', depth = 0 }) {
