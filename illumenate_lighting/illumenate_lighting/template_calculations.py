@@ -2214,10 +2214,12 @@ class TemplateCalculator:
 		)
 		if not rows:
 			return self._get_feed_direction_values(9)  # the fixture's leader lengths
-		return [
-			{"value": row.get("label"), "label": row.get("label"), "code": row.get("code") or ""}
-			for row in rows
-		]
+		return with_blank_endcap(
+			[
+				{"value": row.get("label"), "label": row.get("label"), "code": row.get("code") or ""}
+				for row in rows
+			]
+		)
 
 	def _get_tape_neon_allowed_values(self, template, option_type: str) -> list:
 		"""Extract allowed values from tape/neon template's allowed_options child table.
@@ -2430,7 +2432,9 @@ class TemplateCalculator:
 		else:
 			# Leader length options (steps 9, 11)
 			standard_lengths = [2, 4, 6, 8, 10, 15, 20, 25, 30]
-			return [{"value": str(l), "label": f"{l} ft", "code": str(l)} for l in standard_lengths]
+			return with_blank_endcap(
+				[{"value": str(l), "label": f"{l} ft", "code": str(l)} for l in standard_lengths]
+			)
 
 	def _get_length_metadata(self, template) -> list:
 		"""Get length constraints as metadata for the Length step."""
@@ -2743,6 +2747,15 @@ def default_required(option_type):
 	"""A new configurator step's "Is Required": feed steps (Start/End Feed Direction and Feed
 	Length) start optional, the rest required (owner, 2026-12-02). A saved choice is kept."""
 	return 0 if option_type == "Feed Direction" else 1
+
+
+def with_blank_endcap(values):
+	"""A feed length step's values with Blank - Endcap first: no leader, so no code is added to the
+	part number (owner, 2026-12-07). Empty values stay empty (no feed step)."""
+	if not values:
+		return values
+	blank = {"value": "Endcap", "label": "Endcap", "code": ""}
+	return [blank] + [value for value in values if (value.get("code") or "") != ""]
 
 
 def neon_step_order(template):

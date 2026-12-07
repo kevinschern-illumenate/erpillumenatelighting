@@ -137,6 +137,26 @@ class TemplateCalculations(unittest.TestCase):
 		self.assertEqual(found.get("Mounting Options"), "3M Adhesive Backing")
 		self.assertEqual(found.get("Finish Options"), "White PCB")
 
+	def test_feed_lengths_start_with_blank_endcap(self):
+		# Owner, 2026-12-07: Blank - Endcap (no code) is always the first feed length, once.
+		with site():
+			calculations = load(CALCULATIONS)
+			blank = {"value": "Endcap", "label": "Endcap", "code": ""}
+			two = {"value": "2ft", "label": "2ft", "code": "2"}
+			self.assertEqual(calculations.with_blank_endcap([dict(blank), two]), [blank, two])
+			self.assertEqual(calculations.with_blank_endcap([]), [])
+			template = tape_template()
+			template.set("feed_lengths", [{"step": 9, "code": "5", "label": "5ft"}])
+			_specifications, steps = outcome(lambda: load(LISTING).compute(template))
+		lengths = [
+			json.loads(step["allowed_values_json"])
+			for step in steps
+			if step["option_label"].endswith("Feed Length")
+		]
+		self.assertTrue(lengths)
+		for values in lengths:
+			self.assertEqual(values[0], blank)
+
 	def test_products_saved_on_their_own_fill_their_tables_as_before(self):
 		for name, (product_name, product_type, field, template_name) in PRODUCT_CASES.items():
 			with self.subTest(product=name), site(product_site_data()) as frappe:
