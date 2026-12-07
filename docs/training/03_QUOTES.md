@@ -77,6 +77,7 @@ Trainees can create a quote every way the business does it, choose the right too
 
 **Step 4, submit.** Submitting checks that the customer matches, the request is open, the schedule isn't locked or ordered, Valid Till isn't past, there are no zero-quantity or alternative rows, and product verification is done.
 - On submit: **ilL-Quote-Offer** `OFFER-#####` is created (ISSUED), a PDF is rendered, any earlier issued offer is superseded, request → ISSUED, schedule → **QUOTED**, and the dealer is emailed "Quote ready".
+- "Quote ready" goes to the dealer side, whoever created the schedule or raised the request: the requester, the customer's portal contacts and project collaborators who can open the quote (Dealers of the customer). Staff never get it, and VIEW collaborators (no prices) don't either. Each dealer's **quote updates** setting still applies.
 
 **Request states:** DRAFT · REQUESTED (Received) · UNDER_REVIEW · INFORMATION_NEEDED (Needs your reply) · ISSUED (Quote issued) · CLOSED.
 
