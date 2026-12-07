@@ -305,6 +305,11 @@ def prepare_quotation(request_name, company):
 	)
 	if not counts.get("rows_added"):
 		frappe.throw("The request has no sellable configured lines")
+	# Fixture and accessory rows carry only an item_code; their price comes from the
+	# selling price list. Fetch it now, before totalling: calculate_taxes_and_totals
+	# turns a blank rate into 0.0, and ERPNext's save-time fetch only fills blank
+	# fields, so every such row would otherwise land on the Quotation at 0.00.
+	quotation.run_method("set_missing_item_details")
 	quotation.run_method("calculate_taxes_and_totals")
 	quotation.insert()
 	request.state, request.assigned_to = "UNDER_REVIEW", frappe.session.user
