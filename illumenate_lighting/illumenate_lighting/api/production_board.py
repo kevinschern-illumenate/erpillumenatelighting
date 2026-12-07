@@ -146,14 +146,16 @@ def month_end(day):
 	return first_next - timedelta(days=1)
 
 
-def order_status(order, work_orders, short, paint_open=False):
+def order_status(order, work_orders, short, paint_open=False, missing_wo=False):
 	"""Workbook status code for one open Sales Order.
 
 	``work_orders`` are its non-cancelled Work Orders; ``short`` says whether the order
 	still lacks material after stock is handed out (its Work Orders' parts under the
 	current rule; any line under the availability engine, so an order with nothing left
 	to build but short stock is Waiting for parts); ``paint_open`` whether an outside
-	paint purchase order for it is still open.
+	paint purchase order for it is still open; ``missing_wo`` whether a build line still
+	has no Work Order (``missing_work_orders``), which makes it Pend-Prod whatever its
+	other Work Orders are doing.
 	"""
 	override = OVERRIDES.get(order.get(OVERRIDE_FIELD) or "")
 	if override:
@@ -164,8 +166,8 @@ def order_status(order, work_orders, short, paint_open=False):
 		or any(w.get("status") == "Stopped" for w in work_orders)
 	):
 		return HELD
-	if not work_orders and (order.get("ill_build_points") or 0) > 0:
-		# A build without a WO waits for one.
+	if missing_wo or (not work_orders and (order.get("ill_build_points") or 0) > 0):
+		# A build without a WO waits for one, even when other lines' WOs are done or running.
 		return PEND_PROD
 	if not work_orders or all(
 		w.get("status") == "Completed" or (w.get("produced_qty") or 0) >= (w.get("qty") or 0)
@@ -184,6 +186,32 @@ def order_status(order, work_orders, short, paint_open=False):
 	if short:
 		return WFP
 	return PEND_PROD
+
+
+def missing_work_orders(order_names, work_orders):
+	"""{order: [build lines not yet covered by a Work Order or a delivery]}.
+
+	The Warehouse Flow's rule (``warehouse_flow.needs_work_orders``): a build line is a line
+	with a BOM (its own or the Item's default). Orders with every build line covered are left out.
+	"""
+	if not order_names:
+		return {}
+	# warehouse_flow imports this module, so import it here.
+	import illumenate_lighting.illumenate_lighting.api.warehouse_flow as flow
+
+	lines = flow.sales_order_lines(order_names)
+	meta = flow.item_info({ln["item_code"] for ln in lines})
+	lines_by, wos_by = {}, {}
+	for ln in lines:
+		lines_by.setdefault(ln["parent"], []).append(ln)
+	for w in work_orders:
+		wos_by.setdefault(w.get("sales_order"), []).append(w)
+	out = {}
+	for name, rows in lines_by.items():
+		_build, missing = flow.needs_work_orders(rows, wos_by.get(name, []), meta)
+		if missing:
+			out[name] = missing
+	return out
 
 
 def allocate(orders, needs, stock, incoming):
@@ -519,6 +547,8 @@ def work_orders_for(order_names):
 			[
 				"name",
 				"sales_order",
+				"sales_order_item",
+				"production_item",
 				"status",
 				"docstatus",
 				"qty",
@@ -927,6 +957,7 @@ def build_board(now=None, money=True):
 	shortages = shortages_for([o.name for o in ranked], wos, shortage_rule)
 	month_last = month_end(today)
 	painting = paint_jobs(names, values.get("paint_supplier_group"))
+	unbuilt = missing_work_orders(names, wos)
 	release_weights = build_points.release_weights(values)
 
 	rows, rates = [], {}
@@ -938,7 +969,11 @@ def build_board(now=None, money=True):
 		amount = net * open_share
 		gap = shortages.get(order.name) or EMPTY_GAP
 		status = order_status(
-			order, by_order.get(order.name, []), bool(gap["short"]), bool(painting.get(order.name))
+			order,
+			by_order.get(order.name, []),
+			bool(gap["short"]),
+			bool(painting.get(order.name)),
+			bool(unbuilt.get(order.name)),
 		)
 		points = float(order.get("ill_build_points") or 0)
 		esd = esd_of(order)
@@ -962,6 +997,10 @@ def build_board(now=None, money=True):
 			"adjust_note": order.get(build_points.ADJUST_NOTE_FIELD) or "",
 			"warnings": [w for w in (order.get("ill_build_points_warnings") or "").split("\n") if w],
 			"work_orders": len(by_order.get(order.name, [])),
+			"missing_work_orders": [
+				{"item": m["item"], "item_name": m["item_name"], "qty": m["missing"]}
+				for m in unbuilt.get(order.name, [])
+			],
 			"short_items": [{"item": item, "qty": round(qty, 3)} for item, qty in gap["short"].items()],
 			"no_po_items": gap["no_po"],
 			"eta": eta.isoformat() if eta else None,

@@ -77,6 +77,7 @@ def compare():
 		frappe.log_error(title="Production board comparison: engine failed", message=frappe.get_traceback())
 		engine = None
 	painting = pb.paint_jobs(names, build_points.settings().get("paint_supplier_group"))
+	unbuilt = pb.missing_work_orders(names, wos)
 
 	rows = []
 	for order in ranked:
@@ -84,8 +85,9 @@ def compare():
 		plain.pop(pb.OVERRIDE_FIELD, None)
 		mine = by_order.get(order.name, [])
 		paint = bool(painting.get(order.name))
+		missing_wo = bool(unbuilt.get(order.name))
 		old = current.get(order.name) or pb.EMPTY_GAP
-		old_status = pb.order_status(plain, mine, bool(old["short"]), paint)
+		old_status = pb.order_status(plain, mine, bool(old["short"]), paint, missing_wo)
 		row = {
 			"sales_order": order.name,
 			"customer": order.get("customer_name") or order.get("customer"),
@@ -100,7 +102,7 @@ def compare():
 		}
 		if engine is not None:
 			new = engine.get(order.name) or pb.EMPTY_GAP
-			new_status = pb.order_status(plain, mine, bool(new["short"]), paint)
+			new_status = pb.order_status(plain, mine, bool(new["short"]), paint, missing_wo)
 			row.update(
 				{
 					"engine_status": pb.LABELS.get(new_status, new_status),

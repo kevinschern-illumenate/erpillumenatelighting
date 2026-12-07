@@ -646,13 +646,15 @@
   const pbEsd = r => { if (!r.esd) return '<span class="calc">—</span>'; const k = r.esd < PB.data.today ? 'pb-late' : r.esd === PB.data.today ? 'pb-today' : '';
     return `<span class="${k}" title="${r.esd_is_ship_date ? 'Estimated ship date' : 'No ship date set: delivery date'}">${fmtd(r.esd)}${r.esd_is_ship_date ? '' : '*'}</span>`; };
   const pbWarn = r => r.warnings && r.warnings.length ? ` <span class="badge warn" title="${esc(r.warnings.join('\n'))}">!</span>` : '';
+  /* Build lines with no work order yet (the order may have others): same wording as the warehouse flow. */
+  const pbNeedsWo = r => { const m = r.missing_work_orders || []; return m.length ? `<div class="m">Needs a work order: ${m.slice(0, 2).map(n => `${esc(n.item_name || n.item)} × ${pbNum(n.qty, 2)}`).join('; ')}${m.length > 2 ? `; + ${m.length - 2} more` : ''}</div>` : ''; };
   PB.queueRows = () => {
     const X = PB.data, flag = X.settings.commission_flag_pct;
     let rows = X.queue.filter(r => (PB.filter === 'all' || String(r.status) === PB.filter) && rowOK(r));
     const by = { esd: (a, b) => String(a.esd || '9').localeCompare(String(b.esd || '9')), worth: (a, b) => (b.worth || 0) - (a.worth || 0), points: (a, b) => b.points - a.points };
     rows = rows.slice().sort(by[PB.sort] || by.esd);
     return rows.map(r => `<tr class="${r.past_due ? 'pb-row-late' : ''}"><td>${link('sales-order', r.so, short(r.so))}${pbWarn(r)}<div class="m">${esc(r.customer || '')}</div></td>
-      <td class="num">${pbMoney(r.amount)}</td><td class="num">${pbPct(r.com_pct, flag)}</td><td>${pbEsd(r)}</td><td>${badge(PB_ST[r.status][0], PB_ST[r.status][1])}</td>
+      <td class="num">${pbMoney(r.amount)}</td><td class="num">${pbPct(r.com_pct, flag)}</td><td>${pbEsd(r)}</td><td>${badge(PB_ST[r.status][0], PB_ST[r.status][1])}${pbNeedsWo(r)}</td>
       ${PB_RUNS.map(([k]) => pbCountCell(r, k)).join('')}
       <td class="num"><b>${pbNum(r.points)}</b>${pbAdjusted(r) ? `<div class="pb-adjm" title="${esc(r.adjust_note || 'Adjusted by hand')}">adjusted</div>` : ''}</td><td class="num">${pbNum(r.hours)}</td><td class="num">${r.worth == null ? '<span class="calc">—</span>' : money(r.worth)}</td><td class="pb-notes">${esc(r.notes)}</td>
       ${X.can_adjust ? `<td class="no-print"><button class="cc-btn soft pb-adjb" data-pbadj="${esc(r.so)}" title="Correct the 2C–6C runs and adders for this order">Edit</button></td>` : ''}</tr>`);

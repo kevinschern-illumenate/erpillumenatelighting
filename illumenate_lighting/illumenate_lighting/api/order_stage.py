@@ -128,7 +128,8 @@ def sales_order_stage(order, board=None, paid=False):
 	"""Stage fields for one Sales Order.
 
 	``board`` is the Production Board's view of an open order: ``{"status": code,
-	"work_orders": count, "eta": date | None, "no_po": [items]}``; None when the
+	"work_orders": count, "missing_work_orders": build lines without one, "eta": date | None,
+	"no_po": [items]}``; None when the
 	order is not on the board (draft, closed or fully delivered). ``paid`` says
 	whether a Proforma order has been paid in full.
 	"""
@@ -165,8 +166,15 @@ def sales_order_stage(order, board=None, paid=False):
 		if marked == "Proforma" and not paid:
 			return _result(dt, "Proforma - Awaiting Payment")
 		return _result(dt, "Pend-Ship")
-	if status == pb.PEND_PROD and not board.get("work_orders"):
-		return _result(dt, "Needs Work Orders", [partial])
+	missing = int(board.get("missing_work_orders") or 0)
+	if status == pb.PEND_PROD and (missing or not board.get("work_orders")):
+		# Some lines have Work Orders and some do not: say how many are left.
+		left = (
+			f"{missing} build line{'s' if missing != 1 else ''} without a Work Order"
+			if missing and board.get("work_orders")
+			else ""
+		)
+		return _result(dt, "Needs Work Orders", [left, partial])
 	notes = [partial]
 	if status == pb.WFP:
 		eta = _date(board.get("eta"))
@@ -234,6 +242,7 @@ def board_view():
 	# Same rule as the board ("Current" or "Availability engine"), so stage and board agree.
 	shortages = pb.shortages_for([o.name for o in ranked], wos)
 	painting = pb.paint_jobs(names, build_points.settings().get("paint_supplier_group"))
+	unbuilt = pb.missing_work_orders(names, wos)
 	view = {}
 	for order in orders:
 		gap = shortages.get(order.name) or pb.EMPTY_GAP
@@ -242,8 +251,11 @@ def board_view():
 		plain = dict(order)
 		plain.pop(OVERRIDE, None)
 		view[order.name] = {
-			"status": pb.order_status(plain, mine, bool(gap["short"]), bool(painting.get(order.name))),
+			"status": pb.order_status(
+				plain, mine, bool(gap["short"]), bool(painting.get(order.name)), bool(unbuilt.get(order.name))
+			),
 			"work_orders": len(mine),
+			"missing_work_orders": len(unbuilt.get(order.name, [])),
 			"eta": gap["eta"],
 			"no_po": gap["no_po"],
 		}

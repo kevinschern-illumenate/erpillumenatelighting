@@ -1246,7 +1246,8 @@ no build points, or every Work Order done) whose stock is short is now **Waiting
 of Pend-Ship. Its stage reads "Waiting for parts" (waiting on Vendor) with the parts ETA, or "No PO
 for short parts". The other rules stay the same:
 
-- A build with no Work Order is still Pend-Prod / **Needs Work Orders**, short or not.
+- A build line with no Work Order is still Pend-Prod / **Needs Work Orders**, short or not (see the
+  missing Work Order check below).
 - Holds, Stopped Work Orders and Stage Override still win over short stock.
 - Under **Current** the rule changes nothing, because that rule only checks Work Order parts. It
   takes effect with **Availability engine**.
@@ -1266,16 +1267,16 @@ lists only the differences by default and writes nothing.
   `KIT-BN03-FR-MC-SV` need 24 × `ACC-BN03-MC`, which has no stock and nothing on order. The order
   has no packed-item rows for that kit, so ERPNext reserves nothing for it either.
 
-**Second comparison, with the status rule** (same day, same 12 orders): the **status now differs on 8**.
+**Second comparison, with the status rule** (same day, same 12 orders, before the missing Work Order
+check below): the **status now differs on 8**.
 All 8 move from Pend-Ship to Waiting for parts:
 
 - 6 orders with no Work Orders whose stock lines are short.
 - `…Olympic Home & Theater-00003`: both builds are done and shipped, and the kits are still short.
 - `…Technology Design Associates-00003-1`: three Work Orders are done and shipped. One undelivered
   group (`ILL-GRP-e8cd…`) has no Work Order, and its tape is on `PUR-ORD-2026-00063` for Dec 19.
-  It shows Waiting for parts with an ETA of Dec 19. That group still needs a Work Order, which the
-  board cannot see: a done Work Order on one line hides a missing one on another. This was already
-  true under Current and is listed as a follow-up.
+  It showed Waiting for parts with an ETA of Dec 19. That group still needs a Work Order, which the
+  board could not see. The missing Work Order check below fixes that.
 
 The 3 Pend-Prod orders (builds with no Work Orders) and Myriad 00002 (nothing short) are unchanged.
 
@@ -1293,11 +1294,38 @@ The 3 Pend-Prod orders (builds with no Work Orders) and Myriad 00002 (nothing sh
   switch, both fallbacks, stage and board agreement, the setting's options, and the report.
 - Existing board and stage tests are green. `test_production_board.test_status_rules` and
   `test_order_stage.test_production_stages_follow_the_board` gained the nothing-left-to-build cases.
+- 5 unit tests in `tests/portal_unit/test_production_board_work_orders.py` cover the missing Work
+  Order check: status priority, line coverage through the real Warehouse Flow rule, the stage note,
+  and the board view. The Command Center smoke test checks the queue note.
 - The bench test runs the comparison report and the engine rule on the real schema.
 
 **Still to do in WP 7.5:** the purchasing board's demand (pinned BOMs via `structure`), warehouse
 shelf stock, and the item-list "free" figure, each with its own comparison.
 
-**Follow-up (not in WP 7.5):** an order whose build lines are only partly covered by Work Orders
-reads as Pend-Ship or Pend-Prod from the Work Orders it has. It should be Needs Work Orders, for
-example by comparing Work Orders to build lines (`sales_order_item`).
+**Missing Work Order check (approved 2026-12-07, applies under both rules).** An order is no longer
+judged only by the Work Orders it has.
+
+- `production_board.missing_work_orders` lists every undelivered build line with no Work Order. It
+  reuses the Warehouse Flow's rule (`warehouse_flow.needs_work_orders`): a build line has a BOM (its
+  own `bom_no` or the Item's default), and Work Orders match by `sales_order_item`. Older Work Orders
+  without a line link are shared over lines of the same item.
+- Any such line makes the order **Pend-Prod**. Its stage is **Needs Work Orders**, with "N build
+  line(s) without a Work Order" when other lines already have Work Orders. This applies whatever the
+  other Work Orders are doing (done, running or at paint), as on the Warehouse Flow. Holds, Stopped
+  Work Orders and overrides still come first.
+- The board row carries `missing_work_orders` (item, name, qty). The Command Center queue shows
+  "Needs a work order: …" under the status.
+- The board, the order stages and the comparison report all use it. It does not depend on the
+  Production Board Shortages setting, so it **changes the live board as soon as it is deployed**.
+
+Live check (production, read-only, 2026-12-07):
+
+- `…Technology Design Associates-00003-1` (3 Work Orders done, group `ILL-GRP-e8cd…` without one) and
+  `…Smart PNW-00001-1` (5 black-channel lines with a BOM, no Work Order, and no black channel in
+  stock) now show **Needs Work Orders** under both rules. Before, they showed Pend-Ship under Current,
+  and Waiting for parts under the engine.
+- The 3 orders already on Pend-Prod are unchanged (builds, no Work Orders).
+- Engine vs Current: status now differs on **6** orders, all Pend-Ship → Waiting for parts.
+
+Known limit, the same as the Warehouse Flow: a line whose Item has a default BOM counts as a build
+line even if the finished item is on the shelf.
