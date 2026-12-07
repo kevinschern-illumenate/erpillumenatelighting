@@ -571,7 +571,10 @@
     const t = btn ? btn.textContent : ''; if (btn) { btn.disabled = true; btn.textContent = '…'; }
     try {
       const r = await puPost(method, args), [lbl, sl] = PU_MADE[method] || ['Record', ''];
-      closeSheet(); toast(`Draft ${esc(lbl)} ${esc(r.name)} created, not submitted · <a target="_blank" rel="noopener" href="/app/${sl}/${encodeURIComponent(r.name)}">Open in ERPNext</a>`);
+      const open = n => `<a target="_blank" rel="noopener" href="/app/${sl}/${encodeURIComponent(n)}">${r.names && r.names.length > 1 ? esc(n) : 'Open in ERPNext'}</a>`;
+      closeSheet(); toast(r.names && r.names.length > 1
+        ? `Draft ${esc(lbl)}s created, not submitted (one per allocation basis) · ${r.names.map(open).join(', ')}`
+        : `Draft ${esc(lbl)} ${esc(r.name)} created, not submitted · ${open(r.name)}`);
       if (method === 'draft_material_request') PU.sel = {};
       puFetch(); return r;
     } catch (e) { toast('Could not create: ' + esc(e.message)); if (btn) { btn.disabled = false; btn.textContent = t; } }

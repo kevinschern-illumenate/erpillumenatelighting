@@ -655,6 +655,28 @@ class Board(unittest.TestCase):
 			self.assertEqual(board["summary"]["pos"]["not_sent"], 1)
 			self.assertEqual(board["summary"]["landed"]["needs_lcv"], 1)
 
+	def test_zero_actual_is_a_missing_bill(self):
+		# actual_amount is a Currency field: a line with no bill reads back as 0.00, not None.
+		with load_service(MODULE) as (pb, _):
+			raw = raw_board()
+			shp = next(s for s in raw["shipments"] if s["name"] == "SHP-1")
+			shp["costs"][1]["actual_amount"] = 0.0
+			board = pb.assemble(raw, SETTINGS, TODAY, lead_fn)
+			ship = {s["name"]: s for s in board["shipments"]}["SHP-1"]
+			self.assertEqual((ship["actual_cost"], ship["variance"]), (120, 40))
+			self.assertEqual(ship["landed_pct"], 15.0)  # 120 billed + 30 estimate over 1,000
+			self.assertIsNone(ship["costs"][1]["actual"])
+			pending = board["landed"]["pending"][0]
+			self.assertEqual(pending["missing_bills"], ["Duty"])
+			self.assertFalse(pending["ready"])
+			# the duty bill came to $0 and is submitted: billed, so the shipment is ready
+			shp["costs"][1]["purchase_invoice"] = "PI-0"
+			raw["zero_bills"] = ["PI-0"]
+			board = pb.assemble(raw, SETTINGS, TODAY, lead_fn)
+			pending = board["landed"]["pending"][0]
+			self.assertEqual(pending["missing_bills"], [])
+			self.assertEqual({s["name"]: s for s in board["shipments"]}["SHP-1"]["costs"][1]["actual"], 0)
+
 	def test_money_hidden_and_view_role_required(self):
 		with load_service(MODULE) as (pb, frappe):
 			board = pb.assemble(raw_board(), SETTINGS, TODAY, lead_fn, money=False)
