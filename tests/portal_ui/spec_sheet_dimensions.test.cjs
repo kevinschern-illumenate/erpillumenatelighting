@@ -26,11 +26,11 @@ const TEMPLATE = `<html><head></head><body>
 </div></div>
 </body></html>`;
 
-function render(gallery) {
+function render(gallery, productType = "Fixture Template") {
   const product = {
     product_name: "Rainier [SF] Static White",
     product_slug: "ill-ra01-sw",
-    product_type: "Fixture Template",
+    product_type: productType,
     spec_gallery: gallery,
   };
   const inputs = {
@@ -124,4 +124,21 @@ test("untitled drawings only: no title shown", () => {
 
 test("no Dimensions rows: the pattern stays hidden", () => {
   assert.deepEqual(render([]), []);
+});
+
+test("controllers: one item per title, so the wrapping row puts them side by side", () => {
+  assert.deepEqual(
+    render(
+      [
+        row("/files/top.svg", "Top View"),
+        row("/files/bottom.svg", "Bottom View"),
+        row("/files/bottom2.svg", ""),
+      ],
+      "Controller"
+    ),
+    [
+      ["title:Top View", "img:/files/top.svg"],
+      ["title:Bottom View", "img:/files/bottom.svg", "img:/files/bottom2.svg"],
+    ]
+  );
 });

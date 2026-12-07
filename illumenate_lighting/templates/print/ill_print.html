@@ -407,13 +407,15 @@
 {#--
   Priced line table for quotes, orders and invoices, grouped by section (room / area).
   mode "dealer": list price, discount and net price when any line is discounted, else one
-  unit price column. mode "msrp": suggested retail (list) prices only.
+  unit price column. mode "msrp": suggested retail (list) prices only. mode "lot": quantities
+  only, no line prices or section subtotals, for a quote priced as one lot.
 --#}
 {%- macro priced_items(mode="dealer", show_images=False) -%}
 {%- set pricing = ill_print_pricing(doc.items) -%}
 {%- set sections = ill_print_sections(doc.items) -%}
 {%- set discounted = mode == "dealer" -%}
-{%- set cols = (7 if discounted else 5) + (1 if show_images else 0) -%}
+{%- set priced = mode != "lot" -%}
+{%- set cols = (7 if discounted else (5 if priced else 3)) + (1 if show_images else 0) -%}
 {%- set fallback_images = ill_print_item_images(doc.items) if show_images else {} -%}
 {%- set labelled = sections | selectattr("label") | list | length -%}
 {%- set row = namespace(n=0) -%}
@@ -425,15 +427,18 @@
 			{%- endif %}
 			<th class="ill-idx">#</th>
 			<th>Item</th>
-			<th class="ill-num" style="width: 8%;">Qty</th>
-			{%- if discounted %}
+			<th class="ill-num" style="width: {{ 8 if priced else 12 }}%;">Qty</th>
+			{%- if not priced %}
+			{%- elif discounted %}
 			<th class="ill-num" style="width: 9%;">List</th>
 			<th class="ill-num" style="width: 6%;">Disc</th>
 			<th class="ill-num" style="width: 9%;">Net</th>
 			{%- else %}
 			<th class="ill-num" style="width: 11%;">{% if mode == "msrp" %}Unit MSRP{% else %}Unit Price{% endif %}</th>
 			{%- endif %}
+			{%- if priced %}
 			<th class="ill-num" style="width: 11%;">Amount</th>
+			{%- endif %}
 		</tr>
 	</thead>
 {%- endset -%}
@@ -452,7 +457,8 @@
 			<td class="ill-idx">{{ row.n | int }}</td>
 			<td>{{ line_type(entry) }}{{ line(item) }}{{ line_power(item) }}{{ line_notes(entry) }}</td>
 			<td class="ill-num">{{ qty(item.qty, item.uom) }}</td>
-			{%- if discounted %}
+			{%- if not priced %}
+			{%- elif discounted %}
 			{%- set disc = ill_print_discount(item) -%}
 			<td class="ill-num">{{ unit_money(item.price_list_rate if disc else item.rate) }}</td>
 			<td class="ill-num">{% if disc %}{{ "%g" | format(disc) | e }}%{% else %}<span class="ill-none">&mdash;</span>{% endif %}</td>
@@ -460,10 +466,12 @@
 			{%- else %}
 			<td class="ill-num">{{ unit_money(unit) }}</td>
 			{%- endif %}
+			{%- if priced %}
 			<td class="ill-num">{{ money(unit * (item.qty or 0) if mode == "msrp" else item.amount) }}</td>
+			{%- endif %}
 		{%- endcall -%}
 		{%- endfor -%}
-		{%- if section.label and labelled > 1 -%}
+		{%- if priced and section.label and labelled > 1 -%}
 		{{ section_total(section.label, cols, section.list_subtotal if mode == "msrp" else section.subtotal) }}
 		{%- endif -%}
 	{%- endfor -%}

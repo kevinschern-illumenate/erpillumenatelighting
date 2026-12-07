@@ -802,10 +802,66 @@ class Mailboxes(unittest.TestCase):
 			token = MagicMock()
 			token.get_password.return_value = "at"
 			token.get_auth_header.return_value = {"Authorization": "Bearer at"}
+			token.get_expires_in.return_value = 3000
 			app.get_active_token.return_value = token
 			st = mb.status(row, OWNER)
 		self.assertEqual((st["state"], st["auth_header"]), ("connected", {"Authorization": "Bearer at"}))
 		app.get_active_token.assert_called_with(OWNER)
+		app.get_oauth2_session.assert_not_called()  # plenty of time left: no refresh
+
+	def token_status(self, seconds_left, after_reload=None, refresh_error=None):
+		"""status() for a token with seconds_left; returns (status, app, token, locks taken)."""
+		row = {"mailbox": "sales@illumenate.example", "label": "sales@"}
+		left = [seconds_left]
+		token = MagicMock()
+		token.name = "kevins-desk-sales-" + OWNER
+		token.get_password.return_value = "at"
+		token.get_auth_header.return_value = {"Authorization": "Bearer at"}
+		token.get_expires_in.side_effect = lambda: left[0]
+		token.reload.side_effect = lambda: after_reload is not None and left.__setitem__(0, after_reload)
+		token.update_data.side_effect = lambda data: left.__setitem__(0, data["expires_in"])
+		app = MagicMock()
+		app.get_active_token.return_value = token
+		app.get_oauth2_session.return_value.refresh_token.side_effect = refresh_error
+		app.get_oauth2_session.return_value.refresh_token.return_value = {
+			"access_token": "new",
+			"expires_in": 3599,
+		}
+		locks = []
+
+		@contextmanager
+		def lock(name):
+			locks.append(name)
+			yield
+
+		with mailboxes_module() as (mb, frappe):
+			frappe.db.exists.return_value = True
+			frappe.get_doc.return_value = app
+			frappe.log_error = MagicMock()
+			mb.token_lock = lock
+			st = mb.status(row, OWNER)
+		return st, app, token, locks
+
+	def test_a_token_close_to_expiry_is_refreshed_before_gmail_sees_it(self):
+		st, app, token, locks = self.token_status(25)
+		self.assertEqual(st["state"], "connected")
+		token.update_data.assert_called_once_with({"access_token": "new", "expires_in": 3599})
+		app.get_oauth2_session.assert_called_once_with(OWNER)
+		self.assertEqual(locks, [token.name])  # under the same lock Frappe refreshes with
+
+	def test_no_second_refresh_when_another_worker_just_refreshed(self):
+		_st, app, token, _locks = self.token_status(25, after_reload=3500)
+		app.get_oauth2_session.assert_not_called()
+		token.update_data.assert_not_called()
+
+	def test_a_failed_early_refresh_keeps_a_token_with_time_left(self):
+		st, _app, _token, _locks = self.token_status(300, refresh_error=RuntimeError("Google down"))
+		self.assertEqual(st["state"], "connected")
+
+	def test_a_failed_refresh_of_an_expiring_token_asks_to_reconnect(self):
+		st, _app, _token, _locks = self.token_status(20, refresh_error=RuntimeError("invalid_grant"))
+		self.assertEqual((st["state"], st["error"]), ("error", "Token refresh failed; reconnect"))
+		self.assertNotIn("auth_header", st)
 
 
 class Ranking(unittest.TestCase):

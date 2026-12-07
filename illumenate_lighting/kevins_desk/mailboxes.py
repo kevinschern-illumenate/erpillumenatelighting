@@ -9,6 +9,10 @@ registered once on the Google OAuth client.
 
 Tokens are stored for the desk owner's ERPNext user (one Connected App per mailbox keeps them apart),
 and never leave the server: ``status()`` returns an auth header for server use only.
+
+Frappe only refreshes a token once it has expired, so a token with seconds left was handed to a Gmail run
+and Google answered 401 "invalid authentication credentials" part way in (about once a day per mailbox).
+``status()`` refreshes any token with under REFRESH_MARGIN seconds left, under Frappe's own lock.
 """
 
 import re
@@ -22,6 +26,7 @@ from illumenate_lighting.kevins_desk.access import SETTINGS
 APP_PREFIX = "kevins-desk-"
 CALLBACK = "/api/method/frappe.integrations.doctype.connected_app.connected_app.callback/"
 GOOGLE_AUTH = "https://accounts.google.com/"
+REFRESH_MARGIN = 600  # seconds: a desk run must never start on a token about to expire
 COPY_FIELDS = (
 	"client_id",
 	"openid_configuration",
@@ -65,7 +70,10 @@ def status(row, owner):
 		out["state"] = "not_set_up"
 		return out
 	try:
-		token = frappe.get_doc("Connected App", name).get_active_token(owner)
+		app = frappe.get_doc("Connected App", name)
+		token = app.get_active_token(owner)
+		if token and token.get_expires_in() < REFRESH_MARGIN:
+			token = refresh_early(app, token, owner)
 	except Exception:
 		frappe.log_error(title=f"Kevin's Desk: token for {row['mailbox']} failed")
 		return dict(out, state="error", error="Token refresh failed; reconnect")
@@ -73,6 +81,37 @@ def status(row, owner):
 		out["state"] = "connected"
 		out["auth_header"] = token.get_auth_header()
 	return out
+
+
+def token_lock(name):
+	from frappe.utils.synchronization import filelock
+
+	return filelock(f"token_cache_{name}")  # the lock Frappe's get_active_token refreshes under
+
+
+def refresh_early(app, token, owner):
+	"""Refresh a token that is still valid but close to expiry; returns the token to use.
+
+	If Google refuses, a token with time left is still used (the next run tries again); one already
+	expired is refused, so the mailbox shows Reconnect.
+	"""
+	try:
+		with token_lock(token.name):
+			token.reload()  # another worker may have refreshed while we waited
+			if token.get_expires_in() >= REFRESH_MARGIN:
+				return token
+			data = app.get_oauth2_session(owner).refresh_token(
+				body=f"redirect_uri={app.redirect_uri}", token_url=app.token_uri
+			)
+			token.update_data(data)
+			return token
+	except Exception:
+		if token.get_expires_in() > 60:
+			frappe.log_error(
+				title=f"Kevin's Desk: early refresh of {token.name} failed; using the current token"
+			)
+			return token
+		raise
 
 
 def template_app():

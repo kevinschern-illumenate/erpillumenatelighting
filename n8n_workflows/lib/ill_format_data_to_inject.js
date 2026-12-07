@@ -624,6 +624,9 @@ const mappingScript = `<script>
       // #dimension-title, then one #spec-dims-img-other copy per drawing; a row without a title
       // goes under the title before it (owner, 2026-11-25: one item per drawing, then per title,
       // sat side by side in the list wrapper's wrapping row). No rows: the item stays hidden.
+      // The page may hold several #dimension-item boxes (owner, 2026-12-04, for the Designer
+      // layout): the first is the pattern, the rest would print their placeholders.
+      document.querySelectorAll('[id="dimension-item"]').forEach((el, i) => { if (i) el.remove(); });
       const dimItem = document.getElementById('dimension-item');
       if (dimItem) {
           const rows = (Array.isArray(data.spec_gallery) ? data.spec_gallery : [])
@@ -632,6 +635,35 @@ const mappingScript = `<script>
           const imgPattern = dimItem.querySelector('#spec-dims-img-other');
           if (!rows.length || !imgPattern) {
               dimItem.style.display = 'none';
+          } else if (data.product_type === 'Controller') {
+              // Controllers (owner, 2026-12-03): one .dimension-item.other per title, so the
+              // list wrapper's wrapping row puts Top View and Bottom View side by side. A drawing
+              // without a title goes under the title before it. Fixtures keep the one stacked item.
+              let item = null;
+              let lastTitle = null;
+              rows.forEach(row => {
+                  const title = String(row.title || '').trim();
+                  if (!item || (title && title !== lastTitle)) {
+                      item = dimItem.cloneNode(true);
+                      item.removeAttribute('id');
+                      const titleEl = item.querySelector('#dimension-title');
+                      if (titleEl) {
+                          if (title) { titleEl.removeAttribute('id'); titleEl.innerText = title; }
+                          else titleEl.remove();
+                      }
+                      const patternImg = item.querySelector('#spec-dims-img-other');
+                      if (patternImg) patternImg.remove();
+                      dimItem.parentNode.insertBefore(item, dimItem);
+                  }
+                  if (title) lastTitle = title;
+                  const imgEl = imgPattern.cloneNode(false);
+                  imgEl.removeAttribute('id');
+                  imgEl.src = row.image;
+                  imgEl.removeAttribute('srcset');
+                  imgEl.removeAttribute('loading');
+                  item.appendChild(imgEl);
+              });
+              dimItem.remove();
           } else {
               let lastTitle = null;
               rows.forEach(row => {
@@ -764,30 +796,41 @@ const mappingScript = `<script>
       gallerySection('emission-angle', 'emission-item', 'emission-title', 'emission-img', 'Emission Angle');
       gallerySection('bend-diameter', 'benddia-item', 'benddia-title', 'benddia-img', 'Bend Diameter(s)');
 
-      // --- E3d2. PRODUCT OVERVIEW (controllers; owner, 2026-12-02) ---
-      // #product-overview holds one image (#product-overview-img), copied once per Spec Gallery
-      // row of the Section "Overview" and then removed. No rows: the section is hidden.
-      const overviewSection = document.getElementById('product-overview');
-      if (overviewSection) {
-          const pattern = overviewSection.querySelector('#product-overview-img');
+      // Wiring diagrams (controllers; owner, 2026-12-04): #wiring-diagram-item is the pattern,
+      // one per Spec Gallery row of the Section "Wiring Diagram" (title in #wiring-diagram-title).
+      gallerySection('wiring-diagram', 'wiring-diagram-item', 'wiring-diagram-title', 'wiring-diagram-img', 'Wiring Diagram');
+
+      // --- E3d2. PRODUCT OVERVIEW (controllers; owner, 2026-12-02 / 12-03) ---
+      // The section holds one image, found by its class (.overview-dims-img;
+      // owner, 2026-12-03), with the id as a fallback. The first Spec Gallery row of its Section
+      // fills that image itself; further rows are copies (same class, no id). Image
+      // size comes from the template's CSS only (owner, 2026-12-04). No rows: the section is hidden.
+      [['product-overview', 'overview-dims-img', 'product-overview-img', 'Overview']].forEach(([sectionId, imgClass, imgId, sectionName]) => {
+          const section = document.getElementById(sectionId);
+          if (!section) return;
+          const pattern = section.querySelector('.' + imgClass) || section.querySelector('#' + imgId);
           const rows = (Array.isArray(data.spec_gallery) ? data.spec_gallery : [])
-              .filter(row => row.section === 'Overview' && row.image);
+              .filter(row => row.section === sectionName && row.image);
           if (!pattern || rows.length === 0) {
-              overviewSection.style.display = 'none';
-          } else {
-              let anchor = pattern;
-              rows.forEach(row => {
-                  const imgEl = pattern.cloneNode(false);
-                  imgEl.removeAttribute('id');
-                  imgEl.src = row.image;
-                  imgEl.removeAttribute('srcset');
-                  imgEl.removeAttribute('loading');
+              section.style.display = 'none';
+              return;
+          }
+          const copy = pattern.cloneNode(false);
+          copy.removeAttribute('id');
+          let anchor = pattern;
+          rows.forEach((row, i) => {
+              const imgEl = i === 0 ? pattern : copy.cloneNode(false);
+              imgEl.src = row.image;
+              imgEl.removeAttribute('srcset');
+              imgEl.removeAttribute('loading');
+              imgEl.removeAttribute('width');
+              imgEl.removeAttribute('height');
+              if (i > 0) {
                   anchor.parentNode.insertBefore(imgEl, anchor.nextSibling);
                   anchor = imgEl;
-              });
-              pattern.remove();
-          }
-      }
+              }
+          });
+      });
 
       // --- E3e. MOUNTING ACCESSORIES (LED Neon; owner, 2026-11-19) ---
       // #mounting-acc: the first .component-option is the row pattern, copied once per accessory

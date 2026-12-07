@@ -337,6 +337,8 @@ SAMPLES = {
 	"ill_quotation___msrp": lambda: sales_doc(),
 	"ill_quotation_image": lambda: sales_doc(),
 	"ill_quotation_image__msrp": lambda: sales_doc(),
+	"ill_quotation___msrp___lot": lambda: sales_doc(),
+	"ill_quotation_image___msrp___lot": lambda: sales_doc(),
 	"ill_sales_order": lambda: sales_doc(
 		doctype="Sales Order", status="On Hold", po_no="PO-77", advance_paid=100.0
 	),
@@ -455,7 +457,7 @@ SAMPLES = {
 }
 
 
-SAMPLES["ill_fixture_schedule_msrp"] = lambda: Doc(
+SAMPLES["ill_fixture_schedule___msrp"] = lambda: Doc(
 	name="SCHED-1",
 	schedule_name="Main Schedule",
 	version=2,
@@ -531,6 +533,35 @@ class Formats(unittest.TestCase):
 				self.assertNotIn("FedEx", retail)
 				self.assertIn("$0.85", retail)
 				self.assertIn("Total (MSRP)", retail)
+
+	def test_lot_quotes_show_quantities_and_only_the_bottom_line_totals(self):
+		doc = sales_doc(
+			items=[
+				line(),
+				line(name="row2", idx=2, item_code="PS-24V", qty=2, uom="Ea", rate=72.0, amount=144.0),
+			],
+			taxes=[
+				Doc(description="FedEx Ground", charge_type="Actual", tax_amount=30.0),
+				Doc(description="WA Sales Tax", charge_type="On Net Total", rate=10.1, tax_amount=55.34),
+			],
+			grand_total=633.26,
+		)
+		for folder, columns in (("ill_quotation___msrp___lot", 3), ("ill_quotation_image___msrp___lot", 4)):
+			with self.subTest(folder=folder):
+				html = render(folder, doc)
+				head = html[html.index("<thead>") : html.index("</thead>")]
+				self.assertEqual(re.findall(r"<th[^>]*>([^<]*)</th>", head)[-3:], ["#", "Item", "Qty"])
+				self.assertEqual(len(re.findall(r"<th[ >]", head)), columns)
+				body = html[html.index("</thead>") : html.index('<table class="ill-totals">')]
+				self.assertNotRegex(body, r"\$\s?\d")
+				self.assertNotIn("ill-section-total", body)
+				self.assertIn("792 in", body)
+				self.assertIn(f'<tr class="ill-section"><td colspan="{columns}">', body)
+				totals = html[html.index('<table class="ill-totals">') :]
+				labels = re.findall(r'<td class="ill-total-label">([^<]*)</td>', totals)
+				self.assertEqual(labels, ["Lot price", "FedEx Ground", "WA Sales Tax (10.1%)", "Grand total"])
+				self.assertIn("$547.92", totals)
+				self.assertIn("$633.26", totals)
 
 	def test_quotation_images_use_the_row_then_the_item_master(self):
 		doc = sales_doc(
@@ -960,7 +991,7 @@ class LineLayout(unittest.TestCase):
 			for folder, sample in SAMPLES.items():
 				with self.subTest(folder=folder):
 					html = render(folder, sample())
-					if folder in ("ill_fixture_schedule", "ill_fixture_schedule_msrp"):
+					if folder in ("ill_fixture_schedule", "ill_fixture_schedule___msrp"):
 						self.assertIn("@font-face", html)
 						self.assertIn('class="ill-doc ill-brand"', html)
 					else:
@@ -977,7 +1008,7 @@ class LineLayout(unittest.TestCase):
 			"allowed": True,
 		}
 		with patch.object(PRINTING, "ill_print_schedule_prices", lambda doc: prices):
-			html = render("ill_fixture_schedule_msrp", SAMPLES["ill_fixture_schedule_msrp"]())
+			html = render("ill_fixture_schedule___msrp", SAMPLES["ill_fixture_schedule___msrp"]())
 		self.assertIn("Fixture Schedule (MSRP)", html)
 		self.assertIn(">MSRP Unit<", html)
 		self.assertIn(">MSRP Amount<", html)
@@ -991,7 +1022,7 @@ class LineLayout(unittest.TestCase):
 	def test_msrp_schedule_shows_no_prices_without_pricing_permission(self):
 		prices = {"lines": {}, "total": 0.0, "unpriced": 0, "allowed": False}
 		with patch.object(PRINTING, "ill_print_schedule_prices", lambda doc: prices):
-			html = render("ill_fixture_schedule_msrp", SAMPLES["ill_fixture_schedule_msrp"]())
+			html = render("ill_fixture_schedule___msrp", SAMPLES["ill_fixture_schedule___msrp"]())
 		self.assertNotIn("$125", html)
 		self.assertIn("shown only to users who can view pricing", html)
 
