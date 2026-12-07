@@ -231,15 +231,12 @@ def board_view():
 		return pb.as_date(order.get("ill_estimated_ship_date") or order.get("delivery_date"))
 
 	ranked = sorted(orders, key=lambda o: (esd_of(o) or date.max, o.name))
-	needs = pb.material_needs(wos)
-	items = {item for bucket in needs.values() for item in bucket}
-	shortages = pb.allocate(
-		[o.name for o in ranked], needs, pb.stock_on_hand(items), pb.incoming_purchases(items)
-	)
+	# Same rule as the board ("Current" or "Availability engine"), so stage and board agree.
+	shortages = pb.shortages_for([o.name for o in ranked], wos)
 	painting = pb.paint_jobs(names, build_points.settings().get("paint_supplier_group"))
 	view = {}
 	for order in orders:
-		gap = shortages.get(order.name) or {"short": {}, "eta": None, "no_po": []}
+		gap = shortages.get(order.name) or pb.EMPTY_GAP
 		mine = by_order.get(order.name, [])
 		# The board's rule without the override: the override is applied by sales_order_stage.
 		plain = dict(order)

@@ -1,9 +1,10 @@
 # Component Availability ("Can We Build It?"): PDR and Implementation Plan
 
 2026-12-03 · branch `claude/epic-meitner-llpaj3` · status: **WP 7.0–7.4 and the WP 7.6 schedule adapter
-implemented** (decisions D1–D10 approved as recommended). WP 7.5 (converge the boards) is still open:
-it changes numbers staff use daily, so it ships as separate changes with the staging parallel run in
-section 8. See "Deviations from this plan" below and sections 11–13 "As implemented".
+implemented** (decisions D1–D10 approved as recommended). WP 7.5 step 1 (Production Board and order
+stages) is built behind a switch that defaults to the current rule, for the parallel run (section 14).
+The purchasing and warehouse boards are still to do. See "Deviations from this plan" below and sections
+11–14 "As implemented".
 
 Audience: the engineer (or chat bot) who implements this, and Kevin for the decisions in section 10.
 Claims about current code were read at HEAD `1a6fa62`; file paths are repo-relative and the `api/`,
@@ -115,7 +116,15 @@ was built.
     - Short or requested lines say "we will confirm the lead time / date" instead.
 20. **Schedules never count earmarked supply.** A PO or MR linked to any Sales Order is not offered
     to a schedule, because those parts are promised to that customer.
-21. **Tests.**
+21. **Parallel run (WP 7.5).** The PDR proposed a debug flag. The build uses a setting, **Production
+    Board Shortages** (`Current` / `Availability engine`, default `Current`), plus a **Production
+    Board Comparison** report that computes both rules live, so the comparison needs no logging and
+    can run in either mode.
+    - The board and the order stages share one function (`production_board.shortages_for`), so they
+      always use the same rule.
+    - The engine side uses the queue basis (`document.evaluate_open_orders`), which allocates by line
+      due date. The current rule ranks by estimated ship date.
+22. **Tests.**
     - Scope tests are in `tests/portal_unit/test_availability_scope.py` rather than extending
       `test_portal_status_and_stock.py`.
     - `test_migration_assets` patches the settings to empty so its legacy cases stay valid on sites
@@ -1211,3 +1220,57 @@ print-format tests.
 
 **To turn it on:** tick the setting, then open a schedule with a short line that has an open
 (un-earmarked) PO.
+
+---
+
+## 14. As implemented (WP 7.5 step 1: Production Board, parallel run)
+
+**Switch.** **ilL-Production-Settings → Availability → Production Board Shortages** decides what drives
+"Waiting for parts", short items, "no PO" items and the parts ETA on the Production Board, and the
+"Waiting for parts" order stage:
+
+- **Current** (default): unchanged. Unissued parts of Draft / Not Started Work Orders are checked
+  against on-hand stock in every warehouse, and POs by `incoming_purchases`.
+- **Availability engine**: the queue result for every open order, mapped to the board's shape by
+  `production_board.gap_from_availability`.
+  - `short` lists every part short after free stock.
+  - `no_po` lists parts that are uncovered or only on a Material Request.
+  - The ETA is the latest PO / Work Order date, or none while any part has no PO.
+  - If the stock scope is missing or the engine fails, it falls back to Current and logs the error,
+    so the board always renders.
+
+The board payload carries `shortage_rule` (the rule used). The status rules themselves
+(`order_status`) are unchanged: shortages only matter for orders with unstarted Work Orders.
+
+**Production Board Comparison** (Script Report, Manufacturing roles). It shows each open order's
+status, ETA, short parts and parts not on a PO under both rules, and a "What differs" column. It
+lists only the differences by default and writes nothing.
+
+**First comparison** (production, read-only, 2026-12-07, 12 open orders):
+
+- The board **status is the same on all 12**.
+- The ETA differs on 2, and short parts on 11.
+- The current rule found no shortages at all, because no order has an unstarted Work Order still
+  waiting for parts.
+- The engine finds what the current rule cannot see: stock lines, kits and parts for orders with no
+  Work Orders. For example, `…Olympic Home & Theater-00003` shows "Pend-Ship", but its 4 ×
+  `KIT-BN03-FR-MC-SV` need 24 × `ACC-BN03-MC`, which has no stock and nothing on order. The order
+  has no packed-item rows for that kit, so ERPNext reserves nothing for it either.
+
+**Parallel run.**
+
+1. Deploy with the setting on **Current**.
+2. Open **Production Board Comparison** daily for a week, on staging first, then production. Check
+   each "status" or "ETA" difference against the floor.
+3. Switch to **Availability engine** when the differences are the expected ones. Switching back is
+   instant.
+
+**Tests.**
+
+- 13 unit tests in `tests/portal_unit/test_production_board_availability.py`: the mapping, the
+  switch, both fallbacks, stage and board agreement, the setting's options, and the report.
+- Existing board and stage tests are unchanged and green.
+- The bench test runs the comparison report and the engine rule on the real schema.
+
+**Still to do in WP 7.5:** the purchasing board's demand (pinned BOMs via `structure`), warehouse
+shelf stock, and the item-list "free" figure, each with its own comparison.

@@ -261,3 +261,15 @@ class TestAvailabilityDocument(IntegrationTestCase):
 		self.assertTrue(columns)
 		self.assertIsInstance(data, list)
 		self.assertEqual(len(summary), 4)
+
+	def test_production_board_comparison_runs_on_the_real_schema(self):
+		"""Both shortage rules and the comparison report run against real tables."""
+		from illumenate_lighting.illumenate_lighting.api import production_board as pb
+		from illumenate_lighting.illumenate_lighting.report.production_board_comparison import (
+			production_board_comparison as comparison,
+		)
+
+		columns, rows, _message, _chart, _summary = comparison.execute({"only_differences": 0})
+		self.assertTrue(columns)
+		self.assertIsInstance(rows, list)
+		self.assertIsInstance(pb.shortages_for([], [], pb.MODE_ENGINE), dict)

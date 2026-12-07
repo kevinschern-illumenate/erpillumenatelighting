@@ -67,7 +67,8 @@
   "column_break_availability",
   "availability_build_days",
   "availability_portal_eta_buffer_days",
-  "availability_portal_enabled"
+  "availability_portal_enabled",
+  "availability_production_board"
  ],
  "fields": [
   {
@@ -520,12 +521,20 @@
    "label": "Show Build Availability on Portal",
    "default": "0",
    "description": "Dealers see statuses and week-rounded ETAs from component availability (no quantities, suppliers or PO numbers)."
+  },
+  {
+   "fieldname": "availability_production_board",
+   "fieldtype": "Select",
+   "label": "Production Board Shortages",
+   "options": "Current\nAvailability engine",
+   "default": "Current",
+   "description": "Which rule decides Waiting for parts and the parts ETA on the Production Board and Sales Order stages. Current: unissued Work Order parts against on-hand stock in every warehouse. Availability engine: the Availability section's rule (stock warehouses above, pinned BOMs, bundles, POs, MRs, Work Orders). Compare them with the Production Board Comparison report before switching."
   }
  ],
  "index_web_pages_for_search": 0,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-03 12:00:00.000000",
+ "modified": "2026-12-07 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "ilLumenate Lighting",
  "name": "ilL-Production-Settings",

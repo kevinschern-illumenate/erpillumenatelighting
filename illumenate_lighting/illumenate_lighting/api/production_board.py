@@ -217,6 +217,82 @@ def allocate(orders, needs, stock, incoming):
 	return result
 
 
+# Which stock rule drives "Waiting for parts" and the parts ETA on the board and order stages
+# (ilL-Production-Settings > Availability). "Current" is the original rule below; "Availability
+# engine" uses api/availability (scoped free stock, pinned BOMs, bundles, POs, MRs, Work Orders).
+# Run them side by side with the Production Board Comparison report before switching.
+SHORTAGE_SETTING = "availability_production_board"
+MODE_CURRENT = "Current"
+MODE_ENGINE = "Availability engine"
+EMPTY_GAP = {"short": {}, "eta": None, "no_po": []}
+
+
+def shortage_mode():
+	try:
+		value = frappe.db.get_single_value("ilL-Production-Settings", SHORTAGE_SETTING)
+	except Exception:
+		return MODE_CURRENT
+	return MODE_ENGINE if value == MODE_ENGINE else MODE_CURRENT
+
+
+def current_shortages(ranked_names, work_orders):
+	"""The original rule: unissued parts of Draft / Not Started Work Orders, all-warehouse on hand."""
+	needs = material_needs(work_orders)
+	items = {item for bucket in needs.values() for item in bucket}
+	return allocate(ranked_names, needs, stock_on_hand(items), incoming_purchases(items))
+
+
+def gap_from_availability(result):
+	"""Board shape ``{short, eta, no_po}`` from one order's availability result.
+
+	``no_po`` lists parts nothing is buying yet: uncovered, or only on a Material Request.
+	The ETA is the latest PO / Work Order date covering the rest, and None while any part
+	has no PO, as in ``allocate``.
+	"""
+	short, no_po, etas, undated = {}, [], [], False
+	for entry in result.get("shortages") or []:
+		item = entry["item_code"]
+		short[item] = round(float(entry.get("short") or 0), 6)
+		covers = entry.get("cover") or []
+		if float(entry.get("uncovered") or 0) > 1e-6 or any(c.get("kind") == "mr" for c in covers):
+			no_po.append(item)
+		for cover in covers:
+			if cover.get("kind") in ("po", "wo"):
+				if cover.get("eta"):
+					etas.append(as_date(cover["eta"]))
+				else:
+					undated = True
+	eta = max(etas) if etas and not no_po and not undated else None
+	return {"short": short, "eta": eta, "no_po": sorted(no_po)}
+
+
+def engine_shortages():
+	"""``{order: gap}`` from the availability engine's queue basis; None when it cannot run."""
+	import illumenate_lighting.illumenate_lighting.api.availability.document as availability
+
+	results = availability.evaluate_open_orders()
+	if any(result.get("availability") != "known" for _doc, result in results.values()):
+		return None
+	return {name: gap_from_availability(result) for name, (_doc, result) in results.items()}
+
+
+def shortages_for(ranked_names, work_orders, mode=None):
+	"""``{order: {short, eta, no_po}}`` under the configured rule (``shortage_mode``).
+
+	The engine falls back to the current rule, with a logged error, if the stock scope is
+	missing or it fails, so the board always renders.
+	"""
+	if (mode or shortage_mode()) == MODE_ENGINE:
+		try:
+			found = engine_shortages()
+		except Exception:
+			frappe.log_error(title="Production board availability failed", message=frappe.get_traceback())
+			found = None
+		if found is not None:
+			return found
+	return current_shortages(ranked_names, work_orders)
+
+
 def burndown(workload, per_day, left_today, days, *, ot_daily=0, ot_days=0, ot_weekend=0):
 	"""Remaining points at the end of each workday, and the day the queue clears.
 
@@ -838,11 +914,8 @@ def build_board(now=None, money=True):
 		return as_date(order.get("ill_estimated_ship_date") or order.get("delivery_date"))
 
 	ranked = sorted(orders, key=lambda o: (esd_of(o) or date.max, o.name))
-	needs = material_needs(wos)
-	items = {item for bucket in needs.values() for item in bucket}
-	shortages = allocate(
-		[o.name for o in ranked], needs, stock_on_hand(items), incoming_purchases(items)
-	)
+	shortage_rule = shortage_mode()
+	shortages = shortages_for([o.name for o in ranked], wos, shortage_rule)
 	month_last = month_end(today)
 	painting = paint_jobs(names, values.get("paint_supplier_group"))
 	release_weights = build_points.release_weights(values)
@@ -854,7 +927,7 @@ def build_board(now=None, money=True):
 		rates[order.name] = rate
 		open_share = 1 - float(order.get("per_delivered") or 0) / 100
 		amount = net * open_share
-		gap = shortages.get(order.name) or {"short": {}, "eta": None, "no_po": []}
+		gap = shortages.get(order.name) or EMPTY_GAP
 		status = order_status(
 			order, by_order.get(order.name, []), bool(gap["short"]), bool(painting.get(order.name))
 		)
@@ -1168,6 +1241,7 @@ def build_board(now=None, money=True):
 		"material_requests": manufacture_requests(today),
 	}
 	board["can_adjust"] = _can_adjust()
+	board["shortage_rule"] = shortage_rule
 	return board if money else scrub(board)
 
 
