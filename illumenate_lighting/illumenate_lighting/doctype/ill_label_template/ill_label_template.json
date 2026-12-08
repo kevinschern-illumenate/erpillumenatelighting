@@ -50,7 +50,7 @@
    "label": "Layout",
    "reqd": 1,
    "in_list_view": 1,
-   "options": "work_order\nproduct\nlight_engine\nkit_piece\npacket_4x6\nreel\nreel_tag\nlocation\nbox_label\nbox_label_mono\nreel_wrap\nreel_wrap_mono\njobsite\njobsite_mono",
+   "options": "work_order\nproduct\nlight_engine\nkit_piece\npacket_4x6\nreel\nreel_tag\nlocation\nbox_label\nbox_label_mono\nreel_wrap\nreel_wrap_mono\njobsite\njobsite_mono\nbox_label_compact\nbox_label_compact_mono\nbox_label_large\nbox_label_large_mono\nbox_label_slim\nbox_label_slim_mono\nwrap_halo\nwrap_halo_mono\nwrap_right_hand\nwrap_right_hand_mono\nwrap_paper_band\nwrap_paper_band_mono\nwrap_extrusion\nwrap_extrusion_mono\nwrap_fixture_kit\nwrap_fixture_kit_mono\nwrap_small_parts\nwrap_small_parts_mono\nwrap_power_supply\nwrap_power_supply_mono\nwrap_top_to_front\nwrap_top_to_front_mono\nend_panel_wrap\nend_panel_wrap_mono\ninventory_wrap\ninventory_wrap_mono\nbag_header\nbag_header_mono\npacked_by_oval\npacked_by_oval_mono\nreel_flange_disc\nreel_flange_disc_mono\nreel_balance_log\nreel_balance_log_mono\nextrusion_end\nextrusion_end_mono\naccessory_pouch\naccessory_pouch_mono\nshelf_bin\nshelf_bin_mono\nneon_feed\nneon_feed_mono\ncut_bundle\ncut_bundle_mono\nsample_tag\nsample_tag_mono\nlead_supply_end\nlead_supply_end_mono\nlead_fixture_end\nlead_fixture_end_mono\ncarton_contents\ncarton_contents_mono\nfinal_inspection\nfinal_inspection_mono\nreturn_intake\nreturn_intake_mono\nattic_stock\nattic_stock_mono\npickup_tag\npickup_tag_mono\npickup_tag_half\npickup_tag_half_mono",
    "description": "templates/labels/<layout>.html in the app."
   },
   {

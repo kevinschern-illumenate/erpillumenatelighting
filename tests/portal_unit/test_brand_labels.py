@@ -1,10 +1,12 @@
-"""Brand labels (box_label, reel_wrap, jobsite, each in colour and black-only mono): text always fits its box,
-long values never change a box, and the layouts stay within what wkhtmltopdf can draw.
+"""Brand labels (box_label, reel_wrap, jobsite and every layout generated from tools/label_layouts/specs.py,
+each in colour and black-only mono): text always fits its box, long values never change a box, and the
+layouts stay within what wkhtmltopdf can draw.
 
 Rendered the way api/labels.render_html does it, with the real fitter and artwork.
 """
 
 import re
+import sys
 import types
 import unittest
 from pathlib import Path
@@ -15,9 +17,18 @@ from test_services import ROOT, load_service
 
 APP = Path(__file__).resolve().parents[2] / "illumenate_lighting"
 LABELS = APP / "templates" / "labels"
-BRAND = ("box_label", "box_label_mono", "reel_wrap", "reel_wrap_mono", "jobsite", "jobsite_mono")
+sys.path.insert(0, str(APP.parent / "tools" / "label_layouts"))
+from specs import LABELS as SPECS
+
+GENERATED = tuple(key for spec in SPECS for key in (spec["key"], spec["key"] + "_mono"))
+BRAND = ("box_label", "box_label_mono", "reel_wrap", "reel_wrap_mono", "jobsite", "jobsite_mono", *GENERATED)
 MONO = tuple(layout for layout in BRAND if layout.endswith("_mono"))
 SIZES = {
+	**{
+		key: types.SimpleNamespace(width_in=spec["w"], height_in=spec["h"])
+		for spec in SPECS
+		for key in (spec["key"], spec["key"] + "_mono")
+	},
 	"box_label": types.SimpleNamespace(width_in=8, height_in=3),
 	"box_label_mono": types.SimpleNamespace(width_in=8, height_in=3),
 	"reel_wrap": types.SimpleNamespace(width_in=8, height_in=3.5),
@@ -52,6 +63,22 @@ NORMAL = {
 	"unit_no": 3,
 	"unit_count": 12,
 	"unit_text": "Unit 3 of 12",
+	# keys only the generated layouts read
+	"fixture_tag": "L1",
+	"run": "Run 2 of 4",
+	"finish": "Satin aluminium",
+	"lens": "Frosted",
+	"customer": "Riverside Hospitality Group",
+	"packed_by": "J. Ortiz",
+	"packed_on": "12/08/26",
+	"location_code": "B3-04",
+	"description": "ilL Flex 24V tape",
+	"rma": "RMA-0091",
+	"issue": "Two diodes dark",
+	"storage_location": "Level B1 room 014",
+	"checks": "Item ID, Quantity",
+	"items": [["ILL-EC-SA end caps", "8"], {"part_number_description": "Clips", "qty": "24"}],
+	"balance": [["12/02/26", "4' 2\"", "12' 3\"", "JO"]],
 }
 LONG = "An extremely long value that keeps going far past anything this box could hold. " * 6
 STRESS = {
@@ -67,6 +94,11 @@ STRESS.update(
 		"item_name": LONG,
 		"certifications": [LONG, LONG, LONG],
 		"qr_payload": NORMAL["qr_payload"],
+		"checks": NORMAL["checks"],
+		"items": [[LONG, LONG]] * 9,
+		"balance": [[LONG] * 4] * 9,
+		"unit_no": 123456789,
+		"unit_count": 987654321,
 	}
 )
 STYLE = re.compile(r'class="(fld|img|qr|bars)"[^>]*style="([^"]*)"')
@@ -168,6 +200,39 @@ class BrandLayouts(unittest.TestCase):
 		for text in ("Level 2 Lobby", ">L1<", "Riverside Hotel", ">3<", ">12<", "Questions on site?"):
 			self.assertIn(text, site)
 
+	def test_generated_layouts_print_their_values(self):
+		cases = {
+			"wrap_fixture_kit": (
+				"ILL-LN-24-27-L1-SA-120IN",
+				"Riverside Hotel",
+				"Run 2 of 4",
+				"3 of 12",
+				"Fixture kit",
+			),
+			"end_panel_wrap": (">L1<", "3 of 12", "Title 24 JA8"),
+			"carton_contents": ("ILL-EC-SA end caps", ">24<", "J. Ortiz", "Questions?"),
+			"reel_balance_log": ("TAPE-24V-2700", "R-00041", "4&#39; 2&#34;"),
+			"reel_flange_disc": ("TAPE-24V-2700", "LOT 2611-A", "R-00041"),
+			"shelf_bin": ("B3-04", "ilL Flex 24V tape"),
+			"packed_by_oval": ("J. Ortiz", "12/08/26"),
+			"final_inspection": ("img tick", "Item ID"),
+			"pickup_tag": ("Riverside Hospitality Group", "Ready for pickup", "3 of 12"),
+		}
+		for layout, texts in cases.items():
+			context = {**NORMAL, "part_number": ""} if layout.startswith("reel_") else NORMAL
+			html = self.render(layout, context)
+			for text in texts:
+				self.assertIn(text, html, layout)
+		self.assertIn("Spare parts", self.render("wrap_fixture_kit", {**NORMAL, "face_title": "Spare parts"}))
+
+	def test_generated_layouts_are_current(self):
+		build = APP.parent / "tools" / "label_layouts" / "build.py"
+		source = (LABELS / "_layouts.html").read_text()
+		for spec in SPECS:
+			self.assertIn(f"{{% macro {spec['key']}(c, mono=False) -%}}", source, f"run {build}")
+			for layout in (spec["key"], spec["key"] + "_mono"):
+				self.assertTrue((LABELS / f"{layout}.html").exists(), f"run {build}")
+
 	def test_every_layout_has_a_black_only_mono_version(self):
 		for layout in BRAND:
 			self.assertIn(layout.removesuffix("_mono") + "_mono", BRAND)
@@ -193,7 +258,7 @@ class BrandLayouts(unittest.TestCase):
 				self.assertNotIn(junk, html, layout)
 
 	def test_only_css_wkhtmltopdf_can_draw(self):
-		for name in ("_brand", "_box_label", "_reel_wrap", "_jobsite", "_document", *BRAND):
+		for name in ("_brand", "_box_label", "_reel_wrap", "_jobsite", "_layouts", "_document", *BRAND):
 			source = (LABELS / f"{name}.html").read_text()
 			for banned in (
 				"display: flex",
@@ -210,9 +275,11 @@ class BrandLayouts(unittest.TestCase):
 		from importlib import import_module
 
 		names = set()
-		for name in ("_brand", "_box_label", "_reel_wrap", "_jobsite", *BRAND):
+		for name in ("_brand", "_box_label", "_reel_wrap", "_jobsite", "_layouts", *BRAND):
 			names |= set(re.findall(r"\bb\.([a-z_0-9]+)", (LABELS / f"{name}.html").read_text()))
 		names |= {"sparkle_gold", "sparkle_gold_700", "sparkle_black"}  # footer stars, by key
+		for icon in re.findall(r'b\["icon_([a-z_]+)_" ~', (LABELS / "_layouts.html").read_text()):
+			names |= {f"icon_{icon}_white", f"icon_{icon}_black"}
 		brand = import_module(ROOT + ".api.label_brand")
 		self.assertLessEqual(names, set(brand.assets()))
 

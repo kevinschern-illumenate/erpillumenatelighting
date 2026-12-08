@@ -1,0 +1,210 @@
+[
+ {
+  "name": "face-box_label_compact",
+  "w": 76.19999999999999,
+  "h": 63.5,
+  "style": "abstract",
+  "seed": "a"
+ },
+ {
+  "name": "face-box_label_large",
+  "w": 127.0,
+  "h": 101.6,
+  "style": "abstract",
+  "seed": "b"
+ },
+ {
+  "name": "face-box_label_slim",
+  "w": 69.85,
+  "h": 38.099999999999994,
+  "style": "abstract",
+  "seed": "c"
+ },
+ {
+  "name": "face-wrap_halo",
+  "w": 101.6,
+  "h": 76.19999999999999,
+  "style": "abstract",
+  "seed": "a"
+ },
+ {
+  "name": "face-wrap_right_hand",
+  "w": 101.6,
+  "h": 76.19999999999999,
+  "style": "abstract",
+  "seed": "b"
+ },
+ {
+  "name": "face-wrap_paper_band",
+  "w": 101.6,
+  "h": 25.907999999999998,
+  "style": "linear",
+  "glow": "bl"
+ },
+ {
+  "name": "face-wrap_extrusion",
+  "w": 88.89999999999999,
+  "h": 44.449999999999996,
+  "style": "abstract",
+  "seed": "a"
+ },
+ {
+  "name": "face-wrap_fixture_kit",
+  "w": 101.6,
+  "h": 101.6,
+  "style": "abstract",
+  "seed": "b"
+ },
+ {
+  "name": "face-wrap_small_parts",
+  "w": 57.15,
+  "h": 57.15,
+  "style": "abstract",
+  "seed": "c"
+ },
+ {
+  "name": "face-wrap_power_supply",
+  "w": 82.55,
+  "h": 76.19999999999999,
+  "style": "abstract",
+  "seed": "a"
+ },
+ {
+  "name": "face-wrap_top_to_front",
+  "w": 101.6,
+  "h": 76.19999999999999,
+  "style": "linear",
+  "glow": "tr"
+ },
+ {
+  "name": "face-end_panel_wrap",
+  "w": 63.5,
+  "h": 63.5,
+  "style": "abstract",
+  "seed": "c"
+ },
+ {
+  "name": "face-inventory_wrap",
+  "w": 76.19999999999999,
+  "h": 76.19999999999999,
+  "style": "abstract",
+  "seed": "a"
+ },
+ {
+  "name": "face-bag_header",
+  "w": 101.6,
+  "h": 50.8,
+  "style": "linear",
+  "glow": "tr"
+ },
+ {
+  "name": "face-packed_by_oval",
+  "w": 76.19999999999999,
+  "h": 38.099999999999994,
+  "style": "oval"
+ },
+ {
+  "name": "face-reel_flange_disc",
+  "w": 152.39999999999998,
+  "h": 152.39999999999998,
+  "style": "disc"
+ },
+ {
+  "name": "face-reel_balance_log",
+  "w": 101.6,
+  "h": 24.13,
+  "style": "linear",
+  "glow": "tr"
+ },
+ {
+  "name": "face-extrusion_end",
+  "w": 76.19999999999999,
+  "h": 9.143999999999998,
+  "style": "linear",
+  "glow": "tr"
+ },
+ {
+  "name": "face-accessory_pouch",
+  "w": 76.19999999999999,
+  "h": 12.7,
+  "style": "linear",
+  "glow": "tr"
+ },
+ {
+  "name": "face-shelf_bin",
+  "w": 34.29,
+  "h": 50.8,
+  "style": "abstract",
+  "seed": "b"
+ },
+ {
+  "name": "face-neon_feed",
+  "w": 127.0,
+  "h": 12.7,
+  "style": "linear",
+  "glow": "tr"
+ },
+ {
+  "name": "face-cut_bundle",
+  "w": 45.72,
+  "h": 50.8,
+  "style": "abstract",
+  "seed": "a"
+ },
+ {
+  "name": "face-sample_tag",
+  "w": 76.19999999999999,
+  "h": 13.97,
+  "style": "linear",
+  "glow": "tr"
+ },
+ {
+  "name": "face-lead_supply_end",
+  "w": 26.669999999999998,
+  "h": 31.75,
+  "style": "abstract",
+  "seed": "c"
+ },
+ {
+  "name": "face-carton_contents",
+  "w": 101.6,
+  "h": 26.162,
+  "style": "linear",
+  "glow": "tr"
+ },
+ {
+  "name": "face-final_inspection",
+  "w": 101.6,
+  "h": 13.97,
+  "style": "linear",
+  "glow": "tr"
+ },
+ {
+  "name": "face-return_intake",
+  "w": 101.6,
+  "h": 13.97,
+  "style": "linear",
+  "glow": "tr"
+ },
+ {
+  "name": "face-attic_stock",
+  "w": 101.6,
+  "h": 13.97,
+  "style": "linear",
+  "glow": "tr"
+ },
+ {
+  "name": "face-pickup_tag",
+  "w": 152.39999999999998,
+  "h": 26.669999999999998,
+  "style": "linear",
+  "glow": "tr"
+ },
+ {
+  "name": "face-pickup_tag_half",
+  "w": 215.89999999999998,
+  "h": 33.019999999999996,
+  "style": "linear",
+  "glow": "tr"
+ }
+]
