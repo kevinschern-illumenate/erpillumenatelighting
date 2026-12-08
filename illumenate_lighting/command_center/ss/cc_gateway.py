@@ -139,6 +139,7 @@ def main():
             "ilL-Attribute-CCT", "ilL-Attribute-CRI", "ilL-Attribute-Certification", "ilL-Attribute-Controller Type",
             "ilL-Attribute-Dimming Protocol", "ilL-Attribute-Endcap Color", "ilL-Attribute-Endcap Style",
             "ilL-Attribute-Environment Rating", "ilL-Attribute-Feed-Direction", "ilL-Attribute-Finish",
+            "ilL-Attribute-Form",
             "ilL-Attribute-IP Rating", "ilL-Attribute-Joiner Angle", "ilL-Attribute-Joiner System",
             "ilL-Attribute-LED Package", "ilL-Attribute-Lead Time Class", "ilL-Attribute-Leader Cable",
             "ilL-Attribute-Lens Appearance", "ilL-Attribute-Lens Interface Type", "ilL-Attribute-Mounting Method",
