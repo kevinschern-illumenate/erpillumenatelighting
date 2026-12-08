@@ -1,0 +1,42 @@
+{#- Product box label, 8 x 3 in (203.2 x 76.2 mm): box_label.html (colour) and
+    box_label_mono.html (black only, for thermal printers). Folds 101.6 mm from the left:
+    brand face (Abstract gradient, or a hairline frame in mono, with logo and slogan) on the
+    left, information face on the right.
+    Certifications: up to 4 pills, or 3 beside the QR code.
+    Reads: part_number, item_name (or product), qty, length, lot (or wo), specs or cct /
+    voltage / watts / cri / finish / beam / ip_rating, certifications, qr_src.
+    An empty value leaves its field blank to write in. -#}
+{% import "templates/labels/_brand.html" as k with context %}
+{% macro box_label(c, mono=False) -%}
+{#- Brand face -#}
+{%- if mono %}
+<div class="fld" style="left:4.59mm; top:4.59mm; width:92.42mm; height:67.02mm; border-width:0.75pt; border-color:#000; border-radius:5.08mm;"></div>
+{{ k.img(b.logo_black, 29.47, 19.84, 42.67, 27.39) }}
+{%- else %}
+{{ k.img(b.face_box, 0, 0, 101.6, 76.2) }}
+{{ k.img(b.logo_white, 29.47, 19.39, 42.67, 28.28) }}
+{%- endif %}
+<div class="img" style="left:47.37mm; top:51.87mm; width:6.86mm; height:0.32mm; background:{{ '#000' if mono else '#FDC757' }};"></div>
+<div class="val f-manrope-medium" style="left:6mm; top:54.6mm; width:89.6mm; height:4mm; font-size:7.8pt; line-height:4mm; color:{{ '#000' if mono else '#fff' }}; text-align:center;">Lighting Done Right. From Spec to Site.</div>
+{#- Information face: margin 4.59, gap 1.76, 92.42 wide -#}
+{{ k.field(106.19, 4.59, 92.42, 16.23, "Part number", c.get("part_number"), 20, 9, "manrope-semibold", lines=2, mono=mono) }}
+{{ k.field(106.19, 22.58, 92.42, 10.58, "Product", c.get("product") or c.get("item_name"), 10, 6.5, "poppins-medium", mono=mono) }}
+{{ k.field(106.19, 34.92, 20.33, 9.88, "Qty", c.get("qty"), 11, 7, "manrope-semibold", mono=mono) }}
+{{ k.field(128.28, 34.92, 27.73, 9.88, "Length", c.get("length"), 11, 7, "manrope-semibold", mono=mono) }}
+{{ k.field(157.77, 34.92, 40.84, 9.88, "Lot / batch", c.get("lot") or c.get("wo"), 11, 6.5, "manrope-semibold", mono=mono) }}
+{%- set known = [("CCT", c.get("cct")), ("Voltage", c.get("voltage")), ("Power", c.get("watts")), ("CRI", c.get("cri")), ("Finish", c.get("finish")), ("Beam", c.get("beam")), ("IP", c.get("ip_rating"))] %}
+{%- set specs = c.get("specs") or (known|selectattr(1)|list) %}
+{{ k.zone(106.19, 46.56, 45.33, 20.82, "Specifications", mono=mono) }}
+{{ k.chips(specs, 108.19, 51.3, 41.33, 14.08, mono=mono) }}
+{%- set certs = c.get("certifications") or [] %}
+{%- if certs is string %}{% set certs = certs.split(",")|map("trim")|select|list %}{% endif %}
+{{ k.zone(153.28, 46.56, 45.33, 20.82, "Certifications", mono=mono) }}
+{%- if c.get("qr_src") %}
+<div class="fld" style="left:181.18mm; top:48.9mm; width:16.1mm; height:16.1mm; background:#fff; border-width:0.5pt; border-color:{{ '#000' if mono else '#E8EAED' }}; border-radius:1mm;"></div>
+<img class="qr" src="{{ c.qr_src }}" style="left:182.38mm; top:50.1mm; width:13.7mm; height:13.7mm;">
+{{ k.pills(certs, 155.28, 51.3, 24.5, 14.08, cols=1, rows=3, mono=mono) }}
+{%- else %}
+{{ k.pills(certs, 155.28, 51.3, 41.33, 14.08, mono=mono) }}
+{%- endif %}
+{{ k.footer(106.54, 70.7, 92, b, star=("sparkle_black" if mono else "sparkle_gold"), color=("#000" if mono else "#5D6D7F")) }}
+{%- endmacro %}
