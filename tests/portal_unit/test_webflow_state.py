@@ -69,7 +69,7 @@ class EffectiveStatus(unittest.TestCase):
 
 
 class TemplateStatusChange(unittest.TestCase):
-	def load(self, old, new, stage="Published", published=True):
+	def load(self, old, new, stage="Published", published=True, old_link="kit-ra02", new_link="kit-ra02"):
 		import sys
 		import types
 		from unittest.mock import MagicMock
@@ -98,8 +98,9 @@ class TemplateStatusChange(unittest.TestCase):
 			doctype="ilL-Extrusion-Kit-Template",
 			product_status=new,
 			template_name="Rainier [RC]-6.5ft Extrusion Kit",
+			webflow_product=new_link,
 		)
-		template["get_doc_before_save"] = lambda: Record(product_status=old)
+		template["get_doc_before_save"] = lambda: Record(product_status=old, webflow_product=old_link)
 		module.on_template_update(template)
 		return notify.notify, frappe
 
@@ -119,7 +120,10 @@ class TemplateStatusChange(unittest.TestCase):
 				frappe.db.set_value.assert_called_once_with(
 					"ilL-Webflow-Product", "kit-ra02", "webflow_status", "Webflow Draft"
 				)
-				notify.assert_not_called()
+				# Reset to Webflow Draft, so Marketing is told it is ready to go live again.
+				notify.assert_called_once()
+				self.assertIn("Ready to go live", notify.call_args.args[0])
+				self.assertIn("Webflow Draft", notify.call_args.args[1])
 
 	def test_internal_only_back_to_live_resumes(self):
 		notify, frappe = self.load("Internal Only", "Active + Live")
@@ -130,6 +134,38 @@ class TemplateStatusChange(unittest.TestCase):
 		notify, _frappe = self.load("Active + Live", "Draft", published=False)
 		notify.assert_not_called()
 		notify, _frappe = self.load("Active + Live", "Draft", stage="Webflow Draft")
+		notify.assert_not_called()
+
+	def test_going_live_on_an_unpublished_product_notifies_ready(self):
+		for old in ("Draft", "Active", "Internal Only"):
+			for stage in ("Webflow Draft", "Archived", None):
+				with self.subTest(old=old, stage=stage):
+					notify, frappe = self.load(old, "Active + Live", stage=stage, published=False)
+					notify.assert_called_once()
+					self.assertEqual(notify.call_args.args[0], "Ready to go live: kit-ra02")
+					self.assertIn("KIT-RA02 (Rainier [RC]-6.5ft Extrusion Kit)", notify.call_args.args[1])
+					self.assertEqual(notify.call_args.args[2:], ("ilL-Webflow-Product", "kit-ra02"))
+					frappe.db.set_value.assert_not_called()
+
+	def test_going_live_on_a_published_product_sends_nothing(self):
+		for old in ("Draft", "Active", "Internal Only"):
+			with self.subTest(old=old):
+				notify, _frappe = self.load(old, "Active + Live", stage="Published")
+				notify.assert_not_called()
+
+	def test_linking_a_product_while_live_notifies_ready(self):
+		notify, _frappe = self.load(
+			"Active + Live", "Active + Live", stage="Webflow Draft", published=False, old_link=None
+		)
+		notify.assert_called_once()
+		self.assertIn("Ready to go live", notify.call_args.args[0])
+		notify, _frappe = self.load("Active + Live", "Active + Live", stage="Published", old_link=None)
+		notify.assert_not_called()
+
+	def test_other_saves_send_nothing(self):
+		notify, _frappe = self.load("Active + Live", "Active + Live", stage="Webflow Draft")
+		notify.assert_not_called()
+		notify, _frappe = self.load("Draft", "Active", stage="Webflow Draft", published=False)
 		notify.assert_not_called()
 
 
