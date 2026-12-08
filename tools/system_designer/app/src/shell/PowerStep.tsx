@@ -38,7 +38,6 @@ import {
   FROM_SCHEDULE,
   moveSupply,
   outputLoads,
-  placeConfiguratorSupplies,
   powerShortfall,
   powerSpecs,
   removeSupply,
@@ -56,7 +55,7 @@ import {
   type PowerContext,
   type SupplyChoice,
 } from '@ill/engine/power';
-import { autoAssignReachable, type Wiring } from '@ill/engine/autoAssign';
+import { autoAssignReachable, placeConfiguratorSuppliesReachable, type Wiring } from '@ill/engine/autoAssign';
 import { codeTables } from '@ill/data/codeTables';
 import { vdLimits } from '@ill/engine/designCheck';
 import { runRows, type RunRow } from '@ill/engine/runs';
@@ -252,7 +251,12 @@ export function PowerStep({
                 onClick={() =>
                   change(
                     (draft) =>
-                      void placeConfiguratorSupplies(draft, context, (spaceId) => addCabinet(draft, spaceId, defaults)),
+                      void placeConfiguratorSuppliesReachable(
+                        draft,
+                        context,
+                        (spaceId) => addCabinet(draft, spaceId, defaults),
+                        wiring,
+                      ),
                   )
                 }
               >

@@ -5,10 +5,22 @@ import { DesignSchema, type Design } from '@ill/core-schemas/design';
 import { BuildsSchema, LineSchema, type Builds, type Line } from '@ill/core-schemas/open-design';
 import { WireTypeSchema } from '@ill/core-schemas/wire';
 import { codeTables } from '@ill/data/codeTables';
-import { autoAssignReachable, unreachableRuns, type Wiring } from './autoAssign';
+import {
+  autoAssignReachable,
+  placeConfiguratorSuppliesReachable,
+  unreachableRuns,
+  type Wiring,
+} from './autoAssign';
 import { checkDesign, vdLimits } from './designCheck';
 import { expandRuns } from './expand';
-import { assignmentProblem, autoAssignRuns, catalogMap, placementKey, syncScheduleSupplies } from './power';
+import {
+  assignmentProblem,
+  autoAssignRuns,
+  catalogMap,
+  placeConfiguratorSupplies,
+  placementKey,
+  syncScheduleSupplies,
+} from './power';
 import { addCabinet, distanceDefaults } from './site';
 
 const fixtures = new URL('../../core-schemas/fixtures/', import.meta.url);
@@ -89,5 +101,68 @@ describe('auto-assign keeps runs off outputs no wire reaches', () => {
     );
     expect(autoAssignRuns(value, context, all)).toBe(0);
     expect(value.runs.some((run) => run.assignment)).toBe(false);
+  });
+});
+
+/** The fixture schedule with no supplies or cabinets yet, for the configurator's plan. */
+function bare(): Design {
+  const value = design();
+  value.project.equipment = [];
+  value.site.cabinets = [];
+  return value;
+}
+const shape = (value: Design) => ({
+  equipment: value.project.equipment.map((item) => [item.id, item.catalogId, item.enclosure]),
+  cabinets: value.site.cabinets.map((cabinet) => cabinet.spaceId),
+  assigned: value.runs.filter((run) => run.assignment).map((run) => [run.key, run.assignment]),
+});
+
+describe('configurator supplies keep runs off outputs no wire reaches', () => {
+  it('places exactly the plan when every planned run has a wire', () => {
+    const plain = bare();
+    const added = placeConfiguratorSupplies(plain, context, (spaceId) => addCabinet(plain, spaceId, defaults));
+    const value = bare();
+    expect(
+      placeConfiguratorSuppliesReachable(value, context, (spaceId) => addCabinet(value, spaceId, defaults), wiring),
+    ).toBe(added);
+    expect(shape(value)).toEqual(shape(plain));
+    expect(noWireErrors(value)).toEqual([]);
+  });
+
+  it('leaves unreachable runs unassigned and does not add a supply only they would use', () => {
+    const plain = bare();
+    placeConfiguratorSupplies(plain, context, (spaceId) => addCabinet(plain, spaceId, defaults));
+    const group = plain.runs.filter((run) => run.lineKey === 'd1group' && run.assignment);
+    const groupSupply = group[0]!.assignment!.equipmentId;
+    // Only the group's runs are on that supply, so making them unreachable leaves it carrying nothing.
+    expect(plain.runs.filter((run) => run.assignment?.equipmentId === groupSupply).map((run) => run.key)).toEqual(
+      group.map((run) => run.key),
+    );
+    const far = (value: Design) => {
+      // A 5000 ft home run: voltage drop rules out every cable in the catalog.
+      for (const run of value.runs) if (run.lineKey === 'd1group') run.homeRunLengthFt = 5000;
+    };
+    far(plain);
+    expect(noWireErrors(plain).length).toBeGreaterThan(0);
+
+    const value = bare();
+    far(value);
+    const added = placeConfiguratorSuppliesReachable(
+      value,
+      context,
+      (spaceId) => addCabinet(value, spaceId, defaults),
+      wiring,
+    );
+    expect(noWireErrors(value)).toEqual([]);
+    expect(value.runs.filter((run) => run.lineKey === 'd1group').every((run) => !run.assignment)).toBe(true);
+    const planned = plain.project.equipment.filter((item) => item.id !== groupSupply);
+    expect(added).toBe(planned.length);
+    expect(value.project.equipment.map((item) => item.catalogId)).toEqual(planned.map((item) => item.catalogId));
+    // Every cabinet left holds a supply, and every other planned run kept its place.
+    const used = new Set(value.project.equipment.map((item) => item.enclosure));
+    expect(value.site.cabinets.every((cabinet) => used.has(cabinet.id))).toBe(true);
+    expect(value.runs.filter((run) => run.assignment)).toHaveLength(
+      plain.runs.filter((run) => run.assignment && run.lineKey !== 'd1group').length,
+    );
   });
 });
