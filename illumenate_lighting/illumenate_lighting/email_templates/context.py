@@ -1007,7 +1007,14 @@ def _payment_entry(c, doc, settings):
 		amount = doc.get("paid_amount")
 	pay["date"] = fmt.fmt_date(doc.get("posting_date"))
 	pay["amount"] = _money(c, amount)
-	pay["method"] = fmt.clean(doc.get("custom_qbo_payment_method") or doc.get("mode_of_payment"))
+	from illumenate_lighting.illumenate_lighting.api.invoice_payments import payment_method_label
+
+	pay["method"] = fmt.clean(
+		payment_method_label(
+			doc.get("custom_qbo_payment_method") or doc.get("mode_of_payment"),
+			doc.get("custom_qbo_account_last4"),
+		)
+	)
 	reference = fmt.clean(doc.get("custom_qbo_payment_ref_num"))
 	if not reference:
 		reference = fmt.clean(doc.get("reference_no"))

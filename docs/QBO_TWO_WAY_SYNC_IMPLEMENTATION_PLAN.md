@@ -226,8 +226,20 @@ Steps:
 - [ ] Open **ilL-QBO-Settings** in Desk: paste a random 64-char secret (`openssl rand -hex 32` locally), confirm Paid To Account = `1010 - ilLumenate Lighting WA Trust - ilL` and Mode of Payment = `QuickBooks Online` (verify the Mode of Payment's account row if the patch couldn't map it).
 - [ ] Register the n8n production webhook URL (Payment entity only) in the Intuit Developer Dashboard; copy the Webhooks Verifier Token into n8n.
 - [ ] Run sandbox end-to-end test (create + edit + void) per `docs/QA_CHECKLIST.md` §9.
-- [ ] Re-export the finished n8n workflow JSON over `n8n_workflows/quickbooks_payment_sync.json` once credentials/alerts are wired.
+- [x] Re-export the finished n8n workflow JSON over `n8n_workflows/quickbooks_payment_sync.json` once credentials/alerts are wired (the live "QBO 2" workflow; secrets replaced by placeholders).
 - [ ] Go live, monitor the `ilL-QBO-Sync-Log` list view for the first batch of real payments.
+
+### Payment method, reference and last four (invoice payment history)
+
+The ilL Sales Invoice print, the paid-invoice email and the ilL Payment Receipt list each payment as `<method> [ending <last4>] · <reference>`, e.g. "Visa ending 1234 · Payment ID 02453G", "ACH ending 6789", "Check · 10452". The n8n workflow sends these optional fields with every Payment event, and ERPNext stores them on the Payment Entry (also on duplicates, so re-sending an event fills them in later):
+
+| Payload field | Payment Entry field | Source in QuickBooks |
+| --- | --- | --- |
+| `payment_method` | `custom_qbo_payment_method` | Card brand from the QuickBooks Payments charge; else the PaymentMethod name (`QuickBooks Payments-Credit Card` → Credit Card, `QuickBooks Payments-Bank` / `E-Check` → ACH, Check, Transfer...) |
+| `payment_ref_num` | `custom_qbo_payment_ref_num` | `PaymentRefNum` (check no.); else the QuickBooks Payments ID from the note "Paid via QuickBooks Payments: Payment ID 02453G" |
+| `account_last4` | `custom_qbo_account_last4` | `card.number` of the charge, or `bankAccount.accountNumber` of the eCheck (`/quickbooks/v4/payments/charges|echecks/{CCTransId}`) |
+
+The card brand and last four come from the QuickBooks Payments API, which needs the `com.intuit.quickbooks.payment` OAuth scope. The n8n "QuickBooks Online account" credential has only the accounting scope, so that call currently returns 403 and payments show "Credit Card" / "ACH" without the last four. To turn it on, enable the Payments scope on the Intuit app and connect a credential that requests both `com.intuit.quickbooks.accounting com.intuit.quickbooks.payment` (n8n's generic OAuth2 credential), then select it on the **QBO Payments: Card / Bank Details** node. No ERPNext change is needed.
 
 ### Endpoint contract (as implemented)
 
