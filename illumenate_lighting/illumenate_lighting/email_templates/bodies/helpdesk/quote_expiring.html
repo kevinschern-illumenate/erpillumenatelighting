@@ -1,0 +1,5 @@
+<p>{% set c = ill_email_context("Quotation", ill_quotation) %}{% set who = ill_email_context("Contact", contact) %}Hi {{ who.greeting_name }},</p>
+<p>{% if c.found %}Just a heads up that pricing on quote <strong>{{ c.name }}</strong>{% if c.job_name %} for {{ c.job_name }}{% endif %} {% if c.quote.expired %}has expired{% elif c.quote.valid_till %}is held until <strong>{{ c.quote.valid_till }}</strong>{% else %}is time-limited{% endif %}.{% else %}Could you send the quote number or project name? I'll check its pricing dates right away.{% endif %}</p>
+<p>{% if c.quote.expired %}If you'd still like to go ahead, reply and I'll refresh the pricing quickly.{% elif c.found %}To lock it in, just reply with your PO. If you need more time or want any changes, let me know and I'll take care of it!{% endif %}</p>
+<p>{% if c.pdf.quote %}<a href="{{ c.pdf.quote }}">View the quote (PDF)</a>{% endif %}</p>
+<p>Thanks,<br>{{ full_name }}<br>ilLumenate Lighting</p>
