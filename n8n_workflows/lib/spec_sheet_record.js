@@ -135,11 +135,12 @@ record.wattage_table = {
   columns: wattageColumns,
   sections: Object.fromEntries(Object.entries(WATTAGE_SECTIONS).map(([section, key]) => {
     const rows = wattageRows.filter(row => row.section === section);
-    return [key, [...new Set(rows.map(row => row.spec_label))].map(label => ({
-      label,
-      values: wattageColumns.map(column =>
-        (rows.find(row => row.spec_label === label && row.column_label === column) || {}).value || '—'),
-    }))];
+    return [key, [...new Set(rows.map(row => row.spec_label))].map(label => {
+      const values = wattageColumns.map(column =>
+        (rows.find(row => row.spec_label === label && row.column_label === column) || {}).value || '—');
+      // The same value at every wattage prints once across the row (owner, 2026-12-08).
+      return {label, values, span: values.length > 1 && new Set(values).size === 1};
+    })];
   })),
 };
 record.safety = {
