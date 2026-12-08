@@ -61,9 +61,15 @@ def helpdesk_installed() -> bool:
 
 
 def ensure_fields():
-	"""Create the ticket's project and sales-document links when Helpdesk is installed (after_migrate)."""
+	"""Create the ticket's links and stage fields when Helpdesk is installed (after_migrate).
+
+	The stage fields (helpdesk_stage.py) have their own check, so sites that already have
+	the links still get them, and existing tickets get their stage the first time.
+	"""
 	if not helpdesk_installed():
 		return
+	from illumenate_lighting.illumenate_lighting import helpdesk_stage
+
 	meta = frappe.get_meta(TICKET)
 	if not all(meta.has_field(f) for f in LINK_FIELDS.values()):
 		fields = [
@@ -90,11 +96,14 @@ def ensure_fields():
 			)
 			previous = fieldname
 		create_custom_fields({TICKET: fields}, update=True)
+	stage_fields_are_new = helpdesk_stage.ensure_fields()
 	_add_to_agent_sidebar()
+	if stage_fields_are_new:
+		helpdesk_stage.backfill()
 
 
 def _add_to_agent_sidebar():
-	"""Show each link in the Helpdesk agent ticket sidebar, once per field.
+	"""Show each link and the stage fields in the Helpdesk agent ticket sidebar, once per field.
 
 	The Default ticket template is staff-maintained data, so only missing rows are
 	added; a field an agent removed from the template is not re-added on later migrates
@@ -104,7 +113,7 @@ def _add_to_agent_sidebar():
 	if not frappe.db.exists("HD Ticket Template", TEMPLATE):
 		return
 	seeded = _seeded_fields()
-	to_seed = [f for f in LINK_FIELDS.values() if f not in seeded]
+	to_seed = [f for f in sidebar_fields() if f not in seeded]
 	if not to_seed:
 		return
 	template = frappe.get_doc("HD Ticket Template", TEMPLATE)
@@ -116,6 +125,13 @@ def _add_to_agent_sidebar():
 		template.flags.ignore_permissions = True
 		template.save()
 	frappe.db.set_default("ill_helpdesk_sidebar_seeded", ",".join(sorted(seeded | set(to_seed))))
+
+
+def sidebar_fields() -> list[str]:
+	"""Ticket fields agents see in the sidebar: the links, then Stage, Waiting On, Stage Detail, Stage Override."""
+	from illumenate_lighting.illumenate_lighting.helpdesk_stage import SIDEBAR_FIELDS
+
+	return [*LINK_FIELDS.values(), *SIDEBAR_FIELDS]
 
 
 def _seeded_fields() -> set[str]:
