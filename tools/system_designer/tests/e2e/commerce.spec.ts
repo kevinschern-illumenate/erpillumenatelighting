@@ -209,9 +209,6 @@ test('design, review, approve, write back, then the schedule can be ordered', as
   await page.getByTestId('board-C-1').getByRole('button', { name: 'Add supply' }).click();
   await page.getByRole('button', { name: 'Add Test 96 W supply' }).click();
   await page.getByTestId('pool-d1group:1:2').dragTo(page.getByTestId('output-PS-3-OUT1'));
-  // The schedule's supplies came in carrying the wet tape run, which no wire can reach (W-03, an error
-  // that blocks review); the dealer takes it off before asking.
-  await page.getByRole('button', { name: 'Unassign TEST-TN-24-30K-WET.1' }).click();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect.poll(() => server.meta?.name).toBe('SYSD-1');
   await keepRiser(page);

@@ -116,11 +116,12 @@ test('runs are dragged onto a supply output on the power board', async ({ page }
   await page.getByRole('button', { name: 'Power' }).click();
   await page.getByTestId('board-C-1').getByRole('button', { name: 'Add supply' }).click();
   await page.getByRole('button', { name: 'Add Test 96 W supply' }).click();
-  // The schedule's own supplies (PS-1, PS-2) arrive already carrying the linear runs; the one added here is PS-3.
-  await expect(page.getByTestId('assigned-count')).toContainText('6 of');
+  // The schedule's own supplies (PS-1, PS-2) arrive already carrying the linear runs; the one added here is
+  // PS-3. The wet tape run stays in the pool: no wire in the test catalog reaches it.
+  await expect(page.getByTestId('assigned-count')).toContainText('5 of');
   await page.getByTestId('pool-d1group:1:2').dragTo(page.getByTestId('output-PS-3-OUT1'));
   await expect(page.getByTestId('output-PS-3-OUT1')).toContainText('TEST-TN-24-30K-6FT.1 · 26.4 W');
-  await expect(page.getByTestId('assigned-count')).toContainText('7 of');
+  await expect(page.getByTestId('assigned-count')).toContainText('6 of');
   // A 43.3 W run fits beside it; a 40 W one would pass the 76.8 W usable rating and is refused with the reason.
   await page.getByTestId('pool-b1tape:1:2').dragTo(page.getByTestId('output-PS-3-OUT1'));
   await page.getByTestId('pool-c1sheet:1:2').dragTo(page.getByTestId('output-PS-3-OUT1'));
