@@ -29,6 +29,7 @@ import frappe
 from illumenate_lighting.illumenate_lighting.email_templates import blocks
 from illumenate_lighting.illumenate_lighting.email_templates import formatting as fmt
 from illumenate_lighting.illumenate_lighting.email_templates.settings import get_settings
+from illumenate_lighting.illumenate_lighting.pay_links import safe_qbo_pay_link as _safe_pay_link
 from illumenate_lighting.illumenate_lighting.portal.routes import portal_path
 
 SCHEDULE = "ilL-Project-Fixture-Schedule"
@@ -608,20 +609,6 @@ def _schedule_rows(c, doc):
 			}
 		)
 	return rows
-
-
-def _safe_pay_link(value):
-	"""Only an https link on intuit.com counts (the same rule the n8n write-back enforces)."""
-	from urllib.parse import urlparse
-
-	value = fmt.clean(value)
-	if not value:
-		return ""
-	parsed = urlparse(value)
-	host = (parsed.hostname or "").lower()
-	if parsed.scheme == "https" and (host == "intuit.com" or host.endswith(".intuit.com")):
-		return value
-	return ""
 
 
 def _pay_instructions(company):
