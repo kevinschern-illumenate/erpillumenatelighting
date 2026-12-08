@@ -204,6 +204,49 @@ class TestQBOSync(FrappeTestCase):
 			{"custom_qbo_payment_method": "Check", "custom_qbo_payment_ref_num": "10452"},
 		)
 
+	def test_account_last4_keeps_the_last_four_digits(self):
+		for raw, expected in [
+			("xxxxxxxxxxxx1234", "1234"),
+			("****6789", "6789"),
+			("1234", "1234"),
+			("x12", None),
+			("", None),
+			(None, None),
+		]:
+			event = qbo_sync._normalize_payload(
+				{"qbo_payment_id": "1", "event_type": "Create", "account_last4": raw}
+			)
+			self.assertEqual(event["account_last4"], expected, raw)
+
+	def test_account_last4_stamped_with_method(self):
+		event = qbo_sync._normalize_payload(
+			{
+				"qbo_payment_id": "1",
+				"event_type": "Create",
+				"payment_method": "Visa",
+				"payment_ref_num": "Payment ID 02453G",
+				"account_last4": "xxxxxxxxxxxx1234",
+			}
+		)
+		with (
+			patch(f"{MOD}._has_payment_detail_fields", return_value=True),
+			patch(f"{MOD}._has_last4_field", return_value=True),
+		):
+			values = qbo_sync._payment_details(event)
+		self.assertEqual(
+			values,
+			{
+				"custom_qbo_payment_method": "Visa",
+				"custom_qbo_payment_ref_num": "Payment ID 02453G",
+				"custom_qbo_account_last4": "1234",
+			},
+		)
+		with (
+			patch(f"{MOD}._has_payment_detail_fields", return_value=True),
+			patch(f"{MOD}._has_last4_field", return_value=False),
+		):
+			self.assertNotIn("custom_qbo_account_last4", qbo_sync._payment_details(event))
+
 	def test_missing_payment_details_never_wipe_stored_values(self):
 		event = qbo_sync._normalize_payload(
 			{"qbo_payment_id": "1", "event_type": "Update", "payment_method": ""}
