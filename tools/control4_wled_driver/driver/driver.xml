@@ -1,0 +1,208 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Illumenate WLED Light: Control4 DriverWorks manifest.
+  One driver instance controls one WLED controller (for example a Gledopto GL-C-211WL)
+  driving 5-channel RGB+CCT tape, through WLED's JSON API on port 80.
+  The light_v2 proxy binding (5001) must match LIGHT_PROXY in driver.lua.
+-->
+<devicedata>
+  <copyright>Copyright 2026 ilLumenate Lighting. All rights reserved.</copyright>
+  <creator>ilLumenate Lighting</creator>
+  <manufacturer>ilLumenate Lighting</manufacturer>
+  <name>ilLumenate RGB+CCT Tape (WLED)</name>
+  <model>WLED 5-in-1 PWM Controller</model>
+  <created>12/08/2026 12:00 PM</created>
+  <modified>12/08/2026 12:00 PM</modified>
+  <version>1</version>
+  <small>devices_sm/C4.gif</small>
+  <large>devices_lg/C4.gif</large>
+  <control>lua_gen</control>
+  <controlmethod>ip</controlmethod>
+  <driver>DriverWorks</driver>
+  <proxies qty="1">
+    <proxy proxybindingid="5001" name="RGB+CCT Tape">light_v2</proxy>
+  </proxies>
+  <capabilities>
+    <dimmer>True</dimmer>
+    <set_level>True</set_level>
+    <ramp_level>True</ramp_level>
+    <on_off>True</on_off>
+    <supports_target>True</supports_target>
+    <supports_brightness_stop>False</supports_brightness_stop>
+    <has_fixed_ramp_rate>False</has_fixed_ramp_rate>
+    <brightness_rate_min>0</brightness_rate_min>
+    <brightness_rate_max>600000</brightness_rate_max>
+    <supports_color>True</supports_color>
+    <supports_color_correlated_temperature>True</supports_color_correlated_temperature>
+    <color_correlated_temperature_min>2700</color_correlated_temperature_min>
+    <color_correlated_temperature_max>6500</color_correlated_temperature_max>
+    <supports_color_stop>False</supports_color_stop>
+    <color_rate_behavior>0</color_rate_behavior>
+    <color_rate_min>0</color_rate_min>
+    <color_rate_max>600000</color_rate_max>
+    <cold_start>False</cold_start>
+    <has_leds>False</has_leds>
+    <has_button_events>False</has_button_events>
+    <buttons_are_virtual>False</buttons_are_virtual>
+    <load_group_support>False</load_group_support>
+    <advanced_scene_support>False</advanced_scene_support>
+    <click_rates>False</click_rates>
+    <hold_rates>False</hold_rates>
+    <min_max>False</min_max>
+    <has_preset>False</has_preset>
+    <hide_proxy_events>False</hide_proxy_events>
+    <hide_proxy_properties>False</hide_proxy_properties>
+  </capabilities>
+  <connections>
+    <connection>
+      <id>5001</id>
+      <facing>6</facing>
+      <connectionname>RGB+CCT Tape</connectionname>
+      <type>2</type>
+      <consumer>False</consumer>
+      <audiosource>False</audiosource>
+      <videosource>False</videosource>
+      <linelevel>False</linelevel>
+      <classes>
+        <class>
+          <classname>LIGHT_V2</classname>
+        </class>
+      </classes>
+    </connection>
+  </connections>
+  <config>
+    <script file="driver.lua"/>
+    <documentation file="www/documentation.html"/>
+    <properties>
+      <property>
+        <name>Driver Version</name>
+        <type>STRING</type>
+        <default/>
+        <readonly>true</readonly>
+      </property>
+      <property>
+        <name>Current Status</name>
+        <type>STRING</type>
+        <default>Set the Device IP</default>
+        <readonly>true</readonly>
+      </property>
+      <property>
+        <name>Device IP</name>
+        <type>STRING</type>
+        <default/>
+        <readonly>false</readonly>
+      </property>
+      <property>
+        <name>Poll Interval (s)</name>
+        <type>RANGED_INTEGER</type>
+        <minimum>2</minimum>
+        <maximum>60</maximum>
+        <default>5</default>
+        <readonly>false</readonly>
+      </property>
+      <property>
+        <name>Tape Warm White (K)</name>
+        <type>RANGED_INTEGER</type>
+        <minimum>1800</minimum>
+        <maximum>4000</maximum>
+        <default>2700</default>
+        <readonly>false</readonly>
+      </property>
+      <property>
+        <name>Tape Cool White (K)</name>
+        <type>RANGED_INTEGER</type>
+        <minimum>4000</minimum>
+        <maximum>10000</maximum>
+        <default>6500</default>
+        <readonly>false</readonly>
+      </property>
+      <property>
+        <name>Debug Mode</name>
+        <type>LIST</type>
+        <items>
+          <item>Off</item>
+          <item>On</item>
+        </items>
+        <default>Off</default>
+        <readonly>false</readonly>
+      </property>
+      <property>
+        <name>Light State</name>
+        <type>STRING</type>
+        <default/>
+        <readonly>true</readonly>
+      </property>
+      <property>
+        <name>Firmware Version</name>
+        <type>STRING</type>
+        <default/>
+        <readonly>true</readonly>
+      </property>
+      <property>
+        <name>Device Name</name>
+        <type>STRING</type>
+        <default/>
+        <readonly>true</readonly>
+      </property>
+      <property>
+        <name>MAC Address</name>
+        <type>STRING</type>
+        <default/>
+        <readonly>true</readonly>
+      </property>
+      <property>
+        <name>Presets</name>
+        <type>STRING</type>
+        <default/>
+        <readonly>true</readonly>
+      </property>
+    </properties>
+    <actions>
+      <action>
+        <name>Test Connection</name>
+        <command>TestConnection</command>
+      </action>
+      <action>
+        <name>Refresh Presets and Effects</name>
+        <command>RefreshPresets</command>
+      </action>
+      <action>
+        <name>Turn On</name>
+        <command>TurnOn</command>
+      </action>
+      <action>
+        <name>Turn Off</name>
+        <command>TurnOff</command>
+      </action>
+      <action>
+        <name>Print State</name>
+        <command>PrintState</command>
+      </action>
+    </actions>
+    <commands>
+      <command>
+        <name>RUN_PRESET</name>
+        <description>Run WLED preset PARAM1 on NAME</description>
+        <params>
+          <param>
+            <name>Preset</name>
+            <type>DYNAMIC_LIST</type>
+          </param>
+        </params>
+      </command>
+      <command>
+        <name>RUN_EFFECT</name>
+        <description>Run effect PARAM1 on NAME</description>
+        <params>
+          <param>
+            <name>Effect</name>
+            <type>DYNAMIC_LIST</type>
+          </param>
+        </params>
+      </command>
+    </commands>
+  </config>
+  <composer_categories>
+    <category>Lighting</category>
+  </composer_categories>
+</devicedata>
