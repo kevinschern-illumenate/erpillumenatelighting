@@ -83,7 +83,7 @@
 - `web_rows(rows: list[dict]) -> list[tuple[str, str]]` — pure; one `(label, value)` per label: value once when all columns match, else `"\n".join(f"{column}: {value}")`; all `Dimming (…)` rows become one `Dimming` row, `"\n".join(f"{protocol}: {range}")`.
 - `refresh(template)` — sets `wattage_specs` when the meta has the field.
 
-- [ ] **Step 1:** Write failing tests using the Universal reference values: `test_spec_cells_universal_30w` (13 triples, incl. `("Specifications", "Voltage / Frequency", "120V - 277V AC @ 50/60Hz")`, `("Dimming", "Dimming (0-10V)", "0.1% - 100% LOG")`, `("Output", "Output Voltage", "24V DC")`, `("Output", "Maximum Output Current", "30W")`); `test_fallbacks_from_numeric_fields` (`max_input_a` 0.5 at 100 → `0.5A @ 100V AC`; `inrush_a` 20 → `20A`); `test_forms_that_differ_get_a_line_each` and `test_forms_that_match_print_once`; `test_multi_output_and_missing_specs_are_skipped` (via `rows_for` with a double); `test_empty_rows_and_sections_left_out`; `test_web_rows` (inner newline kept; dimming merged). Run. Expected: FAIL.
+- [ ] **Step 1:** Write failing tests using the Universal reference values: `test_spec_cells_universal_30w` (14 triples, incl. `("Specifications", "Voltage / Frequency", "120V - 277V AC @ 50/60Hz")`, `("Dimming", "Dimming (0-10V)", "0.1% - 100% LOG")`, `("Output", "Output Voltage", "24V DC")`, `("Output", "Maximum Output Current", "30W")`); `test_fallbacks_from_numeric_fields` (`max_input_a` 0.5 at 100 → `0.5A @ 100V AC`; `inrush_a` 20 → `20A`); `test_forms_that_differ_get_a_line_each` and `test_forms_that_match_print_once`; `test_multi_output_and_missing_specs_are_skipped` (via `rows_for` with a double); `test_empty_rows_and_sections_left_out`; `test_web_rows` (inner newline kept; dimming merged). Run. Expected: FAIL.
 - [ ] **Step 2:** Implement; stamp; run the suite. Expected: PASS.
 - [ ] **Step 3:** Commit `feat(drivers): per-wattage spec table on driver templates`.
 
@@ -130,5 +130,5 @@
 
 - [ ] **Step 1 (owner):** Remove `#for-use-msg` from the power-supply page; order Allowed Options Control, Voltage Output, Wattage, Form.
 - [ ] **Step 2:** After deploy + `bench migrate`, via System Console (`commit 0` then `commit 1`, `skip_listing_push`): create Form records (JBOX, IP66, DIN, MINI); fill Universal 30W/60W/96W spec fields and input protocol dimming ranges from the reference; set variant `form`; template Series `PS`, safety certifications, -40 to 60 °C, Spec Gallery "Wiring Diagram" rows.
-- [ ] **Step 3:** Save the template: `wattage_specs` with 13 labels × 3 columns; Specifications without `TBD`.
+- [ ] **Step 3:** Save the template: `wattage_specs` with 14 labels × 3 columns; Specifications without `TBD`.
 - [ ] **Step 4:** Generate Spec; compare with the reference. Then DIN Rail (one column, no headers) and Mini.
