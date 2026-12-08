@@ -241,6 +241,10 @@ One order or order request: review, progress, items, shipments, invoices and the
 							<div class="ill-rows__end">
 								<div>{{ frappe.format_value(invoice.grand_total, {"fieldtype": "Currency", "currency": invoice.currency}) | e }}</div>
 								<a class="small" href="{{ download_url | e }}?doctype=Sales%20Invoice&name={{ invoice.name | urlencode }}"><i class="fa fa-download" aria-hidden="true"></i> {{ _("Download PDF") }}</a>
+								{% if invoice.pay_url %}
+								<a class="btn btn-accent btn-sm" href="{{ invoice.pay_url | e }}" target="_blank" rel="noopener noreferrer"><i class="fa fa-credit-card" aria-hidden="true"></i> {{ _("Pay Online") }}</a>
+								<p class="small text-muted mb-0">{{ _("After paying, it can take a few minutes for the payment to show here.") }}</p>
+								{% endif %}
 							</div>
 						</li>
 					{% endfor %}

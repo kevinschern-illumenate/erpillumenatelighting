@@ -61,6 +61,18 @@ View and track sales orders with production and shipment status
 			<div class="ill-record__end">
 				{% if order.needs_action %}<span class="ill-status ill-status--warning ill-status--action">{{ _("Needs your action") }}</span>{% endif %}
 				<span class="ill-status ill-status--{{ order.portal_status_class | default('secondary', true) | e }}" title="{{ order.erp_status | e }}">{{ order.portal_status_label | e }}</span>
+				{% set pay = order.invoice_pay %}
+				{% if pay and pay.state == 'paid' %}
+				<span class="ill-status ill-status--success">{{ _("Paid") }}</span>
+				{% elif pay and pay.state == 'unpaid' %}
+					{% if pay.pay_url %}
+				<a class="btn btn-accent btn-sm" href="{{ pay.pay_url | e }}" target="_blank" rel="noopener noreferrer"><i class="fa fa-credit-card" aria-hidden="true"></i> {{ _("Pay Online") }}</a>
+					{% elif pay.unpaid_count > 1 %}
+				<a class="btn btn-accent btn-sm" href="/portal/orders/{{ order.name | urlencode }}#invoices-heading"><i class="fa fa-credit-card" aria-hidden="true"></i> {{ _("Pay Online ({0} invoices)").format(pay.unpaid_count) | e }}</a>
+					{% else %}
+				<span class="small text-muted">{{ _("Invoice issued") }}</span>
+					{% endif %}
+				{% endif %}
 			</div>
 			{% if order.portal_status not in ['cancelled', 'issue'] %}
 			<ol class="ill-track" aria-label="{{ _('Order progress') }}">
