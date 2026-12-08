@@ -579,7 +579,9 @@ def site(data=None, product_class=None, modules=None):
 	export = types.ModuleType(ROOT + ".api.webflow_export_v2")
 	export._enrich_specifications_from_linked_doctypes = enrich
 	export.controller_temperature_text = temperature_text
-	export.controller_dimensions_text = lambda *mm: " x ".join(f"{value:g}mm" for value in mm) if all(mm) else None
+	export.controller_dimensions_text = lambda *mm: (
+		" x ".join(f"{value:g}mm" for value in mm) if all(mm) else None
+	)
 	attributes = types.ModuleType(ROOT + ".api.webflow_attributes")
 	attributes.ATTRIBUTE_DOCTYPES = ATTRIBUTE_DOCTYPES
 	profile = types.ModuleType(ROOT + ".doctype.ill_spec_profile.ill_spec_profile")

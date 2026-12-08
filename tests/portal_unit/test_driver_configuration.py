@@ -345,7 +345,7 @@ class DriverForm(unittest.TestCase):
 		)
 
 	def test_two_forms_at_one_wattage_are_distinct_variants(self):
-		with self.template_module() as (module, frappe):
+		with self.template_module() as (module, _frappe):
 			def variant(idx, form):
 				return Record(
 					idx=idx, is_active=1, wattage="60", voltage_output="24V", input_protocol="UNIV",
