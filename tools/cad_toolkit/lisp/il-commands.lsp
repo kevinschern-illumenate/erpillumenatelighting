@@ -408,9 +408,9 @@
   count
 )
 
-(defun c:ILSTYLE (/ catalog source family style tape presets kits old)
-  (il-begin)
-  (setq catalog (il-require-catalog))
+;; Ask for a run style the way ILSTYLE does (recent, preset, new tape, linear or kit, or custom), with
+;; a kit's tape. Returns (style old): OLD is the style as it was when a recent style was edited, else nil.
+(defun il-choose-style (catalog / source family style tape presets kits old)
   (setq source (il-choose "Run style"
                  (append (if (il-styles) '("Recent style in this drawing"))
                          '("Saved preset" "New tape or neon style" "New linear fixture style" "New extrusion kit style"
@@ -459,6 +459,13 @@
       )
     )
   )
+  (list style old)
+)
+
+(defun c:ILSTYLE (/ catalog chosen style old)
+  (il-begin)
+  (setq catalog (il-require-catalog))
+  (setq chosen (il-choose-style catalog) style (car chosen) old (cadr chosen))
   (if style
     (progn
       (il-save-style style)
@@ -474,6 +481,101 @@
                        "")))
     )
   )
+  (il-end)
+)
+
+;; --- ILRESTYLE ---------------------------------------------------------------------------------------
+
+;; Stamps the last import wrote for a run's build: stale once its style changes (the next ILRECEIPT
+;; writes them again). The line key stays, so the next import updates the same schedule line.
+(setq *il-restyle-resets* '(("configured_name") ("config_hash") ("part_number") ("server_in")))
+
+;; The runs that share a group with ENAMES and are not among them.
+(defun il-group-mates (enames / model ids found group ename)
+  (setq model (il-model) ids (mapcar '(lambda (e) (il-get "id" (il-xget e))) enames))
+  (foreach id ids
+    (if (setq group (il-run-group model id))
+      (foreach mate (il-get "runs" group)
+        (if (and (not (member mate ids)) (setq ename (il-find-id "RUN" mate)) (not (member ename found)))
+          (setq found (cons ename found))
+        )
+      )
+    )
+  )
+  (reverse found)
+)
+
+;; Give run ENAME style STYLE in place; returns its hint.
+(defun il-restyle-run (ename style / data layer hint)
+  (setq data (entget ename) layer (cons 8 (il-run-layer style)))
+  (entmod (if (assoc 8 data) (subst layer (assoc 8 data) data) (append data (list layer))))
+  (il-xupdate ename (cons (cons "style" (il-j style "id")) *il-restyle-resets*))
+  (setq hint (il-run-hint (il-run-from-entity ename) style (il-catalog)))
+  (il-color-run ename (if (> (il-get "runs_count" hint) 1) "warning" "ok"))
+  (il-tag-run ename)
+  hint
+)
+
+;; ILRESTYLE: change the style of runs already drawn. Each run keeps its id, Type, feed, jumpers, room,
+;; PSU and schedule line (the next import updates that line, as for any edit).
+(defun c:ILRESTYLE (/ catalog runs mates current style grouped model changed same over hint x id answer)
+  (il-begin)
+  (setq catalog (il-require-catalog))
+  (setq runs (il-select-runs "\nSelect the runs to restyle."))
+  (if (null runs) (progn (princ "\nNo runs selected.") (exit)))
+  (if (setq mates (il-group-mates runs))
+    (progn
+      (initget "Yes No")
+      (setq answer (getkword (strcat "\n" (itoa (length mates)) " more run" (if (cdr mates) "s share" " shares")
+                                     " a group with these, and a group has one style. Restyle "
+                                     (if (cdr mates) "them" "it") " too? [Yes/No] <Yes>: ")))
+      (if (/= answer "No") (setq runs (append runs mates)))
+    )
+  )
+  (if (null *il-style*) (setq *il-style* (il-setting "current_style")))
+  (setq current (il-style-by-id *il-style*))
+  (if current
+    (progn
+      (initget "Current Choose")
+      (setq answer (getkword (strcat "\nNew style [Current (" (il-style-label current) ")/Choose] <Current>: ")))
+    )
+  )
+  (setq style (if (and current (/= answer "Choose")) current (car (il-choose-style catalog))))
+  (if (null style) (progn (princ "\nNo style chosen; nothing changed.") (exit)))
+  (setq model (il-model))
+  (if (not (member (il-style-family style) *il-group-families*))
+    (progn
+      (setq grouped (vl-remove-if-not '(lambda (e) (il-run-group model (il-get "id" (il-xget e)))) runs))
+      (if grouped
+        (progn
+          (princ (strcat "\n" (il-style-label style) " runs cannot be in a multi-run group; "
+                         (itoa (length grouped)) " grouped run" (if (cdr grouped) "s were" " was")
+                         " left as they are (ILGROUP Remove them first)."))
+          (setq runs (vl-remove-if '(lambda (e) (member e grouped)) runs))
+        )
+      )
+    )
+  )
+  (il-save-style style)
+  (setq changed 0 same 0 over 0)
+  (foreach ename runs
+    (setq x (il-xget ename) id (il-get "id" x))
+    (if (= (il-get "style" x) (il-j style "id"))
+      (setq same (1+ same))
+      (progn
+        (setq hint (il-restyle-run ename style) changed (1+ changed))
+        (if (> (il-get "runs_count" hint) 1) (setq over (1+ over)))
+        (princ (strcat "\n" (il-str id) ": " (il-hint-text hint)))
+      )
+    )
+  )
+  (if (> changed 0) (il-update-all nil))
+  (princ (strcat "\n" (itoa changed) " run" (if (= changed 1) "" "s") " restyled to " (il-style-label style)
+                 (if (> same 0) (strcat "; " (itoa same) " already had it") "") "."))
+  (if (> over 0)
+    (princ (strcat "\n" (itoa over) " run" (if (= over 1) " is" "s are")
+                   " now over this style's max run (yellow): ILFEED sets a double-end or center feed, or the build splits it.")))
+  (if (> changed 0) (princ "\nRun ILCHECK for bends and fit, then ILQUOTE: the next import updates their schedule lines."))
   (il-end)
 )
 
@@ -1194,8 +1296,60 @@
   (il-end)
 )
 
-(defun il-room-slug (name)
-  (strcat "Z-" (il-replace-all (il-replace-all (il-trim name) " " "-") "/" "-"))
+;; TEXT as a CAD id (the ilq/2 CadId: 1 to 40 letters, digits, ".", "_" or "-", starting with a letter or
+;; digit). Apostrophes and quotes are dropped and any other character becomes "-", so a name that was
+;; already valid keeps its id: "117 MEN'S RESTROOM" -> "117-MENS-RESTROOM".
+(defun il-id-clean (text / index char code out)
+  (setq index 1 out "")
+  (while (<= index (strlen text))
+    (setq char (substr text index 1) code (ascii char) index (1+ index))
+    (cond
+      ((or (< 47 code 58) (< 64 code 91) (< 96 code 123) (member char '("." "_" "-"))) (setq out (strcat out char)))
+      ((member code '(34 39 96 145 146 147 148 180 8216 8217 8220 8221)))
+      (T (setq out (strcat out "-")))
+    )
+  )
+  (while (and (/= out "") (member (substr out 1 1) '("." "_" "-"))) (setq out (substr out 2)))
+  (vl-string-right-trim "._-" (substr out 1 40))
+)
+
+;; Whether TEXT is a valid CAD id.
+(defun il-cad-id-p (text / index code ok)
+  (setq ok (and (= (type text) 'STR) (< 0 (strlen text) 41)) index 1)
+  (while (and ok (<= index (strlen text)))
+    (setq code (ascii (substr text index 1)))
+    (setq ok (or (< 47 code 58) (< 64 code 91) (< 96 code 123) (and (> index 1) (member code '(45 46 95))))
+          index (1+ index))
+  )
+  ok
+)
+
+(defun il-room-slug (name / id)
+  (setq id (il-id-clean (strcat "Z-" (il-trim name))))
+  (if (= id "Z") "Z-Room" id)
+)
+
+;; Rooms made before 0.10.2 could get an id the package refuses (an apostrophe from the name:
+;; "Z-117-MEN'S-RESTROOM"). Give each such room a valid id, cleaned the same way the portal cleans an
+;; older package (ilq_schema.repair_room_ids), and update its tag. ILUPDATE then reassigns every run,
+;; cabinet, control and fixture in the room. Returns how many rooms changed.
+(defun il-repair-room-ids (verbose / rooms used fixed x id new)
+  (setq rooms (il-entities "ROOM") fixed 0)
+  (setq used (vl-remove nil (mapcar '(lambda (ename) (il-get "id" (il-xget ename))) rooms)))
+  (foreach ename rooms
+    (setq x (il-xget ename) id (il-get "id" x))
+    (if (and id (not (il-cad-id-p id)))
+      (progn
+        (setq new (il-id-clean id))
+        (if (= new "") (setq new "Z-Room"))
+        (setq new (il-unique-id new used 40) used (cons new used) fixed (1+ fixed))
+        (il-xupdate ename (list (cons "id" new)))
+        (foreach tag (il-owned-tags (il-handle ename)) (il-set-attribute tag "ID" new))
+        (if verbose (princ (strcat "\nRoom " id " is now " new ".")))
+      )
+    )
+  )
+  fixed
 )
 
 (defun c:ILROOM (/ picked ename point before name level env id x other)
@@ -1904,6 +2058,7 @@
 ;; their fixtures (il-update-fixtures).
 (defun il-update-all (verbose / x id room count moved model rooms)
   (il-fix-copies verbose)
+  (il-repair-room-ids verbose)
   (il-clear-loose-markers)
   (il-clear-orphan-tags)
   (setq moved (il-recenter-tags))
@@ -2715,6 +2870,7 @@
       "              an extrusion kit with its tape (finish, lens, mounting, then a compatible tape), or your own custom"
       "              style (no template)"
       "  ILTAPE      draw runs from the feed end, one after another; ILCONVERT turns lines, arcs and polylines into runs"
+      "  ILRESTYLE   change the style of runs already drawn; they keep their id, feed, jumpers and schedule line"
       "  ILJUMPER    jumper at a snapped point on a run (again to remove); Span marks a gap between two snapped points"
       "  ILFEED      snap to the feed end; feed direction, lead length (the template's standard leads) and feed method"
       "  ILSCALE     calibrate an underlay; ILROOM rooms"

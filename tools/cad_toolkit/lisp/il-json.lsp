@@ -79,6 +79,24 @@
   )
 )
 
+;; Windows-1252 bytes 128-159 and the Unicode characters they stand for. AutoCAD before 2021 reads and
+;; writes text in the system code page (one byte a character); 2021 and later give Unicode codes.
+(setq *il-cp1252*
+  '((128 . 8364) (130 . 8218) (131 . 402) (132 . 8222) (133 . 8230) (134 . 8224) (135 . 8225) (136 . 710)
+    (137 . 8240) (138 . 352) (139 . 8249) (140 . 338) (142 . 381) (145 . 8216) (146 . 8217) (147 . 8220)
+    (148 . 8221) (149 . 8226) (150 . 8211) (151 . 8212) (152 . 732) (153 . 8482) (154 . 353) (155 . 8250)
+    (156 . 339) (158 . 382) (159 . 376)))
+
+;; The character for Unicode CODE in this AutoCAD: itself where chr takes it (2021 and later, or Latin-1
+;; on any version), else its Windows-1252 byte; nil when neither has it.
+(defun il-jr-native (code / result byte)
+  (setq result (vl-catch-all-apply 'chr (list code)))
+  (cond
+    ((and (not (vl-catch-all-error-p result)) (= (type result) 'STR) (= (strlen result) 1) (= (ascii result) code)) result)
+    ((setq byte (car (vl-some '(lambda (pair) (if (= (cdr pair) code) (list (car pair)))) *il-cp1252*))) (chr byte))
+  )
+)
+
 (defun il-jr-hex (text / value index char code)
   (setq value 0 index 1)
   (while (<= index (strlen text))
@@ -108,7 +126,7 @@
               ((= escape "f") "")
               ((= escape "u")
                 (setq code (il-jr-hex (strcat (il-jr-next) (il-jr-next) (il-jr-next) (il-jr-next))))
-                (if (and (> code 31) (< code 127)) (chr code) "?")
+                (cond ((and (> code 31) (< code 127)) (chr code)) ((> code 159) (cond ((il-jr-native code)) (T "?"))) (T "?"))
               )
               (T escape)
             )
@@ -212,6 +230,26 @@
 
 ;; --- Writer -----------------------------------------------------------------------------------
 
+;; Four lower-case hex digits of VALUE (0 to 65535).
+(defun il-jw-hex4 (value / digits out)
+  (setq digits "0123456789abcdef" out "")
+  (repeat 4 (setq out (strcat (substr digits (1+ (rem value 16)) 1) out) value (/ value 16)))
+  out
+)
+
+;; The Unicode code of character CODE as this AutoCAD gives it (a Windows-1252 byte before 2021), or nil.
+(defun il-jw-unicode (code)
+  (cond
+    ((cdr (assoc code *il-cp1252*)))
+    ((< code 160) nil)
+    ((> code 65535) nil)
+    (T code)
+  )
+)
+
+;; A JSON string in plain ASCII: any other character is written as a \u escape. AutoCAD writes files in
+;; the system code page, so a raw degree sign would be byte 0xB0, which is not UTF-8 (portal uploads
+;; before 0.10.1 failed with "The file could not be read").
 (defun il-jw-string (text / index char code out)
   (setq index 1 out (list "\""))
   (while (<= index (strlen text))
@@ -225,6 +263,8 @@
           ((= code 13) "\\r")
           ((= code 9) "\\t")
           ((< code 32) " ")
+          ((= code 127) " ")
+          ((> code 127) (if (setq code (il-jw-unicode code)) (strcat "\\u" (il-jw-hex4 code)) "?"))
           (T char)
         )
         out
