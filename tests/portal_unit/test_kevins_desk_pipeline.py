@@ -385,7 +385,10 @@ TODOS = [
 	},
 	{
 		"name": "T-late",
-		"description": "<div>Send drawings</div>",
+		"description": "<div>Send drawings</div><p>Your self-notes: "
+		'<a href="https://mail.google.com/mail/?authuser=k@x.example#all/1a2524e138807a66">a</a>, '
+		'<a href="https://mail.google.com/mail/?authuser=k@x.example#all/thread-a:r-640">b</a>, '
+		'<a href="https://mail.google.com/mail/?authuser=s@x.example#inbox/1a1ea4121ef15a2f">c</a></p>',
 		"date": date(2026, 11, 2),
 		"priority": "High",
 	},
@@ -513,7 +516,28 @@ class PipelineWidgets(unittest.TestCase):
 		self.assertEqual(today["ref"], {"dt": "Quotation", "name": "QTN 7", "url": "/desk/quotation/QTN%207"})
 		self.assertEqual((today["url"], today["flag"]), ("/desk/todo/T-today", "today"))
 		self.assertEqual((todos[0]["title"], todos[0]["flag"]), ("Send drawings", "late"))
+		self.assertEqual(todos[0]["gmail_threads"], ["1a1ea4121ef15a2f", "1a2524e138807a66"])
+		self.assertEqual(today["gmail_threads"], [])  # a web-UI link is not a thread id
 		self.assertIsNone(data["todos_error"])
+
+	def test_todo_title_skips_notes_added_after_the_fact(self):
+		with pipeline() as (pipe, _frappe, _gw):
+			t = pipe.todo_title
+			self.assertEqual(
+				t(
+					"<p>Update 12/8 (pm): Sent the quote.</p><p><b>Quote Acme lobby coves</b></p><p>Details</p>"
+				),
+				"Quote Acme lobby coves",
+			)
+			for note in ("Merged from ToDo 74ak9oi7pu", "Re-dated in the 12/2 review", "Your self-note: x"):
+				self.assertEqual(t(f"<p>{note}</p><p>Call Bob</p>"), "Call Bob")
+			self.assertEqual(  # a task that starts with the word "Update" is still a title
+				t("<p>Update the QuickBooks connector</p><p>Update 12/8: half done</p>"),
+				"Update the QuickBooks connector",
+			)
+			self.assertEqual(t("<p>Update 12/8: only notes</p>"), "Update 12/8: only notes")
+			self.assertEqual(t("Plain text, no paragraphs"), "Plain text, no paragraphs")
+			self.assertEqual(t(""), "(no description)")
 
 	def test_todo_failure_is_reported_not_raised(self):
 		with pipeline() as (pipe, frappe, _gw):
