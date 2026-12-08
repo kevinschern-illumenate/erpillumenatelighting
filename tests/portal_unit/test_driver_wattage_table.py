@@ -158,6 +158,50 @@ class WattageTable(unittest.TestCase):
 		self.assertEqual(load["value"], "10%")
 		self.assertEqual(len(rows), 14)
 
+	def cell(self, module, entries, label):
+		rows = module.table([("60W", entries)])
+		return next(row["value"] for row in rows if row["spec_label"] == label)
+
+	def test_one_form_with_two_values_keeps_both(self):
+		module = self.module()
+		volts = {"24V": "24V", "12V": "12V", "48V": "48V"}
+		entries = [
+			("JBOX", module.spec_cells(universal(60), PROTOCOLS, volts)),
+			("JBOX", module.spec_cells(universal(60, voltage_output="12V"), PROTOCOLS, volts)),
+		]
+		self.assertEqual(self.cell(module, entries, "Output Voltage"), "24V DC (JBOX)\n12V DC (JBOX)")
+		entries.append(("CORD", module.spec_cells(universal(60, voltage_output="48V"), PROTOCOLS, volts)))
+		self.assertEqual(
+			self.cell(module, entries, "Output Voltage"), "24V DC (JBOX)\n12V DC (JBOX)\n48V DC (CORD)"
+		)
+
+	def test_equal_form_and_value_pairs_print_once(self):
+		module = self.module()
+		volts = {"24V": "24V", "12V": "12V"}
+		entries = [
+			("JBOX", module.spec_cells(universal(60), PROTOCOLS, volts)),
+			("JBOX", module.spec_cells(universal(60), PROTOCOLS, volts)),
+			("CORD", module.spec_cells(universal(60, voltage_output="12V"), PROTOCOLS, volts)),
+		]
+		self.assertEqual(self.cell(module, entries, "Output Voltage"), "24V DC (JBOX)\n12V DC (CORD)")
+		self.assertEqual(self.cell(module, entries, "Minimum Load"), "10%")
+
+	def test_multi_line_values_whose_forms_differ(self):
+		module = self.module()
+		entries = [
+			("JBOX", module.spec_cells(universal(60), PROTOCOLS, VOLTAGES)),
+			(
+				"CORD",
+				module.spec_cells(
+					universal(60, power_factor_text="0.98 @120V\n0.95 @ 277V"), PROTOCOLS, VOLTAGES
+				),
+			),
+		]
+		self.assertEqual(
+			self.cell(module, entries, "Power Factor"),
+			"0.99 @120V\n0.95 @ 277V (JBOX)\n0.98 @120V\n0.95 @ 277V (CORD)",
+		)
+
 	def test_rows_go_by_section_then_label_then_column(self):
 		module = self.module()
 		rows = module.table(

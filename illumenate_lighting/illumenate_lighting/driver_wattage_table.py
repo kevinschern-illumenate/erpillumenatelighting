@@ -93,13 +93,13 @@ def table(columns):
 	order. Returns [{section, spec_label, column_label, value}] by section, then label (first
 	seen), then column."""
 	labels = {}  # section -> [label] in first-seen order
-	values = {}  # (section, label, column) -> {form: value}
+	values = {}  # (section, label, column) -> {entry index: value}
 	for column, forms in columns:
-		for form, cells in forms:
+		for index, (_form, cells) in enumerate(forms):
 			for section, label, value in cells:
 				if label not in labels.setdefault(section, []):
 					labels[section].append(label)
-				values.setdefault((section, label, column), {})[form] = value
+				values.setdefault((section, label, column), {})[index] = value
 	sections = [s for s in SECTIONS if s in labels] + [s for s in labels if s not in SECTIONS]
 	rows = []
 	for section in sections:
@@ -109,7 +109,13 @@ def table(columns):
 				if not found:
 					value = NOT_REACHED
 				else:
-					per_form = [(form, found.get(form, NOT_REACHED)) for form, _cells in forms]
+					# Distinct (form, value) pairs, first seen first: two specs of one form
+					# with different values each get a line; equal pairs print once.
+					per_form = list(
+						dict.fromkeys(
+							(form, found.get(index, NOT_REACHED)) for index, (form, _c) in enumerate(forms)
+						)
+					)
 					if len({v for _f, v in per_form}) == 1:
 						value = per_form[0][1]
 					else:
