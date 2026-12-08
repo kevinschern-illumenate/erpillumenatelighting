@@ -1103,9 +1103,12 @@ def page_mm(stock):
 
 def render_html(labels, stock):
 	"""One HTML document, one label per page, from ``[(layout, context)]``."""
+	from illumenate_lighting.illumenate_lighting.api import label_brand, label_type
+
 	width, height = page_mm(stock)
 	logo = _logo_src()
 	printed_on = fmt_date(frappe.utils.nowdate())
+	brand = label_brand.assets()
 	pages = []
 	for layout, context in labels:
 		c = dict(context)
@@ -1116,7 +1119,15 @@ def render_html(labels, stock):
 		pages.append(
 			frappe.render_template(
 				f"templates/labels/{layout}.html",
-				{"c": c, "fit": fit_pt, "truncate": truncate, "width_mm": width, "height_mm": height},
+				{
+					"c": c,
+					"fit": fit_pt,
+					"truncate": truncate,
+					"fit_text": label_type.fit_text,
+					"b": brand,
+					"width_mm": width,
+					"height_mm": height,
+				},
 			)
 		)
 	return frappe.render_template(
