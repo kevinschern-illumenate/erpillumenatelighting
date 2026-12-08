@@ -33,6 +33,7 @@ PE_OPTIONAL_FIELDS = [
 	"custom_synced_from",
 	"custom_qbo_payment_method",
 	"custom_qbo_payment_ref_num",
+	"custom_qbo_account_last4",
 ]
 
 
@@ -40,7 +41,8 @@ def get_invoice_payments(invoice):
 	"""Return the payments applied to ``invoice`` (a Sales Invoice doc or name).
 
 	Each row is a dict with ``date``, ``amount`` (in the invoice currency; refunds are
-	negative), ``method``, ``reference``, ``qbo_id``, ``voucher_type`` and
+	negative), ``method`` (with the card or account's last four when QuickBooks Payments
+	gave them, e.g. "Visa ending 1234"), ``reference``, ``qbo_id``, ``voucher_type`` and
 	``voucher_no``. Returns ``[]`` for a draft invoice or one with no payments.
 	"""
 	doc = frappe.get_doc(INVOICE_DOCTYPE, invoice) if isinstance(invoice, str) else invoice
@@ -74,7 +76,10 @@ def get_invoice_payments(invoice):
 			{
 				"date": getdate(pe.posting_date) if pe.posting_date else None,
 				"amount": amount,
-				"method": pe.get("custom_qbo_payment_method") or pe.get("mode_of_payment") or "",
+				"method": payment_method_label(
+					pe.get("custom_qbo_payment_method") or pe.get("mode_of_payment") or "",
+					pe.get("custom_qbo_account_last4"),
+				),
 				"reference": _pe_reference(pe, qbo_id),
 				"qbo_id": qbo_id,
 				"voucher_type": "Payment Entry",
@@ -123,6 +128,15 @@ def ill_invoice_payments(doc):
 	except Exception:
 		frappe.log_error(title="ilL Sales Invoice print: payment history lookup failed")
 		return []
+
+
+def payment_method_label(method, last4=None):
+	"""``"Visa ending 1234"``: the method with the card or bank account's last four, when known."""
+	method = (method or "").strip()
+	last4 = (last4 or "").strip()
+	if not last4:
+		return method
+	return f"{method or 'Account'} ending {last4}"
 
 
 def _pe_reference(pe, qbo_id):

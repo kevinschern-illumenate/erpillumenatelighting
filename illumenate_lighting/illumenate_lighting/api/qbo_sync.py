@@ -25,8 +25,9 @@ Expected JSON body (customer payment)::
         "qbo_invoice_id": "145",  # legacy single-invoice form, used when allocations is absent
         "qbo_invoice_ids": ["145"],  # legacy; >1 entry without allocations fails loudly
         "customer_qbo_id": "62",  # optional, logged only
-        "payment_method": "Check",  # optional: QBO PaymentMethodRef.name, shown on the invoice print
-        "payment_ref_num": "10452",  # optional: QBO PaymentRefNum (check / confirmation no.)
+        "payment_method": "Check",  # optional: card brand, "ACH" or QBO PaymentMethodRef.name; shown on the invoice print
+        "payment_ref_num": "10452",  # optional: QBO PaymentRefNum (check / confirmation no.) or QuickBooks Payments ID
+        "account_last4": "1234",  # optional: last four of the card or bank account (QuickBooks Payments)
         "merged_from_id": "180",  # Merge only: QBO id that was folded into qbo_payment_id
         "deleted": false,  # true forces event_type=Delete
     }
@@ -306,6 +307,7 @@ def _normalize_payload(payload, kind=RECEIVE):
 		"merged_from_id": str(payload.get("merged_from_id") or "").strip() or None,
 		"payment_method": _clean_text(payload.get("payment_method")),
 		"payment_ref_num": _clean_text(payload.get("payment_ref_num")),
+		"account_last4": _last4(payload.get("account_last4")),
 	}
 
 
@@ -313,6 +315,12 @@ def _clean_text(value, limit=140):
 	"""Optional display text from the payload; ``None`` when absent so it never wipes a stored value."""
 	text = str(value or "").strip()
 	return text[:limit] or None
+
+
+def _last4(value):
+	"""Last four digits of a masked card or account number ("xxxxxxxxxxxx1234"); ``None`` when there are none."""
+	digits = "".join(ch for ch in str(value or "") if ch.isdigit())
+	return digits[-4:] if len(digits) >= 4 else None
 
 
 def _payment_details(event):
@@ -324,12 +332,19 @@ def _payment_details(event):
 		values["custom_qbo_payment_ref_num"] = event["payment_ref_num"]
 	if values and not _has_payment_detail_fields():
 		return {}
+	if event.get("account_last4") and _has_last4_field():
+		values["custom_qbo_account_last4"] = event["account_last4"]
 	return values
 
 
 def _has_payment_detail_fields():
 	meta = frappe.get_meta("Payment Entry")
 	return meta.has_field("custom_qbo_payment_method") and meta.has_field("custom_qbo_payment_ref_num")
+
+
+def _has_last4_field():
+	# Added by a later patch than the method / reference fields.
+	return frappe.get_meta("Payment Entry").has_field("custom_qbo_account_last4")
 
 
 def _normalize_allocations(rows, kind):

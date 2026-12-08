@@ -1,0 +1,5 @@
+<p>{% set c = ill_email_context("Sales Order", ill_sales_order) %}{% set who = ill_email_context("Contact", contact) %}Hi {{ who.greeting_name }},</p>
+<p>I'm sorry something is missing from your shipment{% if c.found %} for order <strong>{{ c.name }}</strong>{% endif %}. Let's track it down! Please reply with:</p>
+<ul><li>{% if not c.found %}The order or PO number, and which {% else %}Which {% endif %}items or quantities are missing</li><li>A photo of the packing slip</li><li>A photo of the cartons you received, including the shipping labels</li></ul>
+<p>{% for s in c.order.shipments %}Shipment {{ s.date }}{% if s.carrier %}, {{ s.carrier }}{% endif %}{% if s.number %}, tracking {% if s.url %}<a href="{{ s.url }}">{{ s.number }}</a>{% else %}{{ s.number }}{% endif %}{% endif %}.<br>{% endfor %}As soon as I have those, I'll check how it shipped and get the rest on its way.</p>
+<p>Thanks,<br>{{ full_name }}<br>ilLumenate Lighting</p>

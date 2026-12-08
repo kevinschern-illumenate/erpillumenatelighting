@@ -55,9 +55,19 @@ class CatalogBuilderReference(unittest.TestCase):
 						service.record("Item", "secret")
 					with self.assertRaises(PermissionError):
 						service.records([["Item", "secret"]])
+					with self.assertRaises(PermissionError):
+						service.authoring_schema()
 					live.assert_not_called()
 					frappe.cache().get_value.assert_not_called()
 					frappe.get_doc.assert_not_called()
+
+	def test_authoring_schema_is_the_schema_check_validates_with(self):
+		with catalog_service(API) as (service, _frappe):
+			served = service.authoring_schema()
+			self.assertIs(served, service.cached_schema())
+			self.assertEqual(served["schema_version"], 2)
+			fields = {field["fieldname"] for field in served["doctypes"]["ilL-Fixture-Template"]["fields"]}
+			self.assertIn("template_code", fields)
 
 	def test_cache_is_user_scoped_and_refresh_bypasses_it(self):
 		for access in ({}, {"roles": ["System Manager"]}, {"user": "Administrator", "roles": []}):

@@ -147,6 +147,7 @@ stateDiagram-v2
 
 - "Sent" counts from the latest email sent from the Quotation, else the submit date, else the quote date.
 - **Stage Override** ("Leave blank to let the stage follow the order. Wins until cleared.") offers Drafting, Waiting on Info, Waiting on Vendor, Sent, Revising, Follow Up, Lost, Expired. Cancelled, Won and Lost from ERPNext always beat the override. **Submitting clears the override.**
+- Helpdesk tickets linked to the quote show this stage too, until a Sales Order made from it takes over (Module 02, Lesson 2.9 "Ticket stage").
 - The Stage field's help text ("Worked out from work orders, stock, purchases and deliveries…") is shared with Sales Orders; for quotes, the rules above apply.
 
 ### What the quote does to the fixture schedule

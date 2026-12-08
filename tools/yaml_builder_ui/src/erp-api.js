@@ -40,6 +40,8 @@ export function createErpApi({ csrfToken, fetchImpl = fetch }) {
     return data.message;
   }
   return {
+    /** The field metadata the server validates with; the editor adopts it before it renders. */
+    schema: () => call('authoring_schema'),
     reference: refresh => call('reference', { query: refresh ? { refresh: 1 } : undefined }),
     record: (doctype, name) => call('record', { query: { doctype, name } }),
     /** Full records for [[doctype, name], ...]: one { record } or { error } per pair, in order. */

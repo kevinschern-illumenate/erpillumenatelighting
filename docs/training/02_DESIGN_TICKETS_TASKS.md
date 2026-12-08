@@ -719,6 +719,25 @@ stateDiagram-v2
 - **Automatic linking (on save):**
   - A **new** ticket with no sales links takes them from document numbers in its subject: `SAL-QTN-...`, `SAL-ORD-...` or `ACC-SINV-...` (with or without the `ilL-` prefix), but only when the number really exists.
   - Upstream links fill in: invoice → its order → its quote → the schedule → the project. Fields already set are never changed by this step.
+#### Ticket stage (`ill_stage`, shown as **Stage**)
+
+A ticket uses the same stages, Waiting On values and colours as Quotations and Sales Orders (Module 03 "Quotation stage", Module 04 Lesson 4.4), so you can see where the job behind each ticket is. First match wins:
+
+| # | Rule | Stage | Stage Detail | Stage Follows |
+|---|---|---|---|---|
+| 1 | **Stage Override** on the ticket is set | The override (any stage, including Completed, Cancelled, Won and Lost) | "Override · Sales Order is In-Prod": what the override hides | Override |
+| 2 | The ticket has a **Sales Order** | The order's Stage and Waiting On | The order's Stage Detail | Sales Order … |
+| 3 | No order, but a **Quotation** | The quote's Stage and Waiting On | The quote's Stage Detail | Quotation … |
+| 4 | Neither | blank | | |
+
+- **An order made from the quote takes over by itself.** A ticket linked only to a Quotation follows the newest Sales Order made from that quote that is not cancelled, even before anyone links it. The ticket's Sales Order link is not filled in by this.
+- A Sales Order linked to the ticket by hand is followed as it is, even when it is cancelled (Stage **Cancelled**). Link the replacement order, or set an override.
+- **Stage Override** ("Leave blank to follow the Sales Order or Quotation. Wins until cleared.") is the only stage field you edit. It stays until you clear it; nothing clears it for you. Set it in the Helpdesk sidebar, the desk form, or the Command Center ticket sheet.
+- When it updates: on every ticket save, within a minute of the linked quote or order changing stage, and in the 15-minute stage sweep (which catches production, purchasing and shipping changes). Stage changes made by the sweep don't change the ticket's Last updated time or add an Activity entry; changing the override does.
+- Where it shows: the Helpdesk agent sidebar (Stage, Waiting On, Stage Detail, Stage Override; agents only), the desk ticket list (Stage column, colour pill) and form (pill beside the status), and the Command Center Inbox (pill beside the area).
+- Saved replies and HD Settings emails can quote it: `{{ ill_stage }}` / `{{ doc.ill_stage }}`.
+- The ticket's own **Status** (Open, Replied, Resolved, Closed) is separate and unchanged: Status says whose turn it is on the conversation, Stage says where the job is.
+
 - Project, schedule, quotation, sales order and invoice forms list their tickets under **Connections** (Support → HD Ticket) and have **Support → Link Helpdesk Tickets**. That button **does** re-point the chosen tickets' link to this record ("Linked N ticket(s)").
 - Saved replies (six on staging): "ilL - Damaged in transit", "ilL - Invoice copy and payment link", "ilL - Order status", "ilL - Quote copy", "ilL - Resolved, anything else?", "ilL - Warranty claim: what we need". They read the ticket's links (`{{ ill_quotation }}`), so link first, then reply.
 - **Ticket types used by the Command Center:** Quotation, Design, Sales Order, Service, Issue. They are not created automatically. Staging now has all five plus Helpdesk's own "Unspecified" (decision 3). Teams on staging: Billing, Engineering, Sales (decision 3 proposes Sales, Engineering, Support: confirm the final names).
@@ -775,13 +794,13 @@ stateDiagram-v2
 - The tab title is "Inbox (sales@)": "The help desk, managed from here: triage, reassign, link quotes, orders, projects and schedules, change status. Anything that needs a written reply opens in Helpdesk." Chips: Help desk, Ticket types (setup).
 - **Stat tiles:** Needs a reply (and "N waiting over 2 business days", red), Waiting on customer ("Replied"), Unassigned or untyped ("See Routing"), Tickets this week ("Last week N").
 - Views:
-  - **All tickets**: filters Open + replied / Open / Replied / Resolved / Closed / Any status; All types / each type / No type; Anyone / Unassigned / a person; Linked or not / Linked to a record / Not linked; Oldest first / Newest first. Columns Ticket, Type, Status, Owners, Stage / links, Age. Shows up to 200.
+  - **All tickets**: filters Open + replied / Open / Replied / Resolved / Closed / Any status; All types / each type / No type; Anyone / Unassigned / a person; Linked or not / Linked to a record / Not linked; Oldest first / Newest first. Columns Ticket, Type, Status, Owners, Area · stage / links, Age. Shows up to 200.
   - **Needs a reply**: Open tickets, i.e. the customer wrote last. "Oldest first. Write the reply in Helpdesk."
   - **Routing**: unassigned or untyped tickets, each with a type select, an owner select and **Save**. Viewers see "View only: the Command Center Editor role is needed to route tickets."
 - Age turns red when an Open ticket is over 2 business days old, or a Replied one has been quiet for 10+ days.
-- **Manage** opens a ticket sheet: Requester, Opened (business days), Stage, Last activity; Status (Open, Replied, Paused, Resolved, Closed), Priority (Low, Medium, High, Urgent), Type, Team; Owners; Linked records (Quotation, Sales order, Project, Fixture schedule, each with "open ↗" and **Unlink**); "Recent changes from the Command Center"; **Reply in Helpdesk**, **Desk view**, **Save changes**.
+- **Manage** opens a ticket sheet: Requester, Opened (business days), Area, Stage (with Stage Detail and what it follows), Last activity; Status (Open, Replied, Paused, Resolved, Closed), Priority (Low, Medium, High, Urgent), Type, Team; Stage override ("— follow the order or quote" clears it); Owners; Linked records (Quotation, Sales order, Project, Fixture schedule, each with "open ↗" and **Unlink**); "Recent changes from the Command Center"; **Reply in Helpdesk**, **Desk view**, **Save changes**.
 - A "Tickets by type" chart compares the last 7 days with the 7 before (Quotes, Tech support, Order status, Design, Other).
-- Every ticket shows its pipeline stage pill.
+- Every ticket shows its area pill (Design, Quotes, Sales orders or Service: the Command Center stage it belongs to) and, when it has one, its Stage pill (Lesson 2.9), red when it waits on us, amber on the customer or a vendor, blue on the warehouse. Hover the Stage pill for Waiting On and Stage Detail.
 - Reassigning and linking need Command Center Editor. Assignments create an open ToDo for the owner, just like the desk; unassigning cancels that person's ToDo. Each change leaves a "Command Center:" comment on the ticket.
 - Open tickets appear on the Tasks page as source "sales@ (help desk)" and go overdue (High priority) after 2 business days.
 
@@ -948,7 +967,9 @@ stateDiagram-v2
 | Work Order submit | `before_work_order_submit` checks every required-for-manufacturing request | the submitter sees the error |
 | Schedule status set by the system (ORDER_REQUESTED, ORDERED, ISSUE) | Comment "Schedule status set to ..."; status note | Dealer portal notification |
 | Daily (scheduler) | "Overdue portal work on <date>" digest, if the site flag is on | each owner once a day; unowned items go to the team |
-| HD Ticket saved | Links from the subject (new tickets), upstream links filled | none |
+| HD Ticket saved | Links from the subject (new tickets), upstream links filled, then Stage from the order or quote (or the override) | none |
+| Quotation or Sales Order changes stage (or a Sales Order is made from a linked quote) | Linked tickets' Stage updated within a minute (background job) | none |
+| Every 15 minutes (stage sweep) | Ticket stages follow the order and quote stages the sweep just worked out | none |
 | Command Center assign / save | ToDo per owner; "Command Center:" comment | the owner's ToDo |
 | Agenda item marked Discussed (linked) | "Command Center: discussed at the <date> meeting: <outcome>" comment | none |
 | Agenda + To-do | ToDo per owner, `[meeting]`, due a week after the meeting | the owner's ToDo |

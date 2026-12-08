@@ -268,8 +268,9 @@ describe('Power step', () => {
     expect(byTest('cabinet-load-C-1')?.textContent).toContain('2 supplies · 2 controls');
 
     // A DMX zone's run goes on a decoder channel.
+    // The schedule's supplies left the wet tape run unassigned: no wire in the catalog reaches it from them.
+    expect(run('b1tape:1:1').assignment).toBeUndefined();
     await choose('Add zone', 'DMX512');
-    await click(field('Unassign TEST-TN-24-30K-WET.1'));
     await click(field('Select TEST-TN-24-30K-WET.1'));
     await choose('Selected zone', 'zone-1');
     await click(button('Assign here', byTest('channels-DEC-1')!));

@@ -1,0 +1,6 @@
+<p>{% set c = ill_email_context("Sales Invoice", ill_sales_invoice) %}{% set who = ill_email_context("Contact", contact) %}Hi {{ who.greeting_name }},</p>
+<p>Happy to help you get this paid{% if c.found %}! Here's how to pay invoice <strong>{{ c.name }}</strong>{% if c.po_no %} (your PO {{ c.po_no }}){% endif %}.{% else %}! Could you send the invoice number or your PO number so I can point you to the right one?{% endif %}</p>
+<p>{% if c.invoice.is_paid %}Good news: this invoice is already <strong>paid in full</strong>.{% elif c.pay_link %}<a href="{{ c.pay_link }}">Pay this invoice online</a>{% if c.invoice.outstanding %} ({{ c.invoice.outstanding }}){% endif %}{% endif %}</p>
+<p>{% if c.invoice.has_balance and c.pay_instructions %}<strong>{% if c.pay_link %}Other ways to pay{% else %}How to pay{% endif %}</strong><br>{{ c.pay_instructions }}{% endif %}</p>
+<p>{% if c.pdf.si %}<a href="{{ c.pdf.si }}">Download invoice {{ c.name }} (PDF)</a>{% endif %}</p>
+<p>Thanks,<br>{{ full_name }}<br>ilLumenate Lighting</p>

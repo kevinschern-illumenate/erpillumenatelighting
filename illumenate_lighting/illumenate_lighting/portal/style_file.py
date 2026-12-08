@@ -40,9 +40,12 @@ def read_style_file(content):
 		frappe.throw(_("Upload the styles file ILSTYLEOUT wrote"))
 	if len(raw) > MAX_BYTES:
 		frappe.throw(_("The styles file is larger than 1 MB"))
+	from illumenate_lighting.illumenate_lighting.system_design.ilq_schema import decode_text
+
 	try:
-		data = json.loads(raw.decode("utf-8-sig"))
-	except (UnicodeDecodeError, ValueError):
+		# AutoCAD writes in the Windows code page: a degree sign in a style name is not UTF-8.
+		data = json.loads(decode_text(raw))
+	except ValueError:
 		frappe.throw(_("The styles file is not valid JSON"))
 	if not isinstance(data, dict) or data.get("schema") != SCHEMA:
 		frappe.throw(_("This is not a styles file from the ilLumenate CAD toolkit (ILSTYLEOUT)"))

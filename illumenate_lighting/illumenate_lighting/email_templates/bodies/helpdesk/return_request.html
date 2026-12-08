@@ -1,0 +1,5 @@
+<p>{% set c = ill_email_context("Sales Order", ill_sales_order) %}{% set who = ill_email_context("Contact", contact) %}Hi {{ who.greeting_name }},</p>
+<p>Thanks for letting us know! We can look at a return or exchange{% if c.found %} for order <strong>{{ c.name }}</strong>{% endif %}. Please reply with:</p>
+<ul><li>{% if not c.found %}The order or PO number, and the {% else %}The {% endif %}items and quantities involved</li><li>The reason for the return or exchange</li><li>Whether the items are unopened and unused</li></ul>
+<p>Once I have these, I'll confirm next steps and send return instructions. Please hold on to the items and original packaging until then.</p>
+<p>Thanks,<br>{{ full_name }}<br>ilLumenate Lighting</p>

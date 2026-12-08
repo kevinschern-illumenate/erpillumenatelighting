@@ -28,7 +28,6 @@ import {
   assignmentProblem,
   assignRuns,
   assignToCircuit,
-  autoAssignRuns,
   circuitProblem,
   capacity,
   channelRange,
@@ -39,7 +38,6 @@ import {
   FROM_SCHEDULE,
   moveSupply,
   outputLoads,
-  placeConfiguratorSupplies,
   powerShortfall,
   powerSpecs,
   removeSupply,
@@ -57,6 +55,9 @@ import {
   type PowerContext,
   type SupplyChoice,
 } from '@ill/engine/power';
+import { autoAssignReachable, placeConfiguratorSuppliesReachable, type Wiring } from '@ill/engine/autoAssign';
+import { codeTables } from '@ill/data/codeTables';
+import { vdLimits } from '@ill/engine/designCheck';
 import { runRows, type RunRow } from '@ill/engine/runs';
 import { addCabinet, distanceDefaults } from '@ill/engine/site';
 import { DesignApiError, type DesignApi } from '../design/api';
@@ -70,13 +71,21 @@ const DRAG_TYPE = 'application/x-ill-runs';
 const watts = (value: number) => `${Number(value.toFixed(1))} W`;
 const total = (runs: readonly Run[]) => runs.reduce((sum, run) => sum + run.watts, 0);
 
-/** Start a design from the schedule's own supplies and controls: place them, power the controls, fill the outputs. */
-function fromSchedule(design: Design, context: PowerContext, defaults: ReturnType<typeof distanceDefaults>) {
+/**
+ * Start a design from the schedule's own supplies and controls: place them, power the controls, fill the
+ * outputs with the runs a wire can reach from them.
+ */
+function fromSchedule(
+  design: Design,
+  context: PowerContext,
+  wiring: Wiring,
+  defaults: ReturnType<typeof distanceDefaults>,
+) {
   const cabinetFor = (spaceId: string) => addCabinet(design, spaceId, defaults);
   syncScheduleSupplies(design, context, cabinetFor);
   syncScheduleControls(design, context, cabinetFor);
   autoPowerControls(design, context);
-  autoAssignRuns(design, context);
+  autoAssignReachable(design, context, wiring);
 }
 
 /**
@@ -116,10 +125,24 @@ export function PowerStep({
     [catalog, open.lines, open.builds],
   );
   const defaults = useMemo(() => distanceDefaults(open.settings), [open.settings]);
+  // What the Check step sizes wire with, so auto-assign never leaves a run on an output no wire reaches.
+  const wiring = useMemo<Wiring | null>(
+    () =>
+      catalog.state === 'ready'
+        ? {
+            products: catalog.catalog.items,
+            wires: catalog.catalog.wires,
+            codeTables,
+            lines: open.lines,
+            limits: vdLimits(open.settings),
+          }
+        : null,
+    [catalog, open.lines, open.settings],
+  );
   const started = useRef(false);
   useEffect(() => {
     // A design with no supplies starts from the schedule's own, once, as one undoable edit.
-    if (started.current || !context || readOnly) return;
+    if (started.current || !context || !wiring || readOnly) return;
     const current = store.getState().design;
     if (!current) return;
     started.current = true;
@@ -130,9 +153,9 @@ export function PowerStep({
       return;
     store.getState().edit((draft) => {
       const value = draft as Design;
-      fromSchedule(value, context, defaults);
+      fromSchedule(value, context, wiring, defaults);
     });
-  }, [context, readOnly, store, defaults]);
+  }, [context, wiring, readOnly, store, defaults]);
   if (!design) return null;
 
   const change = (recipe: (draft: Design) => void) => {
@@ -215,7 +238,7 @@ export function PowerStep({
           {catalog.message}
         </p>
       ) : null}
-      {context ? (
+      {context && wiring ? (
         <fieldset disabled={readOnly} className="ill-sd__fieldset">
           <div className="ill-sd__row">
             <span data-testid="assigned-count">
@@ -228,7 +251,12 @@ export function PowerStep({
                 onClick={() =>
                   change(
                     (draft) =>
-                      void placeConfiguratorSupplies(draft, context, (spaceId) => addCabinet(draft, spaceId, defaults)),
+                      void placeConfiguratorSuppliesReachable(
+                        draft,
+                        context,
+                        (spaceId) => addCabinet(draft, spaceId, defaults),
+                        wiring,
+                      ),
                   )
                 }
               >
@@ -239,7 +267,7 @@ export function PowerStep({
               <button
                 type="button"
                 className="ill-sd__button ill-sd__button--quiet"
-                onClick={() => change((draft) => void autoAssignRuns(draft, context))}
+                onClick={() => change((draft) => void autoAssignReachable(draft, context, wiring))}
               >
                 Auto-assign runs
               </button>
@@ -252,14 +280,14 @@ export function PowerStep({
               change((draft) => {
                 syncScheduleSupplies(draft, context, (spaceId) => addCabinet(draft, spaceId, defaults));
                 autoPowerControls(draft, context);
-                autoAssignRuns(draft, context);
+                autoAssignReachable(draft, context, wiring);
               })
             }
             onSyncControls={() =>
               change((draft) => {
                 syncScheduleControls(draft, context, (spaceId) => addCabinet(draft, spaceId, defaults));
                 autoPowerControls(draft, context);
-                autoAssignRuns(draft, context);
+                autoAssignReachable(draft, context, wiring);
               })
             }
           />

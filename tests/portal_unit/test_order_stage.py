@@ -223,7 +223,11 @@ class Refresh(unittest.TestCase):
 class Wiring(unittest.TestCase):
 	def python_colours(self):
 		with load_service(MODULE) as (stage, _):
-			return {dt: {s: c for s, _w, c in rows} for dt, rows in stage.STAGES.items()}
+			colours = {dt: {s: c for s, _w, c in rows} for dt, rows in stage.STAGES.items()}
+		# Helpdesk tickets show the Quotation and Sales Order stages (helpdesk_stage.py).
+		with load_service(ROOT + ".helpdesk_stage") as (tickets, _):
+			colours["HD Ticket"] = {s: c for s, _w, c in tickets.TICKET_STAGES}
+		return colours
 
 	def test_js_colours_match_python(self):
 		expected = self.python_colours()
@@ -275,7 +279,8 @@ class Wiring(unittest.TestCase):
 			"Material Request",
 			"Stock Reconciliation",
 		):
-			self.assertEqual(events[doctype]["on_change"], queue, doctype)
+			on_change = events[doctype]["on_change"]
+			self.assertIn(queue, [on_change] if isinstance(on_change, str) else on_change, doctype)
 		self.assertIn(
 			queue.replace("queue_refresh", "quotation_before_submit"), events["Quotation"]["before_submit"]
 		)
@@ -296,9 +301,11 @@ class AvailabilityRefresh(unittest.TestCase):
 			with (
 				patch.object(stage, "refresh_sales_orders", return_value=1),
 				patch.object(stage, "refresh_quotations", return_value=2),
+				patch.object(stage, "refresh_tickets", return_value=3),
 			):
 				self.assertEqual(
-					stage.refresh_all(), {"sales_orders": 1, "quotations": 2, "availability": 12}
+					stage.refresh_all(),
+					{"sales_orders": 1, "quotations": 2, "tickets": 3, "availability": 12},
 				)
 			frappe.get_attr.assert_called_once_with(stage.AVAILABILITY_REFRESH)
 		self.assertTrue(stage.AVAILABILITY_REFRESH.endswith("availability.desk.refresh_open_orders"))
@@ -311,9 +318,13 @@ class AvailabilityRefresh(unittest.TestCase):
 			with (
 				patch.object(stage, "refresh_sales_orders", side_effect=lambda: events.append("orders") or 1),
 				patch.object(stage, "refresh_quotations", side_effect=lambda: events.append("quotes") or 2),
+				patch.object(stage, "refresh_tickets", side_effect=lambda: events.append("tickets") or 0),
 			):
 				stage.refresh_all()
-		self.assertEqual(events, ["orders", "commit", "quotes", "commit", "availability"])
+		# Tickets copy the stages just committed, before the slower availability step.
+		self.assertEqual(
+			events, ["orders", "commit", "quotes", "commit", "tickets", "commit", "availability"]
+		)
 
 	def test_an_availability_failure_never_breaks_the_stage_sweep(self):
 		with load_service(MODULE) as (stage, frappe):
@@ -323,9 +334,31 @@ class AvailabilityRefresh(unittest.TestCase):
 			with (
 				patch.object(stage, "refresh_sales_orders", return_value=1),
 				patch.object(stage, "refresh_quotations", return_value=0),
+				patch.object(stage, "refresh_tickets", return_value=0),
 			):
 				self.assertEqual(stage.refresh_all()["availability"], None)
 			frappe.log_error.assert_called_once()
+
+	def test_a_helpdesk_failure_never_breaks_the_stage_sweep(self):
+		with load_service(MODULE) as (stage, frappe):
+			frappe.get_attr = MagicMock(
+				side_effect=lambda path: MagicMock(
+					side_effect=RuntimeError("no HD Ticket") if path == stage.TICKET_REFRESH else None,
+					return_value=5,
+				)
+			)
+			frappe.log_error = MagicMock()
+			frappe.get_traceback = MagicMock(return_value="trace")
+			with (
+				patch.object(stage, "refresh_sales_orders", return_value=1),
+				patch.object(stage, "refresh_quotations", return_value=0),
+			):
+				result = stage.refresh_all()
+			self.assertEqual((result["tickets"], result["availability"]), (None, 5))
+			self.assertEqual(
+				frappe.log_error.call_args.kwargs["title"], "Helpdesk ticket stage refresh failed"
+			)
+		self.assertTrue(stage.TICKET_REFRESH.endswith("helpdesk_stage.refresh_tickets"))
 
 
 if __name__ == "__main__":

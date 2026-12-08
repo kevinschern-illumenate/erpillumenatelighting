@@ -117,22 +117,42 @@ try {
       return { render: tree => { mounted = tree.props.children.props; } };
     };
     const calls = [];
+    const live = structuredClone(schema);
+    live.doctypes['ilL-Fixture-Template'].fields.push({ fieldname: 'added_on_the_site', label: 'Added on the site', fieldtype: 'Data' });
+    let schemaReply = { ok: true, json: async () => ({ message: live }) };
     globalThis.fetch = async (url, options) => {
       calls.push({ url, options });
+      if (url.endsWith('.authoring_schema')) return schemaReply;
       return { ok: true, json: async () => ({ message: { status: 'Passed' } }) };
     };
-    mount('erp-root', { csrfToken: 'test-csrf' });
+    const store = await server.ssrLoadModule('/src/schema.js');
+    // The editor renders only after it has adopted the server's field list.
+    await mount('erp-root', { csrfToken: 'test-csrf' });
+    assert.ok(calls[0].url.endsWith('.authoring_schema'));
+    assert.equal(store.schemaStatus.source, 'live');
+    assert.ok(store.default.doctypes['ilL-Fixture-Template'].fields.some(field => field.fieldname === 'added_on_the_site'));
     assert.equal(mounted.mode, 'erp');
     assert.equal(mounted.embedded, false);
     await mounted.api.reference(true);
-    assert.ok(calls[0].url.endsWith('.reference?refresh=1'));
+    assert.ok(calls[1].url.endsWith('.reference?refresh=1'));
     await mounted.api.record('Item', 'A&B +/?');
-    assert.equal(new URL(calls[1].url, 'https://example.test').searchParams.get('name'), 'A&B +/?');
+    assert.equal(new URL(calls[2].url, 'https://example.test').searchParams.get('name'), 'A&B +/?');
     await mounted.api.check({ records: {} });
-    assert.equal(calls[2].options.headers['X-Frappe-CSRF-Token'], 'test-csrf');
+    assert.equal(calls[3].options.headers['X-Frappe-CSRF-Token'], 'test-csrf');
     assert.equal(mounted.loadReference, undefined);
-    mount('erp-root', { csrfToken: 'test-csrf', embedded: true });
+    // An unreachable or unreadable field list still opens the editor, on the bundled snapshot.
+    mounted = undefined;
+    schemaReply = { ok: false, status: 502, json: async () => ({}) };
+    await mount('erp-root', { csrfToken: 'test-csrf', embedded: true });
     assert.equal(mounted.embedded, true);
+    assert.equal(store.schemaStatus.source, 'fallback');
+    assert.match(store.schemaStatus.error, /502/);
+    schemaReply = { ok: true, json: async () => ({ message: { status: 'Passed' } }) };
+    assert.equal(store.adoptServerSchema({ status: 'Passed' }), false);
+    assert.equal(store.schemaStatus.source, 'fallback');
+    assert.ok(store.isStaleSchemaIssue('ilL-Fixture-Template[0].exclude_from_cad: unknown field'));
+    assert.ok(store.isStaleSchemaIssue('ilL-Fixture-Template[0].allowed_options[3].option_type: unsupported choice'));
+    assert.ok(!store.isStaleSchemaIssue('ilL-Fixture-Template[0].template_code: required'));
   } finally {
     ReactDOM.createRoot = originalCreateRoot;
     globalThis.fetch = originalFetch;

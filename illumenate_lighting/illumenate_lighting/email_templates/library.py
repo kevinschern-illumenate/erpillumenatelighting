@@ -470,11 +470,39 @@ TEMPLATES = [
 ]
 
 SAVED_REPLIES = [
+	# --- Orders and shipping (read the ticket's ill_sales_order) ---------------
 	SavedReply("order_status", "Order status", "ill_sales_order"),
-	SavedReply("invoice_copy", "Invoice copy and payment link", "ill_sales_invoice"),
-	SavedReply("quote_copy", "Quote copy", "ill_quotation"),
-	SavedReply("warranty_claim", "Warranty claim: what we need", "ill_sales_order"),
+	SavedReply("tracking_info", "Tracking info", "ill_sales_order"),
+	SavedReply("ship_date", "Ship date update", "ill_sales_order"),
+	SavedReply("delivery_check_in", "Did everything arrive?", "ill_sales_order"),
+	SavedReply("order_on_hold", "Order on hold: what we need", "ill_sales_order"),
+	SavedReply("drawings_approval", "Drawings ready for approval", "ill_sales_order"),
+	SavedReply("order_change", "Change to an order", "ill_sales_order"),
+	SavedReply("missing_items", "Missing items in a shipment", "ill_sales_order"),
+	SavedReply("wrong_item", "Wrong item received", "ill_sales_order"),
 	SavedReply("damage_in_transit", "Damaged in transit", "ill_sales_order"),
+	SavedReply("warranty_claim", "Warranty claim: what we need", "ill_sales_order"),
+	SavedReply("return_request", "Return or exchange: what we need", "ill_sales_order"),
+	# --- Invoices and payments (ill_sales_invoice) -----------------------------
+	SavedReply("invoice_copy", "Invoice copy and payment link", "ill_sales_invoice"),
+	SavedReply("how_to_pay", "How to pay", "ill_sales_invoice"),
+	SavedReply("payment_received", "Payment received", "ill_sales_invoice"),
+	SavedReply("payment_reminder", "Friendly payment reminder", "ill_sales_invoice"),
+	# --- Quotes and pre-sales (ill_quotation, or no link) ----------------------
+	SavedReply("quote_copy", "Quote copy", "ill_quotation"),
+	SavedReply("quote_follow_up", "Quote follow-up", "ill_quotation"),
+	SavedReply("quote_expiring", "Quote pricing expires soon", "ill_quotation"),
+	SavedReply("quote_changes", "Quote changes", "ill_quotation"),
+	SavedReply("quote_info_needed", "What we need to quote your project", ""),
+	SavedReply("submittal_request", "Submittals and spec sheets", ""),
+	# --- Any ticket ------------------------------------------------------------
+	SavedReply("ticket_received", "Got your message", ""),
+	SavedReply("need_more_info", "A little more info, please", ""),
+	SavedReply("working_on_it", "Looking into it", ""),
+	SavedReply("handing_to_team", "Bringing in a teammate", ""),
+	SavedReply("check_in_no_reply", "Checking in, still need help?", ""),
+	SavedReply("closing_no_reply", "Closing, no reply", ""),
+	SavedReply("thanks_kind_words", "Thank you for the kind words", ""),
 	SavedReply("resolved", "Resolved, anything else?", ""),
 ]
 
@@ -601,6 +629,7 @@ NOTIFICATIONS = [
 ]
 
 BY_SLUG = {t.slug: t for t in TEMPLATES}
+BY_REPLY = {r.slug: r for r in SAVED_REPLIES}
 
 # Sent by the app after submit (email_templates/auto_send.py JOBS).
 AUTO_SEND_SLUGS = ("so_confirmation", "dn_shipped")

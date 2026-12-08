@@ -1546,14 +1546,14 @@
           "fieldname": "option_type",
           "label": "Option Type",
           "fieldtype": "Select",
-          "options": "Controller Type\nChannels\nZones\nInput Protocol\nOutput Protocol\nWireless Protocol\nMounting Type",
+          "options": "Controller Type\nChannels\nZones\nInput Protocol\nOutput Protocol\nWireless Protocol\nMounting Type\nFinish\nOutput Count",
           "reqd": 1
         },
         {
           "fieldname": "attribute_doctype",
           "label": "Attribute DocType",
           "fieldtype": "Select",
-          "options": "\nilL-Attribute-Controller Type\nilL-Attribute-Dimming Protocol\nilL-Attribute-Mounting Type"
+          "options": "\nilL-Attribute-Controller Type\nilL-Attribute-Dimming Protocol\nilL-Attribute-Mounting Type\nilL-Attribute-Finish"
         },
         {
           "fieldname": "attribute_link",
@@ -1565,7 +1565,7 @@
           "fieldname": "option_value",
           "label": "Option Value",
           "fieldtype": "Data",
-          "description": "Scalar value for non-attribute option types (e.g. '4' for Channels, 'Zigbee' for Wireless Protocol)."
+          "description": "Scalar value for non-attribute option types (e.g. '4' for Channels, '2' for Output Count, 'Zigbee' for Wireless Protocol)."
         },
         {
           "fieldname": "option_label",
@@ -1639,6 +1639,12 @@
           "fieldtype": "Link",
           "options": "ilL-Attribute-Dimming Protocol",
           "reqd": 1
+        },
+        {
+          "fieldname": "channels",
+          "label": "Channels",
+          "fieldtype": "Int",
+          "description": "Channels this protocol covers (e.g. 2 for 2CH DMX512); leave empty to list the protocol alone"
         }
       ]
     },
@@ -2020,6 +2026,31 @@
           "fieldtype": "Currency",
           "default": "0",
           "description": "MSRP price adder for this option"
+        }
+      ]
+    },
+    "ilL-Child-Kit-Compatible-Tape": {
+      "autoname": "",
+      "istable": 1,
+      "fields": [
+        {
+          "fieldname": "tape_template",
+          "label": "Tape Template",
+          "fieldtype": "Link",
+          "options": "ilL-Tape-Neon-Template",
+          "reqd": 1
+        },
+        {
+          "fieldname": "is_default",
+          "label": "Is Default",
+          "fieldtype": "Check",
+          "default": "0",
+          "description": "The tape AutoCAD offers first for this kit"
+        },
+        {
+          "fieldname": "notes",
+          "label": "Notes",
+          "fieldtype": "Small Text"
         }
       ]
     },
@@ -2480,7 +2511,7 @@
           "fieldname": "option_type",
           "label": "Option Type",
           "fieldtype": "Select",
-          "options": "Finish\nLens Appearance\nMounting Method\nEndcap Style\nPower Feed Type\nEnvironment Rating",
+          "options": "Finish\nLens Appearance\nMounting Method\nEndcap Style\nPower Feed Type\nEnvironment Rating\nFeed Direction",
           "reqd": 1
         },
         {
@@ -2518,6 +2549,20 @@
           "label": "Environment Rating",
           "fieldtype": "Link",
           "options": "ilL-Attribute-Environment Rating"
+        },
+        {
+          "fieldname": "feed_direction",
+          "label": "Feed Direction",
+          "fieldtype": "Link",
+          "options": "ilL-Attribute-Feed-Direction"
+        },
+        {
+          "fieldname": "feed_position",
+          "label": "Feed Position",
+          "fieldtype": "Select",
+          "options": "Both\nStart\nEnd",
+          "default": "Both",
+          "description": "Which end of the fixture this direction applies to (Both, Start only, or End only)"
         },
         {
           "fieldname": "is_default",
@@ -2904,7 +2949,22 @@
           "fieldname": "component_image",
           "label": "Component Image",
           "fieldtype": "Attach Image",
-          "description": "Set on template save: the image of the first item of this component type (its template item's image, from Variant Of, else the item's own). Shown on the spec sheet.",
+          "description": "Set on template save. Light Source: the Hero Image of the LED tape's Tape/Neon template. Other rows: the image of the first item of this component type (its template item's image, from Variant Of, else the item's own). To change it, open Image From. Shown on the spec sheet.",
+          "read_only": 1
+        },
+        {
+          "fieldname": "image_source_doctype",
+          "label": "Image From Type",
+          "fieldtype": "Link",
+          "options": "DocType",
+          "read_only": 1
+        },
+        {
+          "fieldname": "image_source",
+          "label": "Image From",
+          "fieldtype": "Dynamic Link",
+          "options": "image_source_doctype",
+          "description": "Set on template save: the record whose image is shown. Open it to change the picture: the Tape/Neon template's Hero Image, or the Item's Image.",
           "read_only": 1
         },
         {
@@ -3756,6 +3816,13 @@
           "read_only": 1
         },
         {
+          "fieldname": "exclude_from_cad",
+          "label": "Exclude from CAD catalog",
+          "fieldtype": "Check",
+          "default": "0",
+          "description": "Leave this template out of the AutoCAD catalog download. The portal still offers it. A drawing that already uses it reports it as no longer in the catalog."
+        },
+        {
           "fieldname": "series",
           "label": "Series",
           "fieldtype": "Link",
@@ -3869,6 +3936,12 @@
           "fieldtype": "Table",
           "options": "ilL-Child-Kit-Allowed-Option",
           "description": "Define which attribute values are valid for this kit"
+        },
+        {
+          "fieldname": "compatible_tapes",
+          "label": "Compatible Tapes",
+          "fieldtype": "Table",
+          "options": "ilL-Child-Kit-Compatible-Tape"
         },
         {
           "fieldname": "base_price_msrp",
@@ -4067,6 +4140,13 @@
           "default": "1",
           "description": "Set from Product Status.",
           "read_only": 1
+        },
+        {
+          "fieldname": "exclude_from_cad",
+          "label": "Exclude from CAD catalog",
+          "fieldtype": "Check",
+          "default": "0",
+          "description": "Leave this template out of the AutoCAD catalog download. The portal still offers it. A drawing that already uses it reports it as no longer in the catalog."
         },
         {
           "fieldname": "series",
@@ -4888,6 +4968,82 @@
           "fieldtype": "Table",
           "options": "ilL-Child-Template-Colorimetry",
           "description": "One row per CCT. The Featured row's TM-30 chart is shown on the product page."
+        }
+      ]
+    },
+    "ilL-Label-Template": {
+      "autoname": "field:template_name",
+      "istable": 0,
+      "fields": [
+        {
+          "fieldname": "template_name",
+          "label": "Template Name",
+          "fieldtype": "Data",
+          "reqd": 1
+        },
+        {
+          "fieldname": "enabled",
+          "label": "Enabled",
+          "fieldtype": "Check",
+          "default": "1"
+        },
+        {
+          "fieldname": "auto_generate",
+          "label": "Queue Automatically",
+          "fieldtype": "Check",
+          "default": "1",
+          "description": "Off: only made by Generate / the Labels button."
+        },
+        {
+          "fieldname": "layout",
+          "label": "Layout",
+          "fieldtype": "Select",
+          "options": "work_order\nproduct\nlight_engine\nkit_piece\npacket_4x6\nreel\nreel_tag\nlocation",
+          "reqd": 1,
+          "description": "templates/labels/<layout>.html in the app."
+        },
+        {
+          "fieldname": "label_stock",
+          "label": "Roll",
+          "fieldtype": "Link",
+          "options": "ilL-Label-Stock",
+          "reqd": 1
+        },
+        {
+          "fieldname": "source_doctype",
+          "label": "Source Document",
+          "fieldtype": "Select",
+          "options": "Work Order\nilL-Reel\nilL-Reel-Location",
+          "reqd": 1,
+          "default": "Work Order"
+        },
+        {
+          "fieldname": "applies_to",
+          "label": "Applies To",
+          "fieldtype": "Select",
+          "options": "All\nNot light engine\nAssembled\nLight engine\nShip-in-pieces line\nGroup bundle run\nTape/neon\nLED sheet\nNot configured",
+          "default": "All",
+          "description": "Which work orders get it."
+        },
+        {
+          "fieldname": "quantity_rule",
+          "label": "Quantity Rule",
+          "fieldtype": "Select",
+          "options": "Per document\nPer unit\nPer kit piece",
+          "default": "Per document"
+        },
+        {
+          "fieldname": "copies",
+          "label": "Copies",
+          "fieldtype": "Int",
+          "default": "1"
+        },
+        {
+          "fieldname": "packet_order",
+          "label": "Packet Order",
+          "fieldtype": "Int",
+          "default": "50",
+          "description": "Order inside a work order's packet (lower first)."
         }
       ]
     },
@@ -5964,6 +6120,12 @@
           "description": "Number of zones"
         },
         {
+          "fieldname": "scenes",
+          "label": "Scenes",
+          "fieldtype": "Int",
+          "description": "Number of scenes the controller stores"
+        },
+        {
           "fieldname": "input_protocols",
           "label": "Input Protocols",
           "fieldtype": "Table",
@@ -6009,6 +6171,26 @@
           "label": "Mounting Type",
           "fieldtype": "Select",
           "options": "Wall Mount\nIn-Wall\nSurface\nDIN Rail\nPortable"
+        },
+        {
+          "fieldname": "dimming_range",
+          "label": "Dimming Range",
+          "fieldtype": "Data"
+        },
+        {
+          "fieldname": "protection",
+          "label": "Protection",
+          "fieldtype": "Small Text"
+        },
+        {
+          "fieldname": "operating_temp_min_c",
+          "label": "Operating Temp Min (°C)",
+          "fieldtype": "Float"
+        },
+        {
+          "fieldname": "operating_temp_max_c",
+          "label": "Operating Temp Max (°C)",
+          "fieldtype": "Float"
         },
         {
           "fieldname": "compatible_drivers",
@@ -7351,6 +7533,13 @@
           "default": "1",
           "description": "Set from Product Status.",
           "read_only": 1
+        },
+        {
+          "fieldname": "exclude_from_cad",
+          "label": "Exclude from CAD catalog",
+          "fieldtype": "Check",
+          "default": "0",
+          "description": "Leave this template out of the AutoCAD catalog download. The portal still offers it. A drawing that already uses it reports it as no longer in the catalog."
         },
         {
           "fieldname": "series",

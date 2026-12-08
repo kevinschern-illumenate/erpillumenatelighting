@@ -84,6 +84,13 @@ class StyleFile(unittest.TestCase):
 		self.assertIn("Style 3 (Toaster): Toaster is not a family a preset can hold", problems[0])
 		self.assertIn("no template", problems[1])
 
+	def test_a_file_in_the_windows_code_page_is_read(self):
+		# AutoCAD writes in the Windows code page: a degree sign in a style name is byte 0xB0, not UTF-8.
+		value = style_file({**KIT, "label": "Cove kit 90\u00b0"})
+		content = base64.b64encode(json.dumps(value, ensure_ascii=False).encode("cp1252")).decode()
+		styles, _problems = self.run_module(lambda module: module.read_style_file(content))
+		self.assertEqual(styles[0][2], "Cove kit 90\u00b0")
+
 	def test_files_that_are_not_style_files_are_refused(self):
 		for content, message in (
 			("not base64!", "styles file ILSTYLEOUT wrote"),
