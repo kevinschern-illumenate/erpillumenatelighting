@@ -465,6 +465,21 @@ _DRIVER_SHEET = [
 	{"fieldname": "operating_temp_max_c", "fieldtype": "Float", "label": "Operating Temp Max (\u00b0C)"},
 ]
 
+_DRIVER_WATTAGE_SPECS = [
+	_section("wattage_specs_section", "Wattage Specifications"),
+	{
+		"fieldname": "wattage_specs",
+		"fieldtype": "Table",
+		"label": "Wattage Specifications",
+		"options": "ilL-Child-Driver-Wattage-Spec",
+		"read_only": 1,
+		"description": (
+			"Rebuilt on save from the active variants' driver specs: one column per wattage, "
+			"a line per form where the forms differ."
+		),
+	},
+]
+
 # Photometric fields a template may hold; exports read them from the template.
 PHOTOMETRIC_FIELDS = ("photometric_image", "tm30_chart_image", "polar_chart_image", "photometric_data")
 
@@ -547,6 +562,7 @@ def _tab_fields(doctype):
 		# Owner, 2026-11-13: feed lengths belong with the configurator.
 		*(_FEED_LENGTHS if parts.get("feed") else []),
 		*(_OUTPUT_OPTIONS if parts.get("delivered_lumens") or parts.get("output_options") else []),
+		*(_DRIVER_WATTAGE_SPECS if parts.get("driver_sheet") else []),
 		*(_DELIVERED_LUMENS if parts.get("delivered_lumens") else []),
 		*(
 			_kit_components(parts["kit"] if isinstance(parts["kit"], str) else "Kit Components")

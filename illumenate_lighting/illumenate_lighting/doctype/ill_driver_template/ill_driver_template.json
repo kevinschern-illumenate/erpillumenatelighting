@@ -52,7 +52,9 @@
   "spec_gallery",
   "web_configurator_section",
   "auto_populate_configurator",
-  "part_no_configurator"
+  "part_no_configurator",
+  "wattage_specs_section",
+  "wattage_specs"
  ],
  "fields": [
   {
@@ -329,12 +331,25 @@
    "label": "Part No. Configurator",
    "options": "ilL-Child-Webflow-Configurator-Option",
    "description": "The configurator steps and their allowed values. The website and the dealer portal read them from here."
+  },
+  {
+   "fieldname": "wattage_specs_section",
+   "fieldtype": "Section Break",
+   "label": "Wattage Specifications"
+  },
+  {
+   "fieldname": "wattage_specs",
+   "fieldtype": "Table",
+   "label": "Wattage Specifications",
+   "options": "ilL-Child-Driver-Wattage-Spec",
+   "read_only": 1,
+   "description": "Rebuilt on save from the active variants' driver specs: one column per wattage, a line per form where the forms differ."
   }
  ],
  "index_web_pages_for_search": 1,
  "istable": 0,
  "links": [],
- "modified": "2026-12-08 10:03:22.000000",
+ "modified": "2026-12-08 10:19:46.000000",
  "modified_by": "Administrator",
  "module": "ilLumenate Lighting",
  "name": "ilL-Driver-Template",
