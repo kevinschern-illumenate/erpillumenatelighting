@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import schema from './catalog-schema.json';
+import schema, { parentTypes } from './schema.js';
 import {
   allowedOptions, availableNames, cleanRecipe, generateRows, patternColumns, presetsFor, recipeErrors, savedRecipes, MAX_COMBINATIONS,
 } from './generator-model.js';
@@ -9,7 +9,7 @@ const SHOWN_VALUES = 150;
 const shortName = name => name.replace(/^ilL-/, '');
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const STATUS = { new: 'New', draft: 'Already in the draft', erpnext: 'Exists in ERPNext', repeat: 'Repeats an earlier row', unnamed: 'No record name' };
-const sourceTypes = Object.keys(schema.doctypes).filter(name => !schema.doctypes[name].istable)
+const sourceTypes = () => parentTypes()
   .sort((a, b) => Number(!a.startsWith('ilL-Attribute-')) - Number(!b.startsWith('ilL-Attribute-')) || a.localeCompare(b));
 const blankRecipe = doctype => ({ doctype, axes: [{ token: 'value', doctype: '', values: [], raw: '' }], fields: {} });
 const editable = recipe => ({ ...structuredClone(recipe), axes: recipe.axes.map(axis => ({ doctype: '', ...structuredClone(axis), raw: axis.doctype ? '' : axis.values.join('\n') })) });
@@ -104,7 +104,7 @@ export default function GenerateRowsDialog({ doctype, catalog, reference, onAppl
           <label>Values from <select aria-label={`Axis ${i + 1} source`} value={axis.doctype}
             onChange={e => setAxis(i, { ...axis, doctype: e.target.value, values: [], raw: '' })}>
             <option value="">Typed values</option>
-            {sourceTypes.map(item => <option key={item} value={item}>{shortName(item)}</option>)}
+            {sourceTypes().map(item => <option key={item} value={item}>{shortName(item)}</option>)}
           </select></label>
           <button type="button" aria-label={`Remove axis ${i + 1}`} onClick={() => update({ ...recipe, axes: recipe.axes.filter((_, at) => at !== i) })}>Remove</button>
         </div>

@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import schema from './catalog-schema.json';
+import schema from './schema.js';
 import { findReplace, renameConflicts } from './rename-model.js';
 
 const SHOWN = 300;
