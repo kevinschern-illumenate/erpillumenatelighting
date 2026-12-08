@@ -255,6 +255,9 @@
 	.ill-sd__board {
 		grid-template-columns: minmax(0, 1fr);
 	}
+	.ill-sd__pool {
+		position: static;
+	}
 }
 .sd-canvas h2 {
 	margin-top: 0;

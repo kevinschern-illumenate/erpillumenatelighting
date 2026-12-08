@@ -717,9 +717,17 @@ export function syncScheduleSupplies(
  * return how many were placed. Runs in a DMX zone try a powered decoder's free channels first. A fixture's runs go first where the configurator's power plan put them
  * on that fixture's own supply lines; then runs fill outputs, those with supply lines of their own first
  * and largest first, preferring the fixture's own supplies, then supplies in the run's space. Every placement passes `assignmentProblem`, so loads, zones,
- * voltage and dimming stay within limits; runs nothing can carry stay unassigned.
+ * voltage and dimming stay within limits; runs nothing can carry stay unassigned. Placements in `barred`
+ * (see `placementKey`) are never made; `autoAssignReachable` uses that to keep runs off outputs no wire reaches.
  */
-export function autoAssignRuns(design: Design, context: PowerContext): number {
+/** A run on one output, as `autoAssignRuns` bars it: `run key|equipment id|port`. */
+export const placementKey = (runKey: string, equipmentId: string, port: string) => `${runKey}|${equipmentId}|${port}`;
+
+export function autoAssignRuns(
+  design: Design,
+  context: PowerContext,
+  barred: ReadonlySet<string> = new Set(),
+): number {
   const lineByKey = new Map(context.lines.map((line) => [line.key, line]));
   const supplyLine = (supply: Equipment) => (supply.scheduleLine ? lineByKey.get(supply.scheduleLine) : undefined);
   const ownedBy = (run: Run) => {
@@ -738,6 +746,7 @@ export function autoAssignRuns(design: Design, context: PowerContext): number {
   const decoders = () =>
     design.project.equipment.filter((item) => decoderSpecs(context.catalog.get(item.catalogId))?.powerType === 'DC');
   const tryAssign = (run: Run, supply: Equipment, port: string) => {
+    if (barred.has(placementKey(run.key, supply.id, port))) return false;
     if (assignmentProblem(design, context, [run.key], supply.id, port)) return false;
     run.assignment = { equipmentId: supply.id, port };
     return true;
