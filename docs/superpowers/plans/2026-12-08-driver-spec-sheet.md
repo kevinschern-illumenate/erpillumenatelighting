@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - Columns: active variants whose spec has `outputs_count` ≤ 1, one per distinct `max_wattage`, ascending, header `f"{max_wattage:g}W"`.
-- Same wattage, differing values: `"\n".join(f"{value} ({form code})")`, form code = the variant's Form (Allowed Option `option_code`, else `ilL-Attribute-Form.code`), else `variant_code`. Equal values print once.
+- Same wattage, differing values: `"\n".join(f"{value} ({form code})")`, form code = the variant's Form (Allowed Option `option_code`, else `ilL-Attribute-Driver-Form.code`), else `variant_code`. Equal values print once.
 - Empty cell `—` (`template_delivered_lumens.NOT_REACHED`); rows empty in every column and sections with no rows are left out.
 - Section titles verbatim: `Specifications`, `Input`, `Output`, `Dimming`; page ids are the lowercase titles.
 - Reuse `controller_dimensions_text` and `controller_temperature_text` (`api/webflow_export_v2.py`) unchanged.
@@ -52,9 +52,9 @@
 ### Task 2: Form attribute and option-order configurator
 
 **Files:**
-- Create: doctype `ill_attribute_form` (`ilL-Attribute-Form`, autoname `field:label`; `label`, `code`, `description` Data; `is_active` Check default 1; `sort_order` Int), permissions as `ill_attribute_mounting_type`
-- Modify: `ill_child_driver_allowed_option.json` (option_type `Form`; attribute_doctype `ilL-Attribute-Form`)
-- Modify: `ill_child_driver_template_variant.json` (`form` Link `ilL-Attribute-Form`, after `output_protocol`)
+- Create: doctype `ill_attribute_driver_form` (`ilL-Attribute-Driver-Form`, autoname `field:label`; `label`, `code`, `description` Data; `is_active` Check default 1; `sort_order` Int), permissions as `ill_attribute_mounting_type`
+- Modify: `ill_child_driver_allowed_option.json` (option_type `Form`; attribute_doctype `ilL-Attribute-Driver-Form`)
+- Modify: `ill_child_driver_template_variant.json` (`form` Link `ilL-Attribute-Driver-Form`, after `output_protocol`)
 - Modify: `doctype/ill_driver_template/ill_driver_template.py` (`DRIVER_VARIANT_AXES["Form"] = "form"`)
 - Modify: `api/driver_controller_configurator.py` (`DRIVER_STEPS` step 5 `{"name": "form", "option_type": "Form", "label": "Form"}`)
 - Modify: `template_calculations.py` (`populate_driver_configurator_options`)

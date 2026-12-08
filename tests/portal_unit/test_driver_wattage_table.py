@@ -266,7 +266,7 @@ class WattageTable(unittest.TestCase):
 			("ilL-Attribute-Dimming Protocol", "0-10V", "label"): "0-10V",
 			("ilL-Attribute-Dimming Protocol", "Phase", "label"): "Phase",
 			("ilL-Attribute-Output Voltage", "24V", "dc_voltage"): "24V",
-			("ilL-Attribute-Form", "Cord", "code"): "CORD",
+			("ilL-Attribute-Driver-Form", "Cord", "code"): "CORD",
 		}
 		self.frappe.get_doc.side_effect = get_doc
 		self.frappe.db.get_value.side_effect = lambda doctype, name, field: values.get((doctype, name, field))

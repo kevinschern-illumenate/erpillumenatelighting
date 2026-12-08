@@ -574,6 +574,42 @@
         }
       ]
     },
+    "ilL-Attribute-Driver-Form": {
+      "autoname": "field:label",
+      "istable": 0,
+      "fields": [
+        {
+          "fieldname": "label",
+          "label": "Form Label",
+          "fieldtype": "Data",
+          "reqd": 1,
+          "description": "Display label, e.g. 'J-Box'. The driver's physical form (enclosure), the last part of its part number."
+        },
+        {
+          "fieldname": "code",
+          "label": "Form Code",
+          "fieldtype": "Data",
+          "reqd": 1,
+          "description": "Short SKU code used in part numbers, e.g. 'JBOX'"
+        },
+        {
+          "fieldname": "is_active",
+          "label": "Is Active",
+          "fieldtype": "Check",
+          "default": "1"
+        },
+        {
+          "fieldname": "sort_order",
+          "label": "Sort Order",
+          "fieldtype": "Int"
+        },
+        {
+          "fieldname": "description",
+          "label": "Description",
+          "fieldtype": "Small Text"
+        }
+      ]
+    },
     "ilL-Attribute-Endcap Color": {
       "autoname": "field:code",
       "istable": 0,
@@ -774,42 +810,6 @@
         {
           "fieldname": "notes",
           "label": "Notes",
-          "fieldtype": "Small Text"
-        }
-      ]
-    },
-    "ilL-Attribute-Form": {
-      "autoname": "field:label",
-      "istable": 0,
-      "fields": [
-        {
-          "fieldname": "label",
-          "label": "Form Label",
-          "fieldtype": "Data",
-          "reqd": 1,
-          "description": "Display label, e.g. 'J-Box'. The driver's physical form (enclosure), the last part of its part number."
-        },
-        {
-          "fieldname": "code",
-          "label": "Form Code",
-          "fieldtype": "Data",
-          "reqd": 1,
-          "description": "Short SKU code used in part numbers, e.g. 'JBOX'"
-        },
-        {
-          "fieldname": "is_active",
-          "label": "Is Active",
-          "fieldtype": "Check",
-          "default": "1"
-        },
-        {
-          "fieldname": "sort_order",
-          "label": "Sort Order",
-          "fieldtype": "Int"
-        },
-        {
-          "fieldname": "description",
-          "label": "Description",
           "fieldtype": "Small Text"
         }
       ]
@@ -1846,7 +1846,7 @@
           "fieldname": "attribute_doctype",
           "label": "Attribute DocType",
           "fieldtype": "Select",
-          "options": "\nilL-Attribute-Output Voltage\nilL-Attribute-Dimming Protocol\nilL-Attribute-Mounting Type\nilL-Attribute-Form"
+          "options": "\nilL-Attribute-Output Voltage\nilL-Attribute-Dimming Protocol\nilL-Attribute-Mounting Type\nilL-Attribute-Driver-Form"
         },
         {
           "fieldname": "attribute_link",
@@ -1979,7 +1979,7 @@
           "fieldname": "form",
           "label": "Form",
           "fieldtype": "Link",
-          "options": "ilL-Attribute-Form"
+          "options": "ilL-Attribute-Driver-Form"
         },
         {
           "fieldname": "item",

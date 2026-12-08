@@ -58,7 +58,7 @@
  "modified": "2026-12-08 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "ilLumenate Lighting",
- "name": "ilL-Attribute-Form",
+ "name": "ilL-Attribute-Driver-Form",
  "naming_rule": "By fieldname",
  "owner": "Administrator",
  "permissions": [

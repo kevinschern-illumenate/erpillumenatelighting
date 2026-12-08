@@ -24,7 +24,7 @@ it, 2026-12-08).
    (200W = 100W × 2) is left out of the table; it still prints in the Part Number Builder.
 5. **Web listing: each wattage on its own line** (`30W: …` / `60W: …`), the value once when all
    match. The `TBD` rows go.
-6. **Form is its own attribute**, not Mounting Type: new `ilL-Attribute-Form`.
+6. **Form is its own attribute**, not Mounting Type: new `ilL-Attribute-Driver-Form`.
 7. **The owner orders the Allowed Options** to match the sheet (Control, Voltage Output, Wattage,
    Form); the driver configurator follows the row order, as controllers do.
 
@@ -39,7 +39,7 @@ it, 2026-12-08).
 - `ilL-Driver-Template`, Product Data (stamped from `web_listing_schema`, part `driver_sheet`):
   `safety_certifications` (Small Text, "Certifications (Safety Compliance)"),
   `operating_temp_min_c`, `operating_temp_max_c`.
-- `ilL-Attribute-Form` (my call on the name and fields, modelled on Mounting Type): `label`
+- `ilL-Attribute-Driver-Form` (my call on the name and fields, modelled on Mounting Type): `label`
   (name), `code`, `description`, `is_active`, `sort_order`. Allowed Options gain option type
   `Form`; variants gain `form` (Link); `DRIVER_VARIANT_AXES["Form"] = "form"`; the portal
   `DRIVER_STEPS` gains a Form step. Not added to Webflow attribute sync or Product Finder facets

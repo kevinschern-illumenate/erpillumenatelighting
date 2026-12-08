@@ -4,5 +4,5 @@
 from frappe.model.document import Document
 
 
-class ilLAttributeForm(Document):
+class ilLAttributeDriverForm(Document):
 	pass

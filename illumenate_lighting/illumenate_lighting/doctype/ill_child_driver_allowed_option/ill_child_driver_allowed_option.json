@@ -31,7 +31,7 @@
    "fieldname": "attribute_doctype",
    "fieldtype": "Select",
    "label": "Attribute DocType",
-   "options": "\nilL-Attribute-Output Voltage\nilL-Attribute-Dimming Protocol\nilL-Attribute-Mounting Type\nilL-Attribute-Form"
+   "options": "\nilL-Attribute-Output Voltage\nilL-Attribute-Dimming Protocol\nilL-Attribute-Mounting Type\nilL-Attribute-Driver-Form"
   },
   {
    "depends_on": "attribute_doctype",

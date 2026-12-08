@@ -135,7 +135,7 @@ def _form_code(template, variant):
 				and option.get("option_code")
 			):
 				return option.get("option_code")
-		code = frappe.db.get_value("ilL-Attribute-Form", form, "code")
+		code = frappe.db.get_value("ilL-Attribute-Driver-Form", form, "code")
 		if code:
 			return code
 	return variant.get("variant_code")
