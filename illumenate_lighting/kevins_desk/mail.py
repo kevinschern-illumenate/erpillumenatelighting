@@ -222,6 +222,7 @@ def read_thread(thread, me, ours, now, team=()):
 		"labels": labels,
 		"message_id": last.get("id"),
 		"rfc_message_id": last_h.get("message-id"),
+		"rfc_ids": sorted({(headers(m).get("message-id") or "").strip().lower() for m in msgs} - {""}),
 	}
 
 
@@ -315,6 +316,7 @@ def to_item(info, mailbox, team, directory, ours):
 		"topic": topic,
 		"message_id": info["message_id"],
 		"rfc_message_id": info["rfc_message_id"],
+		"rfc_ids": info["rfc_ids"],  # internal: merge_copies matches mailboxes on these, then drops them
 	}
 
 
@@ -433,10 +435,48 @@ def ingest(gm, mailbox, me, ours, team, directory, now, scope=DEFAULT_SCOPE, don
 	return items, changed
 
 
+def merge_copies(items, owner=""):
+	"""One item per conversation, however many of the desk's mailboxes hold a copy. Pure.
+
+	A reply from kevins@ with sales@ in cc lands in both mailboxes as two Gmail threads with different ids;
+	the copies share the messages' Message-ID headers. Items sharing any Message-ID are one conversation:
+	the copy with the newest message stays (the owner's own mailbox on a tie) and lists the others in
+	``copies`` so Done can hide every copy. ``rfc_ids`` is dropped from every item.
+	"""
+	groups = []  # [Message-IDs, items]
+	for it in items:
+		ids = set(it.pop("rfc_ids", None) or ())
+		hits = [g for g in groups if ids & g[0]]
+		if not hits:
+			groups.append([ids, [it]])
+			continue
+		first = hits[0]
+		for g in hits[1:]:
+			first[0] |= g[0]
+			first[1] += g[1]
+			groups.remove(g)
+		first[0] |= ids
+		first[1].append(it)
+	out = []
+	for _ids, group in groups:
+		group.sort(key=lambda x: (x["last_at"], x["mailbox"] == owner), reverse=True)
+		keep, rest = group[0], group[1:]
+		if rest:
+			keep = dict(
+				keep,
+				copies=[
+					{"id": x["id"], "mailbox": x["mailbox"], "message_id": x["message_id"]} for x in rest
+				],
+			)
+		out.append(keep)
+	return out
+
+
 def build(owner, team, now=None, done=None):
 	"""Threads from every connected mailbox, and each mailbox's state (no tokens in the output).
 
 	done: {(mailbox, thread_id): message_id} of threads marked done (done.marks()); they are left out.
+	The same conversation in two mailboxes is one item (merge_copies).
 	"""
 	now = now or datetime.now(UTC)
 	rows = mailboxes.rows()
@@ -481,4 +521,5 @@ def build(owner, team, now=None, done=None):
 				frappe.log_error(title=f"Kevin's Desk: Gmail {row['mailbox']} failed")
 				entry.update(state="error", error=str(e)[:200])
 		out["mailboxes"].append(entry)
+	out["threads"] = merge_copies(out["threads"], (owner or "").lower())
 	return out

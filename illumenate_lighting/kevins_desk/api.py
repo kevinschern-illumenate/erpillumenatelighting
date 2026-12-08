@@ -10,6 +10,8 @@ Reads are cached per user (pipeline 5 min, mail 10 min, decisions 5 min); ``refr
 tasks.warm rebuilds them every 10 minutes on weekdays, so a page load normally hits the cache.
 """
 
+import json
+
 import frappe
 from frappe.rate_limiter import rate_limit
 from frappe.utils import cint, now_datetime
@@ -18,6 +20,7 @@ from illumenate_lighting.kevins_desk import access, done, mail, mailboxes, ranki
 from illumenate_lighting.kevins_desk import pipeline as pipe
 
 TTL = {"pipeline": 300, "mail": 600, "signals": 300}
+MAX_COPIES = 5  # copies of one conversation Done hides with it (one per desk mailbox is the real limit)
 
 
 def cached(key, build, refresh=False):
@@ -82,15 +85,29 @@ def forget(key, field, item_id):
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 @rate_limit(limit=60, seconds=60)
-def mark_done(item=None, message_id=None, title=None):
-	"""The Done button: close a ToDo, or hide a Gmail thread until it gets a new message (done.py)."""
+def mark_done(item=None, message_id=None, title=None, copies=None):
+	"""The Done button: close a ToDo, or hide a Gmail thread until it gets a new message (done.py).
+
+	copies: the same conversation in the desk's other mailboxes (mail.merge_copies), as
+	[{"id": "gmail:<mailbox>:<thread>", "message_id": ...}]; each is hidden too, so none comes back alone.
+	"""
 	conf = access.require_owner()
 	what = done.parse(item)
 	if what[0] == "todo":
 		done.close_todo(what[1], conf["desk_owner"])
 		forget("pipeline", "todos", item)
 	else:
+		if isinstance(copies, str):
+			copies = json.loads(copies or "[]")
+		others = []
+		for c in (copies or [])[:MAX_COPIES]:
+			other = done.parse(c.get("id") if isinstance(c, dict) else None)
+			if other[0] != "gmail":
+				raise frappe.DoesNotExistError
+			others.append((other, c.get("message_id")))
 		own = {r["mailbox"] for r in mailboxes.rows()}
 		done.hide_thread(what[1], what[2], message_id, title, own)
+		for other, other_message in others:
+			done.hide_thread(other[1], other[2], other_message, title, own)
 		forget("mail", "threads", item)
 	return {"done": item}
