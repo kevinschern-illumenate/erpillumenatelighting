@@ -975,5 +975,53 @@ class Hooks(unittest.TestCase):
 		)
 
 
+class SavedReplySeeding(unittest.TestCase):
+	def load(self):
+		return load_service(ROOT + ".email_templates.seed")
+
+	def test_every_original_reply_is_still_registered(self):
+		with self.load() as (module, _frappe):
+			slugs = {r.slug for r in library.SAVED_REPLIES}
+			self.assertTrue(set(module.ORIGINAL_SAVED_REPLIES) <= slugs)
+			self.assertEqual(len(slugs), len(library.SAVED_REPLIES))
+			self.assertGreaterEqual(len(slugs), 30)
+
+	def test_new_replies_are_created_and_the_originals_left_alone(self):
+		with self.load() as (module, frappe):
+			frappe.db.exists.side_effect = lambda doctype, name=None: name is None or False
+			made = []
+			with patch.object(module, "ensure_saved_replies", side_effect=lambda **kw: made.append(kw) or []):
+				module.add_new_saved_replies()
+			self.assertEqual(len(made), 1)
+			names = made[0]["only"]
+			self.assertFalse(made[0].get("overwrite"))
+			originals = {r.name for r in library.SAVED_REPLIES if r.slug in module.ORIGINAL_SAVED_REPLIES}
+			self.assertFalse(names & originals)
+			self.assertEqual(len(names), len(library.SAVED_REPLIES) - len(originals))
+
+	def test_refresh_replaces_untouched_replies_and_keeps_edited_or_deleted_ones(self):
+		with self.load() as (module, frappe):
+			frappe.db.exists.return_value = True
+			status = library.BY_REPLY["order_status"].name
+			invoice = library.BY_REPLY["invoice_copy"].name
+			rows = {
+				status: Record(creation="2026-11-18 19:32:58", modified="2026-11-18 19:32:58"),
+				invoice: Record(creation="2026-11-18 19:32:58", modified="2026-12-01 09:00:00"),
+			}
+			frappe.db.get_value.side_effect = lambda doctype, name, fields, as_dict=False: rows.get(name)
+			with patch.object(module, "ensure_saved_replies") as ensure:
+				result = module.refresh_saved_replies(("order_status", "invoice_copy", "quote_copy"))
+			ensure.assert_called_once_with(overwrite=True, only={status})
+			self.assertEqual(result["refreshed"], [status])
+			self.assertEqual(result["kept_edited"], [invoice])
+			self.assertEqual(result["missing"], [library.BY_REPLY["quote_copy"].name])
+
+	def test_patch_is_registered(self):
+		self.assertIn(
+			"illumenate_lighting.patches.add_helpdesk_saved_replies",
+			open("illumenate_lighting/patches.txt").read(),
+		)
+
+
 if __name__ == "__main__":
 	unittest.main()

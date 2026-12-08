@@ -1,0 +1,5 @@
+<p>{% set c = ill_email_context("Sales Order", ill_sales_order) %}{% set who = ill_email_context("Contact", contact) %}Hi {{ who.greeting_name }},</p>
+<p>{% if c.found %}Happy to look at a change to {% if c.found %}order <strong>{{ c.name }}</strong>{% if c.po_no %} (your PO {{ c.po_no }}){% endif %}{% if c.job_name %} for {{ c.job_name }}{% endif %}{% endif %}!{% else %}Happy to look at a change! Could you send the order number or your PO number?{% endif %}</p>
+<p>Please reply with exactly what you'd like to change, such as fixture types, quantities, lengths, finishes or the delivery date. Changes are easiest before production starts, so the sooner the better.</p>
+<p>{% if c.found and c.order.progress == "In production" %}This order is already in production, so I'll check what can still be changed and what it means for the ship date.{% elif c.found and c.order.fully_shipped %}This order has already shipped, so I'll look at the best way to handle it.{% else %}I'll confirm what's possible, along with any change to the price or ship date, before anything is updated.{% endif %}</p>
+<p>Thanks,<br>{{ full_name }}<br>ilLumenate Lighting</p>

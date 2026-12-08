@@ -106,6 +106,47 @@ def ensure_saved_replies(overwrite=False, only=None):
 	return created
 
 
+# The six saved replies that shipped before the December 2026 rewording and expansion.
+ORIGINAL_SAVED_REPLIES = (
+	"order_status",
+	"invoice_copy",
+	"quote_copy",
+	"warranty_claim",
+	"damage_in_transit",
+	"resolved",
+)
+
+
+def add_new_saved_replies():
+	"""Create the saved replies that are not one of the originals and are missing. Never overwrites."""
+	names = {r.name for r in SAVED_REPLIES if r.slug not in ORIGINAL_SAVED_REPLIES}
+	return ensure_saved_replies(only=names)
+
+
+def refresh_saved_replies(slugs=ORIGINAL_SAVED_REPLIES):
+	"""Put the current wording on saved replies nobody has edited since they were seeded.
+
+	A reply whose ``modified`` still equals its ``creation`` was never touched in Helpdesk,
+	so it is safe to replace. An edited one keeps the site's wording, and one staff deleted
+	is not brought back. Returns {"refreshed": [...], "kept_edited": [...], "missing": [...]}.
+	"""
+	result = {"refreshed": [], "kept_edited": [], "missing": []}
+	if not _doctype_exists(SAVED_REPLY):
+		return result
+	for reply in SAVED_REPLIES:
+		if reply.slug not in slugs:
+			continue
+		row = frappe.db.get_value(SAVED_REPLY, reply.name, ["creation", "modified"], as_dict=True)
+		if not row:
+			result["missing"].append(reply.name)
+		elif row.modified != row.creation:
+			result["kept_edited"].append(reply.name)
+		else:
+			ensure_saved_replies(overwrite=True, only={reply.name})
+			result["refreshed"].append(reply.name)
+	return result
+
+
 def ensure_notifications():
 	"""Create each missing Notification, disabled, pointing at its Email Template."""
 	created = []

@@ -1,0 +1,5 @@
+<p>{% set c = ill_email_context("Sales Order", ill_sales_order) %}{% set who = ill_email_context("Contact", contact) %}Hi {{ who.greeting_name }},</p>
+<p>Exciting news! Drawings {% if c.found %}for order <strong>{{ c.name }}</strong>{% if c.po_no %} (your PO {{ c.po_no }}){% endif %}{% if c.job_name %} for {{ c.job_name }}{% endif %} {% endif %}are ready for your approval.</p>
+<p>{% if c.portal.drawings %}<a href="{{ c.portal.drawings }}">Review and approve the drawings in the dealer portal</a>{% else %}They're attached to this email. Please reply with your approval or any changes.{% endif %}</p>
+<p>We start production once the drawings are approved, so a quick review keeps your ship date on track.</p>
+<p>Thanks,<br>{{ full_name }}<br>ilLumenate Lighting</p>

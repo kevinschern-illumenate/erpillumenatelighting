@@ -5,7 +5,7 @@ Code: `illumenate_lighting/illumenate_lighting/email_templates/`. Settings: **il
 ## What ships
 
 - **43 Email Templates** named `ilL - <DocType> - <purpose>` (three generic ones are `ilL - <purpose>`), each scoped to its DocType with `reference_doctype`, so the composer on a Sales Order only offers Sales Order templates plus the three generic ones. All use HTML (`use_html`), which switches the Desk composer to its HTML editor, so tables survive. Switching **Use HTML editor** off moves the email into the rich-text editor (Quill), and what it shows is what gets sent. Quill runs `<th>` cells together into one cell, starts a new cell at every line break inside a cell, and joins two tables that touch, so every table here follows three rules (`blocks.py` docstring; `test_every_template_survives_the_rich_text_editor` checks every template): header rows are `<td><strong>`, a cell holds one line, and a table never directly follows another. Quill also drops padding and borders, so a table sent from the rich-text editor arrives unstyled: keep **Use HTML editor** on when sending these.
-- **6 Helpdesk saved replies** (`HD Saved Reply`, scope Global) that read the ticket's `ill_sales_order` / `ill_sales_invoice` / `ill_quotation` links.
+- **30 Helpdesk saved replies** (`HD Saved Reply`, scope Global) that read the ticket's `ill_sales_order` / `ill_sales_invoice` / `ill_quotation` links. Friendly, with the occasional exclamation point.
 - **13 Notifications**, all **disabled**, each pointing at its Email Template (v16 Notifications render an Email Template's text directly, so the wording lives in one place).
 - **Order confirmation and shipment emails sent by the app** after submit (off until switched on in ilL-Email-Settings), so a contact who is also a dealer portal user doesn't get the same news twice.
 - Jinja helpers: `ill_email_context(doctype, name)`, `ill_tracking(delivery_note)`, `ill_money(value, currency)`, `ill_date(value)`. `ill_print_pdf_url` now also makes links for Delivery Note, Packing Slip, Purchase Order, Request for Quotation, Supplier Quotation and Payment Entry.
@@ -168,13 +168,39 @@ Every body is in `email_templates/bodies/<slug>.html`; each starts with a commen
 | Saved reply | Reads ticket field |
 |---|---|
 | `ilL - Order status` | `ill_sales_order` |
-| `ilL - Invoice copy and payment link` | `ill_sales_invoice` |
-| `ilL - Quote copy` | `ill_quotation` |
-| `ilL - Warranty claim: what we need` | `ill_sales_order` |
+| `ilL - Tracking info` | `ill_sales_order` |
+| `ilL - Ship date update` | `ill_sales_order` |
+| `ilL - Did everything arrive?` | `ill_sales_order` |
+| `ilL - Order on hold: what we need` | `ill_sales_order` |
+| `ilL - Drawings ready for approval` | `ill_sales_order` |
+| `ilL - Change to an order` | `ill_sales_order` |
+| `ilL - Missing items in a shipment` | `ill_sales_order` |
+| `ilL - Wrong item received` | `ill_sales_order` |
 | `ilL - Damaged in transit` | `ill_sales_order` |
+| `ilL - Warranty claim: what we need` | `ill_sales_order` |
+| `ilL - Return or exchange: what we need` | `ill_sales_order` |
+| `ilL - Invoice copy and payment link` | `ill_sales_invoice` |
+| `ilL - How to pay` | `ill_sales_invoice` |
+| `ilL - Payment received` | `ill_sales_invoice` |
+| `ilL - Friendly payment reminder` | `ill_sales_invoice` |
+| `ilL - Quote copy` | `ill_quotation` |
+| `ilL - Quote follow-up` | `ill_quotation` |
+| `ilL - Quote pricing expires soon` | `ill_quotation` |
+| `ilL - Quote changes` | `ill_quotation` |
+| `ilL - What we need to quote your project` | - |
+| `ilL - Submittals and spec sheets` | - |
+| `ilL - Got your message` | - |
+| `ilL - A little more info, please` | - |
+| `ilL - Looking into it` | - |
+| `ilL - Bringing in a teammate` | - |
+| `ilL - Checking in, still need help?` | - |
+| `ilL - Closing, no reply` | - |
+| `ilL - Thank you for the kind words` | - |
 | `ilL - Resolved, anything else?` | - |
 
-They greet the ticket's Contact and sign with the agent's name. With no link on the ticket they ask for the order, invoice or quote number instead.
+They greet the ticket's Contact and sign with the agent's name. With no link on the ticket they ask for the order, invoice or quote number instead. The tone is warm, with an exclamation point or two where good news or a friendly offer fits; replies about damage, warranty, returns and overdue invoices stay measured. The replies promise no policy or timing beyond what the older templates already did (one business day for acknowledgement and warranty coverage): they ask for details and say what happens next.
+
+Patch `add_helpdesk_saved_replies` (2026-12-08) adds the 24 new replies and gives the original six their new wording **only if nobody has edited them in Helpdesk** (`modified` still equals `creation`); an edited reply keeps the site's text and a deleted one stays deleted. To force the shipped wording onto one reply, use `seed.restore` as above.
 
 ## Automation
 

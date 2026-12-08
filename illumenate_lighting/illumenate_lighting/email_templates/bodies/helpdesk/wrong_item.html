@@ -1,0 +1,5 @@
+<p>{% set c = ill_email_context("Sales Order", ill_sales_order) %}{% set who = ill_email_context("Contact", contact) %}Hi {{ who.greeting_name }},</p>
+<p>I'm sorry the wrong item arrived{% if c.found %} with order <strong>{{ c.name }}</strong>{% endif %}. Thanks for letting us know, and we'll get it corrected! Please reply with:</p>
+<ul><li>{% if not c.found %}The order or PO number, and the {% else %}The {% endif %}part number or fixture type you received</li><li>The part number or fixture type you expected</li><li>Photos of the item and its label, and the packing slip</li></ul>
+<p>Please hold on to the item and its packaging until we confirm next steps. We'll get back to you quickly.</p>
+<p>Thanks,<br>{{ full_name }}<br>ilLumenate Lighting</p>
