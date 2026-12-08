@@ -64,8 +64,10 @@ doctype_js = {"ilL-Product-Verification-Request": "public/js/desk_conversation.j
 # Create Shipment on Delivery Note; Create Labels / Void Label on Shipment (api/shipping.py).
 doctype_js.update({"Delivery Note": "public/js/delivery_note_shipping.js", "Shipment": "public/js/shipment.js"})
 doctype_list_js = {"Item": "public/js/item_list.js"}
-# Stage column colours on the Sales Order and Quotation lists (api/order_stage.py).
-doctype_list_js.update({_name: "public/js/order_stage_list.js" for _name in ("Sales Order", "Quotation")})
+# Stage column colours on the Sales Order, Quotation and Helpdesk ticket lists (api/order_stage.py,
+# helpdesk_stage.py), and the stage pill on the ticket's desk form.
+doctype_list_js.update({_name: "public/js/order_stage_list.js" for _name in ("Sales Order", "Quotation", "HD Ticket")})
+doctype_js.update({"HD Ticket": "public/js/order_stage.js"})
 # "Link Helpdesk Tickets" button; it hides itself when Helpdesk is not installed.
 for _name in ("Quotation", "Sales Order", "Sales Invoice", "ilL-Project", "ilL-Project-Fixture-Schedule"):
     _scripts = doctype_js.get(_name, [])
@@ -440,8 +442,12 @@ doc_events = {
 	"Issue": {"validate": "illumenate_lighting.illumenate_lighting.portal.support.validate_owner"},
 	# Product and template images get WebP derivatives in the background (plan 5.8).
 	"File": {"after_insert": "illumenate_lighting.illumenate_lighting.api.media_derivatives.on_file_insert"},
-	# Helpdesk: a ticket linked to an invoice or order also gets its order, quote, schedule and project.
-	"HD Ticket": {"validate": "illumenate_lighting.illumenate_lighting.helpdesk_links.fill_upstream"},
+	# Helpdesk: a ticket linked to an invoice or order also gets its order, quote, schedule and project,
+	# then takes the Stage of that order (else quote) unless its Stage Override is set.
+	"HD Ticket": {"validate": [
+		"illumenate_lighting.illumenate_lighting.helpdesk_links.fill_upstream",
+		"illumenate_lighting.illumenate_lighting.helpdesk_stage.on_validate",
+	]},
 	"ilL-Project-Fixture-Schedule": {"on_update": ["illumenate_lighting.illumenate_lighting.portal.drawing_impact.on_build_update", "illumenate_lighting.illumenate_lighting.portal.product_finder.verification.cancel_orphans",
 		# Draft Quotations / Sales Orders linked to the schedule follow its lines.
 		"illumenate_lighting.illumenate_lighting.api.schedule_sync.on_schedule_update"]},
@@ -513,6 +519,8 @@ doc_events = {
 		],
 		"before_update_after_submit": "illumenate_lighting.illumenate_lighting.api.order_stage.quotation_before_update_after_submit",
 		"on_submit": "illumenate_lighting.illumenate_lighting.portal.offers.on_submit",
+		# Last on every save, submit and cancel: linked Helpdesk tickets follow a stage change.
+		"on_change": "illumenate_lighting.illumenate_lighting.helpdesk_stage.propagate",
 		"on_cancel": ["illumenate_lighting.illumenate_lighting.portal.offers.on_cancel",
 			"illumenate_lighting.illumenate_lighting.api.desk_configurator.on_quotation_cancel",
 			"illumenate_lighting.illumenate_lighting.api.order_stage.quotation_on_cancel"],
@@ -539,8 +547,12 @@ doc_events = {
 			# Stage Override shows at once; worked-out stages come from the queued refresh.
 			"illumenate_lighting.illumenate_lighting.api.order_stage.sales_order_before_update_after_submit",
 		],
-		# Submit, cancel and after-submit edits queue one stage refresh of all open orders.
-		"on_change": "illumenate_lighting.illumenate_lighting.api.order_stage.queue_refresh",
+		# Submit, cancel and after-submit edits queue one stage refresh of all open orders;
+		# linked Helpdesk tickets follow a stage change (a new order takes over its quote's tickets).
+		"on_change": [
+			"illumenate_lighting.illumenate_lighting.api.order_stage.queue_refresh",
+			"illumenate_lighting.illumenate_lighting.helpdesk_stage.propagate",
+		],
 		"on_update": "illumenate_lighting.illumenate_lighting.portal.drawing_impact.on_build_update",
 		"on_update_after_submit": "illumenate_lighting.illumenate_lighting.portal.drawing_impact.on_build_update",
 		"before_submit": "illumenate_lighting.illumenate_lighting.portal.order_review.before_submit",
@@ -733,7 +745,7 @@ doc_events = {
 # ---------------
 
 scheduler_events = {"hourly": ["illumenate_lighting.illumenate_lighting.api.qbo_bills.send_pending"], "daily": ["illumenate_lighting.illumenate_lighting.portal.product_finder.sessions.expire_sessions", "illumenate_lighting.illumenate_lighting.portal.offers.remind_expiring", "illumenate_lighting.illumenate_lighting.portal.staff_notifications.overdue_digest"], "cron": {"*/5 * * * *": ["illumenate_lighting.illumenate_lighting.portal.outbox.dispatch", "illumenate_lighting.illumenate_lighting.portal.packet_jobs.recover"], "* * * * *": ["illumenate_lighting.illumenate_lighting.webflow_auto_push.tick", "illumenate_lighting.illumenate_lighting.api.gallery_publication.tick"], "*/10 6-17 * * 1-5": ["illumenate_lighting.kevins_desk.tasks.warm"],
-	# Sales Order and Quotation Stage: catches Close / On Hold / expiry / replies that run no hooks.
+	# Sales Order, Quotation and Helpdesk ticket Stage: catches Close / On Hold / expiry / replies that run no hooks.
 	"*/15 * * * *": ["illumenate_lighting.illumenate_lighting.api.order_stage.refresh_all"]}}
 
 # Testing

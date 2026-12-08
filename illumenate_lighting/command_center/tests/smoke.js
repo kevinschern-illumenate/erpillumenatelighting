@@ -51,7 +51,7 @@ const ST = { today: TODAY, can_edit: true, missing: [],
   intakes: [ { name:'OI-1', schedule:'SCH-5', customer:'A', state:'SUBMITTED', creation:'2026-11-16 09:00:00', customer_message:'Please ship by Dec 1' } ],
   account_requests: [ { name:'AR-1', request_type:'Address change', customer:'A', requested_by:'dealer@a.com', state:'Pending', creation:'2026-11-02 09:00:00' },
     { name:'AR-2', request_type:'Dealer application', requested_by:'new@b.com', state:'Information needed', creation:'2026-11-14 09:00:00' } ],
-  tickets: [ { name:'HD-1', ill_fixture_schedule:'SCH-3', ill_project:'ILL-PROJ-1', priority:'High' } ] };
+  tickets: [ { name:'HD-1', ill_fixture_schedule:'SCH-3', ill_project:'ILL-PROJ-1', priority:'High', ill_stage:'Waiting for parts', ill_waiting_on:'Vendor', ill_stage_note:'Parts ETA 2026-12-01' } ] };
 // in-memory meeting agenda behind the gateway's agenda_* actions
 const AGS = { meetings: [], items: [] }; let agSeq = 0;
 const agRefs = items => { const r = {}; items.forEach(i => {
@@ -96,8 +96,8 @@ const gwReply = b => {
   if (b.action === 'save') { saves.push(b); return { name: b.name, changed: Object.keys(b.values).length }; }
   if (b.action === 'assign') { assigns.push(b); return { name: b.name, added: b.add, removed: b.remove }; }
   if (b.action === 'get' && b.dt === 'ilL-Project-Fixture-Schedule') return { doc: { name: b.name, status: 'READY', lines: [ { idx:1, line_id:'L1', qty:4, location:'Lobby', manufacturer_type:'ILLUMENATE', ill_item_code:'ILL-TAPE-1', configuration_status:'Configured' } ] }, audit: [], editable: false };
-  if (b.action === 'get' && b.dt === 'HD Ticket') return { doc: { name: b.name, subject: 'Quote', status: 'Open', priority: 'Medium', ticket_type: 'Quotation', raised_by: 'dealer@a.com', _assign: '[]', ill_quotation: null, ill_fixture_schedule: 'SCH-3', docstatus: 0 }, audit: [ { creation: '2026-11-17 09:00:00', content: 'Command Center: assigned jay@x.com by kevins@x.com (Open -&gt; Replied)' } ], editable: true };
-  if (b.action === 'meta' && b.dt === 'HD Ticket') return { dt: b.dt, fields: ['status','priority','ticket_type','agent_group','ill_quotation','ill_sales_order','ill_project','ill_fixture_schedule'].map(f => ({ fieldname: f, label: f, type: 'Data' })), required_tables: [], can_edit: true };
+  if (b.action === 'get' && b.dt === 'HD Ticket') return { doc: { name: b.name, subject: 'Quote', status: 'Open', priority: 'Medium', ticket_type: 'Quotation', raised_by: 'dealer@a.com', _assign: '[]', ill_quotation: null, ill_fixture_schedule: 'SCH-3', ill_stage: 'Waiting for parts', ill_waiting_on: 'Vendor', ill_stage_note: 'Parts ETA 2026-12-01', ill_stage_source: 'Sales Order SO-9', ill_stage_override: '', docstatus: 0 }, audit: [ { creation: '2026-11-17 09:00:00', content: 'Command Center: assigned jay@x.com by kevins@x.com (Open -&gt; Replied)' } ], editable: true };
+  if (b.action === 'meta' && b.dt === 'HD Ticket') return { dt: b.dt, fields: ['status','priority','ticket_type','agent_group','ill_quotation','ill_sales_order','ill_project','ill_fixture_schedule'].map(f => ({ fieldname: f, label: f, type: 'Data' })).concat([{ fieldname: 'ill_stage_override', label: 'Stage Override', type: 'Select', options: '\nSent\nHeld\nCompleted' }]), required_tables: [], can_edit: true };
   if (b.action === 'get' && b.dt === 'Sales Order' && /-F/.test(b.name)) return { doc: { name: b.name, status: 'To Deliver', docstatus: 1, customer: 'Flow Co', ill_floor_notes: 'old note', ill_estimated_ship_date: '2026-11-25' }, audit: [], tables: [], editable: true, after_submit: ['ill_estimated_ship_date', 'ill_floor_notes'] };
   if (b.action === 'get') return { doc: { name: b.name, status: 'Open', docstatus: 0, grand_total: 1200 }, audit: [], editable: true };
   // v9: a submitted sales order offers only its after-submit floor fields
@@ -487,6 +487,7 @@ const closeAll = () => { const x = w.document.querySelector('#ccsheet2 [data-clo
   await go('inbox'); await sleep(200);
   check('inbox: triage table with filters and Reply in Helpdesk', !!w.document.querySelector('[data-ibf="status"]') && /Reply in Helpdesk/.test(txt()) && !!w.document.querySelector('a[href="/helpdesk/tickets/HD-1"]'));
   check('inbox: ticket shows its stage from the linked schedule', /Design/.test([...w.document.querySelectorAll('tr')].find(r => /HD-1/.test(r.textContent)).textContent));
+  check('inbox: ticket shows the Stage it follows, toned by who it waits on', (() => { const b = [...w.document.querySelectorAll('tr')].find(r => /HD-1/.test(r.textContent)).querySelector('.badge.warn'); return !!b && b.textContent === 'Waiting for parts' && /Waiting on Vendor · Parts ETA 2026-12-01/.test(b.title); })());
   w.document.querySelector('[data-ibmode="reply"]').click(); await sleep(100);
   check('inbox: needs-a-reply queue lists open tickets only', /HD-1/.test(txt()) && !/HD-2/.test(txt()));
   w.document.querySelector('[data-ibmode="routing"]').click(); await sleep(100);
@@ -496,11 +497,14 @@ const closeAll = () => { const x = w.document.querySelector('#ccsheet2 [data-clo
   w.document.querySelector('[data-ibmode="triage"]').click(); await sleep(100);
   w.document.querySelector('button[data-tksheet="HD-1"]').click(); await sleep(300);
   check('ticket sheet: links, owners, audit, Reply in Helpdesk', !!sheet().querySelector('input[name="ill_quotation"]') && !!sheet().querySelector('input[name="own"]') && /assigned jay/.test(sheet().textContent) && /\(Open -> Replied\)/.test(sheet().textContent) && !/-&gt;/.test(sheet().textContent) && /Reply in Helpdesk/.test(sheet().textContent));
+  check('ticket sheet: Stage, what it follows, and a Stage Override picker', /Waiting for parts/.test(sheet().textContent) && /Follows Sales Order SO-9/.test(sheet().textContent) && [...sheet().querySelectorAll('select[name="ill_stage_override"] option')].map(o => o.value).join('|') === '|Sent|Held|Completed');
+  sheet().querySelector('select[name="ill_stage_override"]').value = 'Held';
   sheet().querySelector('input[name="ill_quotation"]').value = 'Q-1'; sheet().querySelector('select[name="status"]').value = 'Replied';
   sheet().querySelector('input[name="own"][value="ryanb@x.com"]').checked = true; sheet().querySelector('[data-unlink="ill_fixture_schedule"]').click();
   submit(sheet().querySelector('#sform')); await sleep(400);
   const sv = saves.filter(x => x.dt === 'HD Ticket' && x.name === 'HD-1').pop();
   check('ticket sheet: saves link, unlink and status in one gateway save', sv && sv.values.ill_quotation === 'Q-1' && sv.values.status === 'Replied' && sv.values.ill_fixture_schedule === null);
+  check('ticket sheet: saves the Stage Override with the rest', sv && sv.values.ill_stage_override === 'Held');
   check('ticket sheet: reassign goes through gateway assign', assigns.some(a => a.name === 'HD-1' && a.add.includes('ryanb@x.com')));
   stagesFail = true; w.document.querySelector('#ccrefresh').click(); await sleep(300); await go('design'); await sleep(200);
   check('gateway down: design falls back without breaking', /couldn't load/i.test(txt()) && /Design/.test(txt()));

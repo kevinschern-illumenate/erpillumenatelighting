@@ -1017,7 +1017,8 @@ def main():
             or_filters=recent("state", ["Approved", "Rejected", "Resolved"])))
         tickets = fetch("HD Ticket", ["name", "ill_project", "ill_fixture_schedule", "ill_quotation",
                                       "ill_sales_order", "ill_sales_invoice", "priority", "agent_group",
-                                      "ticket_type", "status"],
+                                      "ticket_type", "status", "ill_stage", "ill_waiting_on",
+                                      "ill_stage_note", "ill_stage_override"],
                         or_filters=recent("status", ["Resolved", "Closed"]), limit=1000)
 
         frappe.response["message"] = {
