@@ -455,6 +455,16 @@ _TAPE_SPEC_SHEET_DIMENSIONS = {
 	"description": "The Dimensions specification on the spec sheet, exactly as typed.",
 }
 
+_DRIVER_SHEET = [
+	{
+		"fieldname": "safety_certifications",
+		"fieldtype": "Small Text",
+		"label": "Certifications (Safety Compliance)",
+	},
+	{"fieldname": "operating_temp_min_c", "fieldtype": "Float", "label": "Operating Temp Min (\u00b0C)"},
+	{"fieldname": "operating_temp_max_c", "fieldtype": "Float", "label": "Operating Temp Max (\u00b0C)"},
+]
+
 # Photometric fields a template may hold; exports read them from the template.
 PHOTOMETRIC_FIELDS = ("photometric_image", "tm30_chart_image", "polar_chart_image", "photometric_data")
 
@@ -480,7 +490,7 @@ TEMPLATE_PARTS = {
 		"spec_sheet_dimensions": True,
 	},
 	"ilL-Controller-Template": {},
-	"ilL-Driver-Template": {},
+	"ilL-Driver-Template": {"driver_sheet": True},
 	"ilL-Extrusion-Kit-Template": {
 		"lengths": True,
 		"spec": True,
@@ -511,6 +521,7 @@ def _tab_fields(doctype):
 		*([WEIGHT_FIELD] if weight else []),
 		*([_TAPE_WEBFLOW_CATEGORY] if parts.get("category") else []),
 		*([_TAPE_SPEC_SHEET_DIMENSIONS] if parts.get("spec_sheet_dimensions") else []),
+		*(_DRIVER_SHEET if parts.get("driver_sheet") else []),
 	]
 	right = [
 		_HERO_IMAGE,
