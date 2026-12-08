@@ -2652,7 +2652,7 @@
       "display_order": 10,
       "idx": 2,
       "is_calculated": 1,
-      "spec_group": "Specifications",
+      "spec_group": "Electrical",
       "spec_label": "Voltage / Frequency",
       "spec_unit": "",
       "spec_value": "60W: 120V - 277V AC\n96W: 100V - 277V AC"
@@ -2663,7 +2663,7 @@
       "display_order": 20,
       "idx": 3,
       "is_calculated": 1,
-      "spec_group": "Specifications",
+      "spec_group": "Electrical",
       "spec_label": "Power Factor",
       "spec_unit": "",
       "spec_value": "60W: 0.95\n96W: \u2014"
@@ -2674,7 +2674,7 @@
       "display_order": 30,
       "idx": 4,
       "is_calculated": 1,
-      "spec_group": "Specifications",
+      "spec_group": "Electrical",
       "spec_label": "Efficiency",
       "spec_unit": "",
       "spec_value": "60W: 0.88\n96W: 0.9"
@@ -2685,7 +2685,7 @@
       "display_order": 40,
       "idx": 5,
       "is_calculated": 1,
-      "spec_group": "Specifications",
+      "spec_group": "Physical",
       "spec_label": "Dimensions",
       "spec_unit": "",
       "spec_value": "60W: 30mm x 40mm x 150mm\n96W: \u2014"
@@ -2696,7 +2696,7 @@
       "display_order": 50,
       "idx": 6,
       "is_calculated": 1,
-      "spec_group": "Input",
+      "spec_group": "Electrical",
       "spec_label": "Inrush Current",
       "spec_unit": "",
       "spec_value": "60W: 12A\n96W: \u2014"
@@ -2707,7 +2707,7 @@
       "display_order": 60,
       "idx": 7,
       "is_calculated": 1,
-      "spec_group": "Input",
+      "spec_group": "Electrical",
       "spec_label": "Maximum Input Current",
       "spec_unit": "",
       "spec_value": "60W: 0.6A\n96W: \u2014"
@@ -2718,7 +2718,7 @@
       "display_order": 70,
       "idx": 8,
       "is_calculated": 1,
-      "spec_group": "Output",
+      "spec_group": "Electrical",
       "spec_label": "Maximum Output Current",
       "spec_unit": "",
       "spec_value": "60W: 60W\n96W: 96W"
@@ -2729,7 +2729,7 @@
       "display_order": 80,
       "idx": 9,
       "is_calculated": 1,
-      "spec_group": "Specifications",
+      "spec_group": "Compliance",
       "spec_label": "Certifications",
       "spec_unit": "",
       "spec_value": "UL Listed, Class 2"
@@ -2740,7 +2740,7 @@
       "display_order": 90,
       "idx": 10,
       "is_calculated": 1,
-      "spec_group": "Specifications",
+      "spec_group": "Environmental",
       "spec_label": "Operating Temperature",
       "spec_unit": "",
       "spec_value": "-20C to 50C"
@@ -2751,7 +2751,7 @@
       "display_order": 100,
       "idx": 11,
       "is_calculated": 1,
-      "spec_group": "Specifications",
+      "spec_group": "Performance",
       "spec_label": "Warranty",
       "spec_unit": "",
       "spec_value": "7 years"
@@ -2787,7 +2787,7 @@
       "display_order": 10,
       "idx": 2,
       "is_calculated": 1,
-      "spec_group": "Specifications",
+      "spec_group": "Electrical",
       "spec_label": "Voltage / Frequency",
       "spec_unit": "",
       "spec_value": "60W: 120V - 277V AC\n96W: 100V - 277V AC"
@@ -2798,7 +2798,7 @@
       "display_order": 20,
       "idx": 3,
       "is_calculated": 1,
-      "spec_group": "Specifications",
+      "spec_group": "Electrical",
       "spec_label": "Power Factor",
       "spec_unit": "",
       "spec_value": "60W: 0.95\n96W: \u2014"
@@ -2809,7 +2809,7 @@
       "display_order": 30,
       "idx": 4,
       "is_calculated": 1,
-      "spec_group": "Specifications",
+      "spec_group": "Electrical",
       "spec_label": "Efficiency",
       "spec_unit": "",
       "spec_value": "60W: 0.88\n96W: 0.9"
@@ -2820,7 +2820,7 @@
       "display_order": 40,
       "idx": 5,
       "is_calculated": 1,
-      "spec_group": "Specifications",
+      "spec_group": "Physical",
       "spec_label": "Dimensions",
       "spec_unit": "",
       "spec_value": "60W: 30mm x 40mm x 150mm\n96W: \u2014"
@@ -2831,7 +2831,7 @@
       "display_order": 50,
       "idx": 6,
       "is_calculated": 1,
-      "spec_group": "Input",
+      "spec_group": "Electrical",
       "spec_label": "Inrush Current",
       "spec_unit": "",
       "spec_value": "60W: 12A\n96W: \u2014"
@@ -2842,7 +2842,7 @@
       "display_order": 60,
       "idx": 7,
       "is_calculated": 1,
-      "spec_group": "Input",
+      "spec_group": "Electrical",
       "spec_label": "Maximum Input Current",
       "spec_unit": "",
       "spec_value": "60W: 0.6A\n96W: \u2014"
@@ -2853,7 +2853,7 @@
       "display_order": 70,
       "idx": 8,
       "is_calculated": 1,
-      "spec_group": "Output",
+      "spec_group": "Electrical",
       "spec_label": "Maximum Output Current",
       "spec_unit": "",
       "spec_value": "60W: 60W\n96W: 96W"
@@ -2864,7 +2864,7 @@
       "display_order": 80,
       "idx": 9,
       "is_calculated": 1,
-      "spec_group": "Specifications",
+      "spec_group": "Compliance",
       "spec_label": "Certifications",
       "spec_unit": "",
       "spec_value": "UL Listed, Class 2"
@@ -2875,7 +2875,7 @@
       "display_order": 90,
       "idx": 10,
       "is_calculated": 1,
-      "spec_group": "Specifications",
+      "spec_group": "Environmental",
       "spec_label": "Operating Temperature",
       "spec_unit": "",
       "spec_value": "-20C to 50C"
@@ -2886,7 +2886,7 @@
       "display_order": 100,
       "idx": 11,
       "is_calculated": 1,
-      "spec_group": "Specifications",
+      "spec_group": "Performance",
       "spec_label": "Warranty",
       "spec_unit": "",
       "spec_value": "7 years"

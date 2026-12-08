@@ -1541,14 +1541,12 @@ class TemplateCalculator:
 			)
 			from illumenate_lighting.illumenate_lighting.driver_wattage_table import rows_for, web_rows
 
-			rows = rows_for(template_doc)
-			section_of = {}
-			for row in rows:
-				section_of.setdefault(row["spec_label"], row["section"])
+			# spec_group is a Select (Electrical, Physical, Performance, Optical, Control, Environmental).
+			groups = {"Dimensions": "Physical", "Dimming": "Control", "0-10V Current Draw": "Control"}
 			order = 0
-			for label, value in web_rows(rows):
+			for label, value in web_rows(rows_for(template_doc)):
 				order += 10
-				group = "Dimming" if label == "Dimming" else section_of.get(label, "")
+				group = groups.get(label, "Electrical")
 				append_spec(
 					self,
 					group,
@@ -1562,17 +1560,17 @@ class TemplateCalculator:
 			certifications = (template_doc.get("safety_certifications") or "").strip()
 			if certifications:
 				order += 10
-				append_spec(self, "Specifications", "Certifications", certifications, "", order)
+				append_spec(self, "Compliance", "Certifications", certifications, "", order)
 			temperature = controller_temperature_text(
 				template_doc.get("operating_temp_min_c"), template_doc.get("operating_temp_max_c")
 			)
 			if temperature:
 				order += 10
-				append_spec(self, "Specifications", "Operating Temperature", temperature, "", order)
+				append_spec(self, "Environmental", "Operating Temperature", temperature, "", order)
 
 			warranty = template_doc.get("warranty_years") or template_doc.get("warranty")
 			if warranty:
-				append_spec(self, "Specifications", "Warranty", f"{warranty} years", "", order + 10)
+				append_spec(self, "Performance", "Warranty", f"{warranty} years", "", order + 10)
 
 		elif self.product_type == "Extrusion Kit":
 			# 1. Lenses

@@ -339,7 +339,10 @@ class WattageSpecsField(unittest.TestCase):
 
 
 class DriverSpecifications(unittest.TestCase):
-	def specifications(self, template, specs):
+	def groups(self, template, specs):
+		return self.specifications(template, specs, key="spec_group")
+
+	def specifications(self, template, specs, key="spec_value"):
 		data = records()
 		data["ilL-Spec-Driver"] = specs
 		data["ilL-Attribute-Dimming Protocol"] = {
@@ -348,10 +351,14 @@ class DriverSpecifications(unittest.TestCase):
 		}
 		data["ilL-Attribute-Output Voltage"] = {"24V": {"dc_voltage": "24V"}}
 		with site(data):
-			specifications, _configurator = load(LISTING).compute(template)
+			if key == "spec_group":  # the listing keeps no group; read the calculator's own rows
+				calculator = load(ROOT + ".template_calculations").TemplateCalculator.for_template(template)
+				specifications = calculator.specification_rows()
+			else:
+				specifications, _configurator = load(LISTING).compute(template)
 		# The test double of the Webflow export adds echo rows of its own; they are not the driver's.
 		echoes = ("Record", "Doc", "Existing", "Certifications & Ratings")
-		return [(r["spec_label"], r["spec_value"]) for r in specifications if r["spec_label"] not in echoes]
+		return [(r["spec_label"], r[key]) for r in specifications if r["spec_label"] not in echoes]
 
 	def test_driver_specifications_have_no_tbd_and_one_row_per_label(self):
 		template = driver_template(
@@ -399,6 +406,24 @@ class DriverSpecifications(unittest.TestCase):
 		self.assertEqual(values["Minimum Load"], "10%")
 		self.assertEqual(values["Dimming"], "0-10V: 0.1% - 100% LOG\nPhase: 0.1% - 100% LOG")
 		self.assertEqual(values["Warranty"], "5 years")
+
+	def test_groups_follow_the_existing_select_convention(self):
+		template = driver_template(
+			variants=rows({"driver_spec": "DRV-30", "is_active": 1, "variant_code": "30-J"}), warranty=5
+		)
+		groups = dict(self.groups(template, {"DRV-30": universal(30)}))
+		managed = {
+			"Dimensions": "Physical",
+			"Dimming": "Control",
+			"0-10V Current Draw": "Control",
+			"Certifications": "Compliance",
+			"Operating Temperature": "Environmental",
+			"Warranty": "Performance",
+		}
+		for label, group in groups.items():
+			self.assertEqual(group, managed.get(label, "Electrical"), label)
+		self.assertEqual(set(managed) - set(groups), set())
+		self.assertEqual(groups["Power Factor"], "Electrical")
 
 	def test_no_certifications_or_temperature_rows_when_not_set(self):
 		template = driver_template(
