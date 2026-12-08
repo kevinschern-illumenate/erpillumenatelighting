@@ -778,6 +778,42 @@
         }
       ]
     },
+    "ilL-Attribute-Form": {
+      "autoname": "field:label",
+      "istable": 0,
+      "fields": [
+        {
+          "fieldname": "label",
+          "label": "Form Label",
+          "fieldtype": "Data",
+          "reqd": 1,
+          "description": "Display label, e.g. 'J-Box'. The driver's physical form (enclosure), the last part of its part number."
+        },
+        {
+          "fieldname": "code",
+          "label": "Form Code",
+          "fieldtype": "Data",
+          "reqd": 1,
+          "description": "Short SKU code used in part numbers, e.g. 'JBOX'"
+        },
+        {
+          "fieldname": "is_active",
+          "label": "Is Active",
+          "fieldtype": "Check",
+          "default": "1"
+        },
+        {
+          "fieldname": "sort_order",
+          "label": "Sort Order",
+          "fieldtype": "Int"
+        },
+        {
+          "fieldname": "description",
+          "label": "Description",
+          "fieldtype": "Small Text"
+        }
+      ]
+    },
     "ilL-Attribute-IP Rating": {
       "autoname": "field:label",
       "istable": 0,
@@ -1803,14 +1839,14 @@
           "fieldname": "option_type",
           "label": "Option Type",
           "fieldtype": "Select",
-          "options": "Wattage\nVoltage Output\nInput Protocol\nOutput Protocol\nMounting Type",
+          "options": "Wattage\nVoltage Output\nInput Protocol\nOutput Protocol\nMounting Type\nForm",
           "reqd": 1
         },
         {
           "fieldname": "attribute_doctype",
           "label": "Attribute DocType",
           "fieldtype": "Select",
-          "options": "\nilL-Attribute-Output Voltage\nilL-Attribute-Dimming Protocol\nilL-Attribute-Mounting Type"
+          "options": "\nilL-Attribute-Output Voltage\nilL-Attribute-Dimming Protocol\nilL-Attribute-Mounting Type\nilL-Attribute-Form"
         },
         {
           "fieldname": "attribute_link",
@@ -1871,6 +1907,11 @@
           "label": "Is Default",
           "fieldtype": "Check",
           "default": "0"
+        },
+        {
+          "fieldname": "dimming_range",
+          "label": "Dimming Range",
+          "fieldtype": "Data"
         }
       ]
     },
@@ -1935,6 +1976,12 @@
           "options": "ilL-Attribute-Dimming Protocol"
         },
         {
+          "fieldname": "form",
+          "label": "Form",
+          "fieldtype": "Link",
+          "options": "ilL-Attribute-Form"
+        },
+        {
           "fieldname": "item",
           "label": "Driver Item",
           "fieldtype": "Link",
@@ -1963,6 +2010,36 @@
           "fieldname": "input_voltage_type",
           "label": "Input Voltage Type",
           "fieldtype": "Data",
+          "read_only": 1
+        }
+      ]
+    },
+    "ilL-Child-Driver-Wattage-Spec": {
+      "autoname": "",
+      "istable": 1,
+      "fields": [
+        {
+          "fieldname": "section",
+          "label": "Section",
+          "fieldtype": "Data",
+          "read_only": 1
+        },
+        {
+          "fieldname": "spec_label",
+          "label": "Label",
+          "fieldtype": "Data",
+          "read_only": 1
+        },
+        {
+          "fieldname": "column_label",
+          "label": "Wattage",
+          "fieldtype": "Data",
+          "read_only": 1
+        },
+        {
+          "fieldname": "value",
+          "label": "Value",
+          "fieldtype": "Small Text",
           "read_only": 1
         }
       ]
@@ -3711,6 +3788,21 @@
           "fieldtype": "Int"
         },
         {
+          "fieldname": "safety_certifications",
+          "label": "Certifications (Safety Compliance)",
+          "fieldtype": "Small Text"
+        },
+        {
+          "fieldname": "operating_temp_min_c",
+          "label": "Operating Temp Min (°C)",
+          "fieldtype": "Float"
+        },
+        {
+          "fieldname": "operating_temp_max_c",
+          "label": "Operating Temp Max (°C)",
+          "fieldtype": "Float"
+        },
+        {
           "fieldname": "hero_image",
           "label": "Hero Image",
           "fieldtype": "Attach Image"
@@ -3768,6 +3860,14 @@
           "fieldtype": "Table",
           "options": "ilL-Child-Webflow-Configurator-Option",
           "description": "The configurator steps and their allowed values. The website and the dealer portal read them from here."
+        },
+        {
+          "fieldname": "wattage_specs",
+          "label": "Wattage Specifications",
+          "fieldtype": "Table",
+          "options": "ilL-Child-Driver-Wattage-Spec",
+          "description": "Rebuilt on save from the active variants' driver specs: one column per wattage, a line per form where the forms differ.",
+          "read_only": 1
         }
       ]
     },
@@ -6533,6 +6633,51 @@
           "fieldtype": "Select",
           "options": "Dry\nDamp\nWet",
           "default": "Dry"
+        },
+        {
+          "fieldname": "input_frequency",
+          "label": "Input Frequency",
+          "fieldtype": "Data"
+        },
+        {
+          "fieldname": "start_up_time",
+          "label": "Start-Up Time",
+          "fieldtype": "Data"
+        },
+        {
+          "fieldname": "minimum_load",
+          "label": "Minimum Load",
+          "fieldtype": "Data"
+        },
+        {
+          "fieldname": "power_factor_text",
+          "label": "Power Factor",
+          "fieldtype": "Small Text"
+        },
+        {
+          "fieldname": "thd_text",
+          "label": "THD",
+          "fieldtype": "Small Text"
+        },
+        {
+          "fieldname": "efficiency_text",
+          "label": "Efficiency",
+          "fieldtype": "Small Text"
+        },
+        {
+          "fieldname": "inrush_text",
+          "label": "Inrush Current",
+          "fieldtype": "Small Text"
+        },
+        {
+          "fieldname": "max_input_current_text",
+          "label": "Max Input Current",
+          "fieldtype": "Small Text"
+        },
+        {
+          "fieldname": "dim_current_draw_ma",
+          "label": "0-10V Current Draw (mA)",
+          "fieldtype": "Float"
         }
       ]
     },
