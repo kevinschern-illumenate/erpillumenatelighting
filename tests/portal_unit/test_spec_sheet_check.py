@@ -162,8 +162,11 @@ class Pages(unittest.TestCase):
 			self.assertEqual(module.page_slug_for("Extrusion Kit"), "extrusion-kit")
 			self.assertEqual(module.page_slug_for("LED Neon"), "neon")
 			self.assertEqual(module.page_slug_for("Fixture Template"), "linear-fixtures")
-			self.assertEqual(module.page_slug_for("Driver"), "driver")
 			self.assertEqual(module.page_slug_for("Controller"), "controller")
+
+	def test_driver_page_slug_is_power_supply(self):
+		with load_service(ROOT + ".spec_sheet_check") as (module, _frappe):
+			self.assertEqual(module.page_slug_for("Driver"), "power-supply")
 
 
 if __name__ == "__main__":

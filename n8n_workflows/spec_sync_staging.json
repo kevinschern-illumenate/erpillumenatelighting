@@ -301,7 +301,7 @@
     },
     {
       "parameters": {
-        "url": "=https://illumenate.lighting/spec-sheet-templates/{{ ({'Extrusion Kit': 'extrusion-kit', 'Fixture Template': 'linear-fixtures', 'LED Tape': 'tape-sheets', 'COB Tape': 'tape-sheets', 'LED Sheet': 'tape-sheets', 'LED Neon': 'neon', 'Driver': 'driver', 'Controller': 'controller'})[$json.message.products[0].product_type] || $json.message.products[0].product_type.toLowerCase().replaceAll(' ', '-') }}",
+        "url": "=https://illumenate.lighting/spec-sheet-templates/{{ ({'Extrusion Kit': 'extrusion-kit', 'Fixture Template': 'linear-fixtures', 'LED Tape': 'tape-sheets', 'COB Tape': 'tape-sheets', 'LED Sheet': 'tape-sheets', 'LED Neon': 'neon', 'Driver': 'power-supply', 'Controller': 'controller'})[$json.message.products[0].product_type] || $json.message.products[0].product_type.toLowerCase().replaceAll(' ', '-') }}",
         "authentication": "predefinedCredentialType",
         "nodeCredentialType": "webflowApi",
         "options": {

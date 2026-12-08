@@ -135,13 +135,22 @@ def template_section(template):
 		key: _clean(value) for key, value in data.items() if key not in DOC_META and not key.startswith("__")
 	}
 	result["doctype"] = template.doctype
-	if template.doctype == "ilL-Controller-Template":
+	if template.doctype in ("ilL-Controller-Template", "ilL-Driver-Template"):
 		result.update(series_details(result.get("series")))
+	if template.doctype == "ilL-Driver-Template":
+		from illumenate_lighting.illumenate_lighting.api.webflow_export_v2 import (
+			controller_temperature_text,
+		)
+
+		result["operating_temperature"] = (
+			controller_temperature_text(result.get("operating_temp_min_c"), result.get("operating_temp_max_c"))
+			or ""
+		)
 	return result
 
 
 def series_details(series):
-	"""A controller sheet's SERIES block: the template's Series link as its code and name
+	"""A controller or driver sheet's SERIES block: the template's Series link as its code and name
 	(owner, 2026-12-02). Empty without a Series, so the sheet keeps the template code."""
 	if not series:
 		return {}
