@@ -1934,19 +1934,27 @@ class TemplateCalculator:
 			)
 		return values
 
+	def _allowed_option_order(self, template) -> list[str]:
+		"""Option types in the row order of the template's Allowed Options, active values only."""
+		order = []
+		for row in template.allowed_options or []:
+			option_type = getattr(row, "option_type", None)
+			if option_type and option_type not in order and self._get_variant_allowed_values(template, option_type):
+				order.append(option_type)
+		return order
+
 	def populate_driver_configurator_options(self):
 		"""Populate configurator options from the linked Driver template.
 
-		Driver flow: Wattage → Voltage Output → Input Protocol → Output Protocol.
-		Every axis is independent; the configurator resolves the full selection
-		to exactly one ilL-Child-Driver-Template-Variant row.
+		The steps follow the row order of the template's Allowed Options (owner, 2026-12-08), one
+		step per option type with active values, labelled with the option type: the part number
+		reads in the order the rows are listed. Every axis is independent; the configurator
+		resolves the full selection to exactly one ilL-Child-Driver-Template-Variant row.
 		"""
 		template = self._template_doc("ilL-Driver-Template", self.driver_template)
 		option_flow = [
-			(1, "Wattage", "Wattage", 0),
-			(2, "Voltage Output", "Output Voltage", 0),
-			(3, "Input Protocol", "Dimming Input", 0),
-			(4, "Output Protocol", "Output Protocol", 0),
+			(step, option_type, option_type, 0)
+			for step, option_type in enumerate(self._allowed_option_order(template), start=1)
 		]
 		self._populate_variant_configurator_options(template, option_flow)
 
@@ -1959,11 +1967,7 @@ class TemplateCalculator:
 		template has one.
 		"""
 		template = self._template_doc("ilL-Controller-Template", self.controller_template)
-		order = []
-		for row in template.allowed_options or []:
-			option_type = getattr(row, "option_type", None)
-			if option_type and option_type not in order and self._get_variant_allowed_values(template, option_type):
-				order.append(option_type)
+		order = self._allowed_option_order(template)
 		type_step = order.index("Controller Type") + 1 if "Controller Type" in order else 0
 		option_flow = [
 			(step, option_type, option_type, type_step if option_type in ("Channels", "Zones") else 0)

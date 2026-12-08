@@ -326,3 +326,94 @@ class DriverPackets(unittest.TestCase):
 
 if __name__ == "__main__":
 	unittest.main()
+
+
+class DriverForm(unittest.TestCase):
+	"""Form is its own variant axis: two forms at one wattage are two variants (owner, 2026-12-08)."""
+
+	def template_module(self):
+		document = types.ModuleType("frappe.model.document")
+		document.Document = object
+		return load_service(
+			ROOT + ".doctype.ill_driver_template.ill_driver_template",
+			{
+				"frappe.model.document": document,
+				ROOT + ".template_link": types.SimpleNamespace(),
+				ROOT + ".template_listing": types.SimpleNamespace(),
+				ROOT + ".web_listing": types.SimpleNamespace(apply_product_status=MagicMock()),
+			},
+		)
+
+	def test_two_forms_at_one_wattage_are_distinct_variants(self):
+		with self.template_module() as (module, frappe):
+			def variant(idx, form):
+				return Record(
+					idx=idx, is_active=1, wattage="60", voltage_output="24V", input_protocol="UNIV",
+					output_protocol=None, form=form,
+				)
+			doc = module.ilLDriverTemplate()
+			doc.variants = [variant(1, "JBOX"), variant(2, "IP66")]
+			doc._validate_unique_variant_axes()
+			doc.variants = [variant(1, "JBOX"), variant(2, "JBOX")]
+			with self.assertRaisesRegex(ValueError, "duplicate variant"):
+				doc._validate_unique_variant_axes()
+
+	def test_driver_steps_follow_allowed_option_order(self):
+		from template_calculation_cases import Doc, load, option, rows, site
+
+		with site():
+			calculations = load(ROOT + ".template_calculations")
+			template = Doc(
+				"ilL-Driver-Template",
+				"DRV-TPL",
+				template_name="Driver",
+				webflow_product="",
+				allowed_options=rows(
+					option("Input Protocol", attribute_link="UNIV", option_code="UNIV"),
+					option("Voltage Output", attribute_link="24V", option_code="24V"),
+					option("Wattage", option_value="30", option_code="30W"),
+					option("Wattage", option_value="60", option_code="60W"),
+					option("Form", attribute_link="JBOX", option_code="JBOX"),
+					option("Form", attribute_link="IP66", option_code="IP66"),
+				),
+				part_no_configurator=[],
+			)
+			calculator = calculations.TemplateCalculator.for_template(template)
+			calculator._template_doc = lambda doctype, name: template
+			calculator.driver_template = "DRV-TPL"
+			calculator.populate_driver_configurator_options()
+			steps = [
+				(row.option_step, row.option_label, [v["code"] for v in json.loads(row.allowed_values_json)])
+				for row in calculator.configurator_options
+			]
+		self.assertEqual(
+			steps,
+			[
+				(1, "Input Protocol", ["UNIV"]),
+				(2, "Voltage Output", ["24V"]),
+				(3, "Wattage", ["30W", "60W"]),
+				(4, "Form", ["JBOX", "IP66"]),
+			],
+		)
+
+	def test_portal_driver_selection_resolves_by_form(self):
+		deps = {
+			ROOT + ".doctype.ill_controller_template.ill_controller_template": types.SimpleNamespace(
+				CONTROLLER_VARIANT_AXES={}
+			),
+			ROOT + ".doctype.ill_driver_template.ill_driver_template": types.SimpleNamespace(
+				DRIVER_VARIANT_AXES={"Form": "form"}, _normalise_axis_value=lambda v: v or ""
+			),
+		}
+		with load_service(ROOT + ".api.driver_controller_configurator", deps) as (service, frappe):
+			template = Record(
+				variants=[
+					Record(name="a", item=None, is_active=1, form="JBOX"),
+					Record(name="b", item=None, is_active=1, form="IP66"),
+				]
+			)
+			frappe.db.get_all.return_value = []
+			matches = service._matching_variants(
+				template, [{"name": "form", "option_type": "Form"}], {"Form": "form"}, {"form": "IP66"}, partial=False
+			)
+		self.assertEqual([m.name for m in matches], ["b"])

@@ -54,6 +54,7 @@ DRIVER_STEPS = [
     {"step": 2, "name": "voltage_output", "option_type": "Voltage Output", "label": "Output Voltage", "depends_on": []},
     {"step": 3, "name": "input_protocol", "option_type": "Input Protocol", "label": "Dimming Input", "depends_on": []},
     {"step": 4, "name": "output_protocol", "option_type": "Output Protocol", "label": "Output Protocol", "depends_on": []},
+    {"step": 5, "name": "form", "option_type": "Form", "label": "Form", "depends_on": []},
 ]
 
 CONTROLLER_STEPS = [

@@ -23,15 +23,15 @@
    "fieldtype": "Select",
    "in_list_view": 1,
    "label": "Option Type",
-   "options": "Wattage\nVoltage Output\nInput Protocol\nOutput Protocol\nMounting Type",
+   "options": "Wattage\nVoltage Output\nInput Protocol\nOutput Protocol\nMounting Type\nForm",
    "reqd": 1
   },
   {
-   "depends_on": "eval:['Voltage Output','Input Protocol','Output Protocol','Mounting Type'].includes(doc.option_type)",
+   "depends_on": "eval:['Voltage Output','Input Protocol','Output Protocol','Mounting Type','Form'].includes(doc.option_type)",
    "fieldname": "attribute_doctype",
    "fieldtype": "Select",
    "label": "Attribute DocType",
-   "options": "\nilL-Attribute-Output Voltage\nilL-Attribute-Dimming Protocol\nilL-Attribute-Mounting Type"
+   "options": "\nilL-Attribute-Output Voltage\nilL-Attribute-Dimming Protocol\nilL-Attribute-Mounting Type\nilL-Attribute-Form"
   },
   {
    "depends_on": "attribute_doctype",

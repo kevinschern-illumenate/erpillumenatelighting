@@ -14,6 +14,7 @@ DRIVER_VARIANT_AXES = {
 	"Voltage Output": "voltage_output",
 	"Input Protocol": "input_protocol",
 	"Output Protocol": "output_protocol",
+	"Form": "form",
 }
 
 

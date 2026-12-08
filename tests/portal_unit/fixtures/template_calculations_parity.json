@@ -322,7 +322,7 @@
      "depends_on_step": 0,
      "is_required": 0,
      "option_description": null,
-     "option_label": "Output Voltage",
+     "option_label": "Voltage Output",
      "option_step": 2,
      "option_type": "Voltage Output"
     },
@@ -331,7 +331,7 @@
      "depends_on_step": 0,
      "is_required": 1,
      "option_description": null,
-     "option_label": "Dimming Input",
+     "option_label": "Input Protocol",
      "option_step": 3,
      "option_type": "Input Protocol"
     },
@@ -2596,7 +2596,7 @@
       "depends_on_step": 0,
       "idx": 2,
       "is_required": 1,
-      "option_label": "Output Voltage",
+      "option_label": "Voltage Output",
       "option_step": 2,
       "option_type": "Voltage Output"
      },
@@ -2605,7 +2605,7 @@
       "depends_on_step": 0,
       "idx": 3,
       "is_required": 1,
-      "option_label": "Dimming Input",
+      "option_label": "Input Protocol",
       "option_step": 3,
       "option_type": "Input Protocol"
      },
