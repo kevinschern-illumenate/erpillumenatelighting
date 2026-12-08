@@ -231,6 +231,27 @@ class ThreadState(unittest.TestCase):
 				self.assertTrue(self.read(thread("t", m))["automated"])
 		self.assertFalse(self.read(thread("t", msg("Auto Parts <sales@autoparts.example>", 1)))["automated"])
 
+	def test_a_note_to_self_is_a_task_while_unread_in_the_inbox(self):
+		def note(labels, to=OWNER, cc=None):
+			extra = {"Cc": cc} if cc else None
+			return thread(
+				"n", msg(f"Kevin <{OWNER}>", 2, to=to, subject="CALL JAY", labels=labels, extra=extra)
+			)
+
+		info = self.read(note(("INBOX", "UNREAD", "SENT")))
+		self.assertEqual((info["state"], info["counterpart"], info["automated"]), ("note", "", False))
+		self.assertEqual(self.read(note(("INBOX", "SENT")))["state"], "none")  # read: handled
+		self.assertEqual(self.read(note(("SENT", "UNREAD")))["state"], "none")  # archived: handled
+		self.assertEqual(  # the desk's other mailbox counts as me
+			self.read(note(("INBOX", "UNREAD"), to="sales@illumenate.example"))["state"], "note"
+		)
+		self.assertNotEqual(  # anyone else on it makes it a conversation, not a note
+			self.read(note(("INBOX", "UNREAD"), cc="jay@illumenate.example"))["state"], "note"
+		)
+		self.assertEqual(
+			self.read(note(("INBOX", "UNREAD"), to="buyer@acme.example"))["counterpart"], "buyer@acme.example"
+		)
+
 
 def said(message, snippet):
 	message["snippet"] = snippet
@@ -457,6 +478,29 @@ class Ingest(unittest.TestCase):
 		self.assertEqual(
 			(got["late"]["who"], got["late"]["stack"], got["late"]["topic"]), ("lead", 1, "risk")
 		)
+
+	def test_unread_notes_to_self_are_items_ranked_by_what_they_say(self):
+		def note(tid, subject, labels=("INBOX", "UNREAD", "SENT")):
+			return thread(tid, msg(OWNER, 9, to=OWNER, subject=subject, labels=labels, mid=tid))
+
+		items, changed, s = self.run_ingest(
+			[
+				note("sales", "JAMES GARRETT EXTRUSION ORDER"),
+				note("risk", "12 ENDCAPS TO OBSIDIAN ASAP"),
+				note("systems", "Fix the QuickBooks sync for Blueview"),
+				note("read", "Already read", labels=("INBOX", "SENT")),
+			]
+		)
+		got = {i["name"]: i for i in items}
+		self.assertEqual(sorted(got), ["risk", "sales", "systems"])
+		n = got["sales"]
+		self.assertEqual(
+			(n["who"], n["party"], n["party_link"], n["status"], n["kind"], n["email"]),
+			("self", "Note to self", None, "Note to self", "note", ""),
+		)
+		self.assertEqual((n["stack"], n["hat"], n["flag"], n["message_id"]), (2, "sales", "late", "sales"))
+		self.assertEqual((got["risk"]["stack"], got["systems"]["stack"]), (1, 6))
+		self.assertEqual((s.modifies(), changed), ({}, 0))  # no @Action/@Waiting, nothing marked read
 
 	def test_a_thread_marked_done_stays_hidden_until_a_new_message(self):
 		threads = [
@@ -985,6 +1029,29 @@ class Ranking(unittest.TestCase):
 		self.assertEqual(out["counts"], {1: 1, 2: 3, 3: 1, 5: 1, 7: 1})
 		self.assertEqual(out["total"], 7)
 		self.assertEqual({i["source"] for i in out["top"]}, {"erpnext", "gmail", "todo"})
+
+	def test_high_priority_todos_lead_their_stack_and_low_ones_trail(self):
+		def td(i, priority, flag=None):
+			return {
+				"id": i,
+				"title": "Renew domain",
+				"date": "2026-11-19",
+				"flag": flag,
+				"priority": priority,
+			}
+
+		pipeline = {"todos": [td("low", "Low", "late"), td("med", "Medium", "late"), td("high", "High")]}
+		mail = {"threads": [{"id": "g", "stack": 7, "hat": None, "date": "2026-11-01", "flag": "late"}]}
+		order = [i["id"] for i in ranking.merge(pipeline, mail, {}, schedule.HATS)["top"]]
+		self.assertEqual(order, ["high", "g", "med", "low"])
+
+	def test_a_note_to_self_a_todo_already_links_is_not_listed_twice(self):
+		todo = {"id": "td", "title": "Quote James", "date": None, "gmail_threads": ["1a2524e138807a66"]}
+		note = {"id": "gmail:k:1a2524e138807a66", "name": "1a2524e138807a66", "kind": "note", "stack": 2}
+		other = dict(note, id="gmail:k:1a2524e138807a67", name="1a2524e138807a67")
+		reply = dict(note, id="gmail:k:r", name="1a2524e138807a66", kind="reply")  # a conversation stays
+		out = ranking.merge({"todos": [todo]}, {"threads": [note, other, reply]}, {}, schedule.HATS)
+		self.assertEqual(sorted(i["id"] for i in out["top"]), ["gmail:k:1a2524e138807a67", "gmail:k:r", "td"])
 
 
 class WarmJob(unittest.TestCase):
