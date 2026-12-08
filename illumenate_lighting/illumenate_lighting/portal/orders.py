@@ -39,6 +39,9 @@ DOWNLOADABLE_DOCTYPES = {
 
 PO_NUMBER_MAX_LENGTH = 140
 
+# Written back by n8n once QuickBooks has the invoice (see api.qbo_invoices).
+QBO_PAY_LINK_FIELD = "custom_qbo_payment_link"
+
 
 # ---------------------------------------------------------------------------
 # Access
@@ -144,6 +147,51 @@ def _shipments_for(order_name):
 	return shipments
 
 
+def _safe_pay_link(value):
+	"""The QuickBooks payment link if it is safe to put in an ``href``, else ``""``.
+
+	Only a plain https link on intuit.com or a subdomain counts, the same rule
+	the n8n write-back enforces. It is also stricter than that rule: a link with
+	user info, a port, a backslash, whitespace or control characters is refused,
+	because browsers can read such a link as pointing at another host (for
+	example ``https://evil.com\\@pay.intuit.com/`` opens evil.com).
+	"""
+	from urllib.parse import urlparse
+
+	value = str(value or "").strip()
+	if not value or "\\" in value or any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in value):
+		return ""
+	try:
+		parsed = urlparse(value)
+	except ValueError:
+		return ""
+	host = (parsed.hostname or "").lower()
+	if parsed.scheme.lower() != "https" or not host or parsed.netloc.lower() != host:
+		return ""
+	if host == "intuit.com" or host.endswith(".intuit.com"):
+		return value
+	return ""
+
+
+def _pay_link_fields():
+	"""The payment link column, or nothing on a site that has not migrated yet."""
+	if frappe.get_meta("Sales Invoice").has_field(QBO_PAY_LINK_FIELD):
+		return [QBO_PAY_LINK_FIELD]
+	return []
+
+
+def _pay_url(invoice):
+	"""Where the dealer can pay this invoice online, or ``""``.
+
+	Only a submitted, unpaid invoice that is not a credit note gets a link.
+	"""
+	if cint(invoice.get("is_return")) or cint(invoice.get("docstatus", 1)) != 1:
+		return ""
+	if flt(invoice.get("outstanding_amount")) <= 0:
+		return ""
+	return _safe_pay_link(invoice.get(QBO_PAY_LINK_FIELD))
+
+
 def _invoices_for(order_name):
 	names = frappe.get_all(
 		"Sales Invoice Item",
@@ -153,7 +201,7 @@ def _invoices_for(order_name):
 	)
 	if not names:
 		return []
-	return frappe.get_all(
+	invoices = frappe.get_all(
 		"Sales Invoice",
 		filters={"name": ["in", names], "docstatus": 1},
 		fields=[
@@ -166,9 +214,75 @@ def _invoices_for(order_name):
 			"is_return",
 			"return_against",
 			"currency",
+			*_pay_link_fields(),
 		],
 		order_by="posting_date asc, name asc",
 	)
+	for invoice in invoices:
+		invoice["pay_url"] = _pay_url(invoice)
+		# Templates only ever see the checked link.
+		invoice.pop(QBO_PAY_LINK_FIELD, None)
+	return invoices
+
+
+def _invoice_pay_by_order(orders):
+	"""Online payment state per submitted order, from two batched queries.
+
+	Returns ``{order name: {"state", "pay_url", "invoice", "unpaid_count"}}``:
+
+	- ``"none"``: no submitted invoice yet (the list shows nothing);
+	- ``"paid"``: every invoice is settled;
+	- ``"unpaid"``: at least one invoice has a balance. ``pay_url`` is set only
+	  when exactly one invoice is unpaid, so a dealer with several open
+	  invoices is sent to the order page to pick the right one.
+
+	Credit notes and cancelled invoices are left out. An invoice only counts
+	for an order of the same customer.
+	"""
+	submitted = {o.name: o.get("customer") for o in orders if cint(o.get("docstatus")) == 1}
+	if not submitted:
+		return {}
+	links = frappe.get_all(
+		"Sales Invoice Item",
+		filters={"sales_order": ["in", list(submitted)], "docstatus": 1},
+		fields=["parent", "sales_order"],
+		distinct=True,
+	)
+	orders_by_invoice = {}
+	for link in links:
+		if link.sales_order in submitted:
+			orders_by_invoice.setdefault(link.parent, set()).add(link.sales_order)
+	invoices = []
+	if orders_by_invoice:
+		invoices = frappe.get_all(
+			"Sales Invoice",
+			filters={"name": ["in", sorted(orders_by_invoice)], "docstatus": 1, "is_return": 0},
+			fields=["name", "customer", "outstanding_amount", "grand_total", *_pay_link_fields()],
+			order_by="posting_date asc, name asc",
+		)
+	by_order = {name: [] for name in submitted}
+	for invoice in invoices:
+		for order_name in sorted(orders_by_invoice.get(invoice.name, ())):
+			if invoice.get("customer") == submitted[order_name]:
+				by_order[order_name].append(invoice)
+
+	result = {}
+	for name, rows in by_order.items():
+		unpaid = [row for row in rows if flt(row.get("outstanding_amount")) > 0]
+		if not rows:
+			state = "none"
+		elif unpaid:
+			state = "unpaid"
+		else:
+			state = "paid"
+		single = unpaid[0] if len(unpaid) == 1 else None
+		result[name] = {
+			"state": state,
+			"pay_url": _safe_pay_link(single.get(QBO_PAY_LINK_FIELD)) if single else "",
+			"invoice": single.name if single else None,
+			"unpaid_count": len(unpaid),
+		}
+	return result
 
 
 def _production_summary(work_orders, order_lines=()):
@@ -296,10 +410,12 @@ def list_orders(user=None, *, page=None, page_size=20, search=None, status=None)
 	intakes = frappe.get_all("ilL-Order-Intake", filters={"sales_order": ["in", [o.name for o in orders]]}, fields=["sales_order", "state"]) if orders else []
 	intake_states = {row.sales_order: row.state for row in intakes}
 	waiting = buyer_actions([o.name for o in orders if o.docstatus == 0 and o.name in intake_states])
+	invoice_pay = _invoice_pay_by_order(orders)
 	for order in orders:
 		_decorate(order, work_orders.get(order.name, []), by_order.get(order.name, []))
 		_apply_intake_state(order, intake_states.get(order.name))
 		order["needs_action"] = order.name in waiting
+		order["invoice_pay"] = invoice_pay.get(order.name)
 	return orders
 
 
