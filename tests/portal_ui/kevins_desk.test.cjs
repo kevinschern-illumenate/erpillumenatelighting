@@ -312,6 +312,22 @@ test('Done strikes the row with Undo, then tells the server and drops it from th
   assert.doesNotMatch(html, /kd-count" title="[^"]*"><span class="kd-stack" data-stack="2"/);
 });
 
+test('a conversation in two mailboxes is one row naming both, and Done hides every copy', async () => {
+  const merged = JSON.parse(JSON.stringify(TODAY));
+  merged.list.groups[0].items[1].copies = [{ id: 'gmail:kevins@x.com:k1', mailbox: 'kevins@x.com', message_id: 'k9' }];
+  const { ctx, nodes, listeners, requests, later } = page({ api: API, fetch: (url, opts) => opts && opts.method === 'POST'
+    ? ok({ done: JSON.parse(opts.body).item }) : ok(url.includes('signals') ? SIGNALS : JSON.parse(JSON.stringify(merged))) });
+  await ctx.KDPage.ready;
+  assert.match(nodes.kdlist.innerHTML, /sales@ \+ kevins@ · Needs reply/);
+  assert.equal([...nodes.kdlist.innerHTML.matchAll(/data-done="gmail:/g)].length, 1);
+  clickOn(listeners, 'kdlist', 'data-done', 'gmail:sales@x.com:t1');
+  later[0].fn();
+  await tick();
+  const post = requests.find(r => r.opts && r.opts.method === 'POST');
+  assert.deepEqual(JSON.parse(post.opts.body), { item: 'gmail:sales@x.com:t1', message_id: 'm9', title: 'RFQ <lobby>',
+    copies: [{ id: 'gmail:kevins@x.com:k1', message_id: 'k9' }] });
+});
+
 test('Undo keeps the item and nothing is sent', async () => {
   const { ctx, nodes, listeners, requests, later } = page({ api: API, fetch: serveDone() });
   await ctx.KDPage.ready;

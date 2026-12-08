@@ -3,6 +3,7 @@
 import ast
 import types
 import unittest
+import unittest.mock
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -273,6 +274,36 @@ class DeskEndpoints(unittest.TestCase):
 		self.assertEqual(
 			store[f"kevins_desk:{OWNER}:mail"]["threads"], [{"id": "gmail:sales@example.com:t2"}]
 		)
+
+	def test_done_hides_every_mailbox_copy_of_a_merged_conversation(self):
+		with endpoints() as (api, stubs, _, store):
+			stubs.mail.build.return_value = {
+				"mailboxes": [],
+				"threads": [{"id": "gmail:kevins@example.com:k1"}],
+			}
+			api.today()
+			api.mark_done(
+				"gmail:kevins@example.com:k1",
+				"m9",
+				"Quote",
+				'[{"id": "gmail:sales@example.com:s1", "message_id": "m9s"}]',
+			)
+		own = {"sales@example.com"}
+		self.assertEqual(
+			stubs.done.hide_thread.call_args_list,
+			[
+				unittest.mock.call("kevins@example.com", "k1", "m9", "Quote", own),
+				unittest.mock.call("sales@example.com", "s1", "m9s", "Quote", own),
+			],
+		)
+		self.assertEqual(store[f"kevins_desk:{OWNER}:mail"]["threads"], [])
+
+	def test_a_bad_copy_hides_nothing(self):
+		with endpoints() as (api, stubs, _, _store):
+			for bad in ([{"id": "ToDo:T-1"}], [{"id": None}], ["gmail:sales@example.com:s1"]):
+				with self.assertRaises(Exception):
+					api.mark_done("gmail:sales@example.com:t1", "m1", "Hi", bad)
+		stubs.done.hide_thread.assert_not_called()
 
 	def test_done_on_anything_else_is_not_found_and_without_a_cache_is_still_done(self):
 		with endpoints() as (api, stubs, _, store):

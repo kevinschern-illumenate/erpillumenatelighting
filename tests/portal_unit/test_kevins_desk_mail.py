@@ -664,6 +664,68 @@ class Scopes(unittest.TestCase):
 		self.assertIn('scopes = {owner: "Unread only", sales: "All inbox"}', src)
 
 
+class MergeCopies(unittest.TestCase):
+	"""kevins@ replies with sales@ in cc: one conversation, two Gmail threads, one desk item."""
+
+	def item(self, mailbox, tid, last_at, ids, mid):
+		return {
+			"id": f"gmail:{mailbox}:{tid}",
+			"mailbox": mailbox,
+			"last_at": last_at,
+			"message_id": mid,
+			"rfc_ids": ids,
+		}
+
+	def test_copies_sharing_a_message_id_become_one_item_from_the_newest_copy(self):
+		k, s = "kevins@illumenate.example", "sales@illumenate.example"
+		items = [
+			self.item(s, "s1", "2026-11-20T10:00:00+00:00", ["<a@x>", "<b@x>"], "sb"),
+			self.item(k, "k1", "2026-11-20T10:00:00+00:00", ["<b@x>"], "kb"),
+			self.item(s, "s2", "2026-11-19T10:00:00+00:00", ["<c@x>"], "sc"),
+			self.item(k, "k3", "2026-11-18T10:00:00+00:00", [], "kn"),
+		]
+		with mail_module() as (mail, _, _mb):
+			out = mail.merge_copies(items, k)
+		self.assertEqual([i["id"] for i in out], [f"gmail:{k}:k1", f"gmail:{s}:s2", f"gmail:{k}:k3"])
+		self.assertEqual(out[0]["copies"], [{"id": f"gmail:{s}:s1", "mailbox": s, "message_id": "sb"}])
+		self.assertNotIn("copies", out[1])
+		self.assertFalse([i for i in out if "rfc_ids" in i])
+
+	def test_the_newest_copy_wins_and_chains_join(self):
+		k, s = "kevins@illumenate.example", "sales@illumenate.example"
+		items = [
+			self.item(k, "k1", "2026-11-19T10:00:00+00:00", ["<a@x>"], "ka"),
+			self.item(s, "s1", "2026-11-20T10:00:00+00:00", ["<b@x>"], "sb"),
+			self.item("info@illumenate.example", "i1", "2026-11-18T10:00:00+00:00", ["<a@x>", "<b@x>"], "ia"),
+		]
+		with mail_module() as (mail, _, _mb):
+			out = mail.merge_copies(items, k)
+		self.assertEqual(len(out), 1)
+		self.assertEqual(out[0]["id"], f"gmail:{s}:s1")
+		self.assertEqual(sorted(c["mailbox"] for c in out[0]["copies"]), ["info@illumenate.example", k])
+
+	def test_build_shows_a_cc_copy_once(self):
+		k, s = "kevins@illumenate.example", "sales@illumenate.example"
+		rows = [{"mailbox": k, "label": "kevins@"}, {"mailbox": s, "label": "sales@"}]
+		statuses = {
+			r["mailbox"]: {"state": "connected", "auth_header": {"Authorization": r["mailbox"]}} for r in rows
+		}
+		reply = msg(k, 5, to="buyer@acme.example", subject="Re: quote", mid="r1")
+		sessions = {
+			k: FakeSession(threads=[thread("k1", dict(reply, labelIds=["SENT"]))], profile=k),
+			s: FakeSession(threads=[thread("s1", dict(reply, labelIds=["INBOX"]))], profile=s),
+		}
+		with mail_module(rows, statuses) as (mail, _frappe, _mb):
+			mail.Gmail = lambda header: gmail.Gmail(header, session=sessions[header["Authorization"]])
+			mail.load_directory = MagicMock(return_value=DIRECTORY)
+			out = mail.build(OWNER, TEAM, NOW)
+		self.assertEqual(len(out["threads"]), 1)
+		t = out["threads"][0]
+		self.assertEqual((t["mailbox"], t["status"]), (k, "Waiting 5d"))
+		self.assertEqual(t["copies"], [{"id": f"gmail:{s}:s1", "mailbox": s, "message_id": "r1"}])
+		self.assertEqual([m["threads"] for m in out["mailboxes"]], [1, 1])
+
+
 class MailBuild(unittest.TestCase):
 	def test_mailbox_states_are_reported_without_tokens(self):
 		rows = [
