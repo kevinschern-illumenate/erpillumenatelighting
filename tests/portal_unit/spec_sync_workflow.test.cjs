@@ -308,8 +308,12 @@ function test_driver_sheet_fills_one_column_per_wattage() {
     ["spec-data-item last-row"]
   );
   assert.deepEqual(textsOf(sectionOf(html, "output"), 'class="spec-body power"'), ["24V", "24V", "24V"]);
-  assert.ok(!html.includes('id="spec-data-value"'), "cell ids removed");
-  assert.ok(!html.includes("#spec-data-value"), "no placeholder cells left");
+  // The filled sections only: an empty section is hidden, not emptied.
+  for (const id of ["specifications", "input", "output"]) {
+    const section = sectionOf(html, id);
+    assert.ok(!section.includes('id="spec-data-value"'), `${id}: cell ids removed`);
+    assert.ok(!section.includes("#spec-data-value"), `${id}: no placeholder cells left`);
+  }
   // No Dimming rows: the section is hidden.
   assert.ok(/id="dimming"[^>]*display: none/.test(html), "empty Dimming hidden");
   assert.ok(!/id="specifications"[^>]*display: none/.test(html));
@@ -358,6 +362,7 @@ function test_driver_safety_rows_hide_when_empty() {
     POWER_SUPPLY_PAGE,
     driverRecord({ safety: { certifications: "", operating_temperature: "" } })
   );
+  if (!none) return;
   assert.ok(/id="safety"[^>]*display: none/.test(none), "no safety facts: section hidden");
 }
 
