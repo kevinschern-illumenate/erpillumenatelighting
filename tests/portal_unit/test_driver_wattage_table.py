@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock
 
+from template_calculation_cases import driver_template, load, records, rows, site
 from test_services import ROOT, Record, load_service
 from test_webflow_sync import _dependencies
 
@@ -41,6 +42,7 @@ class SheetFields(unittest.TestCase):
 				self.assertIn(name, data["field_order"], f"{folder}.{name}")
 
 
+LISTING = ROOT + ".template_listing"
 TABLE = ROOT + ".driver_wattage_table"
 EXPORT = ROOT + ".api.webflow_export_v2"
 PROTOCOLS = {"0-10V": "0-10V", "Phase": "Phase"}
@@ -334,6 +336,96 @@ class WattageSpecsField(unittest.TestCase):
 		self.assertEqual(
 			(field["fieldtype"], field["options"], field["read_only"]), ("Table", child["name"], 1)
 		)
+
+
+class DriverSpecifications(unittest.TestCase):
+	def specifications(self, template, specs):
+		data = records()
+		data["ilL-Spec-Driver"] = specs
+		data["ilL-Attribute-Dimming Protocol"] = {
+			"0-10V": {"label": "0-10V"},
+			"Phase": {"label": "Phase"},
+		}
+		data["ilL-Attribute-Output Voltage"] = {"24V": {"dc_voltage": "24V"}}
+		with site(data):
+			specifications, _configurator = load(LISTING).compute(template)
+		# The test double of the Webflow export adds echo rows of its own; they are not the driver's.
+		echoes = ("Record", "Doc", "Existing", "Certifications & Ratings")
+		return [(r["spec_label"], r["spec_value"]) for r in specifications if r["spec_label"] not in echoes]
+
+	def test_driver_specifications_have_no_tbd_and_one_row_per_label(self):
+		template = driver_template(
+			variants=rows(
+				{"driver_spec": "DRV-30", "is_active": 1, "variant_code": "30-J"},
+				{"driver_spec": "DRV-60", "is_active": 1, "variant_code": "60-J"},
+			),
+			warranty=5,
+			safety_certifications="UL Listed, Class 2",
+			operating_temp_min_c=-20,
+			operating_temp_max_c=50,
+		)
+		specs = {
+			"DRV-30": universal(30, power_factor_text="0.99 @120V"),
+			"DRV-60": universal(60, power_factor_text="0.97 @120V"),
+		}
+		result = self.specifications(template, specs)
+		labels = [label for label, _value in result]
+		self.assertEqual(
+			labels,
+			[
+				"Voltage / Frequency",
+				"Power Factor",
+				"Total Harmonic Distortion",
+				"Efficiency",
+				"Start Up Time",
+				"Minimum Load",
+				"Dimensions",
+				"Inrush Current",
+				"Maximum Input Current",
+				"Output Voltage",
+				"Maximum Output Current",
+				"Dimming",
+				"0-10V Current Draw",
+				"Certifications",
+				"Operating Temperature",
+				"Warranty",
+			],
+		)
+		self.assertEqual(len(labels), len(set(labels)))
+		self.assertFalse([value for _label, value in result if "TBD" in str(value)])
+		values = dict(result)
+		self.assertEqual(values["Power Factor"], "30W: 0.99 @120V\n60W: 0.97 @120V")
+		self.assertEqual(values["Certifications"], "UL Listed, Class 2")
+		self.assertEqual(values["Minimum Load"], "10%")
+		self.assertEqual(values["Dimming"], "0-10V: 0.1% - 100% LOG\nPhase: 0.1% - 100% LOG")
+		self.assertEqual(values["Warranty"], "5 years")
+
+	def test_no_certifications_or_temperature_rows_when_not_set(self):
+		template = driver_template(
+			variants=rows({"driver_spec": "DRV-30", "is_active": 1, "variant_code": "30-J"}),
+			safety_certifications=None,
+			operating_temp_min_c=0,
+			operating_temp_max_c=0,
+		)
+		labels = [label for label, _v in self.specifications(template, {"DRV-30": universal(30)})]
+		self.assertNotIn("Certifications", labels)
+		self.assertNotIn("Operating Temperature", labels)
+
+	def test_every_driver_label_is_managed_and_the_export_input_voltage_is_skipped(self):
+		with site():
+			module = load(ROOT + ".template_calculations")
+		for label in (
+			"Voltage / Frequency",
+			"Maximum Input Current",
+			"Maximum Output Current",
+			"0-10V Current Draw",
+			"Certifications",
+			"Operating Temperature",
+			"Dimming",
+			"Dimensions",
+		):
+			self.assertIn(label, module.MANAGED_LABELS)
+		self.assertEqual(module.SKIPPED_LINKED_ROWS["Driver"], ("Input Voltage",))
 
 
 if __name__ == "__main__":

@@ -131,6 +131,11 @@ MANAGED_LABELS = (
 	"Protection",
 	"Weight",
 	"Available Models",
+	# Driver spec sheet rows (owner, 2026-12-08).
+	"Voltage / Frequency",
+	"Maximum Input Current",
+	"Maximum Output Current",
+	"0-10V Current Draw",
 )
 
 # Environment Ratings are always listed Dry, Damp, Wet (owner, 2026-11-03); others follow A-Z.
@@ -143,6 +148,9 @@ SKIPPED_LINKED_ROWS = {
 	# The controller spec sheet shows 9 rows and no model list (owner, 2026-12-02); the Webflow
 	# export still adds "Available Models".
 	"Controller": ("Available Models",),
+	# Drivers list "Voltage / Frequency" from the wattage table (owner, 2026-12-08); the export
+	# still adds "Input Voltage" from the default variant. "Available Models" stays.
+	"Driver": ("Input Voltage",),
 	# The calculation has "Color Rendering (CRI)" already (owner, 2026-11-13; Tape/Neon
 	# 2026-11-19).
 	"Fixture Template": ("Color Rendering",),
@@ -1527,113 +1535,44 @@ class TemplateCalculator:
 				append_spec(self, "Performance", "Warranty", f"{warranty} years", "", 130)
 
 		elif self.product_type == "Driver":
-			variants = frappe.get_all(
-				"ilL-Child-Driver-Template-Variant",
-				filters={"parent": template_doc.name, "parenttype": "ilL-Driver-Template", "is_active": 1},
-				fields=["driver_spec"],
+			# One row per label from the template's wattage table (owner, 2026-12-08); no TBD rows.
+			from illumenate_lighting.illumenate_lighting.api.webflow_export_v2 import (
+				controller_temperature_text,
 			)
+			from illumenate_lighting.illumenate_lighting.driver_wattage_table import rows_for, web_rows
 
-			spec_names = []
-			for v in variants:
-				if v.get("driver_spec"):
-					spec_names.append(v.get("driver_spec"))
-
-			iv_list = set()
-			pf_list = set()
-			eff_list = set()
-			dims_list = set()
-			inrush_list = set()
-			max_input_list = set()
-			out_v_list = set()
-			dimming_list = set()
-
-			for s in spec_names:
-				d_spec = frappe.get_doc("ilL-Spec-Driver", s)
-
-				v_min = d_spec.get("input_voltage_min")
-				v_max = d_spec.get("input_voltage_max")
-				v_type = d_spec.get("input_voltage_type")
-				if v_min and v_max and v_type:
-					iv_list.add(f"{v_min} - {v_max} {v_type}")
-
-				pf = d_spec.get("power_factor")
-				if pf:
-					pf_list.add(str(pf))
-
-				eff = d_spec.get("efficiency")
-				if eff:
-					eff_list.add(str(eff))
-
-				w_mm = d_spec.get("width_mm")
-				h_mm = d_spec.get("height_mm")
-				d_mm = d_spec.get("depth_mm")
-				if w_mm and h_mm and d_mm:
-					w_in = format_inches(w_mm)
-					h_in = format_inches(h_mm)
-					d_in = format_inches(d_mm)
-					dims_list.add(f"{w_in} ({w_mm}mm) × {h_in} ({h_mm}mm) × {d_in} ({d_mm}mm)")  # noqa: RUF001
-
-				inrush = d_spec.get("inrush_aA") or d_spec.get("inrush_aa") or d_spec.get("inrush_a")
-				if inrush:
-					inrush_list.add(f"{inrush}A")
-
-				max_in = d_spec.get("max_input_aA") or d_spec.get("max_input_aa") or d_spec.get("max_input_a")
-				if max_in:
-					max_input_list.add(f"{max_in}A")
-
-				out_v = d_spec.get("voltage_output")
-				if out_v:
-					out_v_list.add(str(out_v))
-
-				for p in d_spec.get("input_protocols") or []:
-					proto = p.get("protocol")
-					if proto:
-						lbl = frappe.db.get_value("ilL-Attribute-Dimming Protocol", proto, "label")
-						dimming_list.add(lbl or proto)
-
-			if iv_list:
-				append_spec(self, "Electrical", "Input Voltage", ", ".join(sorted(iv_list)), "", 10)
-			if pf_list:
-				append_spec(self, "Electrical", "Power Factor", ", ".join(sorted(pf_list)), "", 20)
-
-			append_spec(self, "Electrical", "Total Harmonic Distortion", "TBD", "", 30)
-
-			if eff_list:
-				append_spec(self, "Electrical", "Efficiency", ", ".join(sorted(eff_list)), "", 40)
-
-			append_spec(self, "Electrical", "Start Up Time", "TBD", "", 50)
-			append_spec(self, "Electrical", "Minimum Load", "TBD", "", 60)
-
-			if dims_list:
-				append_spec(self, "Physical", "Dimensions", ", ".join(sorted(dims_list)), "", 70)
-			if inrush_list:
-				append_spec(self, "Electrical", "Inrush Current", ", ".join(sorted(inrush_list)), "", 80)
-			if max_input_list:
-				append_spec(
-					self, "Electrical", "Max Input Current", ", ".join(sorted(max_input_list)), "", 90
-				)
-			if out_v_list:
-				append_spec(self, "Electrical", "Output Voltage", ", ".join(sorted(out_v_list)), "", 100)
-
-			append_spec(self, "Electrical", "Max Output Current", "TBD", "", 110)
-
-			if dimming_list:
+			rows = rows_for(template_doc)
+			section_of = {}
+			for row in rows:
+				section_of.setdefault(row["spec_label"], row["section"])
+			order = 0
+			for label, value in web_rows(rows):
+				order += 10
+				group = "Dimming" if label == "Dimming" else section_of.get(label, "")
 				append_spec(
 					self,
-					"Control",
-					"Dimming",
-					", ".join(sorted(dimming_list)),
+					group,
+					label,
+					value,
 					"",
-					120,
-					"ilL-Attribute-Dimming Protocol",
+					order,
+					"ilL-Attribute-Dimming Protocol" if label == "Dimming" else "",
 				)
 
-			append_spec(self, "Compliance", "Certifications", "TBD", "", 130)
-			append_spec(self, "Environmental", "Operating Temperature", "TBD", "", 140)
+			certifications = (template_doc.get("safety_certifications") or "").strip()
+			if certifications:
+				order += 10
+				append_spec(self, "Specifications", "Certifications", certifications, "", order)
+			temperature = controller_temperature_text(
+				template_doc.get("operating_temp_min_c"), template_doc.get("operating_temp_max_c")
+			)
+			if temperature:
+				order += 10
+				append_spec(self, "Specifications", "Operating Temperature", temperature, "", order)
 
 			warranty = template_doc.get("warranty_years") or template_doc.get("warranty")
 			if warranty:
-				append_spec(self, "Performance", "Warranty", f"{warranty} years", "", 150)
+				append_spec(self, "Specifications", "Warranty", f"{warranty} years", "", order + 10)
 
 		elif self.product_type == "Extrusion Kit":
 			# 1. Lenses
