@@ -16,8 +16,6 @@ stored in ``custom_qbo_payment_link`` for email templates. Unlike the id, the
 link may be replaced: QuickBooks can issue a new one for the same Invoice.
 """
 
-from urllib.parse import urlparse
-
 import frappe
 from frappe.rate_limiter import rate_limit
 
@@ -28,6 +26,7 @@ from illumenate_lighting.illumenate_lighting.api.qbo_sync import (
 	become_integration_user,
 	read_signed_json,
 )
+from illumenate_lighting.illumenate_lighting.pay_links import safe_qbo_pay_link
 
 # Matches the field's column length (see patches/add_qbo_invoice_payment_link.py):
 # QuickBooks links run past Data's default 140 characters.
@@ -84,10 +83,12 @@ def _clean_payment_link(value):
 	link = str(value or "").strip()
 	if not link:
 		return None
-	parsed = urlparse(link)
-	host = (parsed.hostname or "").lower()
-	if parsed.scheme != "https" or not (host == "intuit.com" or host.endswith(".intuit.com")):
-		raise QBOSyncError("invalid_payment_link", "qbo_payment_link must be an https link on intuit.com")
+	# The shared rule (pay_links) also refuses links a browser would open on another host.
+	if not safe_qbo_pay_link(link):
+		raise QBOSyncError(
+			"invalid_payment_link",
+			"qbo_payment_link must be a plain https link on intuit.com (no user info, port or backslash)",
+		)
 	if len(link) > PAYMENT_LINK_LENGTH:
 		raise QBOSyncError(
 			"invalid_payment_link", f"qbo_payment_link is longer than {PAYMENT_LINK_LENGTH} characters"

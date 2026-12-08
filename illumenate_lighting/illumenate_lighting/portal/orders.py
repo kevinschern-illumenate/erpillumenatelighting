@@ -14,6 +14,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt
 
+from illumenate_lighting.illumenate_lighting.pay_links import safe_qbo_pay_link as _safe_pay_link
 from illumenate_lighting.illumenate_lighting.portal.access import get_actor
 from illumenate_lighting.illumenate_lighting.portal.shipment_tracking import (
 	packages_by_delivery_note,
@@ -145,32 +146,6 @@ def _shipments_for(order_name):
 		)
 	shipments.sort(key=lambda s: (s["posting_date"] or "", s["name"]))
 	return shipments
-
-
-def _safe_pay_link(value):
-	"""The QuickBooks payment link if it is safe to put in an ``href``, else ``""``.
-
-	Only a plain https link on intuit.com or a subdomain counts, the same rule
-	the n8n write-back enforces. It is also stricter than that rule: a link with
-	user info, a port, a backslash, whitespace or control characters is refused,
-	because browsers can read such a link as pointing at another host (for
-	example ``https://evil.com\\@pay.intuit.com/`` opens evil.com).
-	"""
-	from urllib.parse import urlparse
-
-	value = str(value or "").strip()
-	if not value or "\\" in value or any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in value):
-		return ""
-	try:
-		parsed = urlparse(value)
-	except ValueError:
-		return ""
-	host = (parsed.hostname or "").lower()
-	if parsed.scheme.lower() != "https" or not host or parsed.netloc.lower() != host:
-		return ""
-	if host == "intuit.com" or host.endswith(".intuit.com"):
-		return value
-	return ""
 
 
 def _pay_link_fields():

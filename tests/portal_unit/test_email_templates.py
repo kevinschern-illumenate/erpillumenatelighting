@@ -641,8 +641,14 @@ class ContextBuilders(unittest.TestCase):
 				"https://intuit.com.evil.example/x",
 				"javascript:alert(1)",
 				None,
+				# Browsers read a backslash as a slash in an https link: both of these open evil.com.
+				"https://evil.com\\.connect.intuit.com/pay",
+				"https://evil.com\\@pay.intuit.com/",
+				"https://user@connect.intuit.com/pay",
+				"https://connect.intuit.com:8443/pay",
+				"https://connect.intuit.com/pay\nnext",
 			):
-				self.assertEqual(module._safe_pay_link(bad), "")
+				self.assertEqual(module._safe_pay_link(bad), "", bad)
 
 	def test_sales_invoice_lists_each_sales_order_once_and_counts_overdue_days(self):
 		with self.load() as (module, frappe):
@@ -710,6 +716,50 @@ class ContextBuilders(unittest.TestCase):
 			self.assertTrue(c["invoice"]["is_paid"])
 			self.assertEqual(c["pay_link"], "")
 			self.assertEqual(c["invoice"]["days_overdue"], 0)
+
+	def test_unpaid_invoice_with_a_bypass_link_offers_no_pay_link(self):
+		"""A stored link that only looks like intuit.com to urlparse never reaches the email."""
+		for link in ("https://evil.com\\.connect.intuit.com/pay", "https://evil.com\\@pay.intuit.com/"):
+			with self.subTest(link=link), self.load() as (module, frappe):
+				frappe.utils.nowdate = lambda: "2026-12-28"
+				doc = FakeDoc(
+					"Sales Invoice",
+					"SI-1",
+					fields=("items",),
+					due_date="2026-12-18",
+					grand_total=1000,
+					outstanding_amount=400,
+					docstatus=1,
+					is_return=0,
+					custom_qbo_payment_link=link,
+					items=[],
+				)
+				c = module.skeleton()
+				c["docstatus"] = 1
+				with (
+					patch.object(module, "pdf_url", return_value=""),
+					patch.object(module, "_invoice_payments", return_value=[]),
+					patch.object(module, "_pay_instructions", return_value=""),
+				):
+					module._sales_invoice(c, doc, samples.settings())
+				self.assertEqual(c["pay_link"], "")
+
+	def test_pay_link_rule_lives_in_one_shared_module(self):
+		"""Email, portal and the n8n write-back must not grow their own copies of the check."""
+		from illumenate_lighting.illumenate_lighting import pay_links
+
+		with self.load() as (module, _frappe):
+			self.assertEqual(module._safe_pay_link.__module__, pay_links.__name__)
+		for path in (
+			"illumenate_lighting/illumenate_lighting/email_templates/context.py",
+			"illumenate_lighting/illumenate_lighting/portal/orders.py",
+			"illumenate_lighting/illumenate_lighting/api/qbo_invoices.py",
+		):
+			with open(path, encoding="utf-8") as handle:
+				source = handle.read()
+			self.assertIn("pay_links import safe_qbo_pay_link", source, path)
+			self.assertNotIn("def _safe_pay_link", source, path)
+			self.assertNotIn('endswith(".intuit.com")', source, path)
 
 	def test_order_portal_links_encode_names_with_spaces_and_slashes(self):
 		"""Customer names with spaces or "/" end up in Sales Order names; the link must stay one segment."""

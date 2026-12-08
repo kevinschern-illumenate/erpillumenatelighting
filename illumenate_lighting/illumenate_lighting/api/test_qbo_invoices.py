@@ -147,6 +147,11 @@ class TestQBOInvoices(FrappeTestCase):
 			"https://evil.example.com/pay",
 			"http://connect.intuit.com/t/abc",
 			"https://intuit.com.evil.example/pay",
+			# Browsers read a backslash as a slash in an https link: both of these open evil.com.
+			"https://evil.com\\.connect.intuit.com/pay",
+			"https://evil.com\\@pay.intuit.com/",
+			"https://user@connect.intuit.com/pay",
+			"https://connect.intuit.com:8443/pay",
 		):
 			self.writes = []
 			result = self._call(
