@@ -323,7 +323,7 @@ def records():
 				input_voltage_max=277,
 				input_voltage_type="VAC",
 				power_factor=0.95,
-				efficiency="88%",
+				efficiency=0.88,
 				width_mm=30,
 				height_mm=40,
 				depth_mm=150,
@@ -331,6 +331,8 @@ def records():
 				inrush_a=12,
 				max_input_a=0.6,
 				voltage_output=24,
+				max_wattage=60,
+				outputs_count=1,
 				input_protocols=rows({"protocol": "0-10V"}, {"protocol": "ELV"}),
 			),
 			"DRV-96": attribute(
@@ -338,13 +340,15 @@ def records():
 				input_voltage_max=277,
 				input_voltage_type="VAC",
 				power_factor=None,
-				efficiency="90%",
+				efficiency=0.9,
 				width_mm=None,
 				height_mm=40,
 				depth_mm=150,
 				inrush_aA=20,
 				max_input_aa=1.1,
 				voltage_output=24,
+				max_wattage=96,
+				outputs_count=1,
 				input_protocols=rows({"protocol": "DALI"}),
 			),
 		},
@@ -530,6 +534,13 @@ def make_frappe(data, product_class=None):
 	return frappe
 
 
+def temperature_text(min_c, max_c):
+	"""Stand-in for webflow_export_v2.controller_temperature_text (tested in test_dimensions_text)."""
+	if min_c in (None, "") or max_c in (None, "") or not (min_c or max_c):
+		return None
+	return f"{min_c:g}C to {max_c:g}C"
+
+
 def enrich(record, doc):
 	"""Stand-in for webflow_export_v2._enrich_specifications_from_linked_doctypes: echoes what
 	it is given, so the parity test sees exactly what reaches it."""
@@ -567,6 +578,10 @@ def site(data=None, product_class=None, modules=None):
 	model.document = document
 	export = types.ModuleType(ROOT + ".api.webflow_export_v2")
 	export._enrich_specifications_from_linked_doctypes = enrich
+	export.controller_temperature_text = temperature_text
+	export.controller_dimensions_text = lambda *mm: (
+		" x ".join(f"{value:g}mm" for value in mm) if all(mm) else None
+	)
 	attributes = types.ModuleType(ROOT + ".api.webflow_attributes")
 	attributes.ATTRIBUTE_DOCTYPES = ATTRIBUTE_DOCTYPES
 	profile = types.ModuleType(ROOT + ".doctype.ill_spec_profile.ill_spec_profile")
@@ -762,6 +777,13 @@ def driver_template(**overrides):
 			option("Output Protocol", attribute_link="DALI", attribute_doctype="ilL-Attribute-Missing"),
 		),
 		part_no_configurator=rows({"option_step": 2, "is_required": 0}),
+		variants=rows(
+			{"driver_spec": "DRV-60", "is_active": 1, "variant_code": "60-J"},
+			{"driver_spec": "DRV-96", "is_active": 1, "variant_code": "96-J"},
+		),
+		safety_certifications="UL Listed, Class 2",
+		operating_temp_min_c=-20,
+		operating_temp_max_c=50,
 	)
 	values.update(overrides)
 	return Doc("ilL-Driver-Template", "DRV-TPL", **values)

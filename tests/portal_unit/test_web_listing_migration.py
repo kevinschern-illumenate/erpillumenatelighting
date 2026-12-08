@@ -84,7 +84,9 @@ class PlanListing(unittest.TestCase):
 
 class Carried(unittest.TestCase):
 	def test_each_template_type_holds_its_own_product_data(self):
-		self.assertEqual(call("carried", DRIVER), ["warranty_years"])
+		self.assertEqual(
+			call("carried", DRIVER), ["operating_temp_min_c", "operating_temp_max_c", "warranty_years"]
+		)
 		self.assertIn("feed_lengths", call("carried", FIXTURE))
 		self.assertIn("warranty_years", call("carried", TAPE))  # its own, older field
 

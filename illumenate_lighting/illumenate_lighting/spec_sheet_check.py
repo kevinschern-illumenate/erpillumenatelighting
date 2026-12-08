@@ -44,7 +44,7 @@ SHARED_PAGES = {
 	"COB Tape": "tape-sheets",
 	"LED Sheet": "tape-sheets",
 	"LED Neon": "neon",
-	"Driver": "driver",
+	"Driver": "power-supply",
 	"Controller": "controller",
 }
 

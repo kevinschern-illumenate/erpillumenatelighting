@@ -322,7 +322,7 @@
      "depends_on_step": 0,
      "is_required": 0,
      "option_description": null,
-     "option_label": "Output Voltage",
+     "option_label": "Voltage Output",
      "option_step": 2,
      "option_type": "Voltage Output"
     },
@@ -331,7 +331,7 @@
      "depends_on_step": 0,
      "is_required": 1,
      "option_description": null,
-     "option_label": "Dimming Input",
+     "option_label": "Input Protocol",
      "option_step": 3,
      "option_type": "Input Protocol"
     },
@@ -351,8 +351,8 @@
      "attribute_options_json": null,
      "display_order": 10,
      "is_calculated": 1,
-     "spec_label": "Input Voltage",
-     "spec_value": "100 - 277 VAC, 120 - 277 VAC"
+     "spec_label": "Voltage / Frequency",
+     "spec_value": "60W: 120V - 277V AC\n96W: 100V - 277V AC"
     },
     {
      "attribute_doctype": "",
@@ -360,60 +360,68 @@
      "display_order": 20,
      "is_calculated": 1,
      "spec_label": "Power Factor",
-     "spec_value": "0.95"
+     "spec_value": "60W: 0.95\n96W: \u2014"
+    },
+    {
+     "attribute_doctype": "",
+     "attribute_options_json": null,
+     "display_order": 30,
+     "is_calculated": 1,
+     "spec_label": "Efficiency",
+     "spec_value": "60W: 0.88\n96W: 0.9"
     },
     {
      "attribute_doctype": "",
      "attribute_options_json": null,
      "display_order": 40,
      "is_calculated": 1,
-     "spec_label": "Efficiency",
-     "spec_value": "88%, 90%"
+     "spec_label": "Dimensions",
+     "spec_value": "60W: 30mm x 40mm x 150mm\n96W: \u2014"
+    },
+    {
+     "attribute_doctype": "",
+     "attribute_options_json": null,
+     "display_order": 50,
+     "is_calculated": 1,
+     "spec_label": "Inrush Current",
+     "spec_value": "60W: 12A\n96W: \u2014"
+    },
+    {
+     "attribute_doctype": "",
+     "attribute_options_json": null,
+     "display_order": 60,
+     "is_calculated": 1,
+     "spec_label": "Maximum Input Current",
+     "spec_value": "60W: 0.6A\n96W: \u2014"
     },
     {
      "attribute_doctype": "",
      "attribute_options_json": null,
      "display_order": 70,
      "is_calculated": 1,
-     "spec_label": "Dimensions",
-     "spec_value": "1.18\" (30mm) \u00d7 1.57\" (40mm) \u00d7 5.91\" (150mm)"
+     "spec_label": "Maximum Output Current",
+     "spec_value": "60W: 60W\n96W: 96W"
     },
     {
      "attribute_doctype": "",
      "attribute_options_json": null,
      "display_order": 80,
      "is_calculated": 1,
-     "spec_label": "Inrush Current",
-     "spec_value": "12A, 20A"
+     "spec_label": "Certifications",
+     "spec_value": "UL Listed, Class 2"
     },
     {
      "attribute_doctype": "",
      "attribute_options_json": null,
      "display_order": 90,
      "is_calculated": 1,
-     "spec_label": "Max Input Current",
-     "spec_value": "0.6A, 1.1A"
+     "spec_label": "Operating Temperature",
+     "spec_value": "-20C to 50C"
     },
     {
      "attribute_doctype": "",
      "attribute_options_json": null,
      "display_order": 100,
-     "is_calculated": 1,
-     "spec_label": "Output Voltage",
-     "spec_value": "24"
-    },
-    {
-     "attribute_doctype": "ilL-Attribute-Dimming Protocol",
-     "attribute_options_json": null,
-     "display_order": 120,
-     "is_calculated": 1,
-     "spec_label": "Dimming",
-     "spec_value": "0-10V Dimming, DALI, ELV"
-    },
-    {
-     "attribute_doctype": "",
-     "attribute_options_json": null,
-     "display_order": 150,
      "is_calculated": 1,
      "spec_label": "Warranty",
      "spec_value": "7 years"
@@ -440,7 +448,7 @@
      "display_order": 0,
      "is_calculated": 1,
      "spec_label": "Existing",
-     "spec_value": "Dimensions, Dimming, Efficiency, Input Voltage, Inrush Current, Max Input Current, Output Voltage, Power Factor, Warranty"
+     "spec_value": "Certifications, Dimensions, Efficiency, Inrush Current, Maximum Input Current, Maximum Output Current, Operating Temperature, Power Factor, Voltage / Frequency, Warranty"
     },
     {
      "attribute_doctype": null,
@@ -2596,7 +2604,7 @@
       "depends_on_step": 0,
       "idx": 2,
       "is_required": 1,
-      "option_label": "Output Voltage",
+      "option_label": "Voltage Output",
       "option_step": 2,
       "option_type": "Voltage Output"
      },
@@ -2605,7 +2613,7 @@
       "depends_on_step": 0,
       "idx": 3,
       "is_required": 1,
-      "option_label": "Dimming Input",
+      "option_label": "Input Protocol",
       "option_step": 3,
       "option_type": "Input Protocol"
      },
@@ -2645,9 +2653,9 @@
       "idx": 2,
       "is_calculated": 1,
       "spec_group": "Electrical",
-      "spec_label": "Input Voltage",
+      "spec_label": "Voltage / Frequency",
       "spec_unit": "",
-      "spec_value": "100 - 277 VAC, 120 - 277 VAC"
+      "spec_value": "60W: 120V - 277V AC\n96W: 100V - 277V AC"
      },
      {
       "attribute_doctype": "",
@@ -2658,79 +2666,90 @@
       "spec_group": "Electrical",
       "spec_label": "Power Factor",
       "spec_unit": "",
-      "spec_value": "0.95"
+      "spec_value": "60W: 0.95\n96W: \u2014"
      },
      {
       "attribute_doctype": "",
       "attribute_options_json": null,
-      "display_order": 40,
+      "display_order": 30,
       "idx": 4,
       "is_calculated": 1,
       "spec_group": "Electrical",
       "spec_label": "Efficiency",
       "spec_unit": "",
-      "spec_value": "88%, 90%"
+      "spec_value": "60W: 0.88\n96W: 0.9"
      },
      {
       "attribute_doctype": "",
       "attribute_options_json": null,
-      "display_order": 70,
+      "display_order": 40,
       "idx": 5,
       "is_calculated": 1,
       "spec_group": "Physical",
       "spec_label": "Dimensions",
       "spec_unit": "",
-      "spec_value": "1.18\" (30mm) \u00d7 1.57\" (40mm) \u00d7 5.91\" (150mm)"
+      "spec_value": "60W: 30mm x 40mm x 150mm\n96W: \u2014"
      },
      {
       "attribute_doctype": "",
       "attribute_options_json": null,
-      "display_order": 80,
+      "display_order": 50,
       "idx": 6,
       "is_calculated": 1,
       "spec_group": "Electrical",
       "spec_label": "Inrush Current",
       "spec_unit": "",
-      "spec_value": "12A, 20A"
+      "spec_value": "60W: 12A\n96W: \u2014"
+     },
+     {
+      "attribute_doctype": "",
+      "attribute_options_json": null,
+      "display_order": 60,
+      "idx": 7,
+      "is_calculated": 1,
+      "spec_group": "Electrical",
+      "spec_label": "Maximum Input Current",
+      "spec_unit": "",
+      "spec_value": "60W: 0.6A\n96W: \u2014"
+     },
+     {
+      "attribute_doctype": "",
+      "attribute_options_json": null,
+      "display_order": 70,
+      "idx": 8,
+      "is_calculated": 1,
+      "spec_group": "Electrical",
+      "spec_label": "Maximum Output Current",
+      "spec_unit": "",
+      "spec_value": "60W: 60W\n96W: 96W"
+     },
+     {
+      "attribute_doctype": "",
+      "attribute_options_json": null,
+      "display_order": 80,
+      "idx": 9,
+      "is_calculated": 1,
+      "spec_group": "Compliance",
+      "spec_label": "Certifications",
+      "spec_unit": "",
+      "spec_value": "UL Listed, Class 2"
      },
      {
       "attribute_doctype": "",
       "attribute_options_json": null,
       "display_order": 90,
-      "idx": 7,
+      "idx": 10,
       "is_calculated": 1,
-      "spec_group": "Electrical",
-      "spec_label": "Max Input Current",
+      "spec_group": "Environmental",
+      "spec_label": "Operating Temperature",
       "spec_unit": "",
-      "spec_value": "0.6A, 1.1A"
+      "spec_value": "-20C to 50C"
      },
      {
       "attribute_doctype": "",
       "attribute_options_json": null,
       "display_order": 100,
-      "idx": 8,
-      "is_calculated": 1,
-      "spec_group": "Electrical",
-      "spec_label": "Output Voltage",
-      "spec_unit": "",
-      "spec_value": "24"
-     },
-     {
-      "attribute_doctype": "ilL-Attribute-Dimming Protocol",
-      "attribute_options_json": null,
-      "display_order": 120,
-      "idx": 9,
-      "is_calculated": 1,
-      "spec_group": "Control",
-      "spec_label": "Dimming",
-      "spec_unit": "",
-      "spec_value": "0-10V Dimming, DALI, ELV"
-     },
-     {
-      "attribute_doctype": "",
-      "attribute_options_json": null,
-      "display_order": 150,
-      "idx": 10,
+      "idx": 11,
       "is_calculated": 1,
       "spec_group": "Performance",
       "spec_label": "Warranty",
@@ -2769,9 +2788,9 @@
       "idx": 2,
       "is_calculated": 1,
       "spec_group": "Electrical",
-      "spec_label": "Input Voltage",
+      "spec_label": "Voltage / Frequency",
       "spec_unit": "",
-      "spec_value": "100 - 277 VAC, 120 - 277 VAC"
+      "spec_value": "60W: 120V - 277V AC\n96W: 100V - 277V AC"
      },
      {
       "attribute_doctype": "",
@@ -2782,79 +2801,90 @@
       "spec_group": "Electrical",
       "spec_label": "Power Factor",
       "spec_unit": "",
-      "spec_value": "0.95"
+      "spec_value": "60W: 0.95\n96W: \u2014"
      },
      {
       "attribute_doctype": "",
       "attribute_options_json": null,
-      "display_order": 40,
+      "display_order": 30,
       "idx": 4,
       "is_calculated": 1,
       "spec_group": "Electrical",
       "spec_label": "Efficiency",
       "spec_unit": "",
-      "spec_value": "88%, 90%"
+      "spec_value": "60W: 0.88\n96W: 0.9"
      },
      {
       "attribute_doctype": "",
       "attribute_options_json": null,
-      "display_order": 70,
+      "display_order": 40,
       "idx": 5,
       "is_calculated": 1,
       "spec_group": "Physical",
       "spec_label": "Dimensions",
       "spec_unit": "",
-      "spec_value": "1.18\" (30mm) \u00d7 1.57\" (40mm) \u00d7 5.91\" (150mm)"
+      "spec_value": "60W: 30mm x 40mm x 150mm\n96W: \u2014"
      },
      {
       "attribute_doctype": "",
       "attribute_options_json": null,
-      "display_order": 80,
+      "display_order": 50,
       "idx": 6,
       "is_calculated": 1,
       "spec_group": "Electrical",
       "spec_label": "Inrush Current",
       "spec_unit": "",
-      "spec_value": "12A, 20A"
+      "spec_value": "60W: 12A\n96W: \u2014"
+     },
+     {
+      "attribute_doctype": "",
+      "attribute_options_json": null,
+      "display_order": 60,
+      "idx": 7,
+      "is_calculated": 1,
+      "spec_group": "Electrical",
+      "spec_label": "Maximum Input Current",
+      "spec_unit": "",
+      "spec_value": "60W: 0.6A\n96W: \u2014"
+     },
+     {
+      "attribute_doctype": "",
+      "attribute_options_json": null,
+      "display_order": 70,
+      "idx": 8,
+      "is_calculated": 1,
+      "spec_group": "Electrical",
+      "spec_label": "Maximum Output Current",
+      "spec_unit": "",
+      "spec_value": "60W: 60W\n96W: 96W"
+     },
+     {
+      "attribute_doctype": "",
+      "attribute_options_json": null,
+      "display_order": 80,
+      "idx": 9,
+      "is_calculated": 1,
+      "spec_group": "Compliance",
+      "spec_label": "Certifications",
+      "spec_unit": "",
+      "spec_value": "UL Listed, Class 2"
      },
      {
       "attribute_doctype": "",
       "attribute_options_json": null,
       "display_order": 90,
-      "idx": 7,
+      "idx": 10,
       "is_calculated": 1,
-      "spec_group": "Electrical",
-      "spec_label": "Max Input Current",
+      "spec_group": "Environmental",
+      "spec_label": "Operating Temperature",
       "spec_unit": "",
-      "spec_value": "0.6A, 1.1A"
+      "spec_value": "-20C to 50C"
      },
      {
       "attribute_doctype": "",
       "attribute_options_json": null,
       "display_order": 100,
-      "idx": 8,
-      "is_calculated": 1,
-      "spec_group": "Electrical",
-      "spec_label": "Output Voltage",
-      "spec_unit": "",
-      "spec_value": "24"
-     },
-     {
-      "attribute_doctype": "ilL-Attribute-Dimming Protocol",
-      "attribute_options_json": null,
-      "display_order": 120,
-      "idx": 9,
-      "is_calculated": 1,
-      "spec_group": "Control",
-      "spec_label": "Dimming",
-      "spec_unit": "",
-      "spec_value": "0-10V Dimming, DALI, ELV"
-     },
-     {
-      "attribute_doctype": "",
-      "attribute_options_json": null,
-      "display_order": 150,
-      "idx": 10,
+      "idx": 11,
       "is_calculated": 1,
       "spec_group": "Performance",
       "spec_label": "Warranty",
