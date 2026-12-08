@@ -1,4 +1,5 @@
-{#- One PDF: every label is a page exactly the roll's size (labels.render_html). Black on white only. -#}
+{#- One PDF: every label is a page exactly the roll's size (labels.render_html). Black on white,
+    except the brand layouts (_brand.html), which paint their own colour. -#}
 <!DOCTYPE html>
 <html>
 <head>
@@ -20,6 +21,17 @@ body { font-family: "ilL Poppins", Helvetica, Arial, sans-serif; color: #000; -w
 .box { display: inline-block; width: 3.2mm; height: 3.2mm; border: 0.3mm solid #000; vertical-align: -0.6mm; margin-right: 1.6mm; }
 .rule { position: absolute; border-top: 0.25mm solid #000; }
 table { border-collapse: collapse; }
+{#- Brand layouts: every box has a fixed size and clips, so no value can change the label's shape. #}
+.img { position: absolute; display: block; }
+.fld { position: absolute; -webkit-box-sizing: border-box; box-sizing: border-box; border-style: solid; }
+.val { position: absolute; overflow: hidden; white-space: nowrap; }
+.cap { position: absolute; overflow: hidden; white-space: nowrap; text-transform: uppercase; }
+.f-poppins { font-family: "ilL Poppins", Helvetica, Arial, sans-serif; }
+.f-poppins-medium, .cap { font-family: "ilL Poppins Medium", "ilL Poppins", Helvetica, Arial, sans-serif; }
+.f-poppins-semibold { font-family: "ilL Poppins SemiBold", "ilL Poppins", Helvetica, Arial, sans-serif; }
+.f-manrope { font-family: "ilL Manrope", "ilL Poppins SemiBold", Helvetica, Arial, sans-serif; }
+.f-manrope-semibold { font-family: "ilL Manrope SemiBold", "ilL Manrope", Helvetica, Arial, sans-serif; }
+.f-manrope-medium { font-family: "ilL Manrope Medium", "ilL Poppins", Helvetica, Arial, sans-serif; }
 </style>
 </head>
 <body>

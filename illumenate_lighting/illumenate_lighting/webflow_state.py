@@ -22,6 +22,7 @@ LIVE_STATUS = "Active + Live"
 HIDES_WHEN_PUBLISHED = ("Draft", "Active", "Archived")
 PUBLIC_STAGES = ("Published", "Discontinued")
 WEBFLOW_DRAFT = "Webflow Draft"
+PUBLISHED = "Published"
 ARCHIVED = "Archived"
 
 
@@ -122,46 +123,74 @@ def ever_published(product):
 
 
 def on_template_update(template, method=None):
-	"""Template on_update: a Product Status change on a page that was published.
+	"""Template on_update: a Product Status change, or a newly linked Webflow Product.
 
-	- Draft, Active (from Active + Live) or Archived: the page is hidden; the notification list
-	  is told. Archiving it in Webflow is the product's Webflow Status, with its approval.
-	- Back to Active + Live from Discontinued or Archived: the product's Webflow Status is reset to
-	  Webflow Draft (D5); going public again needs a person to set it to Published.
+	- Draft, Active (from Active + Live) or Archived on a page that was published: the page is
+	  hidden; the notification list is told. Archiving it in Webflow is the product's Webflow
+	  Status, with its approval.
+	- Back to Active + Live from Discontinued or Archived on a page that was published: the
+	  product's Webflow Status is reset to Webflow Draft (D5); going public again needs a person
+	  to set it to Published.
+	- Ready to go live: the template becomes Active + Live, or gets its Webflow Product while
+	  Active + Live, and the product is not Published. The notification list (Marketing, who
+	  alone edit Webflow Products) is told so they can finish it and publish it. Products already
+	  Published send nothing (owner, 2026-12-08).
 	The push itself is the product's automatic push (the template save saves the product).
 	"""
 	before = template.get_doc_before_save()
-	old, new = (before.get("product_status") if before else None), template.get("product_status")
-	if not before or old == new:
+	if not before:
+		return
+	old, new = before.get("product_status"), template.get("product_status")
+	status_changed = old != new
+	link_changed = before.get("webflow_product") != template.get("webflow_product")
+	if not status_changed and not link_changed:
 		return
 	product = linked_product(template)
-	if not product or not ever_published(product):
+	if not product:
 		return
 	stage = frappe.db.get_value(PRODUCT, product, "webflow_status")
-	if new in HIDES_WHEN_PUBLISHED and old not in HIDES_WHEN_PUBLISHED and stage in PUBLIC_STAGES:
+	if status_changed and ever_published(product):
+		if new in HIDES_WHEN_PUBLISHED and old not in HIDES_WHEN_PUBLISHED and stage in PUBLIC_STAGES:
+			from illumenate_lighting.illumenate_lighting import webflow_notify
+
+			webflow_notify.notify(
+				_("Webflow page will be hidden: {0}").format(product),
+				_(
+					"Template {0} was set to {1}, so the published page of {2} is hidden (Webflow Draft) at its "
+					"next push. Set the template back to Active + Live to show it again, or set the product's "
+					"Webflow Status to Archived to archive the page."
+				).format(template_label(template), new, product),
+				PRODUCT,
+				product,
+			)
+		elif new == LIVE_STATUS and old in ("Discontinued", ARCHIVED) and stage in PUBLIC_STAGES:
+			frappe.db.set_value(PRODUCT, product, "webflow_status", WEBFLOW_DRAFT)
+			stage = WEBFLOW_DRAFT
+			frappe.msgprint(
+				_(
+					"Webflow Status of {0} reset to Webflow Draft: the page stays hidden until it is set to "
+					"Published."
+				).format(product),
+				indicator="orange",
+				alert=True,
+			)
+	if new == LIVE_STATUS and stage != PUBLISHED:
 		from illumenate_lighting.illumenate_lighting import webflow_notify
 
-		# The template's name too (owner, 2026-11-11): "KIT-RA02 (Rainier [RC]-6.5ft Extrusion Kit)".
-		label = template.name
-		if template.get("template_name") and template.get("template_name") != template.name:
-			label = f"{template.name} ({template.get('template_name')})"
 		webflow_notify.notify(
-			_("Webflow page will be hidden: {0}").format(product),
+			_("Ready to go live: {0}").format(product),
 			_(
-				"Template {0} was set to {1}, so the published page of {2} is hidden (Webflow Draft) at its "
-				"next push. Set the template back to Active + Live to show it again, or set the product's "
-				"Webflow Status to Archived to archive the page."
-			).format(label, new, product),
+				"Template {0} is Active + Live, and its Webflow Product {1} is {2}. Finish the product "
+				"(photos, copy, SEO) and set its Webflow Status to Published to show it on the website."
+			).format(template_label(template), product, stage or _("not set")),
 			PRODUCT,
 			product,
 		)
-	elif new == LIVE_STATUS and old in ("Discontinued", ARCHIVED) and stage in PUBLIC_STAGES:
-		frappe.db.set_value(PRODUCT, product, "webflow_status", WEBFLOW_DRAFT)
-		frappe.msgprint(
-			_(
-				"Webflow Status of {0} reset to Webflow Draft: the page stays hidden until it is set to "
-				"Published."
-			).format(product),
-			indicator="orange",
-			alert=True,
-		)
+
+
+def template_label(template):
+	"""The template's name too (owner, 2026-11-11): "KIT-RA02 (Rainier [RC]-6.5ft Extrusion Kit)"."""
+	label = template.name
+	if template.get("template_name") and template.get("template_name") != template.name:
+		label = f"{template.name} ({template.get('template_name')})"
+	return label

@@ -322,6 +322,155 @@ class Labels(unittest.TestCase):
 		fallback = self.labels.build_context("not_configured", wo, {}, {}, fixture_part="DISPLAY-PN")
 		self.assertEqual(fallback["part_number"], "DISPLAY-PN")
 
+	def test_spec_fields_format_and_leave_blanks_blank(self):
+		f = self.labels.spec_fields(
+			{
+				"kelvin": 3000,
+				"cct": "3000K Warm",
+				"voltage": "",
+				"voltage_v": 24,
+				"watts": 14.437,
+				"cri": "",
+				"cri_typical": 92,
+				"finish": "Black Anodized",
+				"ip_rating": "Wet",
+				"lens": None,
+				"certifications": ["UL", "", "Title 24 JA8", "UL"],
+			}
+		)
+		self.assertEqual(f["cct"], "3000K")
+		self.assertEqual(f["voltage"], "24V")
+		self.assertEqual(f["watts"], "14.4 W")
+		self.assertEqual(f["cri"], "92")
+		self.assertEqual(f["finish"], "Black Anodized")
+		self.assertEqual(f["ip_rating"], "Wet")
+		self.assertEqual(f["lens"], "")
+		self.assertEqual(f["certifications"], ["UL", "Title 24 JA8"])
+		named = self.labels.spec_fields(
+			{"cct": "Tunable", "voltage": "24V DC", "cri": "90+ CRI", "watts": "bad"}
+		)
+		self.assertEqual(
+			(named["cct"], named["voltage"], named["cri"], named["watts"]),
+			("Tunable", "24V DC", "90+ CRI", ""),
+		)
+		empty = self.labels.spec_fields(None)
+		self.assertTrue(all(v in ("", []) for v in empty.values()))
+
+	def test_build_context_carries_qty_and_specs(self):
+		wo = {"name": "WO-1", "qty": 3}
+		c = self.labels.build_context("assembled", wo, {}, {}, specs={"kelvin": 2700, "watts": 9})
+		self.assertEqual(c["qty"], "3")
+		self.assertEqual(c["cct"], "2700K")
+		self.assertEqual(c["watts"], "9 W")
+		self.assertEqual(c["certifications"], [])
+		plain = self.labels.build_context("assembled", wo, {}, {})
+		self.assertEqual(plain["cct"], "")
+		self.assertEqual(plain["voltage"], "")
+
+	def test_per_unit_labels_print_qty_one(self):
+		data = info()
+		data["context"]["qty"] = "12"
+		wanted = self.labels.plan_labels(TEMPLATES, data)
+		self.assertEqual(next(w for w in wanted if w["template"] == "Work order")["context"]["qty"], "12")
+		self.assertEqual(next(w for w in wanted if w["template"] == "Product")["context"]["qty"], "1")
+		self.assertEqual(data["context"]["qty"], "12")  # the shared context is left alone
+
+	def _fake_db(self, records, certifications=None):
+		certifications = certifications or {}
+		self.frappe.db.exists.side_effect = lambda doctype, name: (doctype, name) in records
+		self.frappe.get_all.side_effect = lambda doctype, filters, pluck, order_by: certifications.get(
+			(filters["parenttype"], filters["parent"]), []
+		)
+		patcher = patch.object(
+			self.labels,
+			"_safe_row",
+			side_effect=lambda doctype, name, fields: {f: records[(doctype, name)].get(f) for f in fields},
+		)
+		patcher.start()
+		self.addCleanup(patcher.stop)
+
+	def test_spec_values_from_configured_fixture(self):
+		self._fake_db(
+			{
+				("ilL-Configured-Fixture", "CF-1"): {
+					"fixture_template": "TPL",
+					"tape_offering": "OFF",
+					"finish": "BK",
+					"lens_appearance": "FR",
+					"environment_rating": "WET",
+					"total_watts": 21.6,
+				},
+				("ilL-Rel-Tape Offering", "OFF"): {"tape_spec": "TAPE", "cct": "30K", "cri": "CRI90"},
+				("ilL-Attribute-CCT", "30K"): {"kelvin": 3000, "label": "3000K"},
+				("ilL-Attribute-CRI", "CRI90"): {"cri_name": "90+"},
+				("ilL-Spec-LED Tape", "TAPE"): {"input_voltage": "24V", "cri_typical": 92},
+				("ilL-Attribute-Output Voltage", "24V"): {"voltage_name": "24V DC"},
+				("ilL-Attribute-Finish", "BK"): {"finish_name": "Black"},
+				("ilL-Attribute-Lens Appearance", "FR"): {"label": "Frosted"},
+				("ilL-Attribute-Environment Rating", "WET"): {"label": "Wet Location"},
+				("ilL-Attribute-Certification", "UL"): {"certification_name": "UL Listed"},
+				("ilL-Attribute-Certification", "JA8"): {"certification_code": "JA8"},
+			},
+			{("ilL-Fixture-Template", "TPL"): ["UL", "JA8", "GONE"]},
+		)
+		f = self.labels.spec_fields(self.labels._spec_values({}, "CF-1"))
+		self.assertEqual(
+			{k: f[k] for k in ("cct", "voltage", "watts", "cri", "finish", "ip_rating", "lens")},
+			{
+				"cct": "3000K",
+				"voltage": "24V DC",
+				"watts": "21.6 W",
+				"cri": "90+",
+				"finish": "Black",
+				"ip_rating": "Wet Location",
+				"lens": "Frosted",
+			},
+		)
+		self.assertEqual(f["certifications"], ["UL Listed", "JA8", "GONE"])
+
+	def test_spec_values_from_tape_neon_and_led_sheet(self):
+		self._fake_db(
+			{
+				("ilL-Configured-Tape-Neon", "TN-1"): {
+					"tape_neon_template": "NEON",
+					"tape_spec": "TAPE",
+					"cct": "27K",
+					"finish": "WH",
+					"total_watts": 30,
+				},
+				("ilL-Spec-LED Tape", "TAPE"): {"input_voltage": "24V", "cri_typical": 95},
+				("ilL-Attribute-Output Voltage", "24V"): {"nominal_voltage_v": 24},
+				("ilL-Attribute-CCT", "27K"): {"kelvin": 2700},
+				("ilL-Attribute-Finish", "WH"): {"code": "WH"},
+				("ilL-Configured-LED-Sheet", "LS-1"): {
+					"sheet_template": "SHEET",
+					"sheet_spec": "SPEC",
+					"selected_cct": "",
+					"total_system_watts": 48,
+				},
+				("ilL-Spec-LED-Sheet", "SPEC"): {"cct": "27K", "input_voltage": "24V", "ip_rating": "IP67"},
+				("ilL-Attribute-IP Rating", "IP67"): {"label": "IP67"},
+			},
+			{("ilL-Spec-LED-Sheet", "SPEC"): ["CE"]},
+		)
+		neon = self.labels.spec_fields(self.labels._spec_values({"ill_configured_tape_neon": "TN-1"}, None))
+		self.assertEqual(
+			(neon["cct"], neon["voltage"], neon["cri"], neon["finish"], neon["watts"], neon["ip_rating"]),
+			("2700K", "24V", "95", "WH", "30 W", ""),
+		)
+		sheet = self.labels.spec_fields(self.labels._spec_values({"ill_configured_led_sheet": "LS-1"}, None))
+		self.assertEqual(
+			(sheet["cct"], sheet["voltage"], sheet["ip_rating"], sheet["watts"], sheet["certifications"]),
+			("2700K", "24V", "IP67", "48 W", ["CE"]),
+		)
+
+	def test_spec_values_never_raise(self):
+		self.frappe.db.exists.side_effect = RuntimeError("db down")
+		with patch.object(self.labels, "_log") as log:
+			self.assertEqual(self.labels._spec_values({}, "CF-1"), {})
+		log.assert_called_once_with("spec values")
+		self.assertEqual(self.labels._spec_values({}, None), {})
+
 	def test_code128_and_qr_are_svg(self):
 		modules = self.labels.code128_modules("R-00041")
 		self.assertTrue(modules.startswith("11010010000"))  # Start Code B

@@ -209,6 +209,8 @@ def plan_labels(templates, info):
 					context["doc_label"] = "PRODUCT"
 				context["unit_no"], context["unit_count"] = unit, count
 				context["unit_text"] = f"Unit {unit} of {count}" if rule == "Per unit" else ""
+				if rule == "Per unit" and "qty" in context:
+					context["qty"] = "1"  # one unit per box
 				row = {
 					"dedupe_key": dedupe_key(
 						template["name"], info["doctype"], info["name"], None, unit, 1, copy
@@ -300,8 +302,53 @@ def job_summary(job, context):
 	return " · ".join(p for p in parts if p)
 
 
-def build_context(kind, wo, so, so_row, fixture_part=None, project=""):
-	"""Every value a work order label prints, formatted. Blank values stay blank."""
+def _text(value):
+	return str(value).strip() if value not in (None, "") else ""
+
+
+def _number(value):
+	try:
+		return float(value)
+	except (TypeError, ValueError):
+		return 0.0
+
+
+def spec_fields(raw):
+	"""The spec values a label prints, from what ``_spec_values`` read. Blank stays blank.
+
+	``raw`` keys: ``kelvin`` or ``cct``; ``voltage`` or ``voltage_v``; ``watts`` (a number);
+	``cri`` or ``cri_typical``; ``finish``; ``ip_rating``; ``lens``; ``certifications`` (names).
+	"""
+	raw = raw or {}
+	kelvin, volts, watts = (
+		_number(raw.get("kelvin")),
+		_number(raw.get("voltage_v")),
+		_number(raw.get("watts")),
+	)
+	cri_typical = _number(raw.get("cri_typical"))
+	certifications = []
+	for name in raw.get("certifications") or []:
+		name = _text(name)
+		if name and name not in certifications:
+			certifications.append(name)
+	return {
+		"cct": f"{kelvin:g}K" if kelvin > 0 else _text(raw.get("cct")),
+		"voltage": _text(raw.get("voltage")) or (f"{volts:g}V" if volts > 0 else ""),
+		"watts": f"{round(watts, 1):g} W" if watts > 0 else "",
+		"cri": _text(raw.get("cri")) or (f"{cri_typical:g}" if cri_typical > 0 else ""),
+		"finish": _text(raw.get("finish")),
+		"ip_rating": _text(raw.get("ip_rating")),
+		"lens": _text(raw.get("lens")),
+		"certifications": certifications,
+	}
+
+
+def build_context(kind, wo, so, so_row, fixture_part=None, project="", specs=None):
+	"""Every value a work order label prints, formatted. Blank values stay blank.
+
+	``specs``: what ``_spec_values`` read from the configured product (see ``spec_fields``).
+	``qty`` is the build quantity here; per-unit labels print 1 (``plan_labels``).
+	"""
 	so, so_row = so or {}, so_row or {}
 	length_mm = so_row.get("ill_mfg_length_mm") or so_row.get("ill_requested_length_mm")
 	part = so_row.get("item_code") or fixture_part or wo.get("production_item") or ""
@@ -327,10 +374,12 @@ def build_context(kind, wo, so, so_row, fixture_part=None, project=""):
 		"ship_by": fmt_date(ship_by),
 		"project": project or "",
 		"build_qty": fmt_qty(wo.get("qty")),
+		"qty": fmt_qty(wo.get("qty")),
 		"pull": pull,
 		"pull_more": max(len(wo.get("required_items") or []) - PULL_LINES, 0),
 		"qr_payload": wo.get("url") or "",
 		"subcomponent": "",
+		**spec_fields(specs),
 	}
 
 
@@ -495,6 +544,164 @@ def _safe_row(doctype, name, fields):
 	return frappe.db.get_value(doctype, name, present, as_dict=True) or {}
 
 
+def _value(doctype, name, fields):
+	"""``_safe_row`` that reads nothing for a blank name or a missing record."""
+	if not name or not frappe.db.exists(doctype, name):
+		return {}
+	return _safe_row(doctype, name, fields)
+
+
+def _label_of(doctype, name, fields):
+	"""The first filled display field of an attribute, else its name."""
+	row = _value(doctype, name, fields)
+	return next((row[f] for f in fields if row.get(f)), None) or name or ""
+
+
+def _certifications(doctype, name):
+	"""Certification names on a template or spec, in table order."""
+	if not name:
+		return []
+	links = frappe.get_all(
+		"ilL-Child-Spec-Certification",
+		filters={"parent": name, "parenttype": doctype, "parentfield": "certifications"},
+		pluck="certification",
+		order_by="idx asc",
+	)
+	return [
+		_label_of("ilL-Attribute-Certification", link, ["certification_name", "certification_code"])
+		for link in links
+		if link
+	]
+
+
+def _tape_values(offering, tape_spec=None):
+	"""CCT, CRI and voltage from a tape offering and its LED tape spec."""
+	raw = {}
+	row = _value("ilL-Rel-Tape Offering", offering, ["tape_spec", "cct", "cri"])
+	if row.get("cct"):
+		cct = _value("ilL-Attribute-CCT", row["cct"], ["kelvin", "label", "cct_name"])
+		raw["kelvin"] = cct.get("kelvin")
+		raw["cct"] = cct.get("label") or cct.get("cct_name") or row["cct"]
+	if row.get("cri"):
+		raw["cri"] = _label_of("ilL-Attribute-CRI", row["cri"], ["cri_name", "code"])
+	spec = _value("ilL-Spec-LED Tape", tape_spec or row.get("tape_spec"), ["input_voltage", "cri_typical"])
+	raw["cri_typical"] = spec.get("cri_typical")
+	if spec.get("input_voltage"):
+		volts = _value(
+			"ilL-Attribute-Output Voltage", spec["input_voltage"], ["voltage_name", "nominal_voltage_v"]
+		)
+		raw["voltage"] = volts.get("voltage_name") or (
+			None if volts.get("nominal_voltage_v") else spec["input_voltage"]
+		)
+		raw["voltage_v"] = volts.get("nominal_voltage_v")
+	return raw
+
+
+def _cct_raw(name):
+	cct = _value("ilL-Attribute-CCT", name, ["kelvin", "label", "cct_name"])
+	return {"kelvin": cct.get("kelvin"), "cct": cct.get("label") or cct.get("cct_name") or name or ""}
+
+
+def _spec_values(so_row, fixture):
+	"""Raw spec values of the configured product behind a work order, for ``spec_fields``.
+
+	Configured fixture first, then tape neon, then LED sheet. Reads only; a missing record or
+	field leaves that value blank, and any failure is logged and gives no specs.
+	"""
+	so_row = so_row or {}
+	finish = ("ilL-Attribute-Finish", ["finish_name", "code"])
+	environment = ("ilL-Attribute-Environment Rating", ["label", "code"])
+	try:
+		if fixture:
+			cf = _value(
+				"ilL-Configured-Fixture",
+				fixture,
+				[
+					"fixture_template",
+					"tape_offering",
+					"finish",
+					"lens_appearance",
+					"environment_rating",
+					"total_watts",
+				],
+			)
+			raw = _tape_values(cf.get("tape_offering"))
+			raw["finish"] = cf.get("finish") and _label_of(finish[0], cf["finish"], finish[1])
+			raw["lens"] = cf.get("lens_appearance") and _label_of(
+				"ilL-Attribute-Lens Appearance", cf["lens_appearance"], ["label", "code"]
+			)
+			raw["ip_rating"] = cf.get("environment_rating") and _label_of(
+				environment[0], cf["environment_rating"], environment[1]
+			)
+			raw["watts"] = cf.get("total_watts")
+			raw["certifications"] = _certifications("ilL-Fixture-Template", cf.get("fixture_template"))
+			return raw
+		if so_row.get("ill_configured_tape_neon"):
+			tn = _value(
+				"ilL-Configured-Tape-Neon",
+				so_row["ill_configured_tape_neon"],
+				[
+					"tape_neon_template",
+					"tape_spec",
+					"tape_offering",
+					"cct",
+					"finish",
+					"environment_rating",
+					"total_watts",
+				],
+			)
+			raw = _tape_values(tn.get("tape_offering"), tn.get("tape_spec"))
+			if tn.get("cct"):
+				raw.update(_cct_raw(tn["cct"]))
+			raw["finish"] = tn.get("finish") and _label_of(finish[0], tn["finish"], finish[1])
+			raw["ip_rating"] = tn.get("environment_rating") and _label_of(
+				environment[0], tn["environment_rating"], environment[1]
+			)
+			raw["watts"] = tn.get("total_watts")
+			raw["certifications"] = _certifications("ilL-Tape-Neon-Template", tn.get("tape_neon_template"))
+			return raw
+		if so_row.get("ill_configured_led_sheet"):
+			ls = _value(
+				"ilL-Configured-LED-Sheet",
+				so_row["ill_configured_led_sheet"],
+				[
+					"sheet_template",
+					"sheet_spec",
+					"selected_cct",
+					"selected_finish",
+					"selected_environment_rating",
+					"total_system_watts",
+				],
+			)
+			spec = _value(
+				"ilL-Spec-LED-Sheet", ls.get("sheet_spec"), ["input_voltage", "cct", "cri", "ip_rating"]
+			)
+			raw = _cct_raw(ls.get("selected_cct") or spec.get("cct"))
+			raw["cri"] = spec.get("cri") and _label_of("ilL-Attribute-CRI", spec["cri"], ["cri_name", "code"])
+			if spec.get("input_voltage"):
+				raw["voltage"] = _label_of(
+					"ilL-Attribute-Output Voltage", spec["input_voltage"], ["voltage_name"]
+				)
+			raw["finish"] = ls.get("selected_finish") and _label_of(
+				finish[0], ls["selected_finish"], finish[1]
+			)
+			raw["ip_rating"] = (
+				ls.get("selected_environment_rating")
+				and _label_of(environment[0], ls["selected_environment_rating"], environment[1])
+			) or (
+				spec.get("ip_rating")
+				and _label_of("ilL-Attribute-IP Rating", spec["ip_rating"], ["label", "code"])
+			)
+			raw["watts"] = ls.get("total_system_watts")
+			raw["certifications"] = _certifications(
+				"ilL-LED-Sheet-Template", ls.get("sheet_template")
+			) or _certifications("ilL-Spec-LED-Sheet", ls.get("sheet_spec"))
+			return raw
+	except Exception:
+		_log("spec values")
+	return {}
+
+
 def work_order_info(work_order):
 	"""Everything ``plan_labels`` needs for one Work Order, read once."""
 	wo = frappe.get_doc("Work Order", work_order)
@@ -533,7 +740,9 @@ def work_order_info(work_order):
 		"sales_order": wo.get("sales_order"),
 		"sales_order_item": wo.get("sales_order_item"),
 		"ship_by": iso_date(wo.get("expected_delivery_date") or so.get("delivery_date")),
-		"context": build_context(kind, values, so, so_row, fixture_part, project),
+		"context": build_context(
+			kind, values, so, so_row, fixture_part, project, _spec_values(so_row, fixture)
+		),
 	}
 
 
@@ -1103,9 +1312,12 @@ def page_mm(stock):
 
 def render_html(labels, stock):
 	"""One HTML document, one label per page, from ``[(layout, context)]``."""
+	from illumenate_lighting.illumenate_lighting.api import label_brand, label_type
+
 	width, height = page_mm(stock)
 	logo = _logo_src()
 	printed_on = fmt_date(frappe.utils.nowdate())
+	brand = label_brand.assets()
 	pages = []
 	for layout, context in labels:
 		c = dict(context)
@@ -1116,7 +1328,15 @@ def render_html(labels, stock):
 		pages.append(
 			frappe.render_template(
 				f"templates/labels/{layout}.html",
-				{"c": c, "fit": fit_pt, "truncate": truncate, "width_mm": width, "height_mm": height},
+				{
+					"c": c,
+					"fit": fit_pt,
+					"truncate": truncate,
+					"fit_text": label_type.fit_text,
+					"b": brand,
+					"width_mm": width,
+					"height_mm": height,
+				},
 			)
 		)
 	return frappe.render_template(

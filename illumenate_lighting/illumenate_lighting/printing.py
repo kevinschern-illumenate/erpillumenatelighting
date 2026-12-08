@@ -87,6 +87,8 @@ PRINT_FONTS = (
 	("ilL Poppins Medium", 400, "Poppins-Medium.ttf"),
 	("ilL Poppins SemiBold", 400, "Poppins-SemiBold.ttf"),
 	("ilL Manrope", 400, "Manrope-Bold.ttf"),
+	("ilL Manrope SemiBold", 400, "Manrope-SemiBold.ttf"),
+	("ilL Manrope Medium", 400, "Manrope-Medium.ttf"),
 )
 
 
