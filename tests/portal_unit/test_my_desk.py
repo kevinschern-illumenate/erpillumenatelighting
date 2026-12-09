@@ -247,3 +247,88 @@ class Endpoints(unittest.TestCase):
 
 if __name__ == "__main__":
 	unittest.main()
+
+
+class BulkAndWaiting(unittest.TestCase):
+	def test_bulk_marks_each_row_and_reports_failures(self):
+		with desk() as (mod, _frappe, _calls):
+			seen = []
+
+			def fake_set_state(item_id, state, until=None, waiting_on=None, note=None):
+				seen.append((item_id, state, until, waiting_on))
+				if item_id == "Purchase Order:PO-9":
+					raise PermissionError("no access")
+
+			mod.set_state = fake_set_state
+			out = mod.bulk(
+				'["ToDo:TD-1", "Purchase Order:PO-9", "Quotation:Q-1"]', "wait", "2026-12-12", "Vendor"
+			)
+		self.assertEqual(out["done"], ["ToDo:TD-1", "Quotation:Q-1"])
+		self.assertEqual(out["failed"], [{"id": "Purchase Order:PO-9", "error": "no access"}])
+		self.assertEqual(seen[0], ("ToDo:TD-1", "wait", "2026-12-12", "Vendor"))
+
+	def test_bulk_is_capped(self):
+		with desk() as (mod, _frappe, _calls):
+			mod.set_state = lambda *a, **k: None
+			out = mod.bulk([f"ToDo:T{i}" for i in range(80)], "snooze")
+		self.assertEqual(len(out["done"]), mod.BULK_MAX)
+
+	def rows(self):
+		return [
+			{
+				"name": "S1",
+				"user": "jay@example.com",
+				"item_id": "ToDo:TD-1",
+				"until": "2026-12-08",
+				"reference_doctype": "ToDo",
+				"reference_name": "TD-1",
+				"waiting_on": "Vendor",
+				"note": "",
+				"modified": "2026-12-01 10:00",
+			},
+			{
+				"name": "S2",
+				"user": "jay@example.com",
+				"item_id": "Quotation:Q-1",
+				"until": "2026-12-20",
+				"reference_doctype": "Quotation",
+				"reference_name": "Q-1",
+				"waiting_on": "",
+				"note": "rev B",
+				"modified": "2026-12-02 10:00",
+			},
+		]
+
+	def test_waiting_reads_the_marks_with_titles_and_overdue(self):
+		with desk() as (mod, frappe, _calls):
+			rows = self.rows()
+
+			def get_all(dt, filters=None, **kw):
+				if dt == mod.STATE:
+					self.assertEqual(filters, {"state": "Waiting", "user": "jay@example.com"})
+					return rows
+				return [{"name": "TD-1", "description": "<p>Chase samples</p><p>[desk] Owners: jay</p>"}]
+
+			frappe.get_all = MagicMock(side_effect=get_all)
+			out = mod.waiting()
+		self.assertFalse(out["team"])
+		self.assertEqual(
+			[(i["title"], i["overdue"]) for i in out["items"]],
+			[("Chase samples", True), ("Quotation Q-1", False)],
+		)
+		self.assertEqual(out["items"][1]["url"], "/app/quotation/Q-1")
+
+	def test_whole_team_only_for_system_managers(self):
+		for roles, expect_user_filter in ((("Sales User",), True), (("System Manager",), False)):
+			with self.subTest(roles), desk(roles=roles) as (mod, frappe, _calls):
+				got = {}
+
+				def get_all(dt, filters=None, **kw):
+					if dt == mod.STATE:
+						got.update(filters)
+					return []
+
+				frappe.get_all = MagicMock(side_effect=get_all)
+				out = mod.waiting(team=1)
+			self.assertEqual("user" in got, expect_user_filter)
+			self.assertEqual(out["team"], not expect_user_filter)

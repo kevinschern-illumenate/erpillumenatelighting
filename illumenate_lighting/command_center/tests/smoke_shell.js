@@ -24,7 +24,7 @@ async function boot(roles, hash = '#pipeline', extra = {}) {
   w.scrollTo = () => {}; w.print = () => {}; w.prompt = () => 'x'; w.confirm = () => true;
   w.document.cookie = 'user_id=kevins%40x.com'; w.frappe = { csrf_token: 'tok' };
   w.CC_BOOT = Object.assign({ user: 'kevins@x.com', shell: 'new', roles, brief: true, tv_rotate: 20 }, extra);
-  w.eval(`(function(){const w = window;\n${smoke.slice(from, to).join('\n')}\nwindow.__mock = { D, ST, BOARD, PUB, FLOW };})();`);
+  w.eval(`(function(){const w = window;\n${smoke.slice(from, to).join('\n')}\nwindow.__mock = { D, ST, BOARD, PUB, FLOW, saves };})();`);
   // My Desk endpoints (command_center.my_desk.*)
   const base = w.fetch; w.__md = [];
   w.fetch = async (url, opt) => {
@@ -34,6 +34,10 @@ async function boot(roles, hash = '#pipeline', extra = {}) {
       if (m === 'get') return ok(JSON.parse(JSON.stringify(MD_DATA)));
       if (m === 'quick_add') return ok({ name: 'TD-9', date: '2026-11-18', ref: ['Sales Order', 'ilL-SAL-ORD-68552'], tag: 'sales' });
       if (m === 'set_state') return ok({ item_id: body.item_id, state: body.state, until: body.until || null });
+      if (m === 'bulk') return ok({ done: body.item_ids.filter(i => i !== 'Purchase Order:PO-1' || body.state !== 'done'), failed: body.state === 'done' && body.item_ids.includes('Purchase Order:PO-1') ? [{ id: 'Purchase Order:PO-1', error: 'No permission' }] : [] });
+      if (m.startsWith('waiting')) return ok({ today: '2026-11-17', team: body.team === 1, can_team: true, items: [
+        { id: 'Quotation:Q-1', user: 'kevins@x.com', dt: 'Quotation', name: 'Q-1', title: 'Follow up <quote>', waiting_on: 'Dealer', note: 'sent rev B', follow_up: '2026-11-15', overdue: true, since: '2026-11-10', url: '/app/quotation/Q-1' },
+        { id: 'ToDo:TD-7', user: 'jay@x.com', dt: 'ToDo', name: 'TD-7', title: 'Samples', waiting_on: 'Vendor', note: '', follow_up: '2026-11-25', overdue: false, since: '2026-11-12', url: '/app/todo/TD-7' } ] });
     }
     // phase 5: command bar search, bell, Order 360
     if (url.includes('command_center.search.') || url.includes('command_center.notifications.')) {
@@ -46,7 +50,7 @@ async function boot(roles, hash = '#pipeline', extra = {}) {
         { name: 'N2', subject: 'Assigned PO-1', type: 'Assignment', from_user: '', dt: 'Purchase Order', doc: 'PO-1', href: '/app/purchase-order/PO-1', read: 0, at: '2026-11-16 08:00:00' } ] });
       if (m === 'mark_read') return ok({ marked: body.name ? 1 : 2 });
       if (m === 'order_360') { const so = decodeURIComponent(url.split('name=')[1] || '');
-        return ok({ order: { name: so, customer: 'Acme', status: so.endsWith('70001') ? 'Completed' : 'To Deliver', transaction_date: '2026-10-01', grand_total: 5000, per_delivered: 100, per_billed: 50, po_no: 'PO-77' },
+        return ok({ order: { name: so, customer: 'Acme', status: so.endsWith('70001') ? 'Completed' : 'To Deliver', transaction_date: '2026-10-01', grand_total: 5000, per_delivered: 100, per_billed: 50, po_no: 'PO-77', ill_estimated_ship_date: '2026-10-15', ill_floor_notes: '' },
           delivery_notes: [ { name: 'DN-1', docstatus: 1, posting_date: '2026-10-20', status: 'Completed', grand_total: 5000, tracking_number: '1Z9' } ],
           invoices: [ { name: 'ilL-ACC-SINV-1', docstatus: 1, posting_date: '2026-10-21', due_date: '2026-11-20', status: 'Unpaid', grand_total: 2500, outstanding_amount: 1000, custom_qbo_payment_link: 'https://pay.example/1' } ],
           payments: [ { name: 'PE-1', docstatus: 1, posting_date: '2026-10-25', paid_amount: 1500, mode_of_payment: 'ACH' } ],
@@ -181,6 +185,46 @@ const $ = (w, s) => w.document.querySelector(s);
   wc.document.dispatchEvent(new wc.KeyboardEvent('keydown', { key: 'k', metaKey: true })); await sleep(20);
   $(wc, '#cccmdq').dispatchEvent(new wc.KeyboardEvent('keydown', { key: 'Escape' })); await sleep(20);
   check('Esc closes the command bar', !$(wc, '#cccmd').classList.contains('on'));
+
+  // ---- phase 6: inline edit, bulk, waiting on, TV ----
+  const w6 = await boot(['System Manager'], '#mfg?tab=board'); await sleep(250);
+  const saves = w6.__mock.saves, esd = $(w6, '.ie[data-ie="Sales Order|ilL-SAL-ORD-67312|ill_estimated_ship_date|date"]');
+  check('the order queue ship date can be edited in place', !!esd && !!$(w6, '.ie[data-ie="Sales Order|ilL-SAL-ORD-67312|ill_floor_notes|long"]'));
+  if (esd) { esd.click(); await sleep(20); const inp = esd.querySelector('input'); check('clicking opens a date box with the current value', !!inp && inp.type === 'date' && inp.value === '2026-11-20');
+    inp.value = '2026-11-24'; inp.dispatchEvent(new w6.KeyboardEvent('keydown', { key: 'Enter' })); await sleep(60);
+    const last = saves[saves.length - 1] || {};
+    check('Enter saves the one field through the gateway', last.dt === 'Sales Order' && last.name === 'ilL-SAL-ORD-67312' && JSON.stringify(last.values) === '{"ill_estimated_ship_date":"2026-11-24"}');
+    check('the board keeps the new date', w6.__mock && esd.dataset.iev === '2026-11-24' && !esd.querySelector('input')); }
+  const nt = $(w6, '.ie[data-ie="Sales Order|ilL-SAL-ORD-67312|ill_floor_notes|long"]'); const n0 = saves.length;
+  if (nt) { nt.click(); await sleep(20); const ta = nt.querySelector('textarea'); ta.value = 'changed'; ta.dispatchEvent(new w6.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await sleep(30);
+    check('Esc cancels an inline edit without saving', saves.length === n0 && !nt.querySelector('textarea') && nt.textContent.includes('A lns')); }
+  check('Manufacturing links to TV mode', !!$(w6, '#ccmain a[href="#tv/mfg"]'));
+  await go(w6, '#tv/mfg'); await sleep(250);
+  check('TV mode hides the chrome and shows the floor', $(w6, '#cc').classList.contains('tv') && $(w6, '#tvroot h1').textContent === 'Today on the floor' && $(w6, '#tvroot').textContent.includes('past due'));
+  check('TV mode hides dollars unless the setting is on', !$(w6, '#tvroot').textContent.includes('$'));
+  w6.document.dispatchEvent(new w6.KeyboardEvent('keydown', { key: 'Escape' })); await sleep(200);
+  check('Esc leaves TV mode', w6.location.hash.startsWith('#mfg') && !$(w6, '#cc').classList.contains('tv'));
+  const tvm = await boot(['System Manager'], '#tv/exec', { tv_money: true }); await sleep(300);
+  check('office TV shows the pipeline and, when allowed, the month goal panel', $(tvm, '#tvroot h1').textContent === 'Pipeline' && $(tvm, '#tvroot .tv-dots').children.length === 3);
+  await go(w6, '#so-ilL-SAL-ORD-70001'); await sleep(200);
+  check('Order 360 offers the order fields this site has for inline edit', w6.document.querySelectorAll('#so360 .o3-edit .ie').length === 2);
+  await go(w6, '#desk'); await sleep(200);
+  check('My Desk rows have checkboxes and a select-all hint', w6.document.querySelectorAll('#mdroot .md-sel').length === 2 && !!$(w6, '#mdroot [data-mdbulk="all"]'));
+  $(w6, '#mdroot [data-mdbulk="all"]').click(); await sleep(30);
+  check('select all shows the bulk bar', /2 selected/.test($(w6, '#mdroot .md-bulk').textContent));
+  $(w6, '#mdroot [data-mdbulk="done"]').click(); await sleep(80);
+  const bk = w6.__md.filter(c => c.m === 'bulk').pop();
+  check('bulk done sends every selected row in one call', bk && bk.body.state === 'done' && bk.body.item_ids.length === 2);
+  check('rows that failed stay selected, the rest leave', w6.document.querySelectorAll('#mdroot .md-item[data-mdid]').length === 1 && $(w6, '#mdroot .md-sel').checked && /1 could not be/.test($(w6, '#cctoast').textContent));
+  $(w6, '#mdroot [data-mdbulk="1"]').click(); await sleep(80);
+  const bk2 = w6.__md.filter(c => c.m === 'bulk').pop();
+  check('bulk Tomorrow snoozes to the next day', bk2.body.state === 'snooze' && bk2.body.until === '2026-11-18');
+  check('the sidebar has Waiting on under Today', !!$(w6, '#ccside a[href="#waiting"]'));
+  await go(w6, '#waiting'); await sleep(200);
+  check('Waiting on lists the marks, escaped, overdue first', /Follow up <quote>/.test($(w6, '#wtroot').textContent) && !!$(w6, '#wtroot tr.wt-due') && !$(w6, '#wtroot quote'));
+  $(w6, '#wtroot [data-wtteam="1"]').click(); await sleep(150);
+  check('System Managers can switch to the whole team', w6.__md.some(c => c.m.startsWith('waiting') && c.body.team === 1) && !!$(w6, '#wtroot th') && /Who/.test($(w6, '#wtroot thead').textContent));
+  check('only your own rows offer Back to my list', w6.document.querySelectorAll('#wtroot [data-wtback]').length === 1);
 
   const viewer = await boot(['Command Center Viewer']);
   const names = [...viewer.document.querySelectorAll('#ccside .side-n')].map(x => x.textContent);

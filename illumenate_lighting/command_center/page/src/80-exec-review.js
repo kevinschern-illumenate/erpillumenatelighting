@@ -51,7 +51,7 @@
     </div>`;
   };
   EX.html = () => header('Executive overview', 'Where the pipeline stands, how far we are from break-even, and what needs a decision this week.',
-    `<div class="toolbar no-print"><button class="cc-btn soft" id="exrefresh">Refresh</button>${printBtn('exprint')}</div>`) + `<div id="exroot">${EX.body()}</div>`;
+    `<div class="toolbar no-print"><a class="cc-btn soft" style="text-decoration:none" href="#tv/exec" title="Full-screen board for an office TV">TV mode</a><button class="cc-btn soft" id="exrefresh">Refresh</button>${printBtn('exprint')}</div>`) + `<div id="exroot">${EX.body()}</div>`;
   async function exFetch(manual) {
     if (EX.busy) return; EX.busy = true; EX.err = null;
     try { const [o, f] = await Promise.all([gw('overview'), gw('feed', { limit: 30 })]); EX.data = o; EX.feed = f.rows; EX.at = Date.now(); if (manual) toast('Executive view refreshed'); }

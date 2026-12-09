@@ -149,6 +149,9 @@ def order_360(name=None):
 			"per_billed",
 			"po_no",
 			"ill_estimated_ship_date",
+			"ill_likely_ship_date",
+			"ill_hold_reason",
+			"ill_floor_notes",
 		),
 	)
 	head = frappe.db.get_value("Sales Order", name, ["name", "docstatus", *head_f], as_dict=True) or {}

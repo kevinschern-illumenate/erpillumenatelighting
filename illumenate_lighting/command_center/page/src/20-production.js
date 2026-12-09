@@ -23,9 +23,9 @@
     const by = { esd: (a, b) => String(a.esd || '9').localeCompare(String(b.esd || '9')), worth: (a, b) => (b.worth || 0) - (a.worth || 0), points: (a, b) => b.points - a.points };
     rows = rows.slice().sort(by[PB.sort] || by.esd);
     return rows.map(r => `<tr class="${r.past_due ? 'pb-row-late' : ''}"><td>${link('sales-order', r.so, short(r.so))}${pbWarn(r)}<div class="m">${esc(r.customer || '')}</div></td>
-      <td class="num">${pbMoney(r.amount)}</td><td class="num">${pbPct(r.com_pct, flag)}</td><td>${pbEsd(r)}</td><td>${badge(PB_ST[r.status][0], PB_ST[r.status][1])}${pbNeedsWo(r)}</td>
+      <td class="num">${pbMoney(r.amount)}</td><td class="num">${pbPct(r.com_pct, flag)}</td><td>${ie('Sales Order', r.so, 'ill_estimated_ship_date', r.esd_is_ship_date ? r.esd : '', pbEsd(r), 'date', 'estimated ship date')}</td><td>${badge(PB_ST[r.status][0], PB_ST[r.status][1])}${pbNeedsWo(r)}</td>
       ${PB_RUNS.map(([k]) => pbCountCell(r, k)).join('')}
-      <td class="num"><b>${pbNum(r.points)}</b>${pbAdjusted(r) ? `<div class="pb-adjm" title="${esc(r.adjust_note || 'Adjusted by hand')}">adjusted</div>` : ''}</td><td class="num">${pbNum(r.hours)}</td><td class="num">${r.worth == null ? '<span class="calc">—</span>' : money(r.worth)}</td><td class="pb-notes">${esc(r.notes)}</td>
+      <td class="num"><b>${pbNum(r.points)}</b>${pbAdjusted(r) ? `<div class="pb-adjm" title="${esc(r.adjust_note || 'Adjusted by hand')}">adjusted</div>` : ''}</td><td class="num">${pbNum(r.hours)}</td><td class="num">${r.worth == null ? '<span class="calc">—</span>' : money(r.worth)}</td><td class="pb-notes">${ie('Sales Order', r.so, 'ill_floor_notes', r.notes || '', esc(r.notes) || '<span class="calc">—</span>', 'long', 'floor notes')}</td>
       ${X.can_adjust ? `<td class="no-print"><button class="cc-btn soft pb-adjb" data-pbadj="${esc(r.so)}" title="Correct the 2C–6C runs and adders for this order">Edit</button></td>` : ''}</tr>`);
   };
   /* Floor corrections: the counted totals come from the pinned builds; the order stores the difference. */

@@ -19,6 +19,8 @@
     const acts = [
       { kind: 'act', label: 'Add task', sub: 'Action', ic: 'work', run: () => { const b = $('#ccadd'); if (b) b.click(); } },
       { kind: 'act', label: 'Refresh from ERPNext', sub: 'Action', ic: 'more', run: () => load(true) },
+      { kind: 'page', label: 'Warehouse TV', sub: 'Full-screen floor board', ic: 'mfg', href: '#tv/mfg' },
+      { kind: 'page', label: 'Office TV', sub: 'Full-screen pipeline board', ic: 'exec', href: '#tv/exec' },
       { kind: 'act', label: 'Keyboard shortcuts', sub: 'Action', ic: 'more', run: () => keysHelp() },
       { kind: 'act', label: root.classList.contains('dark') ? 'Light theme' : 'Dark theme', sub: 'Action', ic: 'settings', run: () => { pref('dark', !pref('dark')); applyPrefs(); } },
     ];
@@ -153,5 +155,5 @@
     const chips = `<div class="o3-chips"><span class="md-b"><b>${pct(o.per_delivered)}</b> delivered</span><span class="md-b"><b>${pct(o.per_billed)}</b> billed</span><span class="md-b"><b>${money(mn.paid)}</b> paid</span><span class="md-b ${mn.owed > 0.005 ? 'warn' : ''}"><b>${money(mn.owed)}</b> still owed</span>${o.po_no ? `<span class="md-b">Customer PO <b>${esc(o.po_no)}</b></span>` : ''}</div>`;
     const table = rows.length ? `<table class="o3-t"><thead><tr><th>Date</th><th>Step</th><th>Document</th><th>Status</th><th class="num">Amount</th><th>Detail</th></tr></thead><tbody>${rows.map(r => `<tr><td>${fmtd(r[0])}</td><td>${esc(r[1])}</td><td>${r[2]}</td><td>${r[3]}</td><td class="num">${r[4] == null ? '' : money(r[4])}</td><td class="small">${r[5] || ''}</td></tr>`).join('')}</tbody></table>` : '<div class="empty" style="padding:8px">Nothing shipped, billed or bought for this order yet</div>';
     const notes = X.comments.length ? X.comments.map(n => `<div class="o3-c"><span class="small">${esc(SHORT[n.owner] || n.owner)} · ${esc(fmtd(n.creation))}</span><div>${esc(n.content)}</div></div>`).join('') : '<div class="empty" style="padding:8px">No comments</div>';
-    el.innerHTML = head + `<div class="grid">${card('Order 360', 'Shipping, billing, payments, purchasing and building for this order, oldest first', chips + table, 's8')}${card('Comments', 'Latest on the sales order', notes, 's4')}</div>`;
+    el.innerHTML = head + `<div class="grid">${card('Order 360', 'Shipping, billing, payments, purchasing and building for this order, oldest first', o3Edits(o) + chips + table, 's8')}${card('Comments', 'Latest on the sales order', notes, 's4')}</div>`;
   }

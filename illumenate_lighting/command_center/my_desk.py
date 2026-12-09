@@ -20,6 +20,7 @@ Every item has one shape: {id, dt, name, title, party, date, amount, status, fla
 """
 
 import html
+import json
 import re
 
 import frappe
@@ -402,3 +403,76 @@ def quick_add(text):
 			pass
 	_clear(user)
 	return {"name": todo.name, "date": parsed["date"], "ref": [ref_dt, ref_name] if ref_dt else None, "tag": parsed["tag"]}
+
+
+BULK_MAX = 50
+
+
+@frappe.whitelist(methods=["POST"])
+def bulk(item_ids, state, until=None, waiting_on=None, note=None):
+	"""The same mark on several rows at once (My Desk bulk bar). Each row is checked on its own;
+	one that fails is reported and the rest still go through."""
+	if isinstance(item_ids, str):
+		item_ids = json.loads(item_ids)
+	item_ids = [str(i) for i in (item_ids or [])][:BULK_MAX]
+	done, failed = [], []
+	for item_id in item_ids:
+		try:
+			set_state(item_id, state, until=until, waiting_on=waiting_on, note=note)
+			done.append(item_id)
+		except Exception as e:
+			failed.append({"id": item_id, "error": str(e)[:200] or e.__class__.__name__})
+	return {"done": done, "failed": failed}
+
+
+def _titles(rows):
+	"""A readable title per waiting row: the ToDo's first paragraph, else the record's title field."""
+	todo_names = [r["reference_name"] for r in rows if r.get("reference_doctype") == "ToDo"]
+	titles = {}
+	if todo_names:
+		for t in frappe.get_all("ToDo", filters={"name": ["in", todo_names]}, fields=["name", "description"]):
+			titles[("ToDo", t["name"])] = todo_title(t.get("description"))
+	return titles
+
+
+@frappe.whitelist()
+def waiting(team=0):
+	"""Waiting-on tracker: the person's Waiting marks, or everyone's for System Managers (team=1).
+	Read straight from ilL-Desk-Item-State, so a record that left every lane is still tracked."""
+	user = frappe.session.user
+	if user == "Guest":
+		raise frappe.PermissionError
+	_roles_set, admin = _roles(user)
+	everyone = bool(cint(team)) and admin
+	filters = {"state": "Waiting"}
+	if not everyone:
+		filters["user"] = user
+	rows = frappe.get_all(
+		STATE,
+		filters=filters,
+		fields=["name", "user", "item_id", "until", "reference_doctype", "reference_name", "waiting_on", "note", "modified"],
+		order_by="until asc",
+		limit_page_length=500,
+	)
+	today = str(getdate(nowdate()))
+	titles = _titles(rows)
+	out = []
+	for r in rows:
+		dt, name = r.get("reference_doctype"), r.get("reference_name")
+		follow = str(r.get("until") or "")[:10]
+		out.append(
+			{
+				"id": r.get("item_id"),
+				"user": r.get("user"),
+				"dt": dt,
+				"name": name,
+				"title": titles.get((dt, name)) or f"{dt} {name}",
+				"waiting_on": r.get("waiting_on") or "",
+				"note": r.get("note") or "",
+				"follow_up": follow,
+				"overdue": bool(follow) and follow <= today,
+				"since": str(r.get("modified") or "")[:10],
+				"url": _url(dt, name) if dt and name else "",
+			}
+		)
+	return {"today": today, "team": everyone, "can_team": admin, "items": out}

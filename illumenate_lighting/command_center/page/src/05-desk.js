@@ -2,7 +2,7 @@
      Data: command_center.my_desk.get (their to-dos, assigned tickets and requests, and the lanes their
      roles own), with their Done / Snooze / Waiting marks applied on the server. */
   const MD_API = 'illumenate_lighting.command_center.my_desk.';
-  const MD = { data: null, err: null, busy: false, at: 0, filter: 'all', pending: {} };
+  const MD = { data: null, err: null, busy: false, at: 0, filter: 'all', pending: {}, sel: new Set() };
   const MD_AREA_ICON = { 'To-dos': 'work', Tickets: 'inbox', Sales: 'orders', Design: 'design', Purchasing: 'purch', Manufacturing: 'mfg', Accounts: 'finance' };
   SIDE_EXTRA.push([0, 0, ['desk', 'My Desk', 'desk'], true]);
   async function mdFetch(refresh) {
@@ -38,7 +38,7 @@
     const meta = [it.dt === 'ToDo' ? (it.ref ? `<a href="${esc(it.ref.url)}" data-mdopen="${esc(it.ref.dt)}|${esc(it.ref.name)}">${esc(it.ref.dt)} ${esc(it.ref.name)}</a>` : '') : esc(it.dt),
       it.party ? esc(it.party) : '', it.date ? fmtd(it.date) : '', it.amount != null ? money(it.amount) : '', it.why ? `<span class="calc">${esc(it.why)}</span>` : ''].filter(Boolean).join('<span class="kd-sep"> · </span>');
     const open = it.dt === 'ToDo' ? `<a href="${esc(it.url)}" target="_blank" rel="noopener">${esc(it.title)}</a>` : `<a href="${esc(it.url)}" data-mdopen="${esc(it.dt)}|${esc(it.name)}">${esc(it.title)}</a>`;
-    return `<li class="md-item ${pend ? 'md-pend' : ''}" data-mdid="${esc(it.id)}"><div class="md-b1">${open} ${mdFlag(it.flag)}${it.priority === 'High' ? ' ' + badge('High', 'warn') : ''}${it.waiting_on ? ` <span class="calc">was waiting on ${esc(it.waiting_on)}</span>` : ''}<div class="md-meta">${meta}</div></div>
+    return `<li class="md-item ${pend ? 'md-pend' : ''} ${MD.sel.has(it.id) ? 'md-on' : ''}" data-mdid="${esc(it.id)}"><input type="checkbox" class="md-sel no-print" data-mdsel="${esc(it.id)}" ${MD.sel.has(it.id) ? 'checked' : ''} aria-label="Select ${esc(it.title)}"><div class="md-b1">${open} ${mdFlag(it.flag)}${it.priority === 'High' ? ' ' + badge('High', 'warn') : ''}${it.waiting_on ? ` <span class="calc">was waiting on ${esc(it.waiting_on)}</span>` : ''}<div class="md-meta">${meta}</div></div>
       <div class="md-acts no-print">${pend ? `<button type="button" class="cc-btn soft" data-mdundo="${esc(it.id)}">Undo</button>` : `<button type="button" class="cc-btn soft md-done" data-mddone="${esc(it.id)}" title="${it.dt === 'ToDo' ? 'Close the to-do' : 'Hide until the record changes'}">✓ Done</button>
       <details class="ql-menu md-snooze"><summary class="cc-btn soft" title="Snooze">Later ▾</summary><div class="ql-pop"><button type="button" data-mdsnooze="1">Tomorrow</button><button type="button" data-mdsnooze="week">Next Monday</button><button type="button" data-mdsnooze="7">In a week</button><button type="button" data-mdwait>Waiting on someone…</button></div></details>`}</div></li>`;
   };
@@ -54,8 +54,11 @@
       : `<div class="card"><div class="empty">${f === 'all' ? 'Your list is clear. New to-dos, assignments and anything your roles own will show up here.' : 'Nothing here with this filter.'}</div></div>`;
     const waiting = X.waiting.length ? `<ul class="md-items">${X.waiting.map(w => `<li class="md-item"><div class="md-b1"><a href="${esc(w.url)}" data-mdopen="${esc(w.dt)}|${esc(w.name)}">${esc(w.title)}</a><div class="md-meta">${w.waiting_on ? 'On ' + esc(w.waiting_on) + ' · ' : ''}follow up ${fmtd(w.follow_up)}${w.note ? ' · ' + esc(w.note) : ''}</div></div><div class="md-acts"><button type="button" class="cc-btn soft" data-mdclear="${esc(w.id)}">Back to list</button></div></li>`).join('')}</ul>`
       : '<div class="empty">Nothing waiting. Use Later ▾ → Waiting on someone… on any row.</div>';
+    MD.sel.forEach(id => { if (!items.some(i => i.id === id)) MD.sel.delete(id); });
+    const n = MD.sel.size, bulk = n ? `<div class="md-bulk no-print" role="toolbar" aria-label="Selected rows"><b>${n} selected</b><button type="button" class="cc-btn soft" data-mdbulk="done">✓ Done</button><button type="button" class="cc-btn soft" data-mdbulk="1">Tomorrow</button><button type="button" class="cc-btn soft" data-mdbulk="week">Next Monday</button><button type="button" class="cc-btn soft" data-mdbulk="7">In a week</button><button type="button" class="cc-btn soft" data-mdbulk="wait">Waiting on…</button><button type="button" class="cc-btn soft" data-mdbulk="none">Clear</button></div>`
+      : `<div class="md-bulk md-bulk-hint no-print"><button type="button" class="cc-btn soft" data-mdbulk="all">Select all ${shown.length}</button><span class="small">Tick rows to mark several at once</span></div>`;
     return MD.brief(X) + `<form class="md-add no-print" id="mdadd" autocomplete="off"><input type="text" id="mdaddt" maxlength="280" placeholder="Add a to-do: “Call Acme re SO-68552 tomorrow #sales”" aria-label="Add a to-do"><button class="cc-btn primary" type="submit">Add</button></form>` +
-      filters + `<div class="grid md-grid"><div class="s8 md-col">${list}</div><div class="s4 md-col">
+      filters + `<div class="grid md-grid"><div class="s8 md-col">${shown.length ? bulk : ''}${list}</div><div class="s4 md-col">
         <section class="card flush"><div class="card-h"><div><h3>Waiting on others</h3><p class="small">Back on your list on the follow-up date</p></div><span class="kd-group-n">${X.waiting.length}</span></div>${waiting}</section>
         <section class="card md-tips no-print"><h3>Shortcuts</h3><div class="kk"><span><kbd>j</kbd> <kbd>k</kbd></span><span>Move through rows</span></div><div class="kk"><span><kbd>Enter</kbd></span><span>Open the row</span></div><div class="kk"><span><kbd>g</kbd> <kbd>d</kbd></span><span>Back to My Desk</span></div><div class="kk"><span><kbd>?</kbd></span><span>All shortcuts</span></div>
         <p class="small">Updated ${X.built_at ? esc(String(X.built_at).slice(11, 16)) : ''}${X.cached ? ' (cached)' : ''} · <a href="#desk" data-mdrefresh>Refresh</a></p></section></div></div>`;
@@ -87,8 +90,34 @@
       MD.at = 0; mdFetch(true);
     }, 'Move to Waiting');
   }
+  // bulk bar: one call to my_desk.bulk; rows that fail stay on the list and are named in the toast
+  async function mdBulk(k) {
+    const X = MD.data; if (!X) return;
+    if (k === 'none') { MD.sel.clear(); return mdRedraw(); }
+    if (k === 'all') { const f = MD.filter; X.items.filter(rowOK).filter(i => f === 'all' || (f === 'late' ? i.flag === 'late' : f === 'today' ? i.flag === 'today' || i.flag === 'follow up' : i.area === f)).forEach(i => MD.sel.add(i.id)); return mdRedraw(); }
+    const ids = [...MD.sel];
+    const run = async extra => {
+      const res = await call(MD_API + 'bulk', Object.assign({ item_ids: ids }, extra));
+      const ok = new Set(res.done || []); X.items = X.items.filter(i => !ok.has(i.id)); MD.sel.clear();
+      (res.failed || []).forEach(f => MD.sel.add(f.id));
+      toast(`${ok.size} updated${res.failed && res.failed.length ? ` · ${res.failed.length} could not be: ${esc(res.failed.map(f => f.id.split(':')[1] + ' (' + f.error + ')').join(', '))}` : ''}`);
+      if (extra.state === 'wait') { MD.at = 0; mdFetch(true); } else mdRedraw();
+    };
+    if (k === 'wait') {
+      return sheet('Waiting on someone', `${ids.length} rows`, `<label class="cc-field"><span>Waiting on</span><input type="text" name="on" maxlength="140" placeholder="Who or what: a vendor, a dealer, Jay…"></label>
+        <div class="cc-row2"><label class="cc-field"><span>Follow up on</span><input type="date" name="until" value="${addDays(TODAY, 3)}"></label></div>`, async el => {
+        const v = n => el.querySelector(`[name="${n}"]`).value;
+        await run({ state: 'wait', until: v('until'), waiting_on: v('on') });
+      }, 'Move to Waiting');
+    }
+    const bar = $('#mdroot .md-bulk'); if (bar) bar.querySelectorAll('button').forEach(b => { b.disabled = true; });
+    try { await run(k === 'done' ? { state: 'done' } : { state: 'snooze', until: k === 'week' ? nextMonday() : addDays(TODAY, +k) }); }
+    catch (e) { toast('Could not update: ' + esc(e.message)); mdRedraw(); }
+  }
   MD.bind = () => {
     const r = $('#mdroot'); if (!r) return;
+    r.querySelectorAll('[data-mdsel]').forEach(c => c.onchange = () => { if (c.checked) MD.sel.add(c.dataset.mdsel); else MD.sel.delete(c.dataset.mdsel); mdRedraw(); });
+    r.querySelectorAll('[data-mdbulk]').forEach(b => b.onclick = () => mdBulk(b.dataset.mdbulk));
     r.querySelectorAll('[data-mdf]').forEach(b => b.onclick = () => { MD.filter = b.dataset.mdf; mdRedraw(); });
     r.querySelectorAll('[data-mddone]').forEach(b => b.onclick = () => mdDone(b.dataset.mddone));
     r.querySelectorAll('[data-mdundo]').forEach(b => b.onclick = () => mdUndo(b.dataset.mdundo));
