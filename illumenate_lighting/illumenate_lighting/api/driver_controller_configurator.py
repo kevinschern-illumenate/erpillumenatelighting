@@ -171,11 +171,8 @@ def _get_configurator_init(kind: str, product_slug: str | None, template_name: s
     options = {}
     variants = _matching_variants(template, [], cfg["axes"], {}, partial=True)
     for step in cfg["steps"]:
-        values = _allowed_values(template, step["option_type"])
-        if template.variants:
-            # Only values some enabled, active variant still offers.
-            offered = {_normalise_axis_value(v.get(cfg["axes"][step["option_type"]])) for v in variants}
-            values = [v for v in values if _normalise_axis_value(v["value"]) in offered]
+        # The same rule as _active_steps, so cascading and validation require exactly these steps.
+        values = _step_values(template, step, cfg["axes"], variants)
         if not values:
             continue
         steps.append({
@@ -285,6 +282,8 @@ def _validate_configuration(
         }
 
     matches = _matching_variants(template, active_steps, cfg["axes"], selections_dict, partial=False)
+    if len(matches) > 1:
+        matches = _interchangeable(matches, cfg["spec_field"])
 
     if not matches:
         return {
@@ -447,9 +446,45 @@ def _coerce_selections(selections: Any) -> dict:
     return decoded
 
 
+def _step_values(template, step: dict, axes: dict[str, str], variants: list) -> list[dict]:
+    """A step's allowed values that some enabled, active variant in *variants* carries.
+
+    A template with no variant rows at all keeps every allowed value.
+    """
+    values = _allowed_values(template, step["option_type"])
+    if template.variants:
+        offered = {_normalise_axis_value(v.get(axes[step["option_type"]])) for v in variants}
+        values = [v for v in values if _normalise_axis_value(v["value"]) in offered]
+    return values
+
+
 def _active_steps(cfg: dict, template) -> list[dict]:
-    """Steps the template actually exposes (i.e. that have allowed options)."""
-    return [s for s in cfg["steps"] if _allowed_values(template, s["option_type"])]
+    """Steps the configurator shows: those with an allowed value some enabled, active variant carries.
+
+    Init, cascading and validation all use this rule. A step whose allowed values no variant
+    carries is neither shown nor required. Before, validation required it while init hid it, so
+    the configuration could never be completed: PS-UNIV's only Dimming Input option became
+    "Universal 5-in-1" while its variants kept TRIAC, ELV and 0-10V (2026-12-08).
+    """
+    variants = _matching_variants(template, [], cfg["axes"], {}, partial=True)
+    return [s for s in cfg["steps"] if _step_values(template, s, cfg["axes"], variants)]
+
+
+def _interchangeable(matches: list, spec_field: str) -> list:
+    """One row when every match orders the same product, else *matches* unchanged.
+
+    Rows that differ only on an axis the configurator does not show cannot be told apart by
+    the buyer. When they share the spec, Item, variant code and MSRP they are the same order,
+    so the default row is used, else the first. PS-UNIV lists a TRIAC, an ELV and a 0-10V row
+    per wattage, all on one spec. Rows that differ in any of those stay ambiguous.
+    """
+    def key(row):
+        return (row.get(spec_field) or "", row.get("item") or "", row.get("variant_code") or "", float(row.get("msrp") or 0))
+
+    first = key(matches[0])
+    if not (first[0] or first[1]) or any(key(row) != first for row in matches[1:]):
+        return matches
+    return [next((row for row in matches if row.get("is_default")), matches[0])]
 
 
 def _allowed_values(template, option_type: str) -> list[dict]:
@@ -532,8 +567,14 @@ def _build_part_number(template, active_steps: list[dict], selections: dict, var
 
 
 def _calculate_pricing(template, active_steps: list[dict], selections: dict, variant) -> dict:
-    """Variant MSRP (or template base) plus the adders of the selected options."""
-    base_price = variant.get("msrp") or template.base_price_msrp or 0
+    """The variant's own MSRP, else the template base plus the adders of the selected options.
+
+    A variant MSRP is already the full price. Every power supply template prices its variants
+    at the base plus that wattage's adder, which is the Item's Standard Selling rate (PS-UNIV
+    100W: 115 + 105 = 220). Adding the adders on top again showed 325.
+    """
+    if variant.get("msrp"):
+        return _pricing(variant.get("msrp"), 0.0)
 
     option_adders = 0.0
     for step in active_steps:
@@ -542,7 +583,10 @@ def _calculate_pricing(template, active_steps: list[dict], selections: dict, var
             if opt["value"] == selected:
                 option_adders += float(opt["msrp_adder"] or 0)
                 break
+    return _pricing(template.base_price_msrp or 0, option_adders)
 
+
+def _pricing(base_price, option_adders: float) -> dict:
     return {
         "base_price": float(base_price),
         "option_adders": option_adders,
