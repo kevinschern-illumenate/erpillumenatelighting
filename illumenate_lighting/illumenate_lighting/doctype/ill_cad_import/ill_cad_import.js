@@ -1,9 +1,17 @@
 // Implementation plan WP 1.3 and 1.10: staff tools on a drawing import record. An Applications Engineer
 // confirms an unverified scale (which lifts the quote-request gate) and support replays the import's
 // preview against the schedule as it is now. Both are refused by the server for anyone else.
+// Everyone who can read the record may download the drawing schedule PDF and, for a Bluebeam import
+// with its marked-up PDF kept (source_file), the checked PDF (portal/bluebeam_output.py).
 frappe.ui.form.on('ilL-CAD-Import', {
 	refresh: function (frm) {
 		var base = 'illumenate_lighting.illumenate_lighting.portal.drawing_import.';
+		var output = '/api/method/illumenate_lighting.illumenate_lighting.portal.bluebeam_output.';
+		var query = '?cad_import=' + encodeURIComponent(frm.doc.name);
+		if (frm.doc.source_tool === 'bluebeam' && frm.doc.source_file) {
+			frm.add_custom_button(__('Checked PDF'), function () { window.open(output + 'download_checked_pdf' + query); }, __('Download'));
+		}
+		frm.add_custom_button(__('Drawing schedule PDF'), function () { window.open(output + 'download_drawing_schedule_pdf' + query); }, __('Download'));
 		var engineer = frappe.user.has_role('ilL Applications Engineer') || frappe.user.has_role('System Manager');
 		if (!engineer) return;
 		if (frm.doc.scale_status === 'unverified' && !frm.doc.scale_confirmed_by) {

@@ -6,8 +6,11 @@
   "rest (schema, toolkit, catalog, drawing, check counts, run handles and types, control handles), applies",
   "ilq_schema.with_defaults, validates it unless schema_valid is false, and checks it against catalog.sample.json",
   "with catalog_patch merged in (objects merge by key; list items merge into the item with the same id, else",
-  "the same code, else are appended). expected lists every issue of the ported codes (text when given);",
-  "the same cases run through the LISP il-check for parity."
+  "the same code, else are appended). expected lists every issue of the ported codes (text when given),",
+  "except the run hints RUN_NO_ROOM, CUT_SNAP, TAPE_RUN_TOO_LONG and RUN_UNCONNECTED, which fire on most",
+  "drawings and are listed only by a case whose rules name them. The same cases run through the LISP il-check",
+  "for parity, which compares every ported code, and through the package the LISP's il-package writes from",
+  "that drawing, less the codes lisp_package_loses names (what that package cannot carry)."
  ],
  "cases": [
   {
@@ -48,7 +51,7 @@
     "RUN_NO_TAPE"
    ],
    "schema_valid": false,
-   "note": "Not expressible in a valid ilq/2 package (segments needs one item); the LISP model is a run whose only span is jumper.",
+   "note": "Not expressible in a valid ilq/2 package (segments needs one item); the LISP model is a run whose only span is jumper, so that span is also at the run's end.",
    "package": {
     "runs": [
      {
@@ -72,6 +75,12 @@
      "ref": "T1-01",
      "severity": "error",
      "text": "The whole run is marked as jumper span; take a span off with ILJUMPER"
+    },
+    {
+     "code": "JUMPER_SPAN_AT_END",
+     "ref": "T1-01",
+     "severity": "warning",
+     "text": "A jumper span at the run's end joins nothing and is left out; trim it, or count it in the lead (ILFEED)"
     }
    ]
   },
@@ -1568,6 +1577,24 @@
      "ref": "DEC-03",
      "severity": "error",
      "text": "Needs channels 510-514 in universe 2 (512 max)"
+    },
+    {
+     "code": "CONTROL_NO_SIGNAL",
+     "ref": "DEC-01",
+     "severity": "warning",
+     "text": "Decoder has no DMX source: set its controller or draw a data wire (ILWIRE)"
+    },
+    {
+     "code": "CONTROL_NO_SIGNAL",
+     "ref": "DEC-02",
+     "severity": "warning",
+     "text": "Decoder has no DMX source: set its controller or draw a data wire (ILWIRE)"
+    },
+    {
+     "code": "CONTROL_NO_SIGNAL",
+     "ref": "DEC-03",
+     "severity": "warning",
+     "text": "Decoder has no DMX source: set its controller or draw a data wire (ILWIRE)"
     }
    ]
   },
@@ -1693,7 +1720,50 @@
      }
     ]
    },
-   "expected": []
+   "expected": [
+    {
+     "code": "CONTROL_NO_SIGNAL",
+     "ref": "DEC-01",
+     "severity": "warning",
+     "text": "Decoder has no DMX source: set its controller or draw a data wire (ILWIRE)"
+    },
+    {
+     "code": "CONTROL_NO_SIGNAL",
+     "ref": "DEC-02",
+     "severity": "warning",
+     "text": "Decoder has no DMX source: set its controller or draw a data wire (ILWIRE)"
+    },
+    {
+     "code": "CONTROL_NO_SIGNAL",
+     "ref": "DEC-03",
+     "severity": "warning",
+     "text": "Decoder has no DMX source: set its controller or draw a data wire (ILWIRE)"
+    },
+    {
+     "code": "CONTROL_NO_SIGNAL",
+     "ref": "DEC-04",
+     "severity": "warning",
+     "text": "Decoder has no DMX source: set its controller or draw a data wire (ILWIRE)"
+    },
+    {
+     "code": "CONTROL_NO_SIGNAL",
+     "ref": "DEC-05",
+     "severity": "warning",
+     "text": "Decoder has no DMX source: set its controller or draw a data wire (ILWIRE)"
+    },
+    {
+     "code": "CONTROL_NO_SIGNAL",
+     "ref": "DEC-06",
+     "severity": "warning",
+     "text": "Decoder has no DMX source: set its controller or draw a data wire (ILWIRE)"
+    },
+    {
+     "code": "CONTROL_NO_SIGNAL",
+     "ref": "DEC-07",
+     "severity": "warning",
+     "text": "Decoder has no DMX source: set its controller or draw a data wire (ILWIRE)"
+    }
+   ]
   },
   {
    "name": "dmx-auto-past-512",
@@ -1739,6 +1809,18 @@
      "ref": "DEC-02",
      "severity": "error",
      "text": "Needs channels 511-515 in universe 1 (512 max)"
+    },
+    {
+     "code": "CONTROL_NO_SIGNAL",
+     "ref": "DEC-01",
+     "severity": "warning",
+     "text": "Decoder has no DMX source: set its controller or draw a data wire (ILWIRE)"
+    },
+    {
+     "code": "CONTROL_NO_SIGNAL",
+     "ref": "DEC-02",
+     "severity": "warning",
+     "text": "Decoder has no DMX source: set its controller or draw a data wire (ILWIRE)"
     }
    ]
   },
@@ -1839,6 +1921,48 @@
      "ref": "ZN-5",
      "severity": "error",
      "text": "DEC-01 has no output OUT1"
+    },
+    {
+     "code": "CONTROL_NO_SIGNAL",
+     "ref": "DEC-01",
+     "severity": "warning",
+     "text": "Decoder has no DMX source: set its controller or draw a data wire (ILWIRE)"
+    },
+    {
+     "code": "ZONE_EMPTY",
+     "ref": "ZN-1",
+     "severity": "warning",
+     "text": "Zone has no runs"
+    },
+    {
+     "code": "ZONE_EMPTY",
+     "ref": "ZN-2",
+     "severity": "warning",
+     "text": "Zone has no runs"
+    },
+    {
+     "code": "ZONE_EMPTY",
+     "ref": "ZN-3",
+     "severity": "warning",
+     "text": "Zone has no runs"
+    },
+    {
+     "code": "ZONE_EMPTY",
+     "ref": "ZN-4",
+     "severity": "warning",
+     "text": "Zone has no runs"
+    },
+    {
+     "code": "ZONE_EMPTY",
+     "ref": "ZN-5",
+     "severity": "warning",
+     "text": "Zone has no runs"
+    },
+    {
+     "code": "ZONE_EMPTY",
+     "ref": "ZN-6",
+     "severity": "warning",
+     "text": "Zone has no runs"
     }
    ]
   },
@@ -1873,6 +1997,12 @@
      "code": "CONTROL_UNKNOWN",
      "ref": "CTL-09",
      "severity": "error"
+    },
+    {
+     "code": "ZONE_EMPTY",
+     "ref": "ZN-1",
+     "severity": "warning",
+     "text": "Zone has no runs"
     }
    ]
   },
@@ -2430,6 +2560,12 @@
      "ref": "drawing",
      "severity": "error",
      "text": "Load the CAD catalog (ILCATALOG) before checking"
+    },
+    {
+     "code": "ZONE_EMPTY",
+     "ref": "ZN-1",
+     "severity": "warning",
+     "text": "Zone has no runs"
     }
    ]
   },
@@ -3190,6 +3326,1302 @@
      "code": "FIXTURE_NO_ROOM",
      "ref": "FX-0002",
      "severity": "info"
+    }
+   ]
+  },
+  {
+   "name": "run-hints-clean",
+   "rules": [
+    "RUN_NO_ROOM",
+    "CUT_SNAP",
+    "TAPE_RUN_TOO_LONG",
+    "RUN_MISSING_TYPE",
+    "RUN_NO_STYLE"
+   ],
+   "note": "In a room, on the cut increment (23.6221 in builds 600 mm = 23.622 in), and over the max run but fed from both ends or the center; a linear fixture has no variant, so it builds as drawn and never splits.",
+   "package": {
+    "rooms": [
+     {
+      "id": "R-01",
+      "name": "Pantry"
+     }
+    ],
+    "runs": [
+     {
+      "id": "T1-01",
+      "style": {
+       "family": "LED Tape",
+       "template": "led-hd-sw",
+       "selections": {
+        "environment_rating": "Dry",
+        "cct": "2700K",
+        "output_level": "300 lm/ft"
+       }
+      },
+      "segments": [
+       {
+        "path_length_in": 23.6221
+       }
+      ],
+      "room": "R-01"
+     },
+     {
+      "id": "C1-01",
+      "style": {
+       "family": "COB Tape",
+       "template": "cob-fc-sw",
+       "selections": {}
+      },
+      "segments": [
+       {
+        "path_length_in": 400
+       }
+      ],
+      "room": "R-01",
+      "feed": {
+       "method": "double-end"
+      }
+     },
+     {
+      "id": "C1-02",
+      "style": {
+       "family": "COB Tape",
+       "template": "cob-fc-sw",
+       "selections": {}
+      },
+      "segments": [
+       {
+        "path_length_in": 400
+       }
+      ],
+      "room": "R-01",
+      "feed": {
+       "method": "center"
+      }
+     },
+     {
+      "id": "F1-01",
+      "style": {
+       "family": "Linear Fixture",
+       "template": "ILL-RA01-SW",
+       "selections": {}
+      },
+      "segments": [
+       {
+        "path_length_in": 200.13
+       }
+      ],
+      "room": "R-01"
+     }
+    ]
+   },
+   "expected": []
+  },
+  {
+   "name": "run-no-room",
+   "rules": [
+    "RUN_NO_ROOM"
+   ],
+   "note": "A run with no room warns whether or not the drawing has rooms (the LISP checks only the run).",
+   "package": {
+    "rooms": [
+     {
+      "id": "R-01",
+      "name": "Pantry"
+     }
+    ],
+    "runs": [
+     {
+      "id": "T1-01",
+      "style": {
+       "family": "LED Tape",
+       "template": "led-hd-sw",
+       "selections": {
+        "environment_rating": "Dry",
+        "cct": "2700K",
+        "output_level": "300 lm/ft"
+       }
+      },
+      "segments": [
+       {
+        "path_length_in": 23.6221
+       }
+      ]
+     },
+     {
+      "id": "T1-02",
+      "style": {
+       "family": "LED Tape",
+       "template": "led-hd-sw",
+       "selections": {
+        "environment_rating": "Dry",
+        "cct": "2700K",
+        "output_level": "300 lm/ft"
+       }
+      },
+      "segments": [
+       {
+        "path_length_in": 23.6221
+       }
+      ],
+      "room": "R-01"
+     }
+    ]
+   },
+   "expected": [
+    {
+     "code": "RUN_NO_ROOM",
+     "ref": "T1-01",
+     "severity": "warning",
+     "text": "Run is not in a room (ILROOM)"
+    }
+   ]
+  },
+  {
+   "name": "cut-snap",
+   "rules": [
+    "CUT_SNAP"
+   ],
+   "note": "24 in of 50 mm tape builds 12 cuts, 23.62 in; two 12 in pieces snap each (11.811 in) for 23.62 in; 23.6221 in is on the increment; free-cut COB builds as drawn; a custom style snaps to its own cut_in (25 in builds 12 x 2 in), with or without a catalog template.",
+   "package": {
+    "runs": [
+     {
+      "id": "T1-01",
+      "style": {
+       "family": "LED Tape",
+       "template": "led-hd-sw",
+       "selections": {
+        "environment_rating": "Dry",
+        "cct": "2700K",
+        "output_level": "300 lm/ft"
+       }
+      },
+      "segments": [
+       {
+        "path_length_in": 24
+       }
+      ]
+     },
+     {
+      "id": "T1-02",
+      "style": {
+       "family": "LED Tape",
+       "template": "led-hd-sw",
+       "selections": {
+        "environment_rating": "Dry",
+        "cct": "2700K",
+        "output_level": "300 lm/ft"
+       }
+      },
+      "segments": [
+       {
+        "path_length_in": 12
+       },
+       {
+        "path_length_in": 12
+       }
+      ]
+     },
+     {
+      "id": "T1-03",
+      "style": {
+       "family": "LED Tape",
+       "template": "led-hd-sw",
+       "selections": {
+        "environment_rating": "Dry",
+        "cct": "2700K",
+        "output_level": "300 lm/ft"
+       }
+      },
+      "segments": [
+       {
+        "path_length_in": 23.6221
+       }
+      ]
+     },
+     {
+      "id": "C1-01",
+      "style": {
+       "family": "COB Tape",
+       "template": "cob-fc-sw",
+       "selections": {}
+      },
+      "segments": [
+       {
+        "path_length_in": 24.03
+       }
+      ]
+     },
+     {
+      "id": "X1-01",
+      "style": {
+       "family": "Custom",
+       "template": "COVE-2IN",
+       "selections": {},
+       "custom": {
+        "code": "COVE-2IN",
+        "label": "Cove-2In",
+        "family": "LED Tape",
+        "w_per_ft": 4.4,
+        "cut_in": 2
+       }
+      },
+      "segments": [
+       {
+        "path_length_in": 25
+       }
+      ]
+     },
+     {
+      "id": "X2-01",
+      "style": {
+       "family": "Custom",
+       "template": "COVE-FREE",
+       "selections": {},
+       "custom": {
+        "code": "COVE-FREE",
+        "label": "Cove-Free",
+        "family": "LED Tape",
+        "w_per_ft": 4.4
+       }
+      },
+      "segments": [
+       {
+        "path_length_in": 25.01
+       }
+      ]
+     }
+    ]
+   },
+   "expected": [
+    {
+     "code": "CUT_SNAP",
+     "ref": "T1-01",
+     "severity": "info",
+     "text": "Builds 23.62 in for 24 in drawn (cut increment)"
+    },
+    {
+     "code": "CUT_SNAP",
+     "ref": "T1-02",
+     "severity": "info",
+     "text": "Builds 23.62 in for 24 in drawn (cut increment)"
+    },
+    {
+     "code": "CUT_SNAP",
+     "ref": "X1-01",
+     "severity": "info",
+     "text": "Builds 24 in for 25 in drawn (cut increment)"
+    },
+    {
+     "code": "CUSTOM_STYLE",
+     "ref": "X1-01",
+     "severity": "info",
+     "text": "Uses custom style Cove-2In (COVE-2IN); the import maps it to a preset, or adds a custom line for Sales to price"
+    },
+    {
+     "code": "CUSTOM_STYLE",
+     "ref": "X2-01",
+     "severity": "info"
+    }
+   ]
+  },
+  {
+   "name": "tape-run-too-long",
+   "rules": [
+    "TAPE_RUN_TOO_LONG"
+   ],
+   "note": "COB at 3.05 W/ft runs 85 / 3.05 = 27.87 ft; neon runs the smaller of 85 / 3 = 28.33 ft and its 32.8 ft voltage drop; a custom style's own max_run_ft wins. Only end-fed runs warn; a linear fixture never splits.",
+   "package": {
+    "runs": [
+     {
+      "id": "C1-01",
+      "style": {
+       "family": "COB Tape",
+       "template": "cob-fc-sw",
+       "selections": {}
+      },
+      "segments": [
+       {
+        "path_length_in": 400
+       }
+      ]
+     },
+     {
+      "id": "C1-02",
+      "style": {
+       "family": "COB Tape",
+       "template": "cob-fc-sw",
+       "selections": {}
+      },
+      "segments": [
+       {
+        "path_length_in": 400
+       }
+      ],
+      "feed": {
+       "method": "double-end"
+      }
+     },
+     {
+      "id": "C1-03",
+      "style": {
+       "family": "COB Tape",
+       "template": "cob-fc-sw",
+       "selections": {}
+      },
+      "segments": [
+       {
+        "path_length_in": 300
+       }
+      ]
+     },
+     {
+      "id": "N1-01",
+      "style": {
+       "family": "LED Neon",
+       "template": "non-pnc-sw",
+       "selections": {}
+      },
+      "segments": [
+       {
+        "path_length_in": 400
+       }
+      ]
+     },
+     {
+      "id": "N1-02",
+      "style": {
+       "family": "LED Neon",
+       "template": "non-pnc-sw",
+       "selections": {}
+      },
+      "segments": [
+       {
+        "path_length_in": 300
+       },
+       {
+        "path_length_in": 400
+       }
+      ]
+     },
+     {
+      "id": "X1-01",
+      "style": {
+       "family": "Custom",
+       "template": "COVE-10FT",
+       "selections": {},
+       "custom": {
+        "code": "COVE-10FT",
+        "label": "Cove-10Ft",
+        "family": "LED Tape",
+        "w_per_ft": 4.4,
+        "max_run_ft": 10
+       }
+      },
+      "segments": [
+       {
+        "path_length_in": 200
+       }
+      ]
+     },
+     {
+      "id": "X1-02",
+      "style": {
+       "family": "Custom",
+       "template": "COVE-10FT",
+       "selections": {},
+       "custom": {
+        "code": "COVE-10FT",
+        "label": "Cove-10Ft",
+        "family": "LED Tape",
+        "w_per_ft": 4.4,
+        "max_run_ft": 10
+       }
+      },
+      "segments": [
+       {
+        "path_length_in": 100
+       }
+      ]
+     },
+     {
+      "id": "F1-01",
+      "style": {
+       "family": "Linear Fixture",
+       "template": "ILL-RA01-SW",
+       "selections": {}
+      },
+      "segments": [
+       {
+        "path_length_in": 230
+       }
+      ]
+     }
+    ]
+   },
+   "expected": [
+    {
+     "code": "TAPE_RUN_TOO_LONG",
+     "ref": "C1-01",
+     "severity": "warning",
+     "text": "Over the 27.9 ft max run; the build splits into 2 runs. Choose double-end or center feed, or accept the split"
+    },
+    {
+     "code": "TAPE_RUN_TOO_LONG",
+     "ref": "N1-01",
+     "severity": "warning",
+     "text": "Over the 28.3 ft max run; the build splits into 2 runs. Choose double-end or center feed, or accept the split"
+    },
+    {
+     "code": "TAPE_RUN_TOO_LONG",
+     "ref": "N1-02",
+     "severity": "warning",
+     "text": "Over the 28.3 ft max run; the build splits into 3 runs. Choose double-end or center feed, or accept the split"
+    },
+    {
+     "code": "TAPE_RUN_TOO_LONG",
+     "ref": "X1-01",
+     "severity": "warning",
+     "text": "Over the 10 ft max run; the build splits into 2 runs. Choose double-end or center feed, or accept the split"
+    },
+    {
+     "code": "CUSTOM_STYLE",
+     "ref": "X1-01",
+     "severity": "info"
+    },
+    {
+     "code": "CUSTOM_STYLE",
+     "ref": "X1-02",
+     "severity": "info"
+    }
+   ]
+  },
+  {
+   "name": "run-missing-type",
+   "rules": [
+    "RUN_MISSING_TYPE"
+   ],
+   "schema_valid": false,
+   "note": "Not expressible in a valid ilq/2 package (fixture_type needs one character); an ingester's draft can have it.",
+   "package": {
+    "runs": [
+     {
+      "id": "T1-01",
+      "style": {
+       "family": "LED Tape",
+       "template": "led-hd-sw",
+       "selections": {
+        "environment_rating": "Dry",
+        "cct": "2700K",
+        "output_level": "300 lm/ft"
+       }
+      },
+      "segments": [
+       {
+        "path_length_in": 23.6221
+       }
+      ],
+      "fixture_type": ""
+     },
+     {
+      "id": "T1-02",
+      "style": {
+       "family": "LED Tape",
+       "template": "led-hd-sw",
+       "selections": {
+        "environment_rating": "Dry",
+        "cct": "2700K",
+        "output_level": "300 lm/ft"
+       }
+      },
+      "segments": [
+       {
+        "path_length_in": 23.6221
+       }
+      ]
+     }
+    ]
+   },
+   "expected": [
+    {
+     "code": "RUN_MISSING_TYPE",
+     "ref": "T1-01",
+     "severity": "error",
+     "text": "Run has no schedule Type"
+    }
+   ]
+  },
+  {
+   "name": "run-no-style",
+   "rules": [
+    "RUN_NO_STYLE",
+    "TEMPLATE_DISCONTINUED",
+    "PSU_OVERLOAD"
+   ],
+   "schema_valid": false,
+   "note": "Not expressible in a valid ilq/2 package (style needs a family and a template). The LISP model is a run whose style id finds no style, which il-package writes as a style with no family or template; here an empty style. Its style rules are skipped and it loads no supply.",
+   "package": {
+    "runs": [
+     {
+      "id": "T1-01",
+      "style": {},
+      "segments": [
+       {
+        "path_length_in": 23.6221
+       }
+      ]
+     },
+     {
+      "id": "T1-02",
+      "style": {
+       "family": "LED Tape",
+       "template": "led-hd-sw",
+       "selections": {
+        "environment_rating": "Dry",
+        "cct": "2700K",
+        "output_level": "300 lm/ft"
+       }
+      },
+      "segments": [
+       {
+        "path_length_in": 23.6221
+       }
+      ]
+     }
+    ],
+    "psus": [
+     {
+      "id": "PS-01",
+      "item_code": "PS-96-24",
+      "runs": [
+       "T1-01",
+       "T1-02"
+      ]
+     }
+    ]
+   },
+   "expected": [
+    {
+     "code": "RUN_NO_STYLE",
+     "ref": "T1-01",
+     "severity": "error",
+     "text": "Run has no style (ILSTYLE)"
+    }
+   ]
+  },
+  {
+   "name": "run-no-style-without-catalog",
+   "rules": [
+    "RUN_NO_STYLE",
+    "CATALOG_MISSING"
+   ],
+   "schema_valid": false,
+   "no_catalog": true,
+   "note": "Like the LISP, a run with no style is reported without a catalog too.",
+   "package": {
+    "runs": [
+     {
+      "id": "T1-01",
+      "style": {},
+      "segments": [
+       {
+        "path_length_in": 23.6221
+       }
+      ]
+     },
+     {
+      "id": "T1-02",
+      "style": {
+       "family": "LED Tape",
+       "template": "led-hd-sw",
+       "selections": {
+        "environment_rating": "Dry",
+        "cct": "2700K",
+        "output_level": "300 lm/ft"
+       }
+      },
+      "segments": [
+       {
+        "path_length_in": 23.6221
+       }
+      ]
+     }
+    ]
+   },
+   "expected": [
+    {
+     "code": "CATALOG_MISSING",
+     "ref": "drawing",
+     "severity": "error",
+     "text": "Load the CAD catalog (ILCATALOG) before checking"
+    },
+    {
+     "code": "RUN_NO_STYLE",
+     "ref": "T1-01",
+     "severity": "error",
+     "text": "Run has no style (ILSTYLE)"
+    }
+   ]
+  },
+  {
+   "name": "wiring-clean",
+   "rules": [
+    "RUN_UNCONNECTED",
+    "WIRE_UNKNOWN_END",
+    "JUMPER_SPAN_AT_END",
+    "CONTROL_NO_SIGNAL",
+    "CONTROL_UNKNOWN_SOURCE",
+    "DATA_TOO_LONG"
+   ],
+   "note": "Each run has a supply: a PSU lists T1-01, T1-02 is in a cabinet, a wire ends at T1-03; T1-04's jumper joins its two pieces. DEC-01 has its controller, a data wire reaches DEC-02, and PIX-1's 180 in data wire is its 15 ft limit, not over it.",
+   "package": {
+    "cabinets": [
+     {
+      "id": "CAB-1"
+     }
+    ],
+    "runs": [
+     {
+      "id": "T1-01",
+      "style": {
+       "family": "LED Tape",
+       "template": "led-hd-sw",
+       "selections": {
+        "environment_rating": "Dry",
+        "cct": "2700K",
+        "output_level": "300 lm/ft"
+       }
+      },
+      "segments": [
+       {
+        "path_length_in": 24
+       }
+      ]
+     },
+     {
+      "id": "T1-02",
+      "style": {
+       "family": "LED Tape",
+       "template": "led-hd-sw",
+       "selections": {
+        "environment_rating": "Dry",
+        "cct": "2700K",
+        "output_level": "300 lm/ft"
+       }
+      },
+      "segments": [
+       {
+        "path_length_in": 24
+       }
+      ],
+      "cabinet": "CAB-1"
+     },
+     {
+      "id": "T1-03",
+      "style": {
+       "family": "LED Tape",
+       "template": "led-hd-sw",
+       "selections": {
+        "environment_rating": "Dry",
+        "cct": "2700K",
+        "output_level": "300 lm/ft"
+       }
+      },
+      "segments": [
+       {
+        "path_length_in": 24
+       }
+      ]
+     },
+     {
+      "id": "T1-04",
+      "style": {
+       "family": "LED Tape",
+       "template": "led-hd-sw",
+       "selections": {
+        "environment_rating": "Dry",
+        "cct": "2700K",
+        "output_level": "300 lm/ft"
+       }
+      },
+      "segments": [
+       {
+        "path_length_in": 24,
+        "end_type": "JUMPER",
+        "jumper_length_in": 6
+       },
+       {
+        "path_length_in": 24
+       }
+      ],
+      "cabinet": "CAB-1"
+     }
+    ],
+    "psus": [
+     {
+      "id": "PS-01",
+      "item_code": "PS-96-24",
+      "cabinet": "CAB-1",
+      "runs": [
+       "T1-01"
+      ]
+     }
+    ],
+    "controls": [
+     {
+      "id": "CTL-01",
+      "item_code": "DMXC-TW-BK-WALL",
+      "cabinet": "CAB-1"
+     },
+     {
+      "id": "DEC-01",
+      "item_code": "DMXD-PWM-5C-SF",
+      "control_from": "CTL-01"
+     },
+     {
+      "id": "DEC-02",
+      "item_code": "DMXD-PWM-5C-SF"
+     },
+     {
+      "id": "PIX-1",
+      "item_code": "PIX-4"
+     }
+    ],
+    "wire_paths": [
+     {
+      "id": "W-1",
+      "from": "PS-01",
+      "to": "T1-03",
+      "kind": "lv",
+      "path_length_in": 120
+     },
+     {
+      "id": "W-2",
+      "from": "CTL-01",
+      "to": "DEC-02",
+      "kind": "data",
+      "path_length_in": 600
+     },
+     {
+      "id": "W-3",
+      "from": "PIX-1",
+      "to": "T1-02",
+      "kind": "data",
+      "path_length_in": 180
+     }
+    ]
+   },
+   "expected": []
+  },
+  {
+   "name": "wiring-unconnected",
+   "rules": [
+    "RUN_UNCONNECTED",
+    "WIRE_UNKNOWN_END",
+    "JUMPER_SPAN_AT_END",
+    "CONTROL_NO_SIGNAL",
+    "DATA_TOO_LONG"
+   ],
+   "lisp_package_loses": [
+    "JUMPER_SPAN_AT_END"
+   ],
+   "note": "T1-01 has no supply. W-1 into group G-01's tag feeds T1-02, yet the LISP's wire ends are runs, PSUs, controls and cabinets, not groups, so W-1 is WIRE_UNKNOWN_END in a valid package. T1-03's last piece ends in a jumper that joins nothing (the LISP model: a span after it; il-package leaves the span out, so the package it writes no longer shows it). DEC-01 has no source; 240 in of data from PIX-1 is 20 ft on a 15 ft limit.",
+   "package": {
+    "cabinets": [
+     {
+      "id": "CAB-1"
+     }
+    ],
+    "runs": [
+     {
+      "id": "T1-01",
+      "style": {
+       "family": "LED Tape",
+       "template": "led-hd-sw",
+       "selections": {
+        "environment_rating": "Dry",
+        "cct": "2700K",
+        "output_level": "300 lm/ft"
+       }
+      },
+      "segments": [
+       {
+        "path_length_in": 24
+       }
+      ]
+     },
+     {
+      "id": "T1-02",
+      "style": {
+       "family": "LED Tape",
+       "template": "led-hd-sw",
+       "selections": {
+        "environment_rating": "Dry",
+        "cct": "2700K",
+        "output_level": "300 lm/ft"
+       }
+      },
+      "segments": [
+       {
+        "path_length_in": 24
+       }
+      ]
+     },
+     {
+      "id": "T1-03",
+      "style": {
+       "family": "LED Tape",
+       "template": "led-hd-sw",
+       "selections": {
+        "environment_rating": "Dry",
+        "cct": "2700K",
+        "output_level": "300 lm/ft"
+       }
+      },
+      "segments": [
+       {
+        "path_length_in": 24,
+        "end_type": "JUMPER",
+        "jumper_length_in": 6
+       }
+      ],
+      "cabinet": "CAB-1"
+     }
+    ],
+    "groups": [
+     {
+      "id": "G-01",
+      "runs": [
+       "T1-02"
+      ]
+     }
+    ],
+    "psus": [
+     {
+      "id": "PS-01",
+      "item_code": "PS-96-24",
+      "cabinet": "CAB-1"
+     }
+    ],
+    "controls": [
+     {
+      "id": "DEC-01",
+      "item_code": "DMXD-PWM-5C-SF"
+     },
+     {
+      "id": "PIX-1",
+      "item_code": "PIX-4",
+      "cabinet": "CAB-1"
+     }
+    ],
+    "wire_paths": [
+     {
+      "id": "W-1",
+      "from": "PS-01",
+      "to": "G-01",
+      "kind": "lv",
+      "path_length_in": 120
+     },
+     {
+      "id": "W-2",
+      "from": "PIX-1",
+      "to": "T1-03",
+      "kind": "data",
+      "path_length_in": 240
+     }
+    ]
+   },
+   "expected": [
+    {
+     "code": "RUN_UNCONNECTED",
+     "ref": "T1-01",
+     "severity": "warning",
+     "text": "Run has no supply location (ILCONNECT or ILWIRE)"
+    },
+    {
+     "code": "JUMPER_SPAN_AT_END",
+     "ref": "T1-03",
+     "severity": "warning",
+     "text": "A jumper span at the run's end joins nothing and is left out; trim it, or count it in the lead (ILFEED)"
+    },
+    {
+     "code": "WIRE_UNKNOWN_END",
+     "ref": "W-1",
+     "severity": "error",
+     "text": "Wire end G-01 is not a run, PSU or cabinet"
+    },
+    {
+     "code": "CONTROL_NO_SIGNAL",
+     "ref": "DEC-01",
+     "severity": "warning",
+     "text": "Decoder has no DMX source: set its controller or draw a data wire (ILWIRE)"
+    },
+    {
+     "code": "DATA_TOO_LONG",
+     "ref": "W-2",
+     "severity": "warning",
+     "text": "20 ft of data from PIX-1; it allows 15 ft"
+    }
+   ]
+  },
+  {
+   "name": "zones-clean",
+   "rules": [
+    "ZONE_EMPTY",
+    "ZONE_NO_CONTROL",
+    "ZONE_UNKNOWN_CONTROL",
+    "RUN_IN_TWO_ZONES",
+    "PROTOCOL_MISMATCH"
+   ],
+   "note": "Each zone has runs, each run is in one zone; a 0-10V or phase zone, and a zone of method none, need no control output.",
+   "package": {
+    "runs": [
+     {
+      "id": "T1-01",
+      "style": {
+       "family": "LED Tape",
+       "template": "led-hd-sw",
+       "selections": {
+        "environment_rating": "Dry",
+        "cct": "2700K",
+        "output_level": "300 lm/ft"
+       }
+      },
+      "segments": [
+       {
+        "path_length_in": 24
+       }
+      ]
+     },
+     {
+      "id": "T1-02",
+      "style": {
+       "family": "LED Tape",
+       "template": "led-hd-sw",
+       "selections": {
+        "environment_rating": "Dry",
+        "cct": "2700K",
+        "output_level": "300 lm/ft"
+       }
+      },
+      "segments": [
+       {
+        "path_length_in": 24
+       }
+      ]
+     },
+     {
+      "id": "T1-03",
+      "style": {
+       "family": "LED Tape",
+       "template": "led-hd-sw",
+       "selections": {
+        "environment_rating": "Dry",
+        "cct": "2700K",
+        "output_level": "300 lm/ft"
+       }
+      },
+      "segments": [
+       {
+        "path_length_in": 24
+       }
+      ]
+     },
+     {
+      "id": "T1-04",
+      "style": {
+       "family": "LED Tape",
+       "template": "led-hd-sw",
+       "selections": {
+        "environment_rating": "Dry",
+        "cct": "2700K",
+        "output_level": "300 lm/ft"
+       }
+      },
+      "segments": [
+       {
+        "path_length_in": 24
+       }
+      ]
+     }
+    ],
+    "controls": [
+     {
+      "id": "CTL-01",
+      "item_code": "DMXC-TW-BK-WALL"
+     }
+    ],
+    "zones": [
+     {
+      "id": "ZN-1",
+      "name": "Cove",
+      "method": "DMX512",
+      "control": {
+       "id": "CTL-01",
+       "port": "DMX512"
+      },
+      "runs": [
+       "T1-01"
+      ]
+     },
+     {
+      "id": "ZN-2",
+      "name": "Desk",
+      "method": "0-10V",
+      "runs": [
+       "T1-02"
+      ]
+     },
+     {
+      "id": "ZN-3",
+      "name": "Hall",
+      "method": "phase-reverse",
+      "runs": [
+       "T1-03"
+      ]
+     },
+     {
+      "id": "ZN-4",
+      "name": "Shelf",
+      "method": "none",
+      "runs": [
+       "T1-04"
+      ]
+     }
+    ]
+   },
+   "expected": []
+  },
+  {
+   "name": "zone-empty-and-no-control",
+   "rules": [
+    "ZONE_EMPTY",
+    "ZONE_NO_CONTROL"
+   ],
+   "note": "A DMX512 or Lutron zone needs a control output in the drawing; a 0-10V or DALI-2 zone, or one of method none, does not.",
+   "package": {
+    "runs": [
+     {
+      "id": "T1-01",
+      "style": {
+       "family": "LED Tape",
+       "template": "led-hd-sw",
+       "selections": {
+        "environment_rating": "Dry",
+        "cct": "2700K",
+        "output_level": "300 lm/ft"
+       }
+      },
+      "segments": [
+       {
+        "path_length_in": 24
+       }
+      ]
+     }
+    ],
+    "zones": [
+     {
+      "id": "ZN-1",
+      "name": "Cove",
+      "method": "DMX512",
+      "runs": [
+       "T1-01"
+      ]
+     },
+     {
+      "id": "ZN-2",
+      "name": "Desk",
+      "method": "DALI-2"
+     },
+     {
+      "id": "ZN-3",
+      "name": "Hall",
+      "method": "none"
+     },
+     {
+      "id": "ZN-4",
+      "name": "Lobby",
+      "method": "Lutron-QS"
+     }
+    ]
+   },
+   "expected": [
+    {
+     "code": "ZONE_NO_CONTROL",
+     "ref": "ZN-1",
+     "severity": "warning",
+     "text": "DMX512 zone has no control output"
+    },
+    {
+     "code": "ZONE_EMPTY",
+     "ref": "ZN-2",
+     "severity": "warning",
+     "text": "Zone has no runs"
+    },
+    {
+     "code": "ZONE_EMPTY",
+     "ref": "ZN-3",
+     "severity": "warning",
+     "text": "Zone has no runs"
+    },
+    {
+     "code": "ZONE_EMPTY",
+     "ref": "ZN-4",
+     "severity": "warning",
+     "text": "Zone has no runs"
+    },
+    {
+     "code": "ZONE_NO_CONTROL",
+     "ref": "ZN-4",
+     "severity": "warning",
+     "text": "Lutron-QS zone has no control output"
+    }
+   ]
+  },
+  {
+   "name": "controls-structure",
+   "schema_valid": false,
+   "rules": [
+    "CONTROL_UNKNOWN_SOURCE",
+    "ZONE_UNKNOWN_CONTROL",
+    "RUN_IN_TWO_ZONES",
+    "WIRE_UNKNOWN_END",
+    "CONTROL_NO_SIGNAL"
+   ],
+   "note": "What ILCHECK catches before a package is written; the ilq/2 schema refuses all of it (unknown control_from, zone control and wire end; a run in two zones, or twice in one).",
+   "package": {
+    "runs": [
+     {
+      "id": "T1-01",
+      "style": {
+       "family": "LED Tape",
+       "template": "led-hd-sw",
+       "selections": {
+        "environment_rating": "Dry",
+        "cct": "2700K",
+        "output_level": "300 lm/ft"
+       }
+      },
+      "segments": [
+       {
+        "path_length_in": 24
+       }
+      ]
+     },
+     {
+      "id": "T1-02",
+      "style": {
+       "family": "LED Tape",
+       "template": "led-hd-sw",
+       "selections": {
+        "environment_rating": "Dry",
+        "cct": "2700K",
+        "output_level": "300 lm/ft"
+       }
+      },
+      "segments": [
+       {
+        "path_length_in": 24
+       }
+      ]
+     },
+     {
+      "id": "T1-03",
+      "style": {
+       "family": "LED Tape",
+       "template": "led-hd-sw",
+       "selections": {
+        "environment_rating": "Dry",
+        "cct": "2700K",
+        "output_level": "300 lm/ft"
+       }
+      },
+      "segments": [
+       {
+        "path_length_in": 24
+       }
+      ]
+     }
+    ],
+    "controls": [
+     {
+      "id": "DEC-01",
+      "item_code": "DMXD-PWM-5C-SF",
+      "control_from": "CTL-09"
+     }
+    ],
+    "zones": [
+     {
+      "id": "ZN-1",
+      "name": "Cove",
+      "method": "DMX512",
+      "control": {
+       "id": "CTL-09",
+       "port": "DMX512"
+      },
+      "runs": [
+       "T1-01"
+      ]
+     },
+     {
+      "id": "ZN-2",
+      "name": "Desk",
+      "method": "none",
+      "runs": [
+       "T1-01",
+       "T1-02"
+      ]
+     },
+     {
+      "id": "ZN-3",
+      "name": "Hall",
+      "method": "none",
+      "runs": [
+       "T1-03",
+       "T1-03"
+      ]
+     }
+    ],
+    "wire_paths": [
+     {
+      "id": "W-1",
+      "from": "DEC-01",
+      "to": "X-99",
+      "kind": "data",
+      "path_length_in": 24
+     }
+    ]
+   },
+   "expected": [
+    {
+     "code": "WIRE_UNKNOWN_END",
+     "ref": "W-1",
+     "severity": "error",
+     "text": "Wire end X-99 is not a run, PSU or cabinet"
+    },
+    {
+     "code": "CONTROL_UNKNOWN_SOURCE",
+     "ref": "DEC-01",
+     "severity": "error",
+     "text": "Signal source CTL-09 is not a control"
+    },
+    {
+     "code": "ZONE_UNKNOWN_CONTROL",
+     "ref": "ZN-1",
+     "severity": "error",
+     "text": "CTL-09 is not a control in the drawing"
+    },
+    {
+     "code": "RUN_IN_TWO_ZONES",
+     "ref": "T1-01",
+     "severity": "error",
+     "text": "T1-01 is in more than one zone"
+    },
+    {
+     "code": "RUN_IN_TWO_ZONES",
+     "ref": "T1-03",
+     "severity": "error",
+     "text": "T1-03 is in more than one zone"
     }
    ]
   }

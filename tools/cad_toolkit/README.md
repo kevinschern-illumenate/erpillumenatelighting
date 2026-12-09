@@ -182,6 +182,27 @@ Golden cases and fixtures live with the System Designer's so Python, TypeScript 
   stamps the line key into the carrier, empties `cleared` and remembers the count (`stamped`). ILOUT draws
   a fixture type schedule (Type, Manufacturer, Model, Description, Count) beside the run schedule, with or
   without a receipt.
+- **Extrusions for drawn runs (0.10.4).** `ILEXTR` puts tape runs already drawn in an extrusion kit in one
+  step: select the runs, pick the kit, then its finish (which sets the profile), lens and mounting once. Each
+  run keeps the tape its style already has (a kit run keeps its kit's tape), so runs on different tapes get
+  one kit style each, named `<KIT> <finish> <lens> + <tape> <CCT> <output>`; the same kit and tape reuse one
+  style, and a name another kit already uses gets a number. Runs keep their id, Type, feed, jumpers, room,
+  PSU and schedule line (`il-restyle-run`, as ILRESTYLE) and move to `E-LITE-EXTR`. Grouped runs and runs
+  that are not LED or COB tape (neon, linear fixtures, custom styles) are left alone and counted. A tape
+  the kit does not list is reported; ILCHECK then reports curve, tape width and watts against the profile.
+- **Bluebeam Revu.** The same drawing can be made in Revu 21 (Core or higher) and uploaded as a PDF: download
+  the Bluebeam kit from Resources and follow its README. Markups are recognised by their Subject (`IL Run
+  <style>[ @<type>]`, `IL Fixture <type>`, `IL Room <name>`, ...; `tools/bluebeam/conventions.json`), and the
+  portal builds the same `ilq/2` package and runs the same checks. `tools/parity/features.json` records, for every
+  command here, what Bluebeam does; adding a command, check, package section or catalog key without a row there
+  fails CI.
+- **Lighting symbol library.** `illumenate_lighting/public/cad_toolkit/ilLumenate-lighting-symbols.dxf` (on the
+  portal's Resources page) holds 38 plan symbols (`LTG-...`, paper size: recessed, ceiling, wall, emergency,
+  exterior, linear and controls) and 16 real-size blocks (`LTG-...-R`: troffers, strips, pendants, slots,
+  downlights, high bays, track), each on layer 0 ByBlock with its base point at the centre (wall symbols on the
+  wall face). Insert one (plan symbols at the drawing's symbol scale, real-size at 1), then ILTYPE Adopt with
+  Size Symbol or Real makes it a fixture type. Rebuild with `python3 -m tools.cad_toolkit.symbols.build_symbol_library`
+  (needs `pip install ezdxf`); `tests/portal_unit/test_symbol_library.py` checks the file matches the script.
 - **Restyling runs (0.10.3).** `ILRESTYLE` changes the style of runs already drawn: select them, then press
   Enter for the current style or Choose (the same choices as ILSTYLE). Each run keeps its id, Type, feed,
   jumpers, room, PSU and schedule line, so the next import updates that line rather than replacing it; the

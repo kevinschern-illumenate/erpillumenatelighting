@@ -1,0 +1,306 @@
+{
+	"schema": "ilbluebeam-conventions/1",
+	"_doc": [
+		"The one definition of how ilLumenate markups look in Bluebeam Revu, read by the kit generator",
+		"(system_design/bluebeam_kit.py), the PDF reader (portal/bluebeam_ingest.py) and the parity registry",
+		"(tools/parity/features.json). Every markup's Subject (PDF /Subj, which Revu always writes and the",
+		"reader always reads) says what it is; custom columns, when the reader can get them, add or override",
+		"details. Subjects are matched case-insensitively after collapsing spaces; <...> are values, [...]",
+		"optional parts. A Type or tag follows ' @'. Markups whose Subject does not start with the prefix are",
+		"ignored and listed in the import's markup report."
+	],
+	"kit_version": "0.1.0",
+	"prefix": "IL",
+	"subjects": [
+		{
+			"kind": "run",
+			"pattern": "IL Run <style>[ @<type>]",
+			"example": "IL Run HD27-DRY @L1",
+			"markups": [
+				"Polylength",
+				"Length"
+			],
+			"values": {
+				"style": "a preset's CAD code or a tape, neon, linear or kit template code",
+				"type": "the schedule Type (optional)"
+			},
+			"phase": 1
+		},
+		{
+			"kind": "fixture",
+			"pattern": "IL Fixture <type>",
+			"example": "IL Fixture D1",
+			"markups": [
+				"Count"
+			],
+			"values": {
+				"type": "the fixture Type: a fixture type in the portal library, or a new one named in the preview"
+			},
+			"phase": 1
+		},
+		{
+			"kind": "room",
+			"pattern": "IL Room <name>",
+			"example": "IL Room Kitchen",
+			"markups": [
+				"Area"
+			],
+			"values": {
+				"name": "the room name (spaces allowed)"
+			},
+			"phase": 1
+		},
+		{
+			"kind": "cabinet",
+			"pattern": "IL Cabinet[ @<tag>]",
+			"example": "IL Cabinet @CAB-1",
+			"markups": [
+				"Rectangle",
+				"Area"
+			],
+			"values": {
+				"tag": "the cabinet tag (optional; numbered when left out)"
+			},
+			"phase": 2
+		},
+		{
+			"kind": "psu",
+			"pattern": "IL PSU <item>[ @<tag>]",
+			"example": "IL PSU PS-96-24 @PS-01",
+			"markups": [
+				"Count"
+			],
+			"values": {
+				"item": "the driver's item code from the catalog",
+				"tag": "the PSU tag runs name in ilL PSU"
+			},
+			"phase": 2
+		},
+		{
+			"kind": "control",
+			"pattern": "IL Control <item>[ @<tag>]",
+			"example": "IL Control PHAROS-LPC-4 @C-01",
+			"markups": [
+				"Count"
+			],
+			"values": {
+				"item": "the controller or decoder item code",
+				"tag": "the control's tag"
+			},
+			"phase": 2
+		},
+		{
+			"kind": "wire",
+			"pattern": "IL Wire <class>",
+			"example": "IL Wire lv",
+			"markups": [
+				"Polylength"
+			],
+			"values": {
+				"class": "lv, line or data"
+			},
+			"phase": 2
+		},
+		{
+			"kind": "jumper",
+			"pattern": "IL Jumper",
+			"example": "IL Jumper",
+			"markups": [
+				"Length"
+			],
+			"values": {},
+			"phase": 2
+		},
+		{
+			"kind": "feed",
+			"pattern": "IL Feed",
+			"example": "IL Feed",
+			"markups": [
+				"Count"
+			],
+			"values": {},
+			"phase": 2
+		}
+	],
+	"columns": [
+		{
+			"name": "ilL Kind",
+			"type": "Choice",
+			"choices": [
+				"Run",
+				"Fixture",
+				"Room",
+				"Cabinet",
+				"PSU",
+				"Control",
+				"Wire",
+				"Jumper",
+				"Feed"
+			],
+			"maps_to": "the Subject's kind",
+			"phase": 1
+		},
+		{
+			"name": "ilL Type",
+			"type": "Text",
+			"maps_to": "runs[].fixture_type / fixtures[].type",
+			"phase": 1
+		},
+		{
+			"name": "ilL Style",
+			"type": "Text",
+			"maps_to": "runs[].style (preset CAD code or template code)",
+			"phase": 1
+		},
+		{
+			"name": "ilL Feed",
+			"type": "Choice",
+			"choices": [
+				"End",
+				"Double-end",
+				"Center",
+				"Multi-feed"
+			],
+			"maps_to": "runs[].feed.method",
+			"phase": 1
+		},
+		{
+			"name": "ilL Lead (in)",
+			"type": "Number",
+			"maps_to": "runs[].lead_length_in",
+			"phase": 1
+		},
+		{
+			"name": "ilL Env",
+			"type": "Choice",
+			"choices": [
+				"dry-concealed",
+				"in-wall",
+				"plenum",
+				"riser",
+				"raceway",
+				"damp",
+				"wet",
+				"outdoor-exposed",
+				"direct-burial"
+			],
+			"maps_to": "rooms[].env (design.ts EnvChoiceSchema)",
+			"phase": 1
+		},
+		{
+			"name": "ilL Level",
+			"type": "Text",
+			"maps_to": "rooms[].level",
+			"phase": 1
+		},
+		{
+			"name": "ilL Label",
+			"type": "Text",
+			"maps_to": "fixtures[].label, a PSU's or control's tag",
+			"phase": 1
+		},
+		{
+			"name": "ilL Mount",
+			"type": "Text",
+			"maps_to": "fixtures[].mount",
+			"phase": 1
+		},
+		{
+			"name": "ilL Aim",
+			"type": "Text",
+			"maps_to": "fixtures[].aim",
+			"phase": 1
+		},
+		{
+			"name": "ilL Circuit",
+			"type": "Text",
+			"maps_to": "fixtures[].circuit",
+			"phase": 1
+		},
+		{
+			"name": "ilL Zone",
+			"type": "Text",
+			"maps_to": "fixtures[].zone, zones[] for runs",
+			"phase": 1
+		},
+		{
+			"name": "ilL Note",
+			"type": "Text",
+			"maps_to": "fixtures[].note",
+			"phase": 1
+		},
+		{
+			"name": "ilL W-ft",
+			"type": "Number",
+			"maps_to": "set by the tool from the style's default variant (hint only)",
+			"phase": 1
+		},
+		{
+			"name": "ilL Max run (ft)",
+			"type": "Number",
+			"maps_to": "set by the tool from the style's default variant (hint only)",
+			"phase": 1
+		},
+		{
+			"name": "ilL Watts",
+			"type": "Formula",
+			"formula": "Measurement * [ilL W-ft]",
+			"maps_to": "live hint only",
+			"phase": 1
+		},
+		{
+			"name": "ilL Over max",
+			"type": "Formula",
+			"formula": "Measurement / [ilL Max run (ft)]",
+			"maps_to": "live hint only (over 1 means the build splits the run)",
+			"phase": 1
+		},
+		{
+			"name": "ilL Catalog",
+			"type": "Text",
+			"maps_to": "catalog.hash and the kit version",
+			"phase": 1
+		},
+		{
+			"name": "ilL PSU",
+			"type": "Text",
+			"maps_to": "the PSU tag a run is connected to (psus[].runs)",
+			"phase": 2
+		},
+		{
+			"name": "ilL Cabinet",
+			"type": "Text",
+			"maps_to": "cabinets[] membership",
+			"phase": 2
+		},
+		{
+			"name": "ilL Group",
+			"type": "Text",
+			"maps_to": "groups[] (the same name on each member run)",
+			"phase": 2
+		},
+		{
+			"name": "ilL Copies",
+			"type": "Number",
+			"maps_to": "runs[].copies",
+			"phase": 2
+		},
+		{
+			"name": "ilL Item",
+			"type": "Text",
+			"maps_to": "psus[].item_code / controls[].item_code",
+			"phase": 2
+		},
+		{
+			"name": "ilL Rating",
+			"type": "Choice",
+			"choices": [
+				"Dry",
+				"Damp",
+				"Wet"
+			],
+			"maps_to": "cabinets[].location_rating",
+			"phase": 2
+		}
+	]
+}

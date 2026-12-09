@@ -19,6 +19,8 @@
   "catalog_snapshot",
   "plan_pdf",
   "plan_pdf_sha256",
+  "source_file",
+  "summary_file",
   "section_source",
   "source_tool",
   "source_version",
@@ -47,8 +49,10 @@
   "choices_json",
   "style_map_json",
   "fixture_counts_json",
+  "markup_map_json",
   "ignored_count",
-  "ignored_json"
+  "ignored_json",
+  "overrides_json"
  ],
  "fields": [
   {
@@ -136,6 +140,20 @@
    "fieldtype": "Data",
    "label": "Plan PDF SHA-256",
    "read_only": 1
+  },
+  {
+   "fieldname": "source_file",
+   "fieldtype": "Attach",
+   "label": "Source Drawing (marked-up PDF)",
+   "read_only": 1,
+   "description": "Bluebeam PDF imports: the uploaded marked-up PDF, kept as a private file for the checked PDF and the drawing schedule."
+  },
+  {
+   "fieldname": "summary_file",
+   "fieldtype": "Attach",
+   "label": "Markups Summary",
+   "read_only": 1,
+   "description": "Bluebeam PDF imports: the Revu Markups Summary (CSV or XML) uploaded with the PDF, if any."
   },
   {
    "fieldname": "section_counts",
@@ -300,6 +318,13 @@
    "read_only": 1
   },
   {
+   "fieldname": "markup_map_json",
+   "fieldtype": "Long Text",
+   "label": "Markup Map JSON",
+   "read_only": 1,
+   "description": "Bluebeam PDF imports: the id each markup name (/NM) became, {name: run, fixture, room, PSU, cabinet, control or wire id}. The next upload of the schedule keeps these ids."
+  },
+  {
    "fieldname": "ignored_count",
    "fieldtype": "Int",
    "label": "Ignored Markups",
@@ -310,6 +335,13 @@
    "fieldtype": "Long Text",
    "label": "Ignored JSON",
    "read_only": 1
+  },
+  {
+   "fieldname": "overrides_json",
+   "fieldtype": "Long Text",
+   "label": "Overrides JSON",
+   "read_only": 1,
+   "description": "Checks accepted in the import preview, [{code, ref, note}] (ILOVERRIDE). The schedule's next preview applies them again."
   },
   {
    "fieldname": "style_map_json",
@@ -347,7 +379,7 @@
  "sort_order": "DESC",
  "title_field": "drawing_file",
  "track_changes": 0,
- "modified": "2026-12-01 12:00:00.000000",
+ "modified": "2026-12-09 18:00:00.000000",
  "modified_by": "Administrator",
  "owner": "Administrator",
  "creation": "2026-11-20 12:00:00.000000"

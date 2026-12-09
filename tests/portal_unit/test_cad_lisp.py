@@ -3065,11 +3065,65 @@ class RestyleCommand(unittest.TestCase):
 			self.restyle([])
 		self.assertEqual([self.x(r)["style"] for r in self.runs], [RESTYLE_HD["id"]] * 3)
 
+	def extrude(self, runs):
+		self.drawing.selection = list(runs)
+		self.answer()
+		self.lisp.call("c:ILEXTR")
+
+	def saved_styles(self):
+		return {style["id"]: style for style in json.loads(self.store["STYLES"])}
+
+	def test_ilextr_puts_a_tape_run_in_a_kit_and_keeps_its_tape_id_feed_and_line(self):
+		run = self.runs[0]
+		self.extrude([run])
+		x = self.x(run)
+		kit = self.saved_styles()[x["style"]]
+		self.assertEqual(kit["family"], "Extrusion Kit")
+		self.assertEqual(kit["template"], "KIT-AZ01")
+		self.assertEqual(kit["selections"], {"finish": "Black", "lens_appearance": "White", "mounting_method": "Mounting Clip"})
+		self.assertEqual((kit["tape"]["template"], kit["tape"]["selections"]), ("led-hd-sw", RESTYLE_HD["selections"]))
+		self.assertEqual((x["id"], x["feed"], x["lead_in"], x["line_key"]), ("L1-01", "double-end", "36", "key-L1-01"))
+		self.assertNotIn("part_number", x)
+		self.assertEqual(self.drawing.value(run, 8), "E-LITE-EXTR")
+		self.assertEqual(self.x(self.runs[1])["style"], RESTYLE_HD["id"], "an unselected run is left alone")
+
+	def test_ilextr_gives_runs_on_different_tapes_one_kit_style_each_and_reuses_a_kit(self):
+		self.drawing.xdata[self.group]["runs"] = "L1-03"  # run 2 leaves the group
+		self.x(self.runs[1])["style"] = RESTYLE_COB["id"]
+		self.extrude([self.runs[0], self.runs[1]])
+		styles = self.saved_styles()
+		a, b = self.x(self.runs[0])["style"], self.x(self.runs[1])["style"]
+		self.assertNotEqual(a, b)
+		self.assertEqual(styles[a]["tape"]["template"], "led-hd-sw")
+		self.assertEqual(styles[b]["tape"]["template"], "cob-fc-sw")
+		self.extrude([self.runs[0]])
+		self.assertEqual(self.x(self.runs[0])["style"], a, "the same kit and tape is the same style")
+
+	def test_ilextr_leaves_grouped_runs_and_runs_that_are_not_tape_alone(self):
+		self.x(self.runs[0])["style"] = "kit:not-a-tape"
+		with self.assertRaises(mini_lisp.Exit):
+			self.extrude(self.runs)
+		self.assertEqual([self.x(r)["style"] for r in self.runs], ["kit:not-a-tape", RESTYLE_HD["id"], RESTYLE_HD["id"]])
+
+	def test_ilextr_takes_the_tape_of_a_run_already_in_a_kit(self):
+		self.x(self.runs[0])["style"] = RESTYLE_KIT["id"]
+		self.extrude([self.runs[0]])
+		kit = self.saved_styles()[self.x(self.runs[0])["style"]]
+		self.assertEqual(kit["tape"]["template"], "led-hd-sw")
+		self.assertEqual(self.drawing.value(self.runs[0], 8), "E-LITE-EXTR")
+
+	def test_ilextr_with_nothing_selected_changes_nothing(self):
+		with self.assertRaises(mini_lisp.Exit):
+			self.extrude([])
+		self.assertEqual([self.x(r)["style"] for r in self.runs], [RESTYLE_HD["id"]] * 3)
+
 	def test_ilstyle_still_sets_the_current_style_and_ilhelp_lists_ilrestyle(self):
 		self.answer(choices=["Recent style in this drawing", "HD 2700K  [LED Tape]"])
 		self.lisp.call("c:ILSTYLE")
 		self.assertEqual(json.loads(self.store["SETTINGS"])["current_style"], RESTYLE_HD["id"])
-		self.assertIn("ILRESTYLE", (REPO / "tools/cad_toolkit/lisp/il-commands.lsp").read_text(encoding="ascii").split("(defun c:ILHELP", 1)[1])
+		help_text = (REPO / "tools/cad_toolkit/lisp/il-commands.lsp").read_text(encoding="ascii").split("(defun c:ILHELP", 1)[1]
+		self.assertIn("ILRESTYLE", help_text)
+		self.assertIn("ILEXTR", help_text)
 
 
 class AccoreconsoleRunner(unittest.TestCase):
