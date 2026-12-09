@@ -3,17 +3,24 @@
 Built from the committed CAD catalog sample, the real ``symbols.json`` and the frozen
 ``tools/bluebeam/conventions.json``: every catalog section and symbol yields a tool whose Subject follows
 the conventions, nothing carries a price, the zip is deterministic, Revu-exported seed files are copied
-only when present, and the endpoint lets in exactly who the CAD catalog download lets in.
+only when present, tool sets and a column set derived from synthetic seeds change only the values they
+mean to (else the seed ships verbatim with the reason), and the endpoint lets in exactly who the CAD
+catalog download lets in.
 """
 
+import base64
+import codecs
 import copy
 import csv
 import io
 import json
+import re
 import tempfile
 import types
 import unittest
+import xml.etree.ElementTree as ET
 import zipfile
+import zlib
 from pathlib import Path
 
 from test_services import ROOT, load_service
@@ -271,6 +278,461 @@ class BluebeamKit(unittest.TestCase):
 		):
 			self.assertIn(expected, text)
 		self.assertNotIn("import it into the Tool Chest", text)
+
+
+# --- Synthetic seeds ------------------------------------------------------------------------------
+#
+# Built here, in temp folders, after the third-party (unverified) description of a Revu export: a .btx
+# is XML whose tool items hold a <Raw> element of hex (or base64) zlib data inflating to a PDF annotation
+# dictionary. Nothing about the real format is proven by these tests; they prove the generator copies a
+# seed faithfully and changes only the values it means to.
+
+TOOL_SETS = ("ilLumenate Runs.btx", "ilLumenate Fixtures.btx", "ilLumenate Power and Controls.btx")
+
+
+def literal(text):
+	"""A PDF literal string, escaped independently of the module."""
+	escaped = text.encode("ascii").replace(b"\\", b"\\\\").replace(b"(", b"\\(").replace(b")", b"\\)")
+	return b"(" + escaped + b")"
+
+
+def annotation(subtype, it, subject, columns=()):
+	"""A tool's decoded annotation: subtype, intent, Subject, colour, column data, an appearance."""
+	data = b"<</Type/Annot/Subtype/" + subtype.encode() + (b"/IT/" + it.encode() if it else b"")
+	data += b"/Subj" + literal(subject) + b"/C[0.9 0.35 0.05]/CA 1/T(spike)"
+	if columns:
+		data += (
+			b"/BSIColumnData[" + b"".join(literal(name) + literal(value) for name, value in columns) + b"]"
+		)
+	return data + b"/AP<</N<</Subtype/Form/BBox[0 0 10 10]>>>>/Rect[0 0 10 10]>>"
+
+
+# (display name, Subtype, IT, Subject, columns) of each seed tool, as SPIKE_STEPS.md names them.
+RUN = ("Run HD27-DRY", "PolyLine", "PolyLineDimension", "IL Run HD27-DRY @L1")
+RUN_COLUMNS = (
+	("ilL Kind", "Run"),
+	("ilL Style", "HD27-DRY"),
+	("ilL W-ft", "4.4"),
+	("ilL Max run (ft)", "32"),
+	("ilL Note", "N-01"),
+)
+ROOM = (
+	"Kitchen",
+	"Polygon",
+	"PolygonDimension",
+	"IL Room Kitchen",
+	(("ilL Kind", "Room"), ("ilL Note", "N-02")),
+)
+# A Count: whatever shape the seed shows; known as a Count only by its Subject.
+COUNT = (
+	"Downlight",
+	"Circle",
+	"CountMeasure",
+	"IL Fixture D1",
+	(("ilL Kind", "Fixture"), ("ilL Type", "D1")),
+)
+LENGTH = ("Jumper", "Line", "LineDimension", "IL Jumper", ())
+SEED_TOOLS = ((*RUN, RUN_COLUMNS), ROOM, COUNT, LENGTH)
+
+
+def encode_raw(data, mode="HEX", level=6):
+	raw = zlib.compress(data, level)
+	if mode == "base64":
+		return base64.b64encode(raw).decode("ascii")
+	return raw.hex().upper() if mode == "HEX" else raw.hex()
+
+
+def seed_btx(tools=SEED_TOOLS, codec="utf-8", mode="HEX", level=6, doctype=""):
+	"""A synthetic Tool Set export."""
+	declared = "utf-16" if codec.startswith("utf-16") else codec
+	lines = [f'<?xml version="1.0" encoding="{declared}"?>', doctype, '<BluebeamRevuToolSet Version="1">']
+	lines.append("  <Title>ilLumenate</Title>")
+	for name, subtype, it, subject, columns in tools:
+		lines += [
+			'  <ToolChestItem Version="1">',
+			f"    <Name>{name}</Name>",
+			f"    <Type>Bluebeam.PDF.Annotations.Annotation{subtype}</Type>",
+			f"    <Raw>{encode_raw(annotation(subtype, it, subject, columns), mode, level)}</Raw>",
+			"    <Mode>drawing</Mode>",
+			"  </ToolChestItem>",
+		]
+	text = "\r\n".join(line for line in lines if line) + "\r\n</BluebeamRevuToolSet>\r\n"
+	if codec == "utf-16-le":
+		return codecs.BOM_UTF16_LE + text.encode("utf-16-le")
+	return text.encode(codec)
+
+
+def xml_text(data):
+	for bom, codec in ((codecs.BOM_UTF16_LE, "utf-16-le"), (codecs.BOM_UTF8, "utf-8")):
+		if data.startswith(bom):
+			return data[len(bom) :].decode(codec)
+	return data.decode("utf-8")
+
+
+def inflate(text):
+	compact = re.sub(r"\s+", "", text)
+	raw = base64.b64decode(compact) if not re.fullmatch(r"[0-9A-Fa-f]+", compact) else bytes.fromhex(compact)
+	return zlib.decompress(raw)
+
+
+def read_btx(data):
+	"""``(title, [{name, subject, data, raw}])`` of a Tool Set."""
+	root = ET.fromstring(re.sub(r"^\s*<\?xml[^>]*\?>", "", xml_text(data)))
+	items = []
+	for item in root.findall("ToolChestItem"):
+		decoded = inflate(item.findtext("Raw"))
+		match = re.search(rb"/Subj(\((?:\\.|[^\\)])*\))", decoded)
+		items.append(
+			{
+				"name": item.findtext("Name"),
+				"subject": match and match.group(1),
+				"data": decoded,
+				"raw": item.findtext("Raw"),
+				"type": item.findtext("Type"),
+			}
+		)
+	return root.findtext("Title"), items
+
+
+def strip_items(text):
+	"""A Tool Set's text without its items and title value: what must stay byte for byte."""
+	text = re.sub(r"\s*<ToolChestItem.*?</ToolChestItem>", "", text, flags=re.DOTALL)
+	return re.sub(r"<Title>.*?</Title>", "<Title/>", text)
+
+
+# Which seed tool each tool kind is copied from: by Subject kind, else by markup.
+TEMPLATE_FOR = {
+	"run": SEED_TOOLS[0],
+	"wire": SEED_TOOLS[0],
+	"room": ROOM,
+	"cabinet": ROOM,
+	"fixture": COUNT,
+	"psu": COUNT,
+	"control": COUNT,
+	"feed": COUNT,
+	"jumper": LENGTH,
+}
+
+
+def expected_annotation(tool, module):
+	"""The seed annotation of the tool's kind with only the Subject and column values replaced."""
+	_name, subtype, it, _subject, columns = TEMPLATE_FOR[tool["kind"]]
+	values = tool.get("columns") or {}
+	return annotation(
+		subtype,
+		it,
+		tool["subject"],
+		tuple((name, module.column_text(values.get(name))) for name, _value in columns),
+	)
+
+
+COLUMNS_XML = """<?xml version="1.0" encoding="utf-8"?>
+<CustomColumns Version="1">
+  <Column Name="ilL Kind" Type="Choice" Visible="True">
+    <Items>
+{items}
+    </Items>
+  </Column>
+  <Column Name="ilL Type" Type="Text" Visible="True" />
+  <Column Name="ilL W-ft" Type="Number" Visible="True" />
+  <Column Name="ilL Watts" Type="Formula" Visible="True" Formula="Measurement * [ilL W-ft]" />
+  <Column Name="Checked By" Type="Text" Visible="True" />
+</CustomColumns>
+"""
+
+
+def columns_seed():
+	kinds = next(column for column in CONVENTIONS["columns"] if column["name"] == "ilL Kind")["choices"]
+	items = "\n".join(f"      <Item>{choice}</Item>" for choice in kinds)
+	return COLUMNS_XML.format(items=items).encode("utf-8")
+
+
+class SeedDerivation(unittest.TestCase):
+	def setUp(self):
+		self.context = load_service(MODULE)
+		self.module, _frappe = self.context.__enter__()
+		self.payload = catalog()
+		self.tools = self.module.build_tools(self.payload, SYMBOLS, CONVENTIONS)["tools"]
+
+	def tearDown(self):
+		self.context.__exit__(None, None, None)
+
+	def kit(self, btx=None, columns=None):
+		with tempfile.TemporaryDirectory() as folder:
+			if btx is not None:
+				Path(folder, "ilLumenate-master.btx").write_bytes(btx)
+			if columns is not None:
+				Path(folder, "columns.xml").write_bytes(columns)
+			files = self.module.build_kit(self.payload, SYMBOLS, CONVENTIONS, seed_dir=folder)
+			zipped = self.module.kit_zip(self.payload, SYMBOLS, CONVENTIONS, seed_dir=folder)
+		return files, json.loads(files["kit.json"]), zipped
+
+	def test_tool_sets_round_trip(self):
+		seed = seed_btx()
+		files, report = self.module.btx_tool_sets(seed, self.tools, CONVENTIONS)
+		self.assertEqual(sorted(files), sorted(TOOL_SETS))
+		self.assertEqual((report["missing_kinds"], report["skipped"]), ([], []))
+		self.assertEqual(
+			report["columns_written"],
+			["ilL Kind", "ilL Max run (ft)", "ilL Note", "ilL Style", "ilL Type", "ilL W-ft"],
+		)
+		self.assertEqual(
+			[(row["subject"], row["kind"], row["markup"]) for row in report["seed_items"]],
+			[
+				("IL Run HD27-DRY @L1", "run", "Polylength"),
+				("IL Room Kitchen", "room", "Area"),
+				("IL Fixture D1", "fixture", "Count"),
+				("IL Jumper", "jumper", "Length"),
+			],
+		)
+		_seed_title, seed_items = read_btx(seed)
+		seed_by_name = {item["name"]: item for item in seed_items}
+		total = 0
+		for (name, title, groups), file in zip(self.module.BTX_OUTPUTS, TOOL_SETS, strict=True):
+			self.assertEqual(name, file)
+			expected = [tool for tool in self.tools if tool["group"] in groups]
+			found_title, items = read_btx(files[name])
+			self.assertEqual(found_title, title)
+			self.assertEqual(report["files"][name], {"tools": len(expected), "title": title})
+			self.assertEqual(
+				[item["subject"] for item in items], [literal(tool["subject"]) for tool in expected]
+			)
+			self.assertEqual([item["name"] for item in items], [tool["name"] for tool in expected])
+			for item, tool in zip(items, expected, strict=True):
+				# Only the Subject and column values differ from the seed tool; the rest of the item is the same.
+				self.assertEqual(item["data"], expected_annotation(tool, self.module), tool["subject"])
+				template = seed_by_name[TEMPLATE_FOR[tool["kind"]][0]]
+				self.assertEqual(item["type"], template["type"])
+				self.assertTrue(item["raw"].startswith("789C"), "hex case and zlib level kept")
+			# Outside the items and the title, the file is the seed byte for byte.
+			self.assertEqual(strip_items(xml_text(files[name])), strip_items(xml_text(seed)))
+			self.assertTrue(files[name].startswith(b'<?xml version="1.0" encoding="utf-8"?>\r\n'))
+			total += len(items)
+		self.assertEqual(total, len(self.tools))
+		run = next(tool for tool in self.tools if tool["subject"] == "IL Run HD27-DRY")
+		data = expected_annotation(run, self.module)
+		self.assertIn(b"(ilL W-ft)(4.4)(ilL Max run \\(ft\\))(19.3)(ilL Note)()", data)
+		self.assertIn(b"(ilL Style)(HD27-DRY)", data)
+
+	def test_untouched_seed_tool_regenerates_identically(self):
+		seed = seed_btx(((*RUN, RUN_COLUMNS),))
+		tool = {
+			"kind": "run",
+			"markup": "Polylength",
+			"subject": "IL Run HD27-DRY @L1",
+			"name": "Run HD27-DRY",
+			"columns": {
+				"ilL Kind": "Run",
+				"ilL Style": "HD27-DRY",
+				"ilL W-ft": 4.4,
+				"ilL Max run (ft)": 32.0,
+				"ilL Note": "N-01",
+			},
+		}
+		self.assertEqual(self.module.btx_from_seed(seed, [tool], CONVENTIONS), seed)
+
+	def test_subjects_and_names_are_escaped(self):
+		odd = {
+			"kind": "run",
+			"markup": "Polylength",
+			"subject": "IL Run A(B)\\C) x",
+			"name": "Odd (n) & <co>",
+		}
+		accent = {"kind": "run", "markup": "Polylength", "subject": "IL Run Café", "name": "Café"}
+		data = self.module.btx_from_seed(seed_btx(), [odd, accent], CONVENTIONS, title="T & <1>")
+		title, items = read_btx(data)
+		self.assertEqual(title, "T & <1>")
+		self.assertIn(b"/Subj(IL Run A\\(B\\)\\\\C\\) x)", items[0]["data"])
+		self.assertEqual(self.module.pdf_text(items[0]["subject"]), odd["subject"])
+		self.assertEqual(items[0]["name"], odd["name"])
+		self.assertIn("<Name>Odd (n) &amp; &lt;co&gt;</Name>", data.decode("utf-8"))
+		self.assertIn(b"/Subj(\\376\\377\\000I", items[1]["data"])
+		self.assertEqual(self.module.pdf_text(items[1]["subject"]), accent["subject"])
+		self.assertEqual(self.module.pdf_text(b"(a\\(b\\)\\\\c\\101\\\r\nd)"), "a(b)\\cAd")
+		self.assertEqual(self.module.pdf_text(b"<FEFF00490044>"), "ID")
+
+	def test_utf16_seed(self):
+		seed = seed_btx(codec="utf-16-le")
+		files, report = self.module.btx_tool_sets(seed, self.tools, CONVENTIONS)
+		self.assertEqual(report["xml_encoding"], "utf-16-le with byte order mark")
+		for name in TOOL_SETS:
+			self.assertTrue(
+				files[name].startswith(
+					codecs.BOM_UTF16_LE + '<?xml version="1.0" encoding="utf-16"?>'.encode("utf-16-le")
+				)
+			)
+			self.assertEqual(strip_items(xml_text(files[name])), strip_items(xml_text(seed)))
+		_title, items = read_btx(files["ilLumenate Fixtures.btx"])
+		self.assertEqual(
+			[item["subject"] for item in items],
+			[literal(tool["subject"]) for tool in self.tools if tool["group"] == "Fixtures"],
+		)
+
+	def test_payload_encodings_are_kept(self):
+		for mode, check in (
+			("base64", lambda raw: raw.startswith("eJ") and re.fullmatch(r"[A-Za-z0-9+/=]+", raw)),
+			("hex", lambda raw: raw.startswith("789c") and raw == raw.lower()),
+			("HEX", lambda raw: raw.startswith("789C") and raw == raw.upper()),
+		):
+			files, report = self.module.btx_tool_sets(seed_btx(mode=mode), self.tools, CONVENTIONS)
+			_title, items = read_btx(files["ilLumenate Runs.btx"])
+			self.assertTrue(all(check(item["raw"]) for item in items), mode)
+			self.assertEqual(items[0]["subject"], literal(self.tools[0]["subject"]))
+			self.assertIn("zlib level 6 (re-compresses byte for byte)", report["payloads"][0])
+		files, report = self.module.btx_tool_sets(seed_btx(level=9), self.tools, CONVENTIONS)
+		self.assertEqual(report["payloads"], ["hex upper case, zlib level 9 (re-compresses byte for byte)"])
+		self.assertTrue(read_btx(files["ilLumenate Runs.btx"])[1][0]["raw"].startswith("78DA"))
+
+	def test_missing_kinds_are_reported(self):
+		seed = seed_btx(((*RUN, RUN_COLUMNS), COUNT))
+		files, report = self.module.btx_tool_sets(seed, self.tools, CONVENTIONS)
+		self.assertEqual(sorted(files), sorted(TOOL_SETS))
+		self.assertEqual(report["missing_kinds"], ["Area", "Length", "Rectangle"])
+		self.assertEqual(
+			[row["subject"] for row in report["skipped"]], ["IL Room", "IL Cabinet", "IL Jumper"]
+		)
+		_title, items = read_btx(files["ilLumenate Runs.btx"])
+		self.assertNotIn(literal("IL Room"), [item["subject"] for item in items])
+		# Only a Count in the seed: no run tool set at all.
+		files, report = self.module.btx_tool_sets(seed_btx((COUNT,)), self.tools, CONVENTIONS)
+		self.assertEqual(sorted(files), ["ilLumenate Fixtures.btx", "ilLumenate Power and Controls.btx"])
+		self.assertIn("Polylength", report["missing_kinds"])
+		_files, kit, _zipped = self.kit(btx=seed)
+		self.assertEqual(kit["btx"]["missing_kinds"], ["Area", "Length", "Rectangle"])
+		with self.assertRaisesRegex(self.module.SeedError, "no tool has a seed tool"):
+			self.module.btx_from_seed(
+				seed_btx((LENGTH,)), [tool for tool in self.tools if tool["kind"] == "fixture"], CONVENTIONS
+			)
+
+	def test_seed_tools_are_classified_by_subject_then_shape(self):
+		psu = ("PSU", "Circle", "CountMeasure", "IL PSU PS-96-24 @PS-01", ())
+		unnamed = ("Unnamed", "Circle", "CountMeasure", "Cloud+", ())
+		rectangle = ("Box", "Square", None, "Cloud+", ())
+		polygon_run = ("Odd", "Polygon", "PolygonDimension", "IL Run X", ())
+		seed = seed_btx((unnamed, psu, rectangle, polygon_run))
+		doc = self.module.SeedXml(seed, "seed")
+		items = self.module.btx_seed_items(doc, CONVENTIONS)
+		self.assertEqual(
+			[(item.kind, item.markup) for item in items],
+			[(None, "Count"), ("psu", "Count"), (None, "Rectangle"), (None, "Area")],
+		)
+		fixture = next(tool for tool in self.tools if tool["kind"] == "fixture")
+		cabinet = next(tool for tool in self.tools if tool["kind"] == "cabinet")
+		self.assertIs(self.module._template(items, fixture, CONVENTIONS), items[0])
+		self.assertIs(self.module._template(items, cabinet, CONVENTIONS), items[2])
+		psu_tool = next(tool for tool in self.tools if tool["kind"] == "psu")
+		self.assertIs(self.module._template(items, psu_tool, CONVENTIONS), items[1])
+
+	def test_unreadable_seed_ships_verbatim_with_the_reason(self):
+		good = seed_btx()
+		broken = good.replace(good[good.index(b"<Raw>") + 5 : good.index(b"</Raw>")], b"789C" + b"00" * 20, 1)
+		cases = {
+			"inflate": broken,
+			"DOCTYPE": seed_btx(doctype='<!DOCTYPE x [<!ENTITY big "aaaa">]>'),
+			"not well-formed": good.replace(b"</Mode>", b"</Mod>", 1),
+			"no tool item": b'<?xml version="1.0"?><BluebeamRevuToolSet><Title>x</Title></BluebeamRevuToolSet>',
+			"mixes upper and lower": good.replace(b"<Raw>789C", b"<Raw>789c", 1),
+			"cap": b"<a>" + b" " * (32 * 1024 * 1024) + b"</a>",
+		}
+		for reason, seed in cases.items():
+			with self.assertRaisesRegex(self.module.SeedError, reason):
+				self.module.btx_from_seed(seed, self.tools, CONVENTIONS)
+		files, kit, _zipped = self.kit(btx=broken)
+		self.assertEqual(files["ilLumenate-master.btx"], broken)
+		self.assertFalse(set(files) & set(TOOL_SETS))
+		self.assertEqual(kit["derived_files"], [])
+		self.assertFalse(kit["btx"]["generated"])
+		self.assertIn("inflate", kit["btx"]["reason"])
+		try:
+			text = pdf_text(files["README.pdf"])
+		except ImportError:
+			self.skipTest("pypdf is not installed")
+		self.assertIn("import it into the Tool Chest", text)
+		self.assertNotIn("Manage Tool Sets > Import", text)
+
+	def test_generated_tool_sets_in_the_kit(self):
+		files, kit, (name, data) = self.kit(btx=seed_btx(), columns=columns_seed())
+		self.assertEqual(files["ilLumenate-master.btx"], seed_btx())
+		self.assertEqual(files["columns.xml"], columns_seed())
+		self.assertEqual(kit["derived_files"], sorted([*TOOL_SETS, "ilLumenate columns.xml"]))
+		self.assertTrue(kit["btx"]["generated"])
+		self.assertTrue(kit["columns_xml"]["generated"])
+		self.assertEqual(set(kit["files"]), set(files) - {"kit.json"})
+		self.assertEqual(self.kit(btx=seed_btx(), columns=columns_seed())[2], (name, data), "deterministic")
+		self.assertEqual(set(zipfile.ZipFile(io.BytesIO(data)).namelist()), set(files))
+		try:
+			text = " ".join(pdf_text(files["README.pdf"]).split())
+		except ImportError:
+			self.skipTest("pypdf is not installed")
+		self.assertIn("Tool Chest > Manage Tool Sets > Import", text)
+		self.assertIn("derived from the Revu-exported seed tool set", text)
+		self.assertIn("import ilLumenate columns.xml in Manage Columns", text)
+
+	def test_columns_are_copied_from_a_seed_column(self):
+		seed = columns_seed()
+		data, report = self.module.columns_xml_from_seed(seed, CONVENTIONS)
+		names = [column["name"] for column in CONVENTIONS["columns"]]
+		found = ["ilL Kind", "ilL Type", "ilL W-ft", "ilL Watts"]
+		self.assertTrue(report["generated"])
+		self.assertEqual(report["found"], found)
+		self.assertEqual(report["missing"], [name for name in names if name not in found])
+		self.assertEqual(report["added"], report["missing"])
+		self.assertEqual(
+			(report["not_added"], report["extra"], report["type_mismatch"]), ([], ["Checked By"], [])
+		)
+		end = seed.index(b"</CustomColumns>")
+		self.assertTrue(data.startswith(seed[:end]), "the seed's own columns are unchanged")
+		root = ET.fromstring(re.sub(r"^\s*<\?xml[^>]*\?>", "", data.decode("utf-8")))
+		columns = {column.get("Name"): column for column in root.findall("Column")}
+		for definition in CONVENTIONS["columns"]:
+			column = columns[definition["name"]]
+			self.assertEqual(column.get("Type"), definition["type"], definition["name"])
+			self.assertEqual(column.get("Visible"), "True")
+			self.assertEqual(column.get("Formula"), definition.get("formula"), definition["name"])
+			choices = [item.text for item in column.findall("Items/Item")]
+			self.assertEqual(choices, definition.get("choices") or [], definition["name"])
+		self.assertEqual(self.module.columns_xml_from_seed(seed, CONVENTIONS), (data, report))
+
+	def test_columns_are_reported_not_made_when_unsure(self):
+		# Element-style columns, type as a code: Text columns are copied, nothing else is.
+		seed = (
+			b"<Columns>\n  <Column>\n    <Name>ilL Type</Name>\n    <Type>0</Type>\n  </Column>\n</Columns>\n"
+		)
+		data, report = self.module.columns_xml_from_seed(seed, CONVENTIONS)
+		text_columns = [
+			c["name"] for c in CONVENTIONS["columns"] if c["type"] == "Text" and c["name"] != "ilL Type"
+		]
+		self.assertEqual(report["added"], text_columns)
+		self.assertEqual(
+			{row["column"] for row in report["not_added"]},
+			{c["name"] for c in CONVENTIONS["columns"] if c["type"] != "Text"},
+		)
+		self.assertIn("<Name>ilL Note</Name>\n    <Type>0</Type>", data.decode("utf-8"))
+		reasons = {row["type"]: row["reason"] for row in report["not_added"]}
+		self.assertIn("no recognisable type field", reasons["Number"])
+		self.assertIn("choices go", reasons["Choice"])
+		# A per-column id: never copied.
+		seed = b'<Columns><Column Name="ilL Type" Type="Text" Id="{0f8fad5b-d9cb-469f-a165-70867728950e}"/></Columns>'
+		data, report = self.module.columns_xml_from_seed(seed, CONVENTIONS)
+		self.assertEqual((data, report["generated"], report["added"]), (seed, False, []))
+		self.assertIn("per-column fields: Id", report["not_added"][0]["reason"])
+		# No column at all, a DOCTYPE, or a broken file: verbatim, with the reason.
+		for seed, reason in (
+			(b"<columns/>\r\n", "names no conventions column"),
+			(b'<!DOCTYPE c [<!ENTITY x "y">]><c>&x;</c>', "DOCTYPE"),
+			(b"<c><d></c>", "not well-formed"),
+		):
+			data, report = self.module.columns_xml_from_seed(seed, CONVENTIONS)
+			self.assertEqual((data, report["generated"]), (seed, False))
+			self.assertIn(reason, report["reason"])
+		files, kit, _zipped = self.kit(columns=b"<columns/>\r\n")
+		self.assertEqual(kit["columns_xml"]["missing"], [c["name"] for c in CONVENTIONS["columns"]])
+		self.assertNotIn("ilLumenate columns.xml", files)
+		try:
+			text = " ".join(pdf_text(files["README.pdf"]).split())
+		except ImportError:
+			self.skipTest("pypdf is not installed")
+		self.assertIn("Then add these columns by hand", text)
 
 
 class BluebeamKitEndpoint(unittest.TestCase):
