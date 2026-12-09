@@ -6,8 +6,10 @@
   "rest (schema, toolkit, catalog, drawing, check counts, run handles and types, control handles), applies",
   "ilq_schema.with_defaults, validates it unless schema_valid is false, and checks it against catalog.sample.json",
   "with catalog_patch merged in (objects merge by key; list items merge into the item with the same id, else",
-  "the same code, else are appended). expected lists every issue of the ported codes (text when given);",
-  "the same cases run through the LISP il-check for parity."
+  "the same code, else are appended). expected lists every issue of the ported codes (text when given),",
+  "except the run hints RUN_NO_ROOM, CUT_SNAP and TAPE_RUN_TOO_LONG, which fire on most drawings and are",
+  "listed only by a case whose rules name them. The same cases run through the LISP il-check for parity,",
+  "which compares every ported code."
  ],
  "cases": [
   {
@@ -3190,6 +3192,640 @@
      "code": "FIXTURE_NO_ROOM",
      "ref": "FX-0002",
      "severity": "info"
+    }
+   ]
+  },
+  {
+   "name": "run-hints-clean",
+   "rules": [
+    "RUN_NO_ROOM",
+    "CUT_SNAP",
+    "TAPE_RUN_TOO_LONG",
+    "RUN_MISSING_TYPE",
+    "RUN_NO_STYLE"
+   ],
+   "note": "In a room, on the cut increment (23.6221 in builds 600 mm = 23.622 in), and over the max run but fed from both ends or the center; a linear fixture has no variant, so it builds as drawn and never splits.",
+   "package": {
+    "rooms": [
+     {
+      "id": "R-01",
+      "name": "Pantry"
+     }
+    ],
+    "runs": [
+     {
+      "id": "T1-01",
+      "style": {
+       "family": "LED Tape",
+       "template": "led-hd-sw",
+       "selections": {
+        "environment_rating": "Dry",
+        "cct": "2700K",
+        "output_level": "300 lm/ft"
+       }
+      },
+      "segments": [
+       {
+        "path_length_in": 23.6221
+       }
+      ],
+      "room": "R-01"
+     },
+     {
+      "id": "C1-01",
+      "style": {
+       "family": "COB Tape",
+       "template": "cob-fc-sw",
+       "selections": {}
+      },
+      "segments": [
+       {
+        "path_length_in": 400
+       }
+      ],
+      "room": "R-01",
+      "feed": {
+       "method": "double-end"
+      }
+     },
+     {
+      "id": "C1-02",
+      "style": {
+       "family": "COB Tape",
+       "template": "cob-fc-sw",
+       "selections": {}
+      },
+      "segments": [
+       {
+        "path_length_in": 400
+       }
+      ],
+      "room": "R-01",
+      "feed": {
+       "method": "center"
+      }
+     },
+     {
+      "id": "F1-01",
+      "style": {
+       "family": "Linear Fixture",
+       "template": "ILL-RA01-SW",
+       "selections": {}
+      },
+      "segments": [
+       {
+        "path_length_in": 200.13
+       }
+      ],
+      "room": "R-01"
+     }
+    ]
+   },
+   "expected": []
+  },
+  {
+   "name": "run-no-room",
+   "rules": [
+    "RUN_NO_ROOM"
+   ],
+   "note": "A run with no room warns whether or not the drawing has rooms (the LISP checks only the run).",
+   "package": {
+    "rooms": [
+     {
+      "id": "R-01",
+      "name": "Pantry"
+     }
+    ],
+    "runs": [
+     {
+      "id": "T1-01",
+      "style": {
+       "family": "LED Tape",
+       "template": "led-hd-sw",
+       "selections": {
+        "environment_rating": "Dry",
+        "cct": "2700K",
+        "output_level": "300 lm/ft"
+       }
+      },
+      "segments": [
+       {
+        "path_length_in": 23.6221
+       }
+      ]
+     },
+     {
+      "id": "T1-02",
+      "style": {
+       "family": "LED Tape",
+       "template": "led-hd-sw",
+       "selections": {
+        "environment_rating": "Dry",
+        "cct": "2700K",
+        "output_level": "300 lm/ft"
+       }
+      },
+      "segments": [
+       {
+        "path_length_in": 23.6221
+       }
+      ],
+      "room": "R-01"
+     }
+    ]
+   },
+   "expected": [
+    {
+     "code": "RUN_NO_ROOM",
+     "ref": "T1-01",
+     "severity": "warning",
+     "text": "Run is not in a room (ILROOM)"
+    }
+   ]
+  },
+  {
+   "name": "cut-snap",
+   "rules": [
+    "CUT_SNAP"
+   ],
+   "note": "24 in of 50 mm tape builds 12 cuts, 23.62 in; two 12 in pieces snap each (11.811 in) for 23.62 in; 23.6221 in is on the increment; free-cut COB builds as drawn; a custom style snaps to its own cut_in (25 in builds 12 x 2 in), with or without a catalog template.",
+   "package": {
+    "runs": [
+     {
+      "id": "T1-01",
+      "style": {
+       "family": "LED Tape",
+       "template": "led-hd-sw",
+       "selections": {
+        "environment_rating": "Dry",
+        "cct": "2700K",
+        "output_level": "300 lm/ft"
+       }
+      },
+      "segments": [
+       {
+        "path_length_in": 24
+       }
+      ]
+     },
+     {
+      "id": "T1-02",
+      "style": {
+       "family": "LED Tape",
+       "template": "led-hd-sw",
+       "selections": {
+        "environment_rating": "Dry",
+        "cct": "2700K",
+        "output_level": "300 lm/ft"
+       }
+      },
+      "segments": [
+       {
+        "path_length_in": 12
+       },
+       {
+        "path_length_in": 12
+       }
+      ]
+     },
+     {
+      "id": "T1-03",
+      "style": {
+       "family": "LED Tape",
+       "template": "led-hd-sw",
+       "selections": {
+        "environment_rating": "Dry",
+        "cct": "2700K",
+        "output_level": "300 lm/ft"
+       }
+      },
+      "segments": [
+       {
+        "path_length_in": 23.6221
+       }
+      ]
+     },
+     {
+      "id": "C1-01",
+      "style": {
+       "family": "COB Tape",
+       "template": "cob-fc-sw",
+       "selections": {}
+      },
+      "segments": [
+       {
+        "path_length_in": 24.03
+       }
+      ]
+     },
+     {
+      "id": "X1-01",
+      "style": {
+       "family": "Custom",
+       "template": "COVE-2IN",
+       "selections": {},
+       "custom": {
+        "code": "COVE-2IN",
+        "label": "Cove-2In",
+        "family": "LED Tape",
+        "w_per_ft": 4.4,
+        "cut_in": 2
+       }
+      },
+      "segments": [
+       {
+        "path_length_in": 25
+       }
+      ]
+     },
+     {
+      "id": "X2-01",
+      "style": {
+       "family": "Custom",
+       "template": "COVE-FREE",
+       "selections": {},
+       "custom": {
+        "code": "COVE-FREE",
+        "label": "Cove-Free",
+        "family": "LED Tape",
+        "w_per_ft": 4.4
+       }
+      },
+      "segments": [
+       {
+        "path_length_in": 25.01
+       }
+      ]
+     }
+    ]
+   },
+   "expected": [
+    {
+     "code": "CUT_SNAP",
+     "ref": "T1-01",
+     "severity": "info",
+     "text": "Builds 23.62 in for 24 in drawn (cut increment)"
+    },
+    {
+     "code": "CUT_SNAP",
+     "ref": "T1-02",
+     "severity": "info",
+     "text": "Builds 23.62 in for 24 in drawn (cut increment)"
+    },
+    {
+     "code": "CUT_SNAP",
+     "ref": "X1-01",
+     "severity": "info",
+     "text": "Builds 24 in for 25 in drawn (cut increment)"
+    },
+    {
+     "code": "CUSTOM_STYLE",
+     "ref": "X1-01",
+     "severity": "info",
+     "text": "Uses custom style Cove-2In (COVE-2IN); the import maps it to a preset, or adds a custom line for Sales to price"
+    },
+    {
+     "code": "CUSTOM_STYLE",
+     "ref": "X2-01",
+     "severity": "info"
+    }
+   ]
+  },
+  {
+   "name": "tape-run-too-long",
+   "rules": [
+    "TAPE_RUN_TOO_LONG"
+   ],
+   "note": "COB at 3.05 W/ft runs 85 / 3.05 = 27.87 ft; neon runs the smaller of 85 / 3 = 28.33 ft and its 32.8 ft voltage drop; a custom style's own max_run_ft wins. Only end-fed runs warn; a linear fixture never splits.",
+   "package": {
+    "runs": [
+     {
+      "id": "C1-01",
+      "style": {
+       "family": "COB Tape",
+       "template": "cob-fc-sw",
+       "selections": {}
+      },
+      "segments": [
+       {
+        "path_length_in": 400
+       }
+      ]
+     },
+     {
+      "id": "C1-02",
+      "style": {
+       "family": "COB Tape",
+       "template": "cob-fc-sw",
+       "selections": {}
+      },
+      "segments": [
+       {
+        "path_length_in": 400
+       }
+      ],
+      "feed": {
+       "method": "double-end"
+      }
+     },
+     {
+      "id": "C1-03",
+      "style": {
+       "family": "COB Tape",
+       "template": "cob-fc-sw",
+       "selections": {}
+      },
+      "segments": [
+       {
+        "path_length_in": 300
+       }
+      ]
+     },
+     {
+      "id": "N1-01",
+      "style": {
+       "family": "LED Neon",
+       "template": "non-pnc-sw",
+       "selections": {}
+      },
+      "segments": [
+       {
+        "path_length_in": 400
+       }
+      ]
+     },
+     {
+      "id": "N1-02",
+      "style": {
+       "family": "LED Neon",
+       "template": "non-pnc-sw",
+       "selections": {}
+      },
+      "segments": [
+       {
+        "path_length_in": 300
+       },
+       {
+        "path_length_in": 400
+       }
+      ]
+     },
+     {
+      "id": "X1-01",
+      "style": {
+       "family": "Custom",
+       "template": "COVE-10FT",
+       "selections": {},
+       "custom": {
+        "code": "COVE-10FT",
+        "label": "Cove-10Ft",
+        "family": "LED Tape",
+        "w_per_ft": 4.4,
+        "max_run_ft": 10
+       }
+      },
+      "segments": [
+       {
+        "path_length_in": 200
+       }
+      ]
+     },
+     {
+      "id": "X1-02",
+      "style": {
+       "family": "Custom",
+       "template": "COVE-10FT",
+       "selections": {},
+       "custom": {
+        "code": "COVE-10FT",
+        "label": "Cove-10Ft",
+        "family": "LED Tape",
+        "w_per_ft": 4.4,
+        "max_run_ft": 10
+       }
+      },
+      "segments": [
+       {
+        "path_length_in": 100
+       }
+      ]
+     },
+     {
+      "id": "F1-01",
+      "style": {
+       "family": "Linear Fixture",
+       "template": "ILL-RA01-SW",
+       "selections": {}
+      },
+      "segments": [
+       {
+        "path_length_in": 230
+       }
+      ]
+     }
+    ]
+   },
+   "expected": [
+    {
+     "code": "TAPE_RUN_TOO_LONG",
+     "ref": "C1-01",
+     "severity": "warning",
+     "text": "Over the 27.9 ft max run; the build splits into 2 runs. Choose double-end or center feed, or accept the split"
+    },
+    {
+     "code": "TAPE_RUN_TOO_LONG",
+     "ref": "N1-01",
+     "severity": "warning",
+     "text": "Over the 28.3 ft max run; the build splits into 2 runs. Choose double-end or center feed, or accept the split"
+    },
+    {
+     "code": "TAPE_RUN_TOO_LONG",
+     "ref": "N1-02",
+     "severity": "warning",
+     "text": "Over the 28.3 ft max run; the build splits into 3 runs. Choose double-end or center feed, or accept the split"
+    },
+    {
+     "code": "TAPE_RUN_TOO_LONG",
+     "ref": "X1-01",
+     "severity": "warning",
+     "text": "Over the 10 ft max run; the build splits into 2 runs. Choose double-end or center feed, or accept the split"
+    },
+    {
+     "code": "CUSTOM_STYLE",
+     "ref": "X1-01",
+     "severity": "info"
+    },
+    {
+     "code": "CUSTOM_STYLE",
+     "ref": "X1-02",
+     "severity": "info"
+    }
+   ]
+  },
+  {
+   "name": "run-missing-type",
+   "rules": [
+    "RUN_MISSING_TYPE"
+   ],
+   "schema_valid": false,
+   "note": "Not expressible in a valid ilq/2 package (fixture_type needs one character); an ingester's draft can have it.",
+   "package": {
+    "runs": [
+     {
+      "id": "T1-01",
+      "style": {
+       "family": "LED Tape",
+       "template": "led-hd-sw",
+       "selections": {
+        "environment_rating": "Dry",
+        "cct": "2700K",
+        "output_level": "300 lm/ft"
+       }
+      },
+      "segments": [
+       {
+        "path_length_in": 23.6221
+       }
+      ],
+      "fixture_type": ""
+     },
+     {
+      "id": "T1-02",
+      "style": {
+       "family": "LED Tape",
+       "template": "led-hd-sw",
+       "selections": {
+        "environment_rating": "Dry",
+        "cct": "2700K",
+        "output_level": "300 lm/ft"
+       }
+      },
+      "segments": [
+       {
+        "path_length_in": 23.6221
+       }
+      ]
+     }
+    ]
+   },
+   "expected": [
+    {
+     "code": "RUN_MISSING_TYPE",
+     "ref": "T1-01",
+     "severity": "error",
+     "text": "Run has no schedule Type"
+    }
+   ]
+  },
+  {
+   "name": "run-no-style",
+   "rules": [
+    "RUN_NO_STYLE",
+    "TEMPLATE_DISCONTINUED",
+    "PSU_OVERLOAD"
+   ],
+   "schema_valid": false,
+   "note": "Not expressible in a valid ilq/2 package (style needs a family and a template). The LISP model is a run whose style id finds no style, which il-package writes as a style with no family or template; here an empty style. Its style rules are skipped and it loads no supply.",
+   "package": {
+    "runs": [
+     {
+      "id": "T1-01",
+      "style": {},
+      "segments": [
+       {
+        "path_length_in": 23.6221
+       }
+      ]
+     },
+     {
+      "id": "T1-02",
+      "style": {
+       "family": "LED Tape",
+       "template": "led-hd-sw",
+       "selections": {
+        "environment_rating": "Dry",
+        "cct": "2700K",
+        "output_level": "300 lm/ft"
+       }
+      },
+      "segments": [
+       {
+        "path_length_in": 23.6221
+       }
+      ]
+     }
+    ],
+    "psus": [
+     {
+      "id": "PS-01",
+      "item_code": "PS-96-24",
+      "runs": [
+       "T1-01",
+       "T1-02"
+      ]
+     }
+    ]
+   },
+   "expected": [
+    {
+     "code": "RUN_NO_STYLE",
+     "ref": "T1-01",
+     "severity": "error",
+     "text": "Run has no style (ILSTYLE)"
+    }
+   ]
+  },
+  {
+   "name": "run-no-style-without-catalog",
+   "rules": [
+    "RUN_NO_STYLE",
+    "CATALOG_MISSING"
+   ],
+   "schema_valid": false,
+   "no_catalog": true,
+   "note": "Like the LISP, a run with no style is reported without a catalog too.",
+   "package": {
+    "runs": [
+     {
+      "id": "T1-01",
+      "style": {},
+      "segments": [
+       {
+        "path_length_in": 23.6221
+       }
+      ]
+     },
+     {
+      "id": "T1-02",
+      "style": {
+       "family": "LED Tape",
+       "template": "led-hd-sw",
+       "selections": {
+        "environment_rating": "Dry",
+        "cct": "2700K",
+        "output_level": "300 lm/ft"
+       }
+      },
+      "segments": [
+       {
+        "path_length_in": 23.6221
+       }
+      ]
+     }
+    ]
+   },
+   "expected": [
+    {
+     "code": "CATALOG_MISSING",
+     "ref": "drawing",
+     "severity": "error",
+     "text": "Load the CAD catalog (ILCATALOG) before checking"
+    },
+    {
+     "code": "RUN_NO_STYLE",
+     "ref": "T1-01",
+     "severity": "error",
+     "text": "Run has no style (ILSTYLE)"
     }
    ]
   }

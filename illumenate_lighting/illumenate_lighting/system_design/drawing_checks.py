@@ -17,6 +17,28 @@ Rules ported (code, severity):
 
 - ``CATALOG_MISSING`` (error, ref ``drawing``): no catalog was given; every catalog rule is skipped,
   as in the LISP.
+- ``RUN_MISSING_TYPE`` (error, ref the run id, else its handle): the run's ``fixture_type`` is absent
+  or empty. The ``ilq/2`` schema requires a non-empty one, so only an unvalidated package (an
+  ingester's draft) can have it.
+- ``RUN_NO_ROOM`` (warning): the run has no ``room`` (null or absent; ILROOM in AutoCAD). Reported
+  whether or not the drawing has rooms, as the LISP does.
+- ``RUN_NO_STYLE`` (error): the run has no style. In the LISP model a run's style is an id into the
+  drawing's styles, and the rule fires when that id finds none; a package carries the style inline,
+  and ``il-package`` writes such a run's style as an object with no family and no template, so here
+  a style that is absent, not an object, or names neither family nor template is none
+  (:func:`has_style`). The schema requires ``style.family`` and ``style.template``, so like
+  ``RUN_NO_TAPE`` only an unvalidated package can have it. Reported with or without a catalog, and
+  every style rule below is skipped for the run. A style whose template the catalog lacks is
+  ``TEMPLATE_DISCONTINUED``, not this.
+- ``CUT_SNAP`` (info) and ``TAPE_RUN_TOO_LONG`` (warning), the run hints (``il-add-hint-issues``):
+  ``il-run-hint`` sums the lit pieces' lengths (each rounded to 4 decimals; the total rounded to 4) and
+  their cut-snapped lengths (``il-cut-snap``, rounded to 2) for the run's tape or custom variant; a run
+  with neither builds as drawn. ``CUT_SNAP`` when the two differ by more than 0.05 in;
+  ``TAPE_RUN_TOO_LONG`` when the snapped length is over the variant's max run (``il-max-run-ft``: its
+  ``max_run_override_ft``, else the smaller of 85 W / ``w_per_ft`` and ``max_run_vd_ft``) so the build
+  splits (``il-run-split``'s ``runs_count`` over 1), and the run is end fed (``feed.method`` ``end``,
+  the default). Checked for a custom style (with or without a catalog) and for a catalog style whose
+  templates are in the catalog, before the geometry rules, as in the LISP.
 - ``RUN_NO_TAPE`` (error): the LISP reports a run whose whole path is jumper span (no lit piece). A
   package carries only the lit pieces (``segments``), and the ``ilq/2`` schema requires at least one,
   so the condition is not derivable from a valid package: the LISP's own writer would emit
@@ -90,11 +112,11 @@ Where the package differs from the LISP model:
   id: a placed fixture in no room, only when the drawing has rooms). The drawing import plans fixture
   types itself (:data:`FIXTURE_CODES` are row errors there), so its server checks leave them out.
 
-Not ported (geometry-only or drawing-housekeeping hints the import decides itself): ``CATALOG_STALE``,
-``SCALE_UNVERIFIED``, ``RUN_MISSING_ID``, ``RUN_DUPLICATE_ID``, ``RUN_MISSING_TYPE``, ``RUN_NO_ROOM``,
-``JUMPER_SPAN_AT_END``, ``RUN_NO_STYLE``, ``CUT_SNAP``, ``TAPE_RUN_TOO_LONG``, ``RUN_UNCONNECTED``,
-``WIRE_UNKNOWN_END``, ``CONTROL_NO_SIGNAL``, ``CONTROL_UNKNOWN_SOURCE``, ``ZONE_EMPTY``,
-``RUN_IN_TWO_ZONES``, ``ZONE_NO_CONTROL``, ``ZONE_UNKNOWN_CONTROL``, ``DATA_TOO_LONG``.
+Not ported (drawing housekeeping the import decides itself, or wiring rules planned for the Bluebeam
+reader, WP8; ``tools/parity/features.json`` says which): ``CATALOG_STALE``, ``TOOLKIT_OUTDATED``,
+``SCALE_UNVERIFIED``, ``RUN_MISSING_ID``, ``RUN_DUPLICATE_ID``, ``JUMPER_SPAN_AT_END``,
+``RUN_UNCONNECTED``, ``WIRE_UNKNOWN_END``, ``CONTROL_NO_SIGNAL``, ``CONTROL_UNKNOWN_SOURCE``,
+``ZONE_EMPTY``, ``RUN_IN_TWO_ZONES``, ``ZONE_NO_CONTROL``, ``ZONE_UNKNOWN_CONTROL``, ``DATA_TOO_LONG``.
 
 Overrides (``package["check"]["overrides"]``): :func:`apply_overrides` drops the issues an override
 with the same code and ref covers, and :func:`issue_counts` counts errors and warnings the way the
@@ -128,7 +150,12 @@ PORTED_CODES = (
 	| frozenset(
 		{
 			"CATALOG_MISSING",
+			"RUN_MISSING_TYPE",
+			"RUN_NO_ROOM",
 			"RUN_NO_TAPE",
+			"RUN_NO_STYLE",
+			"CUT_SNAP",
+			"TAPE_RUN_TOO_LONG",
 			"CUSTOM_STYLE",
 			"TEMPLATE_DISCONTINUED",
 			"BEND_RADIUS",
@@ -160,6 +187,11 @@ CUSTOM_NUMBERS = {
 	"max_run_ft": (0, 10000, False),
 }
 MM_PER_IN = 25.4
+MM_PER_FT = 304.8
+# The configurator's 85 W per run (*il-max-watts-per-run*) and the drawn-vs-built tolerance
+# (*il-length-tolerance*) of the run hints.
+MAX_WATTS_PER_RUN = 85.0
+LENGTH_TOLERANCE_IN = 0.05
 DMX_CHANNELS = 512
 
 # The other-manufacturer fields of a schedule line, shared by ``fixture_types`` and ``other_lines``
@@ -281,6 +313,27 @@ def cut_snap_in(length_in, cut_mm, free_cut):
 def run_watts(length_in, w_per_ft):
 	"""``il-run-watts``."""
 	return round_py((length_in / 12.0) * w_per_ft, 2)
+
+
+def max_run_ft(w_per_ft, vd_ft, override_ft):
+	"""``il-max-run-ft``: the configurator's effective max run in feet (85 W per run, the voltage-drop
+	run, an override first); None means no limit."""
+	if _number(override_ft) and override_ft > 0:
+		return float(override_ft)
+	by_watts = MAX_WATTS_PER_RUN / w_per_ft if _number(w_per_ft) and w_per_ft > 0 else None
+	if _number(vd_ft) and vd_ft > 0:
+		return min(by_watts, float(vd_ft)) if by_watts is not None else float(vd_ft)
+	return by_watts
+
+
+def run_split(length_in, w_per_ft, vd_ft, override_ft):
+	"""``il-run-split``'s ``max_run_ft`` (rounded to 2) and ``runs_count``: how many runs the build
+	splits LENGTH_IN into."""
+	effective = max_run_ft(w_per_ft, vd_ft, override_ft)
+	length_mm = length_in * MM_PER_IN
+	max_mm = effective * MM_PER_FT if effective is not None else None
+	count = math.ceil(length_mm / max_mm) if max_mm is not None and length_mm > max_mm else 1
+	return {"max_run_ft": round_py(effective, 2) if effective is not None else None, "runs_count": count}
 
 
 # --- Catalog lookups (il-catalog.lsp, il-controls.lsp) ------------------------------------------
@@ -496,27 +549,80 @@ def min_arc_radius_in(run):
 	return min(radii) if radii else None
 
 
+def run_hint(run, catalog):
+	"""``il-run-hint``: the run's drawn ``length_in`` (4 decimals), cut-snapped ``snapped_in`` (2),
+	``watts``, ``max_run_ft`` and ``runs_count`` (the build's split), and the ``variant`` they come from.
+
+	Without a tape or custom variant (a linear fixture, a template the catalog lacks) the run builds as
+	drawn: no watts, no split.
+	"""
+	lengths = _segment_lengths(run)
+	length_in = 0.0
+	for length in lengths:
+		length_in = length_in + length
+	length_in = round_py(length_in, 4)
+	style = run.get("style")
+	variant = style_variant(catalog, style) if has_style(style) else None
+	split, watts, snapped = None, None, length_in
+	if variant is not None:
+		cut, free = _j(variant, "cut_mm"), _j(variant, "free_cut") is True
+		snapped = 0.0
+		for length in lengths:
+			snapped = snapped + cut_snap_in(length, cut, free)
+		w_per_ft = _j(variant, "w_per_ft")
+		split = run_split(snapped, w_per_ft, _j(variant, "max_run_vd_ft"), _j(variant, "max_run_override_ft"))
+		watts = run_watts(snapped, w_per_ft) if _number(w_per_ft) else None
+	return {
+		"length_in": length_in,
+		"snapped_in": round_py(snapped, 2),
+		"watts": watts,
+		"max_run_ft": split["max_run_ft"] if split else None,
+		"runs_count": split["runs_count"] if split else 1,
+		"variant": variant,
+	}
+
+
 def run_load_w(run, catalog):
 	"""The run's watts as ``il-run-hint`` shows them, or None (no tape or custom variant, no W/ft)."""
-	style = run.get("style")
-	variant = style_variant(catalog, style) if isinstance(style, dict) else None
-	if variant is None:
-		return None
-	cut, free = _j(variant, "cut_mm"), _j(variant, "free_cut") is True
-	snapped = 0.0
-	for length in _segment_lengths(run):
-		snapped = snapped + cut_snap_in(length, cut, free)
-	w_per_ft = _j(variant, "w_per_ft")
-	return run_watts(snapped, w_per_ft) if _number(w_per_ft) else None
+	return run_hint(run, catalog)["watts"]
+
+
+def has_style(style):
+	"""Whether the run has a style: an object naming a family or a template. A run whose style the LISP
+	model cannot find is written by ``il-package`` as a style of neither, so both read as none."""
+	return isinstance(style, dict) and (style.get("family") is not None or style.get("template") is not None)
 
 
 def _issue(code, ref, severity, text):
 	return {"code": code, "ref": ref, "severity": severity, "text": text}
 
 
+def _hint_issues(run, run_id, hint):
+	"""``il-add-hint-issues``: the cut snap note, and the over-max-run warning for an end-fed run."""
+	issues = []
+	if abs(hint["length_in"] - hint["snapped_in"]) > LENGTH_TOLERANCE_IN:
+		text = (
+			f"Builds {num_str(hint['snapped_in'], 2)} in for {num_str(hint['length_in'], 2)} in drawn "
+			"(cut increment)"
+		)
+		issues.append(_issue("CUT_SNAP", run_id, "info", text))
+	if hint["runs_count"] > 1 and (_j(run.get("feed"), "method") or "end") == "end":
+		text = (
+			f"Over the {num_str(hint['max_run_ft'], 1)} ft max run; the build splits into "
+			f"{hint['runs_count']} runs. Choose double-end or center feed, or accept the split"
+		)
+		issues.append(_issue("TAPE_RUN_TOO_LONG", run_id, "warning", text))
+	return issues
+
+
 def _run_issues(run, catalog):
 	issues = []
 	run_id = run.get("id")
+	if run.get("fixture_type") is None or run.get("fixture_type") == "":
+		ref = run_id if run_id is not None else run.get("handle")
+		issues.append(_issue("RUN_MISSING_TYPE", ref, "error", "Run has no schedule Type"))
+	if run.get("room") is None:
+		issues.append(_issue("RUN_NO_ROOM", run_id, "warning", "Run is not in a room (ILROOM)"))
 	if not _items(run.get("segments")):
 		issues.append(
 			_issue(
@@ -527,9 +633,12 @@ def _run_issues(run, catalog):
 			)
 		)
 	style = run.get("style")
-	if isinstance(style, dict) and is_custom(style):
-		return [*issues, _issue("CUSTOM_STYLE", run_id, "info", custom_issue_text(style))]
-	if not isinstance(style, dict) or catalog is None:
+	if not has_style(style):
+		return [*issues, _issue("RUN_NO_STYLE", run_id, "error", "Run has no style (ILSTYLE)")]
+	if is_custom(style):
+		issues.append(_issue("CUSTOM_STYLE", run_id, "info", custom_issue_text(style)))
+		return [*issues, *_hint_issues(run, run_id, run_hint(run, catalog))]
+	if catalog is None:
 		return issues
 	if cat_template(catalog, _j(style, "family"), _j(style, "template")) is None:
 		text = f"{_il_str(_j(style, 'template'))} is not in the current catalog"
@@ -539,7 +648,9 @@ def _run_issues(run, catalog):
 		if cat_template(catalog, _j(tape, "family"), _j(tape, "template")) is None:
 			text = f"{_il_str(_j(tape, 'template'))} is not in the current catalog"
 			return [*issues, _issue("TEMPLATE_DISCONTINUED", run_id, "error", text)]
-	variant = style_variant(catalog, style)
+	hint = run_hint(run, catalog)
+	variant = hint["variant"]
+	issues.extend(_hint_issues(run, run_id, hint))
 	radius = min_arc_radius_in(run)
 	bend = _j(variant, "min_bend_radius_in")
 	if variant is not None and _number(bend) and radius is not None and radius < bend:

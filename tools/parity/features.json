@@ -1,0 +1,3001 @@
+{
+	"schema": "parity-features/1",
+	"_doc": [
+		"What each front end does for every toolkit command, ILCHECK code, ilq/2 package key, cad-catalog/1",
+		"key, Bluebeam custom column and Subject kind, and Bluebeam reader check. See tools/parity/README.md;",
+		"tests/portal_unit/test_parity_registry.py keeps it complete. Status: supported (works today; a",
+		"Bluebeam row lists the tests that prove it), server (the portal does it for every front end; a check",
+		"not in drawing_checks.PORTED_CODES names the function in handled_by), planned (wp names the work",
+		"package), not_applicable (how says why), toolkit_only (only AutoCAD can do it; how says why)."
+	],
+	"statuses": [
+		"supported",
+		"server",
+		"planned",
+		"not_applicable",
+		"toolkit_only"
+	],
+	"features": [
+		{
+			"id": "ILSETUP",
+			"kind": "command",
+			"autocad": {
+				"status": "supported",
+				"how": "Sets the schedule, project, sheet size and symbol scale; draws the title block"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "Kit README.pdf: install the tool set and the ilL custom columns in Revu; the schedule is the one the PDF is uploaded to",
+				"wp": "WP4"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "The schedule is the one the DXF is uploaded to"
+			}
+		},
+		{
+			"id": "ILCATALOG",
+			"kind": "command",
+			"autocad": {
+				"status": "supported",
+				"how": "Loads the CAD catalog downloaded from the portal"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "Download the Bluebeam kit built from the user's CAD catalog (system_design/api.download_bluebeam_kit); ilL Catalog records its hash",
+				"wp": "WP4"
+			},
+			"dxf": {
+				"status": "server",
+				"how": "The import uses the server's current catalog"
+			}
+		},
+		{
+			"id": "ILSCALE",
+			"kind": "command",
+			"autocad": {
+				"status": "supported",
+				"how": "Calibrates the underlay scale (SCALE_UNVERIFIED until done)"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "Revu Calibrate writes each page's /Measure viewport; the reader takes the scale per page and the import asks the user to confirm it (drawing_import.scale_summary)",
+				"wp": "WP5"
+			},
+			"dxf": {
+				"status": "supported",
+				"how": "$INSUNITS must be set; the sheet is 'declared' and the import warns (drawing_import.scale_summary)"
+			}
+		},
+		{
+			"id": "ILSTYLE",
+			"kind": "command",
+			"autocad": {
+				"status": "supported",
+				"how": "Picks a run style (preset, template, kit or custom) for new runs"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "Kit tools: one IL Run <style> tool per preset with a CAD code and per template (bluebeam_kit.build_tools)",
+				"wp": "WP4"
+			},
+			"dxf": {
+				"status": "supported",
+				"how": "ILM-STYLE-<preset code>, ILM-TAPE-<template> and ILM-LINEAR-<template> layers; presets per layer in the import options"
+			}
+		},
+		{
+			"id": "ILRESTYLE",
+			"kind": "command",
+			"autocad": {
+				"status": "supported",
+				"how": "Changes the style of drawn runs"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "Change the markup Subject or ilL Style in Revu (bulk property edit); the reader reads the new style",
+				"wp": "WP5"
+			},
+			"dxf": {
+				"status": "supported",
+				"how": "Move the entities to another ILM- layer"
+			}
+		},
+		{
+			"id": "ILSTYLEOUT",
+			"kind": "command",
+			"autocad": {
+				"status": "supported",
+				"how": "Writes the drawing's styles to a style file for the portal"
+			},
+			"bluebeam": {
+				"status": "server",
+				"how": "The portal saves a drawing's styles as presets on import (drawing_import.save_drawing_styles)",
+				"handled_by": "illumenate_lighting/illumenate_lighting/portal/drawing_import.py::save_drawing_styles"
+			},
+			"dxf": {
+				"status": "server",
+				"how": "The portal saves a drawing's styles as presets on import (drawing_import.save_drawing_styles)",
+				"handled_by": "illumenate_lighting/illumenate_lighting/portal/drawing_import.py::save_drawing_styles"
+			}
+		},
+		{
+			"id": "ILTAPE",
+			"kind": "command",
+			"autocad": {
+				"status": "supported",
+				"how": "Draws a run of the current style"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "Polylength or Length markup with Subject IL Run <style>[ @<type>]",
+				"wp": "WP5"
+			},
+			"dxf": {
+				"status": "supported",
+				"how": "LWPOLYLINE, POLYLINE, LINE or ARC on an ILM-TAPE-, ILM-LINEAR- or ILM-STYLE- layer"
+			}
+		},
+		{
+			"id": "ILCONVERT",
+			"kind": "command",
+			"autocad": {
+				"status": "supported",
+				"how": "Turns existing lines, arcs and polylines into runs"
+			},
+			"bluebeam": {
+				"status": "not_applicable",
+				"how": "Runs are drawn with the kit's IL Run tools; there is no unstyled geometry to convert"
+			},
+			"dxf": {
+				"status": "supported",
+				"how": "Any LWPOLYLINE, POLYLINE, LINE or ARC on a run layer is a run"
+			}
+		},
+		{
+			"id": "ILJUMPER",
+			"kind": "command",
+			"autocad": {
+				"status": "supported",
+				"how": "Marks a span of a run as jumper cable"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "IL Jumper Length markup over the span",
+				"wp": "WP8"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "Each entity is one lit piece; jumpers are not read"
+			}
+		},
+		{
+			"id": "ILFEED",
+			"kind": "command",
+			"autocad": {
+				"status": "supported",
+				"how": "Sets a run's feed method, feed point and lead length"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "Phase 1: the run's first vertex is the feed, with the ilL Feed and ilL Lead (in) columns; phase 2 adds IL Feed point markups (WP8)",
+				"wp": "WP5"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "Runs are end fed from their first point"
+			}
+		},
+		{
+			"id": "ILROOM",
+			"kind": "command",
+			"autocad": {
+				"status": "supported",
+				"how": "Names a room outline (level, environment) for runs and fixtures"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "Area markup with Subject IL Room <name>; ilL Level and ilL Env columns",
+				"wp": "WP5"
+			},
+			"dxf": {
+				"status": "supported",
+				"how": "Closed polyline on ILM-ROOM-<name>; runs and fixtures take the room their first point is in"
+			}
+		},
+		{
+			"id": "ILCAB",
+			"kind": "command",
+			"autocad": {
+				"status": "supported",
+				"how": "Draws a cabinet outline (location rating, access note)"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "Rectangle or Area markup with Subject IL Cabinet[ @<tag>]",
+				"wp": "WP8"
+			},
+			"dxf": {
+				"status": "supported",
+				"how": "Block on ILM-CAB with attributes TAG and RATING"
+			}
+		},
+		{
+			"id": "ILPSU",
+			"kind": "command",
+			"autocad": {
+				"status": "supported",
+				"how": "Places a PSU tag of a catalog driver"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "Count markup with Subject IL PSU <item>[ @<tag>]",
+				"wp": "WP8"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "PSUs are not read; the System Designer sizes supplies"
+			}
+		},
+		{
+			"id": "ILCONNECT",
+			"kind": "command",
+			"autocad": {
+				"status": "supported",
+				"how": "Connects runs to a PSU"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "ilL PSU column on each run names the PSU tag",
+				"wp": "WP8"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "PSUs are not read; the System Designer assigns supplies"
+			}
+		},
+		{
+			"id": "ILWIRE",
+			"kind": "command",
+			"autocad": {
+				"status": "supported",
+				"how": "Draws a home run, line or data wire"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "Polylength markup with Subject IL Wire <class>",
+				"wp": "WP8"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "Wire paths are not read; the System Designer estimates home runs"
+			}
+		},
+		{
+			"id": "ILTYPE",
+			"kind": "command",
+			"autocad": {
+				"status": "supported",
+				"how": "Defines another manufacturer's fixture type and places its symbol"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "Count markup with Subject IL Fixture <type>, drawn with the kit's symbol tools; types come from the portal library or the preview",
+				"wp": "WP5"
+			},
+			"dxf": {
+				"status": "supported",
+				"how": "INSERTs on ILM-FIX-<CODE>, the type's fields from the fixture type library"
+			}
+		},
+		{
+			"id": "ILAMEND",
+			"kind": "command",
+			"autocad": {
+				"status": "supported",
+				"how": "Moves fixtures to another type, or edits a type"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "Edit the markup Subject (IL Fixture <type>) or ilL Type in Revu; the reader reads it on the next upload",
+				"wp": "WP5"
+			},
+			"dxf": {
+				"status": "supported",
+				"how": "Move the INSERTs to another ILM-FIX- layer"
+			}
+		},
+		{
+			"id": "ILOTHER",
+			"kind": "command",
+			"autocad": {
+				"status": "supported",
+				"how": "Adds an other-manufacturer schedule line by quantity (no drawing)"
+			},
+			"bluebeam": {
+				"status": "server",
+				"how": "Other lines are added on the schedule in the portal"
+			},
+			"dxf": {
+				"status": "server",
+				"how": "Other lines are added on the schedule in the portal"
+			}
+		},
+		{
+			"id": "ILOVERRIDE",
+			"kind": "command",
+			"autocad": {
+				"status": "supported",
+				"how": "Overrides an ILCHECK issue with a note"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "Overrides of server check issues in the import preview",
+				"wp": "WP8"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "No overrides: the import reports server issues on its rows"
+			}
+		},
+		{
+			"id": "ILUPDATE",
+			"kind": "command",
+			"autocad": {
+				"status": "supported",
+				"how": "Renumbers ids and redraws tags and markers"
+			},
+			"bluebeam": {
+				"status": "not_applicable",
+				"how": "The reader assigns ids on every upload (identity markup_name); Revu has no tags to redraw"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "The ingester assigns ids from the DXF handles"
+			}
+		},
+		{
+			"id": "ILCHECK",
+			"kind": "command",
+			"autocad": {
+				"status": "supported",
+				"how": "Runs the drawing checks (il-check)"
+			},
+			"bluebeam": {
+				"status": "server",
+				"how": "The import runs the ported checks on every package (drawing_checks.check_package via drawing_import.server_issues)",
+				"handled_by": "illumenate_lighting/illumenate_lighting/portal/drawing_import.py::server_issues"
+			},
+			"dxf": {
+				"status": "server",
+				"how": "The import runs the ported checks (drawing_import.server_issues)",
+				"handled_by": "illumenate_lighting/illumenate_lighting/portal/drawing_import.py::server_issues"
+			}
+		},
+		{
+			"id": "ILGROUP",
+			"kind": "command",
+			"autocad": {
+				"status": "supported",
+				"how": "Groups runs into one multi-run schedule line"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "ilL Group column: the same name on each member run",
+				"wp": "WP8"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "The DXF upload reads runs, rooms, cabinets and fixtures only"
+			}
+		},
+		{
+			"id": "ILSTACK",
+			"kind": "command",
+			"autocad": {
+				"status": "supported",
+				"how": "Stacks identical copies of a run on one drawn path"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "ilL Copies column on the run",
+				"wp": "WP8"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "The DXF upload reads runs, rooms, cabinets and fixtures only"
+			}
+		},
+		{
+			"id": "ILQUOTE",
+			"kind": "command",
+			"autocad": {
+				"status": "supported",
+				"how": "Writes the .ilq.json package for the portal"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "Upload the marked-up PDF on the schedule (Import Drawing); the portal reads it into a package",
+				"wp": "WP6"
+			},
+			"dxf": {
+				"status": "supported",
+				"how": "Upload the DXF on the schedule (Import Drawing); portal/dxf_ingest.py writes the package"
+			}
+		},
+		{
+			"id": "ILRECEIPT",
+			"kind": "command",
+			"autocad": {
+				"status": "supported",
+				"how": "Reads the import receipt back into the drawing (line keys, counts)"
+			},
+			"bluebeam": {
+				"status": "server",
+				"how": "The import's receipt is kept in the portal; a receipt stamped on the PDF is WP9",
+				"wp": "WP9"
+			},
+			"dxf": {
+				"status": "server",
+				"how": "The import's receipt is kept in the portal"
+			}
+		},
+		{
+			"id": "ILCTRL",
+			"kind": "command",
+			"autocad": {
+				"status": "supported",
+				"how": "Places a controller or decoder of the catalog"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "Count markup with Subject IL Control <item>[ @<tag>]",
+				"wp": "WP8"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "The DXF upload reads runs, rooms, cabinets and fixtures only"
+			}
+		},
+		{
+			"id": "ILZONE",
+			"kind": "command",
+			"autocad": {
+				"status": "supported",
+				"how": "Zones runs on a control output"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "ilL Zone column on runs and fixtures",
+				"wp": "WP8"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "The DXF upload reads runs, rooms, cabinets and fixtures only"
+			}
+		},
+		{
+			"id": "ILDMX",
+			"kind": "command",
+			"autocad": {
+				"status": "supported",
+				"how": "Shows the DMX patch (addresses per universe)"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "The server patches DMX addresses (drawing_checks.dmx_patch) once controls are read",
+				"wp": "WP8"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "The DXF upload reads runs, rooms, cabinets and fixtures only"
+			}
+		},
+		{
+			"id": "ILOUT",
+			"kind": "command",
+			"autocad": {
+				"status": "supported",
+				"how": "Draws the cut list and supply schedule from the receipt"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "Cut list and schedule from the portal, stamped on the PDF",
+				"wp": "WP9"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "The portal's own outputs cover DXF jobs"
+			}
+		},
+		{
+			"id": "ILRISER",
+			"kind": "command",
+			"autocad": {
+				"status": "supported",
+				"how": "Draws the riser diagram from the System Designer"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "Riser diagram from the System Designer, stamped on the PDF",
+				"wp": "WP9"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "The portal's own outputs cover DXF jobs"
+			}
+		},
+		{
+			"id": "ILSTRIP",
+			"kind": "command",
+			"autocad": {
+				"status": "supported",
+				"how": "Saves a copy without the toolkit's markers for the architect"
+			},
+			"bluebeam": {
+				"status": "not_applicable",
+				"how": "Revu: flatten or hide the IL markups, or share the original PDF"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "The DXF is the dealer's own drawing"
+			}
+		},
+		{
+			"id": "ILVERSION",
+			"kind": "command",
+			"autocad": {
+				"status": "supported",
+				"how": "Shows the toolkit version"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "kit.json and README.pdf carry the kit version and catalog hash",
+				"wp": "WP4"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "No toolkit: source.version is dxf-1"
+			}
+		},
+		{
+			"id": "ILHELP",
+			"kind": "command",
+			"autocad": {
+				"status": "supported",
+				"how": "Lists the commands"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "The kit README.pdf",
+				"wp": "WP4"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "The layer conventions are on the portal's Resources page"
+			}
+		},
+		{
+			"id": "BEND_RADIUS",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (il-check, il-model.lsp)"
+			},
+			"bluebeam": {
+				"status": "server",
+				"how": "Ported: drawing_checks.check_package"
+			},
+			"dxf": {
+				"status": "server",
+				"how": "Ported: drawing_checks.check_package"
+			}
+		},
+		{
+			"id": "CATALOG_MISSING",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (il-check, il-model.lsp)"
+			},
+			"bluebeam": {
+				"status": "server",
+				"how": "Ported: drawing_checks.check_package"
+			},
+			"dxf": {
+				"status": "server",
+				"how": "Ported: drawing_checks.check_package"
+			}
+		},
+		{
+			"id": "CATALOG_STALE",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (il-check, il-model.lsp)"
+			},
+			"bluebeam": {
+				"status": "server",
+				"how": "The reader's BB_KIT_OUTDATED (ilL Catalog older than the current catalog) and the import's catalog age warning (drawing_import._catalog_check)",
+				"handled_by": "illumenate_lighting/illumenate_lighting/portal/drawing_import.py::_catalog_check"
+			},
+			"dxf": {
+				"status": "server",
+				"how": "The import's catalog age warning (drawing_import._catalog_check)",
+				"handled_by": "illumenate_lighting/illumenate_lighting/portal/drawing_import.py::_catalog_check"
+			}
+		},
+		{
+			"id": "CONTROL_NO_SIGNAL",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (il-check-controls, il-controls.lsp)"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "Ported to drawing_checks with the phase 2 markups (wires, jumpers, controls, zones)",
+				"wp": "WP8"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "DXF packages carry no wires, jumpers, controls or zones"
+			}
+		},
+		{
+			"id": "CONTROL_UNKNOWN",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (il-check-controls, il-controls.lsp)"
+			},
+			"bluebeam": {
+				"status": "server",
+				"how": "Ported: drawing_checks.check_package; fires once the reader writes PSUs, controls, zones or groups (WP8)"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "DXF packages carry no controls"
+			}
+		},
+		{
+			"id": "CONTROL_UNKNOWN_SOURCE",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (il-check-controls, il-controls.lsp)"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "Ported to drawing_checks with the phase 2 markups (wires, jumpers, controls, zones)",
+				"wp": "WP8"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "DXF packages carry no wires, jumpers, controls or zones"
+			}
+		},
+		{
+			"id": "COPIES_NOT_IN_GROUP",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (il-check-groups, il-model.lsp)"
+			},
+			"bluebeam": {
+				"status": "server",
+				"how": "Ported: drawing_checks.group_issues, run by the planner for each group; fires once the reader writes PSUs, controls, zones or groups (WP8)"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "DXF packages carry no groups or stacked copies"
+			}
+		},
+		{
+			"id": "CUSTOM_STYLE",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (il-check, il-model.lsp)"
+			},
+			"bluebeam": {
+				"status": "server",
+				"how": "Ported: drawing_checks.check_package"
+			},
+			"dxf": {
+				"status": "server",
+				"how": "Ported: drawing_checks.check_package"
+			}
+		},
+		{
+			"id": "CUT_SNAP",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (il-add-hint-issues, il-model.lsp)"
+			},
+			"bluebeam": {
+				"status": "server",
+				"how": "Ported: drawing_checks.check_package"
+			},
+			"dxf": {
+				"status": "server",
+				"how": "Ported: drawing_checks.check_package"
+			}
+		},
+		{
+			"id": "DATA_TOO_LONG",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (il-check-controls, il-controls.lsp)"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "Ported to drawing_checks with the phase 2 markups (wires, jumpers, controls, zones)",
+				"wp": "WP8"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "DXF packages carry no wires, jumpers, controls or zones"
+			}
+		},
+		{
+			"id": "DMX_ADDRESS_OVERLAP",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (il-check-controls, il-controls.lsp)"
+			},
+			"bluebeam": {
+				"status": "server",
+				"how": "Ported: drawing_checks.check_package; fires once the reader writes PSUs, controls, zones or groups (WP8)"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "DXF packages carry no controls"
+			}
+		},
+		{
+			"id": "DMX_UNIVERSE_FULL",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (il-check-controls, il-controls.lsp)"
+			},
+			"bluebeam": {
+				"status": "server",
+				"how": "Ported: drawing_checks.check_package; fires once the reader writes PSUs, controls, zones or groups (WP8)"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "DXF packages carry no controls"
+			}
+		},
+		{
+			"id": "DRAWING_CHANGED_SINCE_IMPORT",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (c:ILCHECK, il-commands.lsp): the drawing hash against the receipt"
+			},
+			"bluebeam": {
+				"status": "not_applicable",
+				"how": "Compares the DWG with its last receipt inside AutoCAD; a re-uploaded PDF is simply imported again and diffed against the schedule"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "A re-uploaded DXF is imported again and diffed against the schedule"
+			}
+		},
+		{
+			"id": "FIXTURE_COUNT_DROPPED",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (il-check-fixtures, il-model.lsp)"
+			},
+			"bluebeam": {
+				"status": "server",
+				"how": "The preview's type row shows the count against the schedule line's quantity (drawing_import plan_type)",
+				"handled_by": "illumenate_lighting/illumenate_lighting/portal/drawing_import.py::plan_type"
+			},
+			"dxf": {
+				"status": "server",
+				"how": "The preview's type row shows the count change (drawing_import plan_type)",
+				"handled_by": "illumenate_lighting/illumenate_lighting/portal/drawing_import.py::plan_type"
+			}
+		},
+		{
+			"id": "FIXTURE_NESTED",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (il-check-fixtures, il-model.lsp)"
+			},
+			"bluebeam": {
+				"status": "not_applicable",
+				"how": "Revu has no nested blocks: each Count markup is one fixture"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "Only INSERTs in the ENTITIES section are counted; blocks are not exploded"
+			}
+		},
+		{
+			"id": "FIXTURE_NO_ROOM",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (il-check-fixtures, il-model.lsp)"
+			},
+			"bluebeam": {
+				"status": "server",
+				"how": "Ported: drawing_checks.type_issues / fixture_issues, run by the planner for each type"
+			},
+			"dxf": {
+				"status": "server",
+				"how": "Ported: drawing_checks.type_issues / fixture_issues, run by the planner for each type"
+			}
+		},
+		{
+			"id": "FIXTURE_UNKNOWN_TYPE",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (il-check-fixtures, il-model.lsp)"
+			},
+			"bluebeam": {
+				"status": "server",
+				"how": "A fixture's type must be one of the package's fixture types (ilq_schema.fixture_problems); the preview names a new type for an unknown code",
+				"handled_by": "illumenate_lighting/illumenate_lighting/system_design/ilq_schema.py::fixture_problems"
+			},
+			"dxf": {
+				"status": "server",
+				"how": "A code the fixture type library lacks is skipped with a layer warning; the package is validated (ilq_schema.fixture_problems)",
+				"handled_by": "illumenate_lighting/illumenate_lighting/system_design/ilq_schema.py::fixture_problems"
+			}
+		},
+		{
+			"id": "GROUP_EMPTY",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (il-check-groups, il-model.lsp)"
+			},
+			"bluebeam": {
+				"status": "server",
+				"how": "Ported: drawing_checks.group_issues, run by the planner for each group; fires once the reader writes PSUs, controls, zones or groups (WP8)"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "DXF packages carry no groups or stacked copies"
+			}
+		},
+		{
+			"id": "GROUP_FAMILY",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (il-check-groups, il-model.lsp)"
+			},
+			"bluebeam": {
+				"status": "server",
+				"how": "Ported: drawing_checks.group_issues, run by the planner for each group; fires once the reader writes PSUs, controls, zones or groups (WP8)"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "DXF packages carry no groups or stacked copies"
+			}
+		},
+		{
+			"id": "GROUP_MIXED_FEED",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (il-check-groups, il-model.lsp)"
+			},
+			"bluebeam": {
+				"status": "server",
+				"how": "Ported: drawing_checks.group_issues, run by the planner for each group; fires once the reader writes PSUs, controls, zones or groups (WP8)"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "DXF packages carry no groups or stacked copies"
+			}
+		},
+		{
+			"id": "GROUP_MIXED_ROOM",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (il-check-groups, il-model.lsp)"
+			},
+			"bluebeam": {
+				"status": "server",
+				"how": "Ported: drawing_checks.group_issues, run by the planner for each group; fires once the reader writes PSUs, controls, zones or groups (WP8)"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "DXF packages carry no groups or stacked copies"
+			}
+		},
+		{
+			"id": "GROUP_MIXED_STYLE",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (il-check-groups, il-model.lsp)"
+			},
+			"bluebeam": {
+				"status": "server",
+				"how": "Ported: drawing_checks.group_issues, run by the planner for each group; fires once the reader writes PSUs, controls, zones or groups (WP8)"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "DXF packages carry no groups or stacked copies"
+			}
+		},
+		{
+			"id": "GROUP_MIXED_TYPE",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (il-check-groups, il-model.lsp)"
+			},
+			"bluebeam": {
+				"status": "server",
+				"how": "Ported: drawing_checks.group_issues, run by the planner for each group; fires once the reader writes PSUs, controls, zones or groups (WP8)"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "DXF packages carry no groups or stacked copies"
+			}
+		},
+		{
+			"id": "GROUP_RUN_IN_TWO_GROUPS",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (il-check-groups, il-model.lsp)"
+			},
+			"bluebeam": {
+				"status": "server",
+				"how": "Ported: drawing_checks.group_issues, run by the planner for each group; fires once the reader writes PSUs, controls, zones or groups (WP8)"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "DXF packages carry no groups or stacked copies"
+			}
+		},
+		{
+			"id": "GROUP_TOO_MANY",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (il-check-groups, il-model.lsp)"
+			},
+			"bluebeam": {
+				"status": "server",
+				"how": "Ported: drawing_checks.group_issues, run by the planner for each group; fires once the reader writes PSUs, controls, zones or groups (WP8)"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "DXF packages carry no groups or stacked copies"
+			}
+		},
+		{
+			"id": "GROUP_UNKNOWN_RUN",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (il-check-groups, il-model.lsp)"
+			},
+			"bluebeam": {
+				"status": "server",
+				"how": "Ported: drawing_checks.group_issues, run by the planner for each group; fires once the reader writes PSUs, controls, zones or groups (WP8)"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "DXF packages carry no groups or stacked copies"
+			}
+		},
+		{
+			"id": "JUMPER_SPAN_AT_END",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (il-check, il-model.lsp)"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "Ported to drawing_checks with the phase 2 markups (wires, jumpers, controls, zones)",
+				"wp": "WP8"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "DXF packages carry no wires, jumpers, controls or zones"
+			}
+		},
+		{
+			"id": "KIT_OPTION_GONE",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (il-check, il-model.lsp)"
+			},
+			"bluebeam": {
+				"status": "server",
+				"how": "Ported: drawing_checks.check_package"
+			},
+			"dxf": {
+				"status": "server",
+				"how": "Ported: drawing_checks.check_package"
+			}
+		},
+		{
+			"id": "KIT_TAPE_NOT_LISTED",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (il-check, il-model.lsp)"
+			},
+			"bluebeam": {
+				"status": "server",
+				"how": "Ported: drawing_checks.check_package"
+			},
+			"dxf": {
+				"status": "server",
+				"how": "Ported: drawing_checks.check_package"
+			}
+		},
+		{
+			"id": "KIT_TAPE_UNVERIFIED",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (il-check, il-model.lsp)"
+			},
+			"bluebeam": {
+				"status": "server",
+				"how": "Ported: drawing_checks.check_package"
+			},
+			"dxf": {
+				"status": "server",
+				"how": "Ported: drawing_checks.check_package"
+			}
+		},
+		{
+			"id": "PROFILE_NOT_CURVE_CAPABLE",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (il-check, il-model.lsp)"
+			},
+			"bluebeam": {
+				"status": "server",
+				"how": "Ported: drawing_checks.check_package"
+			},
+			"dxf": {
+				"status": "server",
+				"how": "Ported: drawing_checks.check_package"
+			}
+		},
+		{
+			"id": "PROFILE_OVER_WATTS",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (il-check, il-model.lsp)"
+			},
+			"bluebeam": {
+				"status": "server",
+				"how": "Ported: drawing_checks.check_package"
+			},
+			"dxf": {
+				"status": "server",
+				"how": "Ported: drawing_checks.check_package"
+			}
+		},
+		{
+			"id": "PROTOCOL_MISMATCH",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (il-check-controls, il-controls.lsp)"
+			},
+			"bluebeam": {
+				"status": "server",
+				"how": "Ported: drawing_checks.check_package; fires once the reader writes PSUs, controls, zones or groups (WP8)"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "DXF packages carry no zones"
+			}
+		},
+		{
+			"id": "PSU_OVERLOAD",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (il-check, il-model.lsp)"
+			},
+			"bluebeam": {
+				"status": "server",
+				"how": "Ported: drawing_checks.check_package; fires once the reader writes PSUs, controls, zones or groups (WP8)"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "DXF packages carry no PSUs"
+			}
+		},
+		{
+			"id": "RUN_DUPLICATE_ID",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (il-check, il-model.lsp)"
+			},
+			"bluebeam": {
+				"status": "not_applicable",
+				"how": "The reader assigns unique ids; a copied markup cannot carry a stale id"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "The ingester assigns unique ids"
+			}
+		},
+		{
+			"id": "RUN_IN_TWO_ZONES",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (il-check-controls, il-controls.lsp)"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "Ported to drawing_checks with the phase 2 markups (wires, jumpers, controls, zones)",
+				"wp": "WP8"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "DXF packages carry no wires, jumpers, controls or zones"
+			}
+		},
+		{
+			"id": "RUN_MISSING_ID",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (il-check, il-model.lsp)"
+			},
+			"bluebeam": {
+				"status": "not_applicable",
+				"how": "The reader assigns every run its id on each upload (identity markup_name); no stored id can be missing"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "The ingester assigns every run its id"
+			}
+		},
+		{
+			"id": "RUN_MISSING_TYPE",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (il-check, il-model.lsp)"
+			},
+			"bluebeam": {
+				"status": "server",
+				"how": "Ported: drawing_checks.check_package"
+			},
+			"dxf": {
+				"status": "server",
+				"how": "Ported: drawing_checks.check_package"
+			}
+		},
+		{
+			"id": "RUN_NO_ROOM",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (il-check, il-model.lsp)"
+			},
+			"bluebeam": {
+				"status": "server",
+				"how": "Ported: drawing_checks.check_package"
+			},
+			"dxf": {
+				"status": "server",
+				"how": "Ported: drawing_checks.check_package"
+			}
+		},
+		{
+			"id": "RUN_NO_STYLE",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (il-check, il-model.lsp)"
+			},
+			"bluebeam": {
+				"status": "server",
+				"how": "Ported: drawing_checks.check_package"
+			},
+			"dxf": {
+				"status": "server",
+				"how": "Ported: drawing_checks.check_package"
+			}
+		},
+		{
+			"id": "RUN_NO_TAPE",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (il-check, il-model.lsp)"
+			},
+			"bluebeam": {
+				"status": "server",
+				"how": "Ported: drawing_checks.check_package"
+			},
+			"dxf": {
+				"status": "server",
+				"how": "Ported: drawing_checks.check_package"
+			}
+		},
+		{
+			"id": "RUN_OVER_MAX_LENGTH",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (il-length-limit, il-catalog.lsp)"
+			},
+			"bluebeam": {
+				"status": "server",
+				"how": "Ported: drawing_checks.check_package"
+			},
+			"dxf": {
+				"status": "server",
+				"how": "Ported: drawing_checks.check_package"
+			}
+		},
+		{
+			"id": "RUN_UNCONNECTED",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (il-check, il-model.lsp)"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "Ported to drawing_checks with the phase 2 markups (wires, jumpers, controls, zones)",
+				"wp": "WP8"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "DXF packages carry no wires, jumpers, controls or zones"
+			}
+		},
+		{
+			"id": "RUN_UNDER_MIN_LENGTH",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (il-length-limit, il-catalog.lsp)"
+			},
+			"bluebeam": {
+				"status": "server",
+				"how": "Ported: drawing_checks.check_package"
+			},
+			"dxf": {
+				"status": "server",
+				"how": "Ported: drawing_checks.check_package"
+			}
+		},
+		{
+			"id": "SCALE_UNVERIFIED",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (il-check, il-model.lsp)"
+			},
+			"bluebeam": {
+				"status": "server",
+				"how": "Each sheet's scale status; the import asks to confirm unverified sheets (drawing_import.scale_summary)",
+				"handled_by": "illumenate_lighting/illumenate_lighting/portal/drawing_import.py::scale_summary"
+			},
+			"dxf": {
+				"status": "server",
+				"how": "Sheets are 'declared' from $INSUNITS; the import warns (drawing_import.scale_summary)",
+				"handled_by": "illumenate_lighting/illumenate_lighting/portal/drawing_import.py::scale_summary"
+			}
+		},
+		{
+			"id": "TAPE_RUN_TOO_LONG",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (il-add-hint-issues, il-model.lsp)"
+			},
+			"bluebeam": {
+				"status": "server",
+				"how": "Ported: drawing_checks.check_package"
+			},
+			"dxf": {
+				"status": "server",
+				"how": "Ported: drawing_checks.check_package"
+			}
+		},
+		{
+			"id": "TAPE_WIDER_THAN_PROFILE",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (il-check, il-model.lsp)"
+			},
+			"bluebeam": {
+				"status": "server",
+				"how": "Ported: drawing_checks.check_package"
+			},
+			"dxf": {
+				"status": "server",
+				"how": "Ported: drawing_checks.check_package"
+			}
+		},
+		{
+			"id": "TEMPLATE_DISCONTINUED",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (il-check, il-model.lsp)"
+			},
+			"bluebeam": {
+				"status": "server",
+				"how": "Ported: drawing_checks.check_package"
+			},
+			"dxf": {
+				"status": "server",
+				"how": "Ported: drawing_checks.check_package"
+			}
+		},
+		{
+			"id": "TOOLKIT_OUTDATED",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (il-check, il-model.lsp)"
+			},
+			"bluebeam": {
+				"status": "server",
+				"how": "The reader's BB_KIT_OUTDATED (kit version) and the import's minimum version (drawing_import.version_check)",
+				"handled_by": "illumenate_lighting/illumenate_lighting/portal/drawing_import.py::version_check"
+			},
+			"dxf": {
+				"status": "server",
+				"how": "The import's minimum version for source.tool dxf (drawing_import.version_check)",
+				"handled_by": "illumenate_lighting/illumenate_lighting/portal/drawing_import.py::version_check"
+			}
+		},
+		{
+			"id": "TYPE_CODE_CLASH",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (il-check-fixtures, il-model.lsp)"
+			},
+			"bluebeam": {
+				"status": "not_applicable",
+				"how": "One Type code space per package is enforced by validation (ilq_schema.fixture_problems); there are no block names to clash"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "One Type code space per package is enforced by validation (ilq_schema.fixture_problems)"
+			}
+		},
+		{
+			"id": "TYPE_CONFLICT",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (il-check-fixtures, il-model.lsp)"
+			},
+			"bluebeam": {
+				"status": "not_applicable",
+				"how": "Two blocks defining one type differently is an AutoCAD block problem; a Bluebeam type is defined once, by the library or the preview"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "Types come from the fixture type library, defined once"
+			}
+		},
+		{
+			"id": "TYPE_DEALER_DATA",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (il-check-fixtures, il-model.lsp)"
+			},
+			"bluebeam": {
+				"status": "server",
+				"how": "Ported: drawing_checks.type_issues / fixture_issues, run by the planner for each type"
+			},
+			"dxf": {
+				"status": "server",
+				"how": "Ported: drawing_checks.type_issues / fixture_issues, run by the planner for each type"
+			}
+		},
+		{
+			"id": "TYPE_MISSING_FIELDS",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (il-check-fixtures, il-model.lsp)"
+			},
+			"bluebeam": {
+				"status": "server",
+				"how": "Ported: drawing_checks.type_issues / fixture_issues, run by the planner for each type"
+			},
+			"dxf": {
+				"status": "server",
+				"how": "Ported: drawing_checks.type_issues / fixture_issues, run by the planner for each type"
+			}
+		},
+		{
+			"id": "TYPE_NO_LOAD_DATA",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (il-check-fixtures, il-model.lsp)"
+			},
+			"bluebeam": {
+				"status": "server",
+				"how": "Ported: drawing_checks.type_issues / fixture_issues, run by the planner for each type"
+			},
+			"dxf": {
+				"status": "server",
+				"how": "Ported: drawing_checks.type_issues / fixture_issues, run by the planner for each type"
+			}
+		},
+		{
+			"id": "TYPE_UNUSED",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (il-check-fixtures, il-model.lsp)"
+			},
+			"bluebeam": {
+				"status": "not_applicable",
+				"how": "A Bluebeam fixture type exists only through its Count markups, so a type with no fixtures is never written"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "Types are made only for ILM-FIX- codes with fixtures"
+			}
+		},
+		{
+			"id": "WIRE_UNKNOWN_END",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (il-check, il-model.lsp)"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "Ported to drawing_checks with the phase 2 markups (wires, jumpers, controls, zones)",
+				"wp": "WP8"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "DXF packages carry no wires, jumpers, controls or zones"
+			}
+		},
+		{
+			"id": "ZONE_EMPTY",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (il-check-controls, il-controls.lsp)"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "Ported to drawing_checks with the phase 2 markups (wires, jumpers, controls, zones)",
+				"wp": "WP8"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "DXF packages carry no wires, jumpers, controls or zones"
+			}
+		},
+		{
+			"id": "ZONE_NO_CONTROL",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (il-check-controls, il-controls.lsp)"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "Ported to drawing_checks with the phase 2 markups (wires, jumpers, controls, zones)",
+				"wp": "WP8"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "DXF packages carry no wires, jumpers, controls or zones"
+			}
+		},
+		{
+			"id": "ZONE_UNKNOWN_CONTROL",
+			"kind": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCHECK (il-check-controls, il-controls.lsp)"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "Ported to drawing_checks with the phase 2 markups (wires, jumpers, controls, zones)",
+				"wp": "WP8"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "DXF packages carry no wires, jumpers, controls or zones"
+			}
+		},
+		{
+			"id": "package:schema",
+			"kind": "package",
+			"name": "schema",
+			"autocad": {
+				"status": "supported",
+				"how": "il-package writes ilq/2"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "The ingester writes ilq/2",
+				"wp": "WP6"
+			},
+			"dxf": {
+				"status": "supported",
+				"how": "dxf_ingest writes ilq/2"
+			}
+		},
+		{
+			"id": "package:toolkit",
+			"kind": "package",
+			"name": "toolkit",
+			"autocad": {
+				"status": "supported",
+				"how": "il-package: the toolkit version and platform"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "The kit version and Bluebeam Revu",
+				"wp": "WP6"
+			},
+			"dxf": {
+				"status": "supported",
+				"how": "dxf-1, DXF upload"
+			}
+		},
+		{
+			"id": "package:source",
+			"kind": "package",
+			"name": "source",
+			"autocad": {
+				"status": "supported",
+				"how": "il-package: tool autocad, input ilq"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "tool bluebeam, input pdf",
+				"wp": "WP6"
+			},
+			"dxf": {
+				"status": "supported",
+				"how": "tool dxf, input dxf"
+			}
+		},
+		{
+			"id": "package:sheets",
+			"kind": "package",
+			"name": "sheets",
+			"autocad": {
+				"status": "supported",
+				"how": "il-package: one sheet per layout with runs or fixtures, its scale"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "One sheet per PDF page with markups, its viewport scale",
+				"wp": "WP5"
+			},
+			"dxf": {
+				"status": "supported",
+				"how": "One sheet S1, scale declared"
+			}
+		},
+		{
+			"id": "package:catalog",
+			"kind": "package",
+			"name": "catalog",
+			"autocad": {
+				"status": "supported",
+				"how": "il-package: the loaded catalog's snapshot hash"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "The ilL Catalog column's hash, else the current catalog",
+				"wp": "WP6"
+			},
+			"dxf": {
+				"status": "supported",
+				"how": "The current catalog's snapshot hash"
+			}
+		},
+		{
+			"id": "package:target",
+			"kind": "package",
+			"name": "target",
+			"autocad": {
+				"status": "supported",
+				"how": "il-package: the schedule set by ILSETUP"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "The schedule the PDF is uploaded to",
+				"wp": "WP6"
+			},
+			"dxf": {
+				"status": "supported",
+				"how": "Empty: the schedule it is uploaded to"
+			}
+		},
+		{
+			"id": "package:drawing",
+			"kind": "package",
+			"name": "drawing",
+			"autocad": {
+				"status": "supported",
+				"how": "il-package: the DWG file, revision, hash, scale_verified"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "The PDF file and hash",
+				"wp": "WP6"
+			},
+			"dxf": {
+				"status": "supported",
+				"how": "The DXF file and hash, scale_verified false"
+			}
+		},
+		{
+			"id": "package:rooms",
+			"kind": "package",
+			"name": "rooms",
+			"autocad": {
+				"status": "supported",
+				"how": "ILROOM outlines"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "IL Room Area markups",
+				"wp": "WP5"
+			},
+			"dxf": {
+				"status": "supported",
+				"how": "ILM-ROOM-<name> closed polylines"
+			}
+		},
+		{
+			"id": "package:cabinets",
+			"kind": "package",
+			"name": "cabinets",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCAB outlines"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "IL Cabinet markups",
+				"wp": "WP8"
+			},
+			"dxf": {
+				"status": "supported",
+				"how": "ILM-CAB blocks"
+			}
+		},
+		{
+			"id": "package:runs",
+			"kind": "package",
+			"name": "runs",
+			"autocad": {
+				"status": "supported",
+				"how": "ILTAPE runs: style, lit pieces, feed"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "IL Run Polylength and Length markups",
+				"wp": "WP5"
+			},
+			"dxf": {
+				"status": "supported",
+				"how": "Entities on ILM-TAPE-, ILM-LINEAR- and ILM-STYLE- layers"
+			}
+		},
+		{
+			"id": "package:psus",
+			"kind": "package",
+			"name": "psus",
+			"autocad": {
+				"status": "supported",
+				"how": "ILPSU tags and ILCONNECT"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "IL PSU Count markups and the ilL PSU column",
+				"wp": "WP8"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "PSUs are not read"
+			}
+		},
+		{
+			"id": "package:wire_paths",
+			"kind": "package",
+			"name": "wire_paths",
+			"autocad": {
+				"status": "supported",
+				"how": "ILWIRE"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "IL Wire Polylength markups",
+				"wp": "WP8"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "Wire paths are not read"
+			}
+		},
+		{
+			"id": "package:controls",
+			"kind": "package",
+			"name": "controls",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCTRL"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "IL Control Count markups",
+				"wp": "WP8"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "Controls are not read"
+			}
+		},
+		{
+			"id": "package:counts",
+			"kind": "package",
+			"name": "counts",
+			"autocad": {
+				"status": "not_applicable",
+				"how": "Not written: AutoCAD places PSUs and controls as tags (psus, controls)"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "Counted PSUs and controls without a location",
+				"wp": "WP8"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "Not read"
+			}
+		},
+		{
+			"id": "package:zones",
+			"kind": "package",
+			"name": "zones",
+			"autocad": {
+				"status": "supported",
+				"how": "ILZONE"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "The ilL Zone column",
+				"wp": "WP8"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "Zones are not read"
+			}
+		},
+		{
+			"id": "package:groups",
+			"kind": "package",
+			"name": "groups",
+			"autocad": {
+				"status": "supported",
+				"how": "ILGROUP"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "The ilL Group column",
+				"wp": "WP8"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "Groups are not read"
+			}
+		},
+		{
+			"id": "package:check",
+			"kind": "package",
+			"name": "check",
+			"autocad": {
+				"status": "supported",
+				"how": "il-package: ILCHECK's error and warning counts and overrides"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "Counts from the server checks",
+				"wp": "WP6"
+			},
+			"dxf": {
+				"status": "supported",
+				"how": "Zero counts; the server checks run on import"
+			}
+		},
+		{
+			"id": "package:other_lines",
+			"kind": "package",
+			"name": "other_lines",
+			"autocad": {
+				"status": "supported",
+				"how": "ILOTHER"
+			},
+			"bluebeam": {
+				"status": "not_applicable",
+				"how": "Other lines are added on the schedule in the portal"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "Other lines are added on the schedule in the portal"
+			}
+		},
+		{
+			"id": "package:fixture_types",
+			"kind": "package",
+			"name": "fixture_types",
+			"autocad": {
+				"status": "supported",
+				"how": "ILTYPE definitions"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "Types of the IL Fixture markups, from the portal library or the preview",
+				"wp": "WP5"
+			},
+			"dxf": {
+				"status": "supported",
+				"how": "ILM-FIX-<CODE> layers, from the fixture type library"
+			}
+		},
+		{
+			"id": "package:fixtures",
+			"kind": "package",
+			"name": "fixtures",
+			"autocad": {
+				"status": "supported",
+				"how": "ILTYPE placements"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "IL Fixture Count markups",
+				"wp": "WP5"
+			},
+			"dxf": {
+				"status": "supported",
+				"how": "INSERTs on ILM-FIX-<CODE>"
+			}
+		},
+		{
+			"id": "catalog:schema",
+			"kind": "catalog",
+			"name": "schema",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCATALOG checks cad-catalog/1"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "The kit is built from cad-catalog/1 (kit.json catalog_schema)",
+				"wp": "WP4"
+			},
+			"dxf": {
+				"status": "server",
+				"how": "The import uses the server's current catalog"
+			}
+		},
+		{
+			"id": "catalog:snapshot_hash",
+			"kind": "catalog",
+			"name": "snapshot_hash",
+			"autocad": {
+				"status": "supported",
+				"how": "Written to the package's catalog"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "kit.json; the ingester writes it to the package's catalog",
+				"wp": "WP4"
+			},
+			"dxf": {
+				"status": "server",
+				"how": "The import uses the server's current catalog"
+			}
+		},
+		{
+			"id": "catalog:generated_at",
+			"kind": "catalog",
+			"name": "generated_at",
+			"autocad": {
+				"status": "supported",
+				"how": "CATALOG_STALE compares it with today"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "kit.json; BB_KIT_OUTDATED",
+				"wp": "WP4"
+			},
+			"dxf": {
+				"status": "server",
+				"how": "The import uses the server's current catalog"
+			}
+		},
+		{
+			"id": "catalog:engine_contract",
+			"kind": "catalog",
+			"name": "engine_contract",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCATALOG compatibility"
+			},
+			"bluebeam": {
+				"status": "not_applicable",
+				"how": "The kit carries no engine logic; the server checks the catalog itself"
+			},
+			"dxf": {
+				"status": "server",
+				"how": "The import uses the server's current catalog"
+			}
+		},
+		{
+			"id": "catalog:code_tables_version",
+			"kind": "catalog",
+			"name": "code_tables_version",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCATALOG compatibility"
+			},
+			"bluebeam": {
+				"status": "not_applicable",
+				"how": "The kit carries no code tables; the server builds the package"
+			},
+			"dxf": {
+				"status": "server",
+				"how": "The import uses the server's current catalog"
+			}
+		},
+		{
+			"id": "catalog:units",
+			"kind": "catalog",
+			"name": "units",
+			"autocad": {
+				"status": "supported",
+				"how": "Inches for every length"
+			},
+			"bluebeam": {
+				"status": "not_applicable",
+				"how": "The reader converts each page's /Measure unit to inches"
+			},
+			"dxf": {
+				"status": "server",
+				"how": "The import uses the server's current catalog"
+			}
+		},
+		{
+			"id": "catalog:settings",
+			"kind": "catalog",
+			"name": "settings",
+			"autocad": {
+				"status": "supported",
+				"how": "Max watts per run, stale days, minimum toolkit version"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "Run tools' ilL W/ft and ilL Max run (ft) hints",
+				"wp": "WP4"
+			},
+			"dxf": {
+				"status": "server",
+				"how": "The import uses the server's current catalog"
+			}
+		},
+		{
+			"id": "catalog:templates",
+			"kind": "catalog",
+			"name": "templates",
+			"autocad": {
+				"status": "supported",
+				"how": "ILSTYLE tape, COB and neon templates"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "One IL Run tool per template",
+				"wp": "WP4"
+			},
+			"dxf": {
+				"status": "server",
+				"how": "The import uses the server's current catalog"
+			}
+		},
+		{
+			"id": "catalog:fixture_templates",
+			"kind": "catalog",
+			"name": "fixture_templates",
+			"autocad": {
+				"status": "supported",
+				"how": "ILSTYLE linear fixture templates"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "One IL Run tool per linear template",
+				"wp": "WP4"
+			},
+			"dxf": {
+				"status": "server",
+				"how": "The import uses the server's current catalog"
+			}
+		},
+		{
+			"id": "catalog:kit_templates",
+			"kind": "catalog",
+			"name": "kit_templates",
+			"autocad": {
+				"status": "supported",
+				"how": "ILSTYLE extrusion kits"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "One IL Run tool per kit template",
+				"wp": "WP4"
+			},
+			"dxf": {
+				"status": "server",
+				"how": "The import uses the server's current catalog"
+			}
+		},
+		{
+			"id": "catalog:profiles",
+			"kind": "catalog",
+			"name": "profiles",
+			"autocad": {
+				"status": "supported",
+				"how": "Profile checks (curve, width, watts)"
+			},
+			"bluebeam": {
+				"status": "server",
+				"how": "The server checks read them (drawing_checks.style_profile)"
+			},
+			"dxf": {
+				"status": "server",
+				"how": "The import uses the server's current catalog"
+			}
+		},
+		{
+			"id": "catalog:drivers",
+			"kind": "catalog",
+			"name": "drivers",
+			"autocad": {
+				"status": "supported",
+				"how": "ILPSU drivers, PSU_OVERLOAD"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "One IL PSU tool per driver",
+				"wp": "WP8"
+			},
+			"dxf": {
+				"status": "server",
+				"how": "The import uses the server's current catalog"
+			}
+		},
+		{
+			"id": "catalog:controllers",
+			"kind": "catalog",
+			"name": "controllers",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCTRL controls, CONTROL_UNKNOWN, DMX"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "One IL Control tool per controller",
+				"wp": "WP8"
+			},
+			"dxf": {
+				"status": "server",
+				"how": "The import uses the server's current catalog"
+			}
+		},
+		{
+			"id": "catalog:wires",
+			"kind": "catalog",
+			"name": "wires",
+			"autocad": {
+				"status": "supported",
+				"how": "ILWIRE wire kinds"
+			},
+			"bluebeam": {
+				"status": "not_applicable",
+				"how": "Wire markups name a class (lv, line, data); the System Designer picks the wire"
+			},
+			"dxf": {
+				"status": "server",
+				"how": "The import uses the server's current catalog"
+			}
+		},
+		{
+			"id": "catalog:styles",
+			"kind": "catalog",
+			"name": "styles",
+			"autocad": {
+				"status": "supported",
+				"how": "ILSTYLE presets"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "One IL Run tool per preset with a CAD code",
+				"wp": "WP4"
+			},
+			"dxf": {
+				"status": "server",
+				"how": "The import uses the server's current catalog"
+			}
+		},
+		{
+			"id": "catalog:features",
+			"kind": "catalog",
+			"name": "features",
+			"autocad": {
+				"status": "supported",
+				"how": "Feature flags ILCATALOG reads"
+			},
+			"bluebeam": {
+				"status": "not_applicable",
+				"how": "The kit has no feature switches"
+			},
+			"dxf": {
+				"status": "server",
+				"how": "The import uses the server's current catalog"
+			}
+		},
+		{
+			"id": "catalog:dimming_protocols",
+			"kind": "catalog",
+			"name": "dimming_protocols",
+			"autocad": {
+				"status": "supported",
+				"how": "ILTYPE offers them for a type's dimming"
+			},
+			"bluebeam": {
+				"status": "not_applicable",
+				"how": "New fixture types get their fields in the portal preview"
+			},
+			"dxf": {
+				"status": "server",
+				"how": "The import uses the server's current catalog"
+			}
+		},
+		{
+			"id": "catalog:library_types",
+			"kind": "catalog",
+			"name": "library_types",
+			"autocad": {
+				"status": "supported",
+				"how": "ILTYPE offers the user's fixture type library"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "One IL Fixture tool per library type",
+				"wp": "WP4"
+			},
+			"dxf": {
+				"status": "server",
+				"how": "The import uses the server's current catalog"
+			}
+		},
+		{
+			"id": "catalog:hash",
+			"kind": "catalog",
+			"name": "hash",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCATALOG; CATALOG_STALE and receipts compare it"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "kit.json, tool names and the ilL Catalog column",
+				"wp": "WP4"
+			},
+			"dxf": {
+				"status": "server",
+				"how": "The import uses the server's current catalog"
+			}
+		},
+		{
+			"id": "column:ilL Kind",
+			"kind": "column",
+			"name": "ilL Kind",
+			"autocad": {
+				"status": "not_applicable",
+				"how": "Kinds are layers and XDATA"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "The reader maps it to the Subject's kind",
+				"wp": "WP5"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "No equivalent in the DXF layer conventions"
+			}
+		},
+		{
+			"id": "column:ilL Type",
+			"kind": "column",
+			"name": "ilL Type",
+			"autocad": {
+				"status": "supported",
+				"how": "Run Type (ILTAPE, ILAMEND) and ILTYPE"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "The reader maps it to runs[].fixture_type / fixtures[].type",
+				"wp": "WP5"
+			},
+			"dxf": {
+				"status": "supported",
+				"how": "The import's options.types per layer (else D1, D2...); ILM-FIX-<CODE>"
+			}
+		},
+		{
+			"id": "column:ilL Style",
+			"kind": "column",
+			"name": "ilL Style",
+			"autocad": {
+				"status": "supported",
+				"how": "ILSTYLE, ILRESTYLE"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "The reader maps it to runs[].style (preset CAD code or template code)",
+				"wp": "WP5"
+			},
+			"dxf": {
+				"status": "supported",
+				"how": "The layer name"
+			}
+		},
+		{
+			"id": "column:ilL Feed",
+			"kind": "column",
+			"name": "ilL Feed",
+			"autocad": {
+				"status": "supported",
+				"how": "ILFEED method"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "The reader maps it to runs[].feed.method",
+				"wp": "WP5"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "No equivalent in the DXF layer conventions"
+			}
+		},
+		{
+			"id": "column:ilL Lead (in)",
+			"kind": "column",
+			"name": "ilL Lead (in)",
+			"autocad": {
+				"status": "supported",
+				"how": "ILFEED lead length"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "The reader maps it to runs[].lead_length_in",
+				"wp": "WP5"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "No equivalent in the DXF layer conventions"
+			}
+		},
+		{
+			"id": "column:ilL Env",
+			"kind": "column",
+			"name": "ilL Env",
+			"autocad": {
+				"status": "supported",
+				"how": "ILROOM environment"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "The reader maps it to rooms[].env (design.ts EnvChoiceSchema)",
+				"wp": "WP5"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "No equivalent in the DXF layer conventions"
+			}
+		},
+		{
+			"id": "column:ilL Level",
+			"kind": "column",
+			"name": "ilL Level",
+			"autocad": {
+				"status": "supported",
+				"how": "ILROOM level"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "The reader maps it to rooms[].level",
+				"wp": "WP5"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "No equivalent in the DXF layer conventions"
+			}
+		},
+		{
+			"id": "column:ilL Label",
+			"kind": "column",
+			"name": "ilL Label",
+			"autocad": {
+				"status": "supported",
+				"how": "Run, PSU and control labels"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "The reader maps it to fixtures[].label, a PSU's or control's tag",
+				"wp": "WP5"
+			},
+			"dxf": {
+				"status": "supported",
+				"how": "Block attribute LABEL"
+			}
+		},
+		{
+			"id": "column:ilL Mount",
+			"kind": "column",
+			"name": "ilL Mount",
+			"autocad": {
+				"status": "supported",
+				"how": "ILTYPE placement"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "The reader maps it to fixtures[].mount",
+				"wp": "WP5"
+			},
+			"dxf": {
+				"status": "supported",
+				"how": "Block attribute MOUNT"
+			}
+		},
+		{
+			"id": "column:ilL Aim",
+			"kind": "column",
+			"name": "ilL Aim",
+			"autocad": {
+				"status": "supported",
+				"how": "ILTYPE placement"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "The reader maps it to fixtures[].aim",
+				"wp": "WP5"
+			},
+			"dxf": {
+				"status": "supported",
+				"how": "Block attribute AIM"
+			}
+		},
+		{
+			"id": "column:ilL Circuit",
+			"kind": "column",
+			"name": "ilL Circuit",
+			"autocad": {
+				"status": "supported",
+				"how": "ILTYPE placement"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "The reader maps it to fixtures[].circuit",
+				"wp": "WP5"
+			},
+			"dxf": {
+				"status": "supported",
+				"how": "Block attribute CIRCUIT"
+			}
+		},
+		{
+			"id": "column:ilL Zone",
+			"kind": "column",
+			"name": "ilL Zone",
+			"autocad": {
+				"status": "supported",
+				"how": "ILZONE; ILTYPE placement"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "The reader maps it to fixtures[].zone, zones[] for runs",
+				"wp": "WP5"
+			},
+			"dxf": {
+				"status": "supported",
+				"how": "Block attribute ZONE (fixtures only)"
+			}
+		},
+		{
+			"id": "column:ilL Note",
+			"kind": "column",
+			"name": "ilL Note",
+			"autocad": {
+				"status": "supported",
+				"how": "ILTYPE placement"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "The reader maps it to fixtures[].note",
+				"wp": "WP5"
+			},
+			"dxf": {
+				"status": "supported",
+				"how": "Block attribute NOTE"
+			}
+		},
+		{
+			"id": "column:ilL W/ft",
+			"kind": "column",
+			"name": "ilL W/ft",
+			"autocad": {
+				"status": "supported",
+				"how": "Run tag hint (il-hint-text)"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "Set by the kit's run tools; set by the tool from the style's default variant (hint only)",
+				"wp": "WP4"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "No equivalent in the DXF layer conventions"
+			}
+		},
+		{
+			"id": "column:ilL Max run (ft)",
+			"kind": "column",
+			"name": "ilL Max run (ft)",
+			"autocad": {
+				"status": "supported",
+				"how": "Run tag hint (il-hint-text)"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "Set by the kit's run tools; set by the tool from the style's default variant (hint only)",
+				"wp": "WP4"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "No equivalent in the DXF layer conventions"
+			}
+		},
+		{
+			"id": "column:ilL Watts",
+			"kind": "column",
+			"name": "ilL Watts",
+			"autocad": {
+				"status": "supported",
+				"how": "Run tag hint (il-hint-text)"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "Set by the kit's run tools; live hint only",
+				"wp": "WP4"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "No equivalent in the DXF layer conventions"
+			}
+		},
+		{
+			"id": "column:ilL Over max",
+			"kind": "column",
+			"name": "ilL Over max",
+			"autocad": {
+				"status": "supported",
+				"how": "Run tag hint and TAPE_RUN_TOO_LONG"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "Set by the kit's run tools; live hint only (over 1 means the build splits the run)",
+				"wp": "WP4"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "No equivalent in the DXF layer conventions"
+			}
+		},
+		{
+			"id": "column:ilL Catalog",
+			"kind": "column",
+			"name": "ilL Catalog",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCATALOG; the package's catalog"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "The reader maps it to catalog.hash and the kit version",
+				"wp": "WP5"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "No equivalent in the DXF layer conventions"
+			}
+		},
+		{
+			"id": "column:ilL PSU",
+			"kind": "column",
+			"name": "ilL PSU",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCONNECT"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "The reader maps it to the PSU tag a run is connected to (psus[].runs)",
+				"wp": "WP8"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "No equivalent in the DXF layer conventions"
+			}
+		},
+		{
+			"id": "column:ilL Cabinet",
+			"kind": "column",
+			"name": "ilL Cabinet",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCAB"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "The reader maps it to cabinets[] membership",
+				"wp": "WP8"
+			},
+			"dxf": {
+				"status": "supported",
+				"how": "Cabinet block attribute TAG"
+			}
+		},
+		{
+			"id": "column:ilL Group",
+			"kind": "column",
+			"name": "ilL Group",
+			"autocad": {
+				"status": "supported",
+				"how": "ILGROUP"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "The reader maps it to groups[] (the same name on each member run)",
+				"wp": "WP8"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "No equivalent in the DXF layer conventions"
+			}
+		},
+		{
+			"id": "column:ilL Copies",
+			"kind": "column",
+			"name": "ilL Copies",
+			"autocad": {
+				"status": "supported",
+				"how": "ILSTACK"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "The reader maps it to runs[].copies",
+				"wp": "WP8"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "No equivalent in the DXF layer conventions"
+			}
+		},
+		{
+			"id": "column:ilL Item",
+			"kind": "column",
+			"name": "ilL Item",
+			"autocad": {
+				"status": "supported",
+				"how": "ILPSU, ILCTRL"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "The reader maps it to psus[].item_code / controls[].item_code",
+				"wp": "WP8"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "No equivalent in the DXF layer conventions"
+			}
+		},
+		{
+			"id": "column:ilL Rating",
+			"kind": "column",
+			"name": "ilL Rating",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCAB location rating"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "The reader maps it to cabinets[].location_rating",
+				"wp": "WP8"
+			},
+			"dxf": {
+				"status": "supported",
+				"how": "Cabinet block attribute RATING"
+			}
+		},
+		{
+			"id": "subject:run",
+			"kind": "subject",
+			"name": "run",
+			"autocad": {
+				"status": "supported",
+				"how": "ILTAPE"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "IL Run <style>[ @<type>] (Polylength, Length)",
+				"wp": "WP5"
+			},
+			"dxf": {
+				"status": "supported",
+				"how": "ILM-TAPE-, ILM-LINEAR- and ILM-STYLE- layers"
+			}
+		},
+		{
+			"id": "subject:fixture",
+			"kind": "subject",
+			"name": "fixture",
+			"autocad": {
+				"status": "supported",
+				"how": "ILTYPE"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "IL Fixture <type> (Count)",
+				"wp": "WP5"
+			},
+			"dxf": {
+				"status": "supported",
+				"how": "INSERTs on ILM-FIX-<CODE>"
+			}
+		},
+		{
+			"id": "subject:room",
+			"kind": "subject",
+			"name": "room",
+			"autocad": {
+				"status": "supported",
+				"how": "ILROOM"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "IL Room <name> (Area)",
+				"wp": "WP5"
+			},
+			"dxf": {
+				"status": "supported",
+				"how": "Closed polylines on ILM-ROOM-<name>"
+			}
+		},
+		{
+			"id": "subject:cabinet",
+			"kind": "subject",
+			"name": "cabinet",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCAB"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "IL Cabinet[ @<tag>] (Rectangle, Area)",
+				"wp": "WP8"
+			},
+			"dxf": {
+				"status": "supported",
+				"how": "Blocks on ILM-CAB"
+			}
+		},
+		{
+			"id": "subject:psu",
+			"kind": "subject",
+			"name": "psu",
+			"autocad": {
+				"status": "supported",
+				"how": "ILPSU"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "IL PSU <item>[ @<tag>] (Count)",
+				"wp": "WP8"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "Not read from a DXF"
+			}
+		},
+		{
+			"id": "subject:control",
+			"kind": "subject",
+			"name": "control",
+			"autocad": {
+				"status": "supported",
+				"how": "ILCTRL"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "IL Control <item>[ @<tag>] (Count)",
+				"wp": "WP8"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "Not read from a DXF"
+			}
+		},
+		{
+			"id": "subject:wire",
+			"kind": "subject",
+			"name": "wire",
+			"autocad": {
+				"status": "supported",
+				"how": "ILWIRE"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "IL Wire <class> (Polylength)",
+				"wp": "WP8"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "Not read from a DXF"
+			}
+		},
+		{
+			"id": "subject:jumper",
+			"kind": "subject",
+			"name": "jumper",
+			"autocad": {
+				"status": "supported",
+				"how": "ILJUMPER"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "IL Jumper (Length)",
+				"wp": "WP8"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "Not read from a DXF"
+			}
+		},
+		{
+			"id": "subject:feed",
+			"kind": "subject",
+			"name": "feed",
+			"autocad": {
+				"status": "supported",
+				"how": "ILFEED"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "IL Feed (Count)",
+				"wp": "WP8"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "Not read from a DXF"
+			}
+		},
+		{
+			"id": "BB_NO_SCALE",
+			"kind": "reader_check",
+			"autocad": {
+				"status": "supported",
+				"how": "SCALE_UNVERIFIED until ILSCALE"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "A page with run markups and no /Measure viewport: its lengths cannot be trusted",
+				"wp": "WP5"
+			},
+			"dxf": {
+				"status": "supported",
+				"how": "A DXF without $INSUNITS is refused (dxf_ingest)"
+			}
+		},
+		{
+			"id": "BB_LENGTH_MISMATCH",
+			"kind": "reader_check",
+			"autocad": {
+				"status": "not_applicable",
+				"how": "AutoCAD lengths come from the geometry itself"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "The length the reader computes from the vertices disagrees with Revu's own measurement",
+				"wp": "WP5"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "Lengths come from the geometry itself"
+			}
+		},
+		{
+			"id": "BB_UNKNOWN_STYLE",
+			"kind": "reader_check",
+			"autocad": {
+				"status": "supported",
+				"how": "RUN_NO_STYLE / TEMPLATE_DISCONTINUED"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "A run Subject names no preset CAD code or template of the catalog",
+				"wp": "WP6"
+			},
+			"dxf": {
+				"status": "supported",
+				"how": "A layer whose template or preset is unknown needs a choice in the import"
+			}
+		},
+		{
+			"id": "BB_KIT_OUTDATED",
+			"kind": "reader_check",
+			"autocad": {
+				"status": "supported",
+				"how": "CATALOG_STALE / TOOLKIT_OUTDATED"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "ilL Catalog names an older catalog or kit version",
+				"wp": "WP6"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "No kit; the import uses the current catalog"
+			}
+		},
+		{
+			"id": "BB_BAD_MARKUP",
+			"kind": "reader_check",
+			"autocad": {
+				"status": "not_applicable",
+				"how": "Commands only make entities the toolkit can read"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "An IL markup that cannot be read (a run drawn as an Area, a run without a style) is an error row",
+				"wp": "WP5"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "Entities of other types on ILM- layers are skipped"
+			}
+		},
+		{
+			"id": "BB_UNKNOWN_TYPE",
+			"kind": "reader_check",
+			"autocad": {
+				"status": "supported",
+				"how": "FIXTURE_UNKNOWN_TYPE"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "An IL Fixture type the fixture type library lacks: its fixtures are left out with a warning",
+				"wp": "WP5"
+			},
+			"dxf": {
+				"status": "supported",
+				"how": "An ILM-FIX- code the fixture type library lacks is skipped with a layer warning"
+			}
+		},
+		{
+			"id": "BB_UNCONNECTED",
+			"kind": "reader_check",
+			"autocad": {
+				"status": "supported",
+				"how": "WIRE_UNKNOWN_END"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "A wire end or IL Feed point with nothing near it is reported, never guessed",
+				"wp": "WP8"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "Wire paths and feed points are not read"
+			}
+		},
+		{
+			"id": "BB_DUPLICATE_TAG",
+			"kind": "reader_check",
+			"autocad": {
+				"status": "supported",
+				"how": "RUN_DUPLICATE_ID; ILUPDATE renumbers"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "A tag used twice: the second markup is renumbered with a warning",
+				"wp": "WP8"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "Ids come from the ingester"
+			}
+		},
+		{
+			"id": "BB_NOT_SUPPORTED",
+			"kind": "reader_check",
+			"autocad": {
+				"status": "not_applicable",
+				"how": "Every toolkit entity has a command"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "IL Jumper markups and unknown IL kinds are reported and ignored until read",
+				"wp": "WP8"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "Entities on other layers are ignored"
+			}
+		},
+		{
+			"id": "BB_IGNORED_MARKUPS",
+			"kind": "reader_check",
+			"autocad": {
+				"status": "not_applicable",
+				"how": "Only toolkit entities are read"
+			},
+			"bluebeam": {
+				"status": "planned",
+				"how": "Markups whose Subject does not start with IL are listed in the import's markup report",
+				"wp": "WP5"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "Entities on other layers are ignored"
+			}
+		}
+	]
+}

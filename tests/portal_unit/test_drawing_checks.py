@@ -101,6 +101,18 @@ def keyed(issues):
 	return sorted((issue["code"], issue["ref"], issue["severity"]) for issue in issues)
 
 
+# Run hints that fire on most drawings (a run in no room, a length off the cut increment, an end-fed run
+# over its max run): a case lists them only when its rules name them. The LISP parity tests compare them
+# on every case.
+HINT_CODES = frozenset({"RUN_NO_ROOM", "CUT_SNAP", "TAPE_RUN_TOO_LONG"})
+
+
+def asserted(issues, case):
+	"""The issues a case's ``expected`` lists: every ported code but the hints its rules do not name."""
+	skipped = HINT_CODES - set(case["rules"])
+	return [issue for issue in issues if issue["code"] not in skipped]
+
+
 def full(issues):
 	return sorted((issue["code"], issue["ref"], issue["severity"], issue["text"]) for issue in issues)
 
@@ -138,9 +150,12 @@ def optional(values, source, *keys):
 
 
 def lisp_model(package):
+	"""The package as the LISP model: each run's inline style becomes a model style ``style:<index>``
+	the run names (a run with no style names one that is not there, as RUN_NO_STYLE has it)."""
 	styles, runs = [], []
 	for index, run in enumerate(package["runs"]):
-		styles.append(from_python_json({**run["style"], "id": f"style:{index}"}))
+		if drawing_checks.has_style(run.get("style")):
+			styles.append(from_python_json({**run["style"], "id": f"style:{index}"}))
 		vertices, breaks, spans = polyline(run["segments"])
 		values = {
 			"id": run["id"],
@@ -255,7 +270,7 @@ class Fixture(unittest.TestCase):
 					self.assertEqual(ilq_schema.validate_package(package), [])
 				issues = drawing_checks.check_package(package, catalog)
 				self.assertTrue({issue["code"] for issue in issues} <= drawing_checks.PORTED_CODES)
-				self.assertEqual(keyed(issues), keyed(case["expected"]))
+				self.assertEqual(keyed(asserted(issues, case)), keyed(case["expected"]))
 				for expected in case["expected"]:
 					if "text" in expected:
 						texts = [
@@ -266,11 +281,12 @@ class Fixture(unittest.TestCase):
 						self.assertIn(expected["text"], texts)
 				overrides = package["check"]["overrides"]
 				if "expected_after_overrides" in case:
-					kept = drawing_checks.apply_overrides(issues, overrides)
+					kept = drawing_checks.apply_overrides(asserted(issues, case), overrides)
 					self.assertEqual(keyed(kept), keyed(case["expected_after_overrides"]))
 				if "expected_counts" in case:
 					self.assertEqual(
-						list(drawing_checks.issue_counts(issues, overrides)), case["expected_counts"]
+						list(drawing_checks.issue_counts(asserted(issues, case), overrides)),
+						case["expected_counts"],
 					)
 				if "expected_patch" in case:
 					patch = drawing_checks.dmx_patch(package, catalog)
