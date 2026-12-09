@@ -1,5 +1,8 @@
 // Schedule detail page (draw-to-quote plan 2.7, implementation plan WP 1.3, 1.8, 1.10, 1.11): import a
-// drawing package (ilq/2 from the AutoCAD toolkit, or an ASCII DXF). The server plans every run through
+// drawing package (ilq/2 from the AutoCAD toolkit, an ASCII DXF, or a PDF marked up in Bluebeam Revu,
+// Bluebeam WP5/WP6). A PDF over 5 MB goes through the portal's upload pipeline first and only its file id
+// travels; the preview lists its markups (counts by kind and page, ignored Subjects, reader issues) as
+// text. The server plans every run through
 // the configurators (dry run); runs that leave an option open get a choice here (one answer can fill a
 // whole group of runs), DXF layers get a style and a schedule Type, lines whose runs left the drawing are
 // removed only when the dealer ticks the box, and a locked or quoted schedule imports into a new version.
@@ -12,6 +15,7 @@ var DrawingImport = (function () {
 	var BASE = 'illumenate_lighting.illumenate_lighting.portal.drawing_import.';
 	var PRESETS = 'illumenate_lighting.illumenate_lighting.portal.presets.list_presets';
 	var MAX_BYTES = 5 * 1024 * 1024;
+	var MAX_PDF_BYTES = 20 * 1024 * 1024;
 	var STATUS = {
 		ok: { label: function () { return scheduleText("Ready"); }, badge: 'badge-success' },
 		needs_choice: { label: function () { return scheduleText("Needs a choice"); }, badge: 'badge-warning' },
@@ -33,12 +37,29 @@ var DrawingImport = (function () {
 		warning: { label: function () { return scheduleText("Warning"); }, badge: 'badge-warning' },
 		error: STATUS.error,
 	};
+	var SEVERITY = {
+		error: STATUS.error,
+		warning: TYPE_STATUS.warning,
+		info: { label: function () { return scheduleText("Note"); }, badge: 'badge-info' },
+	};
+	var MARKUP_KINDS = {
+		run: function () { return scheduleText("Runs"); },
+		fixture: function () { return scheduleText("Fixtures"); },
+		room: function () { return scheduleText("Rooms"); },
+		cabinet: function () { return scheduleText("Cabinets"); },
+		psu: function () { return scheduleText("Power supplies"); },
+		control: function () { return scheduleText("Controls"); },
+		wire: function () { return scheduleText("Wires"); },
+		jumper: function () { return scheduleText("Jumpers"); },
+		feed: function () { return scheduleText("Feed points"); },
+		other: function () { return scheduleText("Other"); },
+	};
 	var SPEC_SHEET = {
 		line: function () { return scheduleText("On the line"); },
 		library: function () { return scheduleText("From the library"); },
 		missing: function () { return scheduleText("Missing"); },
 	};
-	var state = { filename: null, content: null, preview: null };
+	var state = { filename: null, content: null, file_id: null, preview: null };
 	var plan = null;
 	var presets = null;
 	// Spec sheets uploaded for fixture types in this preview: {type code: {file_id, file_name}}.
@@ -73,11 +94,11 @@ var DrawingImport = (function () {
 	}
 
 	function reset() {
-		state = { filename: null, content: null, preview: null };
+		state = { filename: null, content: null, file_id: null, preview: null };
 		uploads = {};
-		$('#importDrawingPreview, #importDrawingRemoveWrap, #importDrawingVersionWrap, #importDrawingWarnings, #importDrawingRefresh, #importDrawingSource, #importDrawingSheets, #importDrawingLayers, #importDrawingCustom, #importDrawingStyles, #importDrawingGroups, #importDrawingTypes, #importDrawingDone').prop('hidden', true);
-		$('#importDrawingRows, #importDrawingWarnings, #importDrawingSheetRows, #importDrawingLayerRows, #importDrawingCustomRows, #importDrawingStyleRows, #importDrawingGroupList, #importDrawingTypeRows, #importDrawingBlockers').empty();
-		$('#importDrawingCounts, #importDrawingSource, #importDrawingTypeCounts').text('');
+		$('#importDrawingPreview, #importDrawingRemoveWrap, #importDrawingVersionWrap, #importDrawingWarnings, #importDrawingRefresh, #importDrawingSource, #importDrawingSheets, #importDrawingMarkups, #importDrawingLayers, #importDrawingCustom, #importDrawingStyles, #importDrawingGroups, #importDrawingTypes, #importDrawingDone').prop('hidden', true);
+		$('#importDrawingRows, #importDrawingWarnings, #importDrawingSheetRows, #importDrawingMarkupRows, #importDrawingMarkupIssues, #importDrawingLayerRows, #importDrawingCustomRows, #importDrawingStyleRows, #importDrawingGroupList, #importDrawingTypeRows, #importDrawingBlockers').empty();
+		$('#importDrawingCounts, #importDrawingSource, #importDrawingTypeCounts, #importDrawingMarkupSummary').text('');
 		$('#importDrawingRemove, #importDrawingVersion').prop('checked', false);
 		fail('');
 		updateConfirm();
@@ -444,6 +465,51 @@ var DrawingImport = (function () {
 		$('#importDrawingSheets').prop('hidden', !sheets.length);
 	}
 
+	function kindCounts(counts) {
+		return Object.keys(counts || {}).sort().map(function (kind) {
+			return format(scheduleText("{0}: {1}"), MARKUP_KINDS[kind] ? MARKUP_KINDS[kind]() : kind, counts[kind]);
+		}).join(' · ');
+	}
+
+	// A Bluebeam PDF's markups: what the reader found per page, the Subjects it ignored and its issues.
+	function renderMarkups(message) {
+		var box = document.getElementById('importDrawingMarkups');
+		if (!box) return;
+		var body = document.getElementById('importDrawingMarkupRows');
+		var list = document.getElementById('importDrawingMarkupIssues');
+		body.textContent = '';
+		list.textContent = '';
+		var markups = message.markups;
+		if (!markups) {
+			$(box).prop('hidden', true);
+			return;
+		}
+		$('#importDrawingMarkupSummary').text(format(scheduleText("Read with the Bluebeam kit {0}: {1}"), markups.kit_version || '', kindCounts(markups.counts)));
+		(markups.pages || []).forEach(function (page) {
+			var tr = document.createElement('tr');
+			tr.setAttribute('data-markup-page', page.page);
+			cell(tr, page.label || format(scheduleText("Page {0}"), page.page));
+			cell(tr, page.scale ? (SCALE[page.scale] || SCALE.unverified)() : '');
+			cell(tr, kindCounts(page.counts));
+			cell(tr, page.ignored || 0);
+			body.appendChild(tr);
+		});
+		(markups.ignored || []).forEach(function (item) {
+			var li = document.createElement('li');
+			li.setAttribute('data-markup-ignored', '');
+			li.textContent = format(scheduleText("Ignored on page {0}: {1} ({2})"), item.page, item.subject, item.count);
+			list.appendChild(li);
+		});
+		(markups.issues || []).filter(function (issue) { return issue && issue.code !== 'BB_IGNORED_MARKUPS'; }).forEach(function (issue) {
+			var li = document.createElement('li');
+			li.setAttribute('data-markup-issue', issue.code || '');
+			badge(li, SEVERITY[issue.severity] || SEVERITY.warning);
+			li.appendChild(document.createTextNode(' ' + (issue.page ? format(scheduleText("Page {0}"), issue.page) + ': ' : '') + (issue.text || '')));
+			list.appendChild(li);
+		});
+		$(box).prop('hidden', false);
+	}
+
 	function note(td, text, className) {
 		var small = document.createElement('small');
 		small.className = className || 'd-block text-muted';
@@ -679,6 +745,7 @@ var DrawingImport = (function () {
 		var $warnings = $('#importDrawingWarnings').empty().prop('hidden', !warnings.length);
 		warnings.forEach(function (text) { $warnings.append($('<div>').text(text)); });
 		renderSheets(message);
+		renderMarkups(message);
 		renderGroups(message, previousGroups);
 		renderLayers(message, previousLayers);
 		renderCustom(message, previousLayers);
@@ -691,7 +758,7 @@ var DrawingImport = (function () {
 
 	function importable() {
 		var message = state.preview;
-		if (!message || !state.content || uploading) return false;
+		if (!message || !hasFile() || uploading) return false;
 		var counts = message.counts || {};
 		if (counts.error || counts.needs_choice || (message.blocking || []).length) return false;
 		if ((message.fixture_types || []).some(function (type) { return type && type.status === 'error'; })) return false;
@@ -704,8 +771,15 @@ var DrawingImport = (function () {
 		$('#importDrawingConfirm').prop('disabled', !importable()).text(scheduleText("Import the drawing"));
 	}
 
+	function hasFile() {
+		return !!(state.content || state.file_id);
+	}
+
+	// A PDF over 5 MB is sent as its upload's file id; everything else travels inline (base64).
 	function requestArgs(extra) {
-		var args = { schedule: schedule_name, filename: state.filename, content: state.content, choices: JSON.stringify(choices()) };
+		var args = { schedule: schedule_name, filename: state.filename, choices: JSON.stringify(choices()) };
+		if (state.file_id) args.file_id = state.file_id;
+		else args.content = state.content;
 		var options = layerOptions();
 		if (options) args.options = JSON.stringify(options);
 		return $.extend(args, extra || {});
@@ -738,12 +812,21 @@ var DrawingImport = (function () {
 	function choose(file) {
 		reset();
 		if (!file) return;
-		if (!/\.(json|ilq|dxf)$/i.test(file.name || '')) {
-			fail(scheduleText("Upload the .ilq.json file from ILQUOTE."));
+		if (!/\.(json|ilq|dxf|pdf)$/i.test(file.name || '')) {
+			fail(scheduleText("Upload the .ilq.json file from ILQUOTE, an ASCII DXF or a Bluebeam PDF."));
 			return;
 		}
-		if (file.size > (/\.dxf$/i.test(file.name) ? 4 * MAX_BYTES : MAX_BYTES)) {
+		var pdf = /\.pdf$/i.test(file.name);
+		if (pdf && file.size > MAX_PDF_BYTES) {
+			fail(scheduleText("The PDF is larger than 20 MB."));
+			return;
+		}
+		if (!pdf && file.size > (/\.dxf$/i.test(file.name) ? 4 * MAX_BYTES : MAX_BYTES)) {
 			fail(scheduleText("The file is larger than 5 MB."));
+			return;
+		}
+		if (pdf && file.size > MAX_BYTES) {
+			uploadDrawing(file);
 			return;
 		}
 		var reader = new FileReader();
@@ -755,6 +838,30 @@ var DrawingImport = (function () {
 		};
 		reader.onerror = function () { fail(scheduleText("Could not read this drawing package.")); };
 		reader.readAsDataURL(file);
+	}
+
+	// A large marked-up PDF goes through the portal's private upload pipeline (not bound to the schedule,
+	// so a locked schedule can still be imported into a new version); the server reads it by its id.
+	function uploadDrawing(file) {
+		var current = state;
+		if (typeof PortalUploads === 'undefined' || !PortalUploads.upload) {
+			fail(scheduleText("The PDF could not be uploaded."));
+			return;
+		}
+		$('#importDrawingCounts').text(scheduleText("Uploading the PDF…"));
+		Promise.resolve().then(function () {
+			return PortalUploads.upload(file);
+		}).then(function (receipt) {
+			if (state !== current) return;
+			if (!receipt || !receipt.file_id) throw new Error(scheduleText("The PDF could not be uploaded."));
+			state.filename = file.name;
+			state.file_id = receipt.file_id;
+			preview();
+		}).catch(function (error) {
+			if (state !== current) return;
+			$('#importDrawingCounts').text('');
+			fail((error && error.message) || scheduleText("The PDF could not be uploaded."));
+		});
 	}
 
 	// The optional plotted plan travels with the import (draw-to-quote 4.6).
@@ -861,7 +968,7 @@ var DrawingImport = (function () {
 			else window.location.reload();
 			return;
 		}
-		$('#importDrawingPreview, #importDrawingRemoveWrap, #importDrawingVersionWrap, #importDrawingLayers, #importDrawingStyles, #importDrawingGroups, #importDrawingTypes, #importDrawingRefresh').prop('hidden', true);
+		$('#importDrawingPreview, #importDrawingRemoveWrap, #importDrawingVersionWrap, #importDrawingMarkups, #importDrawingLayers, #importDrawingStyles, #importDrawingGroups, #importDrawingTypes, #importDrawingRefresh').prop('hidden', true);
 		$('#importDrawingConfirm').prop('disabled', true);
 		var saved = (message.saved_styles || []).length;
 		$('#importDrawingDoneText').text((target
@@ -897,7 +1004,7 @@ var DrawingImport = (function () {
 	if (scheduleContext.drawing_import) {
 		$(document).on('change', '#importDrawingFile', function () { choose(this.files && this.files[0]); });
 		$(document).on('change', '#importDrawingPlan', function () { choosePlan(this.files && this.files[0]); });
-		$(document).on('click', '#importDrawingRefresh', function () { if (state.content) preview(); });
+		$(document).on('click', '#importDrawingRefresh', function () { if (hasFile()) preview(); });
 		$(document).on('change', '#importDrawingRemove, #importDrawingVersion', updateConfirm);
 		$(document).on('click', '#importDrawingConfirm', commit);
 		$(document).on('click', '#importDrawingReceipt', receipt);
@@ -922,6 +1029,7 @@ var DrawingImport = (function () {
 	return {
 		choose: choose,
 		choosePlan: choosePlan,
+		renderMarkups: renderMarkups,
 		choices: choices,
 		layerOptions: layerOptions,
 		typeOptions: typeOptions,

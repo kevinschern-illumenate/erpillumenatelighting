@@ -2065,7 +2065,7 @@ Also handles new schedule creation when is_new is True
 				<button type="button" class="close" data-dismiss="modal" aria-label="{{ _('Close') }}"><span aria-hidden="true">&times;</span></button>
 			</div>
 			<div class="modal-body">
-				<p class="text-muted">{{ _("Upload the .ilq.json package the ilLumenate CAD toolkit writes (ILQUOTE), or an ASCII DXF drawn on ILM-TAPE-<template> or ILM-STYLE-<code> layers. Every run is built by the configurator from its style; lengths are snapped and split here, not in AutoCAD. Nothing changes until you import.") | e }}</p>
+				<p class="text-muted">{{ _("Upload the .ilq.json package the ilLumenate CAD toolkit writes (ILQUOTE), an ASCII DXF drawn on ILM-TAPE-<template> or ILM-STYLE-<code> layers, or a PDF marked up in Bluebeam Revu with the ilLumenate kit (Subjects starting with IL). Every run is built by the configurator from its style; lengths are snapped and split here, not in the drawing tool. Nothing changes until you import.") | e }}</p>
 				<details id="importDrawingHistory" class="mb-3" hidden>
 					<summary>{{ _("Previous imports") }}</summary>
 					<div class="table-responsive">
@@ -2077,7 +2077,7 @@ Also handles new schedule creation when is_new is True
 				</details>
 				<div class="form-group">
 					<label for="importDrawingFile">{{ _("Drawing package") }}</label>
-					<input type="file" class="form-control-file" id="importDrawingFile" accept=".json,.ilq,.dxf,application/json">
+					<input type="file" class="form-control-file" id="importDrawingFile" accept=".json,.ilq,.dxf,.pdf,application/json,application/pdf">
 					<small class="form-text text-muted"><a href="/api/method/illumenate_lighting.illumenate_lighting.system_design.api.download_cad_catalog" id="importDrawingCatalog">{{ _("Download the CAD catalog") }}</a> · <a href="#" id="importDrawingReceipt">{{ _("Download the last receipt") }}</a> · <a href="/assets/illumenate_lighting/cad_toolkit/ilLumenate-DXF-drafting-checklist.pdf" target="_blank" rel="noopener">{{ _("DXF drafting checklist") }}</a></small>
 				</div>
 				<div class="form-group">
@@ -2095,9 +2095,20 @@ Also handles new schedule creation when is_new is True
 						<tbody id="importDrawingSheetRows"></tbody>
 					</table>
 				</div>
+				<div id="importDrawingMarkups" hidden>
+					<h6>{{ _("Markups") }}</h6>
+					<p id="importDrawingMarkupSummary" class="small mb-1"></p>
+					<div class="table-responsive">
+						<table class="table table-sm">
+							<thead><tr><th>{{ _("Page") }}</th><th>{{ _("Scale") }}</th><th>{{ _("ilLumenate markups") }}</th><th>{{ _("Ignored") }}</th></tr></thead>
+							<tbody id="importDrawingMarkupRows"></tbody>
+						</table>
+					</div>
+					<ul id="importDrawingMarkupIssues" class="small mb-2 list-unstyled"></ul>
+				</div>
 				<div id="importDrawingLayers" hidden>
-					<h6>{{ _("DXF layers") }}</h6>
-					<p class="small text-muted">{{ _("Choose a saved style for layers whose options are not set, and the schedule Type for each layer, then update the preview.") }}</p>
+					<h6>{{ _("Layers and run styles") }}</h6>
+					<p class="small text-muted">{{ _("Choose a saved style for DXF layers or PDF run styles whose options are not set, and the schedule Type for each, then update the preview.") }}</p>
 					<div class="table-responsive">
 						<table class="table table-sm">
 							<thead><tr><th>{{ _("Layer") }}</th><th>{{ _("Runs") }}</th><th>{{ _("Style") }}</th><th>{{ _("Type") }}</th></tr></thead>
@@ -2385,7 +2396,24 @@ Also handles new schedule creation when is_new is True
 		"IP rating": _("IP rating"),
 		"My company": _("My company"),
 		"Reading the drawing…": _("Reading the drawing…"),
-		"Upload the .ilq.json file from ILQUOTE.": _("Upload the .ilq.json file from ILQUOTE."),
+		"Upload the .ilq.json file from ILQUOTE, an ASCII DXF or a Bluebeam PDF.": _("Upload the .ilq.json file from ILQUOTE, an ASCII DXF or a Bluebeam PDF."),
+		"The PDF is larger than 20 MB.": _("The PDF is larger than 20 MB."),
+		"The PDF could not be uploaded.": _("The PDF could not be uploaded."),
+		"Uploading the PDF…": _("Uploading the PDF…"),
+		"Read with the Bluebeam kit {0}: {1}": _("Read with the Bluebeam kit {0}: {1}"),
+		"Ignored on page {0}: {1} ({2})": _("Ignored on page {0}: {1} ({2})"),
+		"Page {0}": _("Page {0}"),
+		"Note": _("Note"),
+		"Runs": _("Runs"),
+		"Fixtures": _("Fixtures"),
+		"Rooms": _("Rooms"),
+		"Cabinets": _("Cabinets"),
+		"Power supplies": _("Power supplies"),
+		"Controls": _("Controls"),
+		"Wires": _("Wires"),
+		"Jumpers": _("Jumpers"),
+		"Feed points": _("Feed points"),
+		"Other": _("Other"),
 		"The file is larger than 5 MB.": _("The file is larger than 5 MB."),
 		"Could not read this drawing package.": _("Could not read this drawing package."),
 		"Could not import the drawing.": _("Could not import the drawing."),

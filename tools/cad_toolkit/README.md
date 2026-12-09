@@ -182,6 +182,12 @@ Golden cases and fixtures live with the System Designer's so Python, TypeScript 
   stamps the line key into the carrier, empties `cleared` and remembers the count (`stamped`). ILOUT draws
   a fixture type schedule (Type, Manufacturer, Model, Description, Count) beside the run schedule, with or
   without a receipt.
+- **Bluebeam Revu.** The same drawing can be made in Revu 21 (Core or higher) and uploaded as a PDF: download
+  the Bluebeam kit from Resources and follow its README. Markups are recognised by their Subject (`IL Run
+  <style>[ @<type>]`, `IL Fixture <type>`, `IL Room <name>`, ...; `tools/bluebeam/conventions.json`), and the
+  portal builds the same `ilq/2` package and runs the same checks. `tools/parity/features.json` records, for every
+  command here, what Bluebeam does; adding a command, check, package section or catalog key without a row there
+  fails CI.
 - **Lighting symbol library.** `illumenate_lighting/public/cad_toolkit/ilLumenate-lighting-symbols.dxf` (on the
   portal's Resources page) holds 38 plan symbols (`LTG-...`, paper size: recessed, ceiling, wall, emergency,
   exterior, linear and controls) and 16 real-size blocks (`LTG-...-R`: troffers, strips, pendants, slots,

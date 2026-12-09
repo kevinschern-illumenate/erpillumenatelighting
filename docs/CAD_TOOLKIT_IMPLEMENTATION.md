@@ -293,6 +293,28 @@ package that has fixture types (strict schema). Run the ILSPIKE block cases on L
 (capability matrix below). Not in this release (PDR phase 3): fixtures in ILZONE zones, System
 Designer placement of each instance, Bluebeam Count markups.
 
+## Bluebeam Revu front end (2026-12-09)
+
+Plan: the "Bluebeam Draw-to-Quote Tool: Implementation Plan" doc. Decisions: Revu Core or higher; Bluebeam
+on web allowed for runs and counts; the kit is per user only; no Studio integration for now.
+
+| Part | Built | Where |
+| --- | --- | --- |
+| Contract | Markup Subjects (`IL Run <style>[ @<type>]`, `IL Fixture <type>`, `IL Room <name>`, `IL Cabinet[ @<tag>]`, `IL PSU <item>[ @<tag>]`, `IL Control <item>[ @<tag>]`, `IL Wire <class>`, `IL Jumper`, `IL Feed`) and the `ilL ...` custom columns | `tools/bluebeam/conventions.json` |
+| Parity | A registry row for every toolkit command, ILCHECK code, package section, catalog key, column, Subject and reader check, with what AutoCAD, Bluebeam and DXF do; CI gates fail when one is missing or a supported row has no test | `tools/parity/features.json`, `tests/portal_unit/test_parity_registry.py` |
+| Server checks | RUN_MISSING_TYPE, RUN_NO_ROOM, RUN_NO_STYLE, CUT_SNAP and TAPE_RUN_TOO_LONG ported with parity cases (the preview now shows RUN_NO_ROOM and TAPE_RUN_TOO_LONG warnings for every source) | `system_design/drawing_checks.py`, `check-cases.json` |
+| Symbols | `symbols.json` is the one geometry: the DXF library and the new symbols PDF are both written from it | `tools/cad_toolkit/symbols/` |
+| Kit | Per-user zip from the CAD catalog: README.pdf, tools.json and tools.csv (a tool per preset, template, library type, symbol, driver and controller, with W/ft and max-run hints), columns.md, Choice CSVs, the symbols PDF, conventions.json, kit.json. Resources page card; `download_bluebeam_kit` | `system_design/bluebeam_kit.py`, `system_design/simple_pdf.py` |
+| Reader | Marked-up PDF to `ilq/2` from Subjects: runs (length from the page or viewport measure, curves give a radius, first vertex is the feed end), rooms, fixtures from the library, sheets and scale, PSUs, cabinets, controls, wires and feed points by position; ids stable by markup name; reader checks BB_*; same safety limits as the spike probe | `portal/bluebeam_ingest.py`, `system_design/pdf_markups.py` |
+| Import | `.pdf` accepted (inline up to 20 MB, larger through the user's own private upload), parsed once per preview and commit (cached), `markup_map_json` on the import record so re-uploads keep ids and an unchanged one writes nothing, Markups report in the portal and Desk preview | `portal/drawing_import.py`, `ill_cad_import.json`, the import JS |
+| Spike kit | Click-by-click Revu steps and an analyzer that decodes the exported .btx, columns XML, profile, Markups Summary and PDF and drafts the spike report | `tools/bluebeam_spike/SPIKE_STEPS.md`, `analyze_spike.py` |
+
+Waiting on the spike (files exported from real Revu): reading custom column values (`bluebeam_ingest.column_values`
+returns nothing until the corpus shows where Revu stores them, so every value comes from the Subject), the master
+Tool Set and columns XML (copied into the kit verbatim from `tools/bluebeam/seed/`; nothing is generated), the
+Revu PDF subtypes for Count and Area, `/NM` stability, snap tolerances, jumpers, and whether calibrated viewports
+count as verified. Set `ill_cad_min_versions` `{"bluebeam": "0.1.0"}` once pilots use the kit.
+
 ## Phase 0 live data (read-only, 2026-11-20)
 
 | Data | Live | Effect |

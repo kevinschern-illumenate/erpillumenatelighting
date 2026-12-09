@@ -1665,5 +1665,175 @@ class FixtureTypes(ImportHarness):
 		)
 
 
+
+class BluebeamImport(ImportHarness):
+	"""Bluebeam WP5/WP6: a Revu-marked-up PDF goes through bluebeam_ingest with the user's CAD catalog."""
+
+	def setUp(self):
+		super().setUp()
+		from test_bluebeam_ingest import CATALOG
+
+		self.catalog = copy.deepcopy(CATALOG)
+		self.catalog_calls = 0
+		catalogs = self.extras[ROOT + ".system_design.cad_catalog"]
+
+		def cad_catalog(user=None):
+			self.catalog_calls += 1
+			return self.catalog
+
+		catalogs.cad_catalog = cad_catalog
+
+	def _get_all(self, doctype, **kwargs):
+		if doctype == "ilL-CAD-Import" and kwargs.get("fields") == ["markup_map_json"]:
+			stored = [record for record in self.records if record.get("markup_map_json")]
+			return [Record(markup_map_json=stored[-1]["markup_map_json"])] if stored else []
+		return super()._get_all(doctype, **kwargs)
+
+	def pdf(self, **kwargs):
+		from test_bluebeam_ingest import clean_pdf
+
+		return base64.b64encode(clean_pdf(**kwargs)).decode()
+
+	def preview_pdf(self, content=None, **kwargs):
+		with self.module() as module:
+			return module.preview_drawing_import("S1", "plan.pdf", content or self.pdf(), **kwargs)
+
+	def commit_pdf(self, content=None, **kwargs):
+		with self.module() as module:
+			kwargs.setdefault("expected_modified", (self.versions[-1] if self.versions else self.schedule).modified)
+			return module.commit_drawing_import("S1", "plan.pdf", content or self.pdf(), **kwargs)
+
+	def test_a_pdf_is_read_with_the_users_catalog_and_reports_its_markups(self):
+		result = self.preview_pdf()
+		self.assertTrue(result["success"], result)
+		self.assertEqual(result["source"]["tool"], "bluebeam")
+		self.assertEqual({row["id"]: row["status"] for row in result["rows"]}, {"L1-01": "ok", "L1-02": "ok"})
+		self.assertEqual(result["counts"]["add"], 2)
+		self.assertEqual(result["markups"]["read"]["runs"], 2)
+		self.assertEqual(result["markups"]["ignored"], [{"page": 1, "subject": "Length Measurement", "count": 1}])
+		self.assertEqual(result["layers"][0]["layer"], "HD27-DRY")
+		self.assertEqual(result["sheets"][0]["id"], "E-101")
+		self.assertEqual(result["sheets"][0]["status"], "declared")
+		call = next(item for item in self.calls if item["template"] == "led-hd-sw")
+		self.assertEqual(call["selections"]["cct"], "2700K")
+
+	def test_commit_keeps_the_markup_map_and_an_unchanged_reupload_writes_nothing(self):
+		result = self.commit_pdf()
+		self.assertTrue(result["success"], result)
+		record = self.records[-1]
+		self.assertEqual(json.loads(record["markup_map_json"]), {"ROOM1": "Z-Kitchen", "RUN1": "L1-01", "RUN2": "L1-02"})
+		self.assertEqual(record["ignored_count"], 1)
+		self.assertEqual(json.loads(record["ignored_json"]), [{"count": 1, "page": 1, "subject": "Length Measurement"}])
+		self.assertEqual(record["source_tool"], "bluebeam")
+		saves, schedule_saves = len(self.saves), self.schedule.save.call_count
+		# The same markups saved in another order (Revu re-saves) import as unchanged, by /NM.
+		reordered = self.pdf(order=-1)
+		preview = self.preview_pdf(reordered)
+		self.assertEqual({row["id"]: row.get("action") for row in preview["rows"]}, {"L1-01": "unchanged", "L1-02": "unchanged"})
+		self.assertTrue(self.commit_pdf(reordered)["success"])
+		self.assertEqual(len(self.saves), saves)
+		self.assertEqual(self.schedule.save.call_count, schedule_saves)
+		self.assertEqual(json.loads(self.records[-1]["markup_map_json"]), json.loads(record["markup_map_json"]))
+
+	def test_a_markup_the_reader_cannot_use_is_an_error_row_and_its_line_stays(self):
+		from test_bluebeam_ingest import build_pdf, mark
+
+		self.assertTrue(self.commit_pdf()["success"])
+		marks = [
+			mark("/PolyLine", "IL Run HD27-DRY @L1", "RUN1", points=[(100, 100), (172, 100), (172, 136)]),
+			mark("/PolyLine", "IL Run NOPE @L1", "RUN2", points=[(100, 200), (244, 200)]),
+		]
+		content = base64.b64encode(build_pdf([(marks, True)], labels=["E-101"])).decode()
+		result = self.preview_pdf(content)
+		row = next(item for item in result["rows"] if item["id"] == "L1-02")
+		self.assertEqual((row["status"], row["family"], row["style"]), ("error", "MARKUP", "IL Run NOPE @L1"))
+		self.assertIn("NOPE is not a drawing style", row["messages"][0])
+		self.assertEqual(result["counts"]["error"], 1)
+		self.assertEqual(result["removals"], [])
+		refused = self.commit_pdf(content, confirm_removals="1")
+		self.assertFalse(refused["success"])
+		self.assertIn("errors", refused["error"])
+
+	def test_reader_warnings_reach_the_preview(self):
+		from test_bluebeam_ingest import mark
+
+		extra = [
+			mark("/PolyLine", "IL Run HD27-DRY @L2", "RUN3", points=[(100, 300), (172, 300)], contents="9' 0\""),
+			mark("/PolyLine", "IL Wire lv", "WIRE1", points=[(900, 700), (1000, 700)]),
+		]
+		result = self.preview_pdf(self.pdf(extra=extra))
+		row = next(item for item in result["rows"] if item["id"] == "L2-01")
+		self.assertEqual(row["status"], "ok")
+		self.assertTrue(any("Revu shows 108" in text for text in row["messages"]))
+		self.assertTrue(any("IL Wire lv" in text for text in result["warnings"]))
+		self.assertEqual(result["blocking"], [])
+
+	def test_a_parsed_pdf_is_cached_between_preview_and_commit(self):
+		with self.module() as module:
+			module.preview_drawing_import("S1", "plan.pdf", self.pdf())
+			key, value = self.frappe.cache().set_value.call_args.args
+			self.assertEqual(self.frappe.cache().set_value.call_args.kwargs, {"expires_in_sec": 1800})
+		self.assertTrue(key.startswith("ill_bluebeam_package:"))
+		calls = self.catalog_calls
+		with self.module() as module:
+			self.frappe.cache().get_value.return_value = value
+			module.preview_drawing_import("S1", "plan.pdf", self.pdf())
+		self.assertEqual(self.catalog_calls, calls + 1)  # the server checks only; the PDF was not read again
+
+	def test_a_large_pdf_comes_as_the_users_own_upload(self):
+		from test_bluebeam_ingest import clean_pdf
+
+		data = clean_pdf()
+		upload = Record(
+			name="UP-1",
+			requested_by="buyer@example.com",
+			file="FILE-1",
+			parent_type=None,
+			parent_name=None,
+			state="STAGING",
+			sha256=__import__("hashlib").sha256(data).hexdigest(),
+		)
+		file = Record(
+			name="FILE-1",
+			file_name="plan.pdf",
+			attached_to_doctype="ilL-Portal-Upload",
+			attached_to_name="UP-1",
+			is_private=1,
+			get_content=lambda: data,
+		)
+
+		def get_doc(*args):
+			if isinstance(args[0], dict):
+				return self.record_doc(args[0])
+			return {"File": file, "ilL-Portal-Upload": upload}[args[0]]
+
+		with self.module() as module:
+			self.frappe.get_doc.side_effect = get_doc
+			result = module.preview_drawing_import("S1", None, None, file_id="FILE-1")
+			self.assertTrue(result["success"])
+			self.assertEqual(result["drawing"]["file"], "plan.pdf")
+			upload["parent_type"], upload["parent_name"] = "ilL-Project-Fixture-Schedule", "S1"
+			self.assertTrue(module.preview_drawing_import("S1", "plan.pdf", None, file_id="FILE-1")["success"])
+			upload["parent_name"] = "S2"
+			with self.assertRaises(PermissionError):
+				module.preview_drawing_import("S1", "plan.pdf", None, file_id="FILE-1")
+			upload["parent_type"], upload["parent_name"], upload["requested_by"] = None, None, "other@example.com"
+			with self.assertRaises(PermissionError):
+				module.preview_drawing_import("S1", "plan.pdf", None, file_id="FILE-1")
+			upload["requested_by"], upload["sha256"] = "buyer@example.com", "0" * 64
+			with self.assertRaisesRegex(ValueError, "changed"):
+				module.preview_drawing_import("S1", "plan.pdf", None, file_id="FILE-1")
+			with self.assertRaisesRegex(ValueError, "Only a marked-up PDF"):
+				module.preview_drawing_import("S1", "job.ilq.json", None, file_id="FILE-1")
+
+	def test_reader_counts_do_not_block_like_ilcheck_but_the_tool_minimum_does(self):
+		with self.module() as module:
+			value = {"check": {"errors": 2, "warnings": 1}, "source": {"tool": "bluebeam", "version": "0.1.0"}}
+			self.assertEqual(module._toolkit_check(value), [])
+			self.min_versions = {"bluebeam": "0.2.0"}
+			self.assertEqual(len(module._toolkit_check(value)), 1)
+			self.assertEqual(module.EXTENSIONS, ("json", "ilq", "dxf", "pdf"))
+
+
 if __name__ == "__main__":
 	unittest.main()

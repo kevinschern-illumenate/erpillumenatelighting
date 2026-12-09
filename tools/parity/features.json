@@ -24,9 +24,11 @@
 				"how": "Sets the schedule, project, sheet size and symbol scale; draws the title block"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "Kit README.pdf: install the tool set and the ilL custom columns in Revu; the schedule is the one the PDF is uploaded to",
-				"wp": "WP4"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_kit.py::test_readme_pdf"
+				]
 			},
 			"dxf": {
 				"status": "not_applicable",
@@ -41,9 +43,12 @@
 				"how": "Loads the CAD catalog downloaded from the portal"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "Download the Bluebeam kit built from the user's CAD catalog (system_design/api.download_bluebeam_kit); ilL Catalog records its hash",
-				"wp": "WP4"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_kit.py::test_every_catalog_section_yields_tools",
+					"tests/portal_unit/test_bluebeam_kit.py::test_download_response"
+				]
 			},
 			"dxf": {
 				"status": "server",
@@ -58,9 +63,12 @@
 				"how": "Calibrates the underlay scale (SCALE_UNVERIFIED until done)"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "Revu Calibrate writes each page's /Measure viewport; the reader takes the scale per page and the import asks the user to confirm it (drawing_import.scale_summary)",
-				"wp": "WP5"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_sheets_from_page_labels_with_their_scale",
+					"tests/portal_unit/test_bluebeam_ingest.py::test_no_measure_detail_names_the_page"
+				]
 			},
 			"dxf": {
 				"status": "supported",
@@ -75,9 +83,13 @@
 				"how": "Picks a run style (preset, template, kit or custom) for new runs"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "Kit tools: one IL Run <style> tool per preset with a CAD code and per template (bluebeam_kit.build_tools)",
-				"wp": "WP4"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_types_and_presets_by_style",
+					"tests/portal_unit/test_bluebeam_ingest.py::test_a_template_code_leaves_its_options_to_the_preview_and_the_smallest_room_wins",
+					"tests/portal_unit/test_bluebeam_kit.py::test_subjects_follow_the_conventions"
+				]
 			},
 			"dxf": {
 				"status": "supported",
@@ -92,9 +104,12 @@
 				"how": "Changes the style of drawn runs"
 			},
 			"bluebeam": {
-				"status": "planned",
-				"how": "Change the markup Subject or ilL Style in Revu (bulk property edit); the reader reads the new style",
-				"wp": "WP5"
+				"status": "supported",
+				"how": "Change the markup Subject (IL Run <style>); the markup keeps its /NM, so the re-upload keeps the run id and updates the same line",
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_a_reupload_keeps_ids_by_markup_name",
+					"tests/portal_unit/test_drawing_import.py::test_commit_keeps_the_markup_map_and_an_unchanged_reupload_writes_nothing"
+				]
 			},
 			"dxf": {
 				"status": "supported",
@@ -127,9 +142,12 @@
 				"how": "Draws a run of the current style"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "Polylength or Length markup with Subject IL Run <style>[ @<type>]",
-				"wp": "WP5"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_a_run_from_a_viewport_measure",
+					"tests/portal_unit/test_bluebeam_ingest.py::test_an_annotation_measure_wins_and_curves_give_a_radius"
+				]
 			},
 			"dxf": {
 				"status": "supported",
@@ -177,9 +195,11 @@
 				"how": "Sets a run's feed method, feed point and lead length"
 			},
 			"bluebeam": {
-				"status": "planned",
-				"how": "Phase 1: the run's first vertex is the feed, with the ilL Feed and ilL Lead (in) columns; phase 2 adds IL Feed point markups (WP8)",
-				"wp": "WP5"
+				"status": "supported",
+				"how": "The run's first vertex is the feed end; an IL Feed point sets feed.point_handles on the nearest run (ilL Feed and ilL Lead wait for column reading)",
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_a_run_from_a_viewport_measure"
+				]
 			},
 			"dxf": {
 				"status": "not_applicable",
@@ -194,9 +214,11 @@
 				"how": "Names a room outline (level, environment) for runs and fixtures"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "Area markup with Subject IL Room <name>; ilL Level and ilL Env columns",
-				"wp": "WP5"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_a_template_code_leaves_its_options_to_the_preview_and_the_smallest_room_wins"
+				]
 			},
 			"dxf": {
 				"status": "supported",
@@ -211,9 +233,11 @@
 				"how": "Draws a cabinet outline (location rating, access note)"
 			},
 			"bluebeam": {
-				"status": "planned",
-				"how": "Rectangle or Area markup with Subject IL Cabinet[ @<tag>]",
-				"wp": "WP8"
+				"status": "supported",
+				"how": "IL Cabinet rectangle markups become cabinets (rating Dry until the ilL Rating column can be read); PSUs and controls inside are in it",
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_cabinets_psus_controls_and_wires_by_position"
+				]
 			},
 			"dxf": {
 				"status": "supported",
@@ -228,9 +252,11 @@
 				"how": "Places a PSU tag of a catalog driver"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "Count markup with Subject IL PSU <item>[ @<tag>]",
-				"wp": "WP8"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_cabinets_psus_controls_and_wires_by_position"
+				]
 			},
 			"dxf": {
 				"status": "not_applicable",
@@ -262,9 +288,11 @@
 				"how": "Draws a home run, line or data wire"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "Polylength markup with Subject IL Wire <class>",
-				"wp": "WP8"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_cabinets_psus_controls_and_wires_by_position"
+				]
 			},
 			"dxf": {
 				"status": "not_applicable",
@@ -279,9 +307,12 @@
 				"how": "Defines another manufacturer's fixture type and places its symbol"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "Count markup with Subject IL Fixture <type>, drawn with the kit's symbol tools; types come from the portal library or the preview",
-				"wp": "WP5"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_fixtures_take_library_fields_and_unknown_types_are_left_out",
+					"tests/portal_unit/test_bluebeam_kit.py::test_every_symbol_is_a_fixture_tool_and_the_sheet_is_included"
+				]
 			},
 			"dxf": {
 				"status": "supported",
@@ -414,9 +445,12 @@
 				"how": "Writes the .ilq.json package for the portal"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "Upload the marked-up PDF on the schedule (Import Drawing); the portal reads it into a package",
-				"wp": "WP6"
+				"tests": [
+					"tests/portal_unit/test_drawing_import.py::test_a_pdf_is_read_with_the_users_catalog_and_reports_its_markups",
+					"tests/portal_unit/test_drawing_import.py::test_a_large_pdf_comes_as_the_users_own_upload"
+				]
 			},
 			"dxf": {
 				"status": "supported",
@@ -448,9 +482,11 @@
 				"how": "Places a controller or decoder of the catalog"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "Count markup with Subject IL Control <item>[ @<tag>]",
-				"wp": "WP8"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_cabinets_psus_controls_and_wires_by_position"
+				]
 			},
 			"dxf": {
 				"status": "not_applicable",
@@ -549,9 +585,11 @@
 				"how": "Shows the toolkit version"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "kit.json and README.pdf carry the kit version and catalog hash",
-				"wp": "WP4"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_kit.py::test_kit_json"
+				]
 			},
 			"dxf": {
 				"status": "not_applicable",
@@ -566,9 +604,11 @@
 				"how": "Lists the commands"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "The kit README.pdf",
-				"wp": "WP4"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_kit.py::test_readme_pdf"
+				]
 			},
 			"dxf": {
 				"status": "not_applicable",
@@ -1548,9 +1588,11 @@
 				"how": "il-package writes ilq/2"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "The ingester writes ilq/2",
-				"wp": "WP6"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_package_validates_and_names_bluebeam"
+				]
 			},
 			"dxf": {
 				"status": "supported",
@@ -1566,9 +1608,11 @@
 				"how": "il-package: the toolkit version and platform"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "The kit version and Bluebeam Revu",
-				"wp": "WP6"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_package_validates_and_names_bluebeam"
+				]
 			},
 			"dxf": {
 				"status": "supported",
@@ -1584,9 +1628,11 @@
 				"how": "il-package: tool autocad, input ilq"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "tool bluebeam, input pdf",
-				"wp": "WP6"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_package_validates_and_names_bluebeam"
+				]
 			},
 			"dxf": {
 				"status": "supported",
@@ -1602,9 +1648,11 @@
 				"how": "il-package: one sheet per layout with runs or fixtures, its scale"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "One sheet per PDF page with markups, its viewport scale",
-				"wp": "WP5"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_sheets_from_page_labels_with_their_scale"
+				]
 			},
 			"dxf": {
 				"status": "supported",
@@ -1620,9 +1668,11 @@
 				"how": "il-package: the loaded catalog's snapshot hash"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "The ilL Catalog column's hash, else the current catalog",
-				"wp": "WP6"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_package_validates_and_names_bluebeam"
+				]
 			},
 			"dxf": {
 				"status": "supported",
@@ -1638,9 +1688,11 @@
 				"how": "il-package: the schedule set by ILSETUP"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "The schedule the PDF is uploaded to",
-				"wp": "WP6"
+				"tests": [
+					"tests/portal_unit/test_drawing_import.py::test_a_pdf_is_read_with_the_users_catalog_and_reports_its_markups"
+				]
 			},
 			"dxf": {
 				"status": "supported",
@@ -1656,9 +1708,11 @@
 				"how": "il-package: the DWG file, revision, hash, scale_verified"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "The PDF file and hash",
-				"wp": "WP6"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_package_validates_and_names_bluebeam"
+				]
 			},
 			"dxf": {
 				"status": "supported",
@@ -1674,9 +1728,11 @@
 				"how": "ILROOM outlines"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "IL Room Area markups",
-				"wp": "WP5"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_a_template_code_leaves_its_options_to_the_preview_and_the_smallest_room_wins"
+				]
 			},
 			"dxf": {
 				"status": "supported",
@@ -1692,9 +1748,11 @@
 				"how": "ILCAB outlines"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "IL Cabinet markups",
-				"wp": "WP8"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_cabinets_psus_controls_and_wires_by_position"
+				]
 			},
 			"dxf": {
 				"status": "supported",
@@ -1710,9 +1768,11 @@
 				"how": "ILTAPE runs: style, lit pieces, feed"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "IL Run Polylength and Length markups",
-				"wp": "WP5"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_a_run_from_a_viewport_measure"
+				]
 			},
 			"dxf": {
 				"status": "supported",
@@ -1728,9 +1788,11 @@
 				"how": "ILPSU tags and ILCONNECT"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "IL PSU Count markups and the ilL PSU column",
-				"wp": "WP8"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_cabinets_psus_controls_and_wires_by_position"
+				]
 			},
 			"dxf": {
 				"status": "not_applicable",
@@ -1746,9 +1808,11 @@
 				"how": "ILWIRE"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "IL Wire Polylength markups",
-				"wp": "WP8"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_cabinets_psus_controls_and_wires_by_position"
+				]
 			},
 			"dxf": {
 				"status": "not_applicable",
@@ -1764,9 +1828,11 @@
 				"how": "ILCTRL"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "IL Control Count markups",
-				"wp": "WP8"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_cabinets_psus_controls_and_wires_by_position"
+				]
 			},
 			"dxf": {
 				"status": "not_applicable",
@@ -1836,9 +1902,11 @@
 				"how": "il-package: ILCHECK's error and warning counts and overrides"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "Counts from the server checks",
-				"wp": "WP6"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_package_validates_and_names_bluebeam"
+				]
 			},
 			"dxf": {
 				"status": "supported",
@@ -1871,9 +1939,11 @@
 				"how": "ILTYPE definitions"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "Types of the IL Fixture markups, from the portal library or the preview",
-				"wp": "WP5"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_fixtures_take_library_fields_and_unknown_types_are_left_out"
+				]
 			},
 			"dxf": {
 				"status": "supported",
@@ -1889,9 +1959,11 @@
 				"how": "ILTYPE placements"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "IL Fixture Count markups",
-				"wp": "WP5"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_fixtures_take_library_fields_and_unknown_types_are_left_out"
+				]
 			},
 			"dxf": {
 				"status": "supported",
@@ -1907,9 +1979,11 @@
 				"how": "ILCATALOG checks cad-catalog/1"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "The kit is built from cad-catalog/1 (kit.json catalog_schema)",
-				"wp": "WP4"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_kit.py::test_kit_json"
+				]
 			},
 			"dxf": {
 				"status": "server",
@@ -1925,9 +1999,11 @@
 				"how": "Written to the package's catalog"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "kit.json; the ingester writes it to the package's catalog",
-				"wp": "WP4"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_kit.py::test_kit_json"
+				]
 			},
 			"dxf": {
 				"status": "server",
@@ -1943,9 +2019,11 @@
 				"how": "CATALOG_STALE compares it with today"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "kit.json; BB_KIT_OUTDATED",
-				"wp": "WP4"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_kit.py::test_kit_json"
+				]
 			},
 			"dxf": {
 				"status": "server",
@@ -2012,9 +2090,11 @@
 				"how": "Max watts per run, stale days, minimum toolkit version"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "Run tools' ilL W/ft and ilL Max run (ft) hints",
-				"wp": "WP4"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_kit.py::test_run_hints_come_from_the_catalog_only"
+				]
 			},
 			"dxf": {
 				"status": "server",
@@ -2030,9 +2110,11 @@
 				"how": "ILSTYLE tape, COB and neon templates"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "One IL Run tool per template",
-				"wp": "WP4"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_kit.py::test_every_catalog_section_yields_tools"
+				]
 			},
 			"dxf": {
 				"status": "server",
@@ -2048,9 +2130,11 @@
 				"how": "ILSTYLE linear fixture templates"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "One IL Run tool per linear template",
-				"wp": "WP4"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_kit.py::test_every_catalog_section_yields_tools"
+				]
 			},
 			"dxf": {
 				"status": "server",
@@ -2066,9 +2150,11 @@
 				"how": "ILSTYLE extrusion kits"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "One IL Run tool per kit template",
-				"wp": "WP4"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_kit.py::test_every_catalog_section_yields_tools"
+				]
 			},
 			"dxf": {
 				"status": "server",
@@ -2154,9 +2240,11 @@
 				"how": "ILSTYLE presets"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "One IL Run tool per preset with a CAD code",
-				"wp": "WP4"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_kit.py::test_every_catalog_section_yields_tools"
+				]
 			},
 			"dxf": {
 				"status": "server",
@@ -2206,9 +2294,11 @@
 				"how": "ILTYPE offers the user's fixture type library"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "One IL Fixture tool per library type",
-				"wp": "WP4"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_kit.py::test_every_catalog_section_yields_tools"
+				]
 			},
 			"dxf": {
 				"status": "server",
@@ -2224,9 +2314,11 @@
 				"how": "ILCATALOG; CATALOG_STALE and receipts compare it"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "kit.json, tool names and the ilL Catalog column",
-				"wp": "WP4"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_kit.py::test_kit_json"
+				]
 			},
 			"dxf": {
 				"status": "server",
@@ -2674,9 +2766,12 @@
 				"how": "ILTAPE"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "IL Run <style>[ @<type>] (Polylength, Length)",
-				"wp": "WP5"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_subject_parsing",
+					"tests/portal_unit/test_bluebeam_ingest.py::test_a_run_from_a_viewport_measure"
+				]
 			},
 			"dxf": {
 				"status": "supported",
@@ -2692,9 +2787,12 @@
 				"how": "ILTYPE"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "IL Fixture <type> (Count)",
-				"wp": "WP5"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_subject_parsing",
+					"tests/portal_unit/test_bluebeam_ingest.py::test_fixtures_take_library_fields_and_unknown_types_are_left_out"
+				]
 			},
 			"dxf": {
 				"status": "supported",
@@ -2710,9 +2808,11 @@
 				"how": "ILROOM"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "IL Room <name> (Area)",
-				"wp": "WP5"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_subject_parsing"
+				]
 			},
 			"dxf": {
 				"status": "supported",
@@ -2728,9 +2828,11 @@
 				"how": "ILCAB"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "IL Cabinet[ @<tag>] (Rectangle, Area)",
-				"wp": "WP8"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_cabinets_psus_controls_and_wires_by_position"
+				]
 			},
 			"dxf": {
 				"status": "supported",
@@ -2746,9 +2848,11 @@
 				"how": "ILPSU"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "IL PSU <item>[ @<tag>] (Count)",
-				"wp": "WP8"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_cabinets_psus_controls_and_wires_by_position"
+				]
 			},
 			"dxf": {
 				"status": "not_applicable",
@@ -2764,9 +2868,11 @@
 				"how": "ILCTRL"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "IL Control <item>[ @<tag>] (Count)",
-				"wp": "WP8"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_cabinets_psus_controls_and_wires_by_position"
+				]
 			},
 			"dxf": {
 				"status": "not_applicable",
@@ -2782,9 +2888,11 @@
 				"how": "ILWIRE"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "IL Wire <class> (Polylength)",
-				"wp": "WP8"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_cabinets_psus_controls_and_wires_by_position"
+				]
 			},
 			"dxf": {
 				"status": "not_applicable",
@@ -2818,9 +2926,11 @@
 				"how": "ILFEED"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "IL Feed (Count)",
-				"wp": "WP8"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_a_run_from_a_viewport_measure"
+				]
 			},
 			"dxf": {
 				"status": "not_applicable",
@@ -2835,9 +2945,11 @@
 				"how": "SCALE_UNVERIFIED until ILSCALE"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "A page with run markups and no /Measure viewport: its lengths cannot be trusted",
-				"wp": "WP5"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_no_measure_detail_names_the_page"
+				]
 			},
 			"dxf": {
 				"status": "supported",
@@ -2852,9 +2964,11 @@
 				"how": "AutoCAD lengths come from the geometry itself"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "The length the reader computes from the vertices disagrees with Revu's own measurement",
-				"wp": "WP5"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_revu_length_that_differs_by_more_than_one_percent_is_a_warning_on_the_run"
+				]
 			},
 			"dxf": {
 				"status": "not_applicable",
@@ -2869,9 +2983,11 @@
 				"how": "RUN_NO_STYLE / TEMPLATE_DISCONTINUED"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "A run Subject names no preset CAD code or template of the catalog",
-				"wp": "WP6"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_markups_that_cannot_be_read_are_errors"
+				]
 			},
 			"dxf": {
 				"status": "supported",
@@ -2903,9 +3019,11 @@
 				"how": "Commands only make entities the toolkit can read"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "An IL markup that cannot be read (a run drawn as an Area, a run without a style) is an error row",
-				"wp": "WP5"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_markups_that_cannot_be_read_are_errors"
+				]
 			},
 			"dxf": {
 				"status": "not_applicable",
@@ -2920,9 +3038,11 @@
 				"how": "FIXTURE_UNKNOWN_TYPE"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "An IL Fixture type the fixture type library lacks: its fixtures are left out with a warning",
-				"wp": "WP5"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_fixtures_take_library_fields_and_unknown_types_are_left_out"
+				]
 			},
 			"dxf": {
 				"status": "supported",
@@ -2937,9 +3057,11 @@
 				"how": "WIRE_UNKNOWN_END"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "A wire end or IL Feed point with nothing near it is reported, never guessed",
-				"wp": "WP8"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_cabinets_psus_controls_and_wires_by_position"
+				]
 			},
 			"dxf": {
 				"status": "not_applicable",
@@ -2954,9 +3076,11 @@
 				"how": "RUN_DUPLICATE_ID; ILUPDATE renumbers"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "A tag used twice: the second markup is renumbered with a warning",
-				"wp": "WP8"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_tags_win_and_a_repeated_tag_is_warned"
+				]
 			},
 			"dxf": {
 				"status": "not_applicable",
@@ -2971,9 +3095,11 @@
 				"how": "Every toolkit entity has a command"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "IL Jumper markups and unknown IL kinds are reported and ignored until read",
-				"wp": "WP8"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_jumpers_and_unknown_kinds_are_reported_and_other_markups_counted"
+				]
 			},
 			"dxf": {
 				"status": "not_applicable",
@@ -2988,9 +3114,11 @@
 				"how": "Only toolkit entities are read"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "Markups whose Subject does not start with IL are listed in the import's markup report",
-				"wp": "WP5"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_jumpers_and_unknown_kinds_are_reported_and_other_markups_counted"
+				]
 			},
 			"dxf": {
 				"status": "not_applicable",

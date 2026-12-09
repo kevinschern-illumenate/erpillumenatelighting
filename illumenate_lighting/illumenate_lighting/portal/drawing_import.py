@@ -52,7 +52,7 @@ DOCTYPE = "ilL-CAD-Import"
 CONTROLLER = "ilL-Spec-Controller"
 SCHEDULE = "ilL-Project-Fixture-Schedule"
 MAX_BYTES = 5 * 1024 * 1024
-EXTENSIONS = ("json", "ilq", "dxf")
+EXTENSIONS = ("json", "ilq", "dxf", "pdf")
 MAX_DXF_BYTES = 20 * 1024 * 1024
 MM_PER_IN = 25.4
 MM_PER_FT = 304.8
@@ -147,31 +147,47 @@ FIELD_LABELS = {
 # --- Reading the package -----------------------------------------------------------------------
 
 
-def read_package(filename, content, options=None, report=None):
+def read_package(filename, content, options=None, report=None, schedule=None, file_id=None):
 	"""The checked package and its SHA-256 from an uploaded file (base64 ``content``).
 
 	A ``.ilq.json`` file is the CAD toolkit's package. A ``.dxf`` is a drawing made without the toolkit
 	(plan 6.1): ``dxf_ingest`` turns its ``ILM-*`` layers into a package, using ``options`` for the
-	preset and schedule Type of each layer.
+	preset and schedule Type of each layer. A ``.pdf`` is a plan marked up in Bluebeam Revu:
+	``bluebeam_ingest`` reads its ``IL`` markups (:func:`_pdf_package`). A PDF too large to send inline
+	comes as ``file_id``, the user's own upload through the portal's upload pipeline
+	(:func:`uploaded_drawing`); ``schedule`` is the schedule being imported into.
 	"""
 	from illumenate_lighting.illumenate_lighting.system_design.ilq_schema import PackageError, parse_package
 
+	if file_id:
+		# Uploads are for marked-up PDFs too large to send inline; nothing else is read from one.
+		if filename and not str(filename).strip().lower().endswith(".pdf"):
+			frappe.throw(_("Only a marked-up PDF can be sent as an upload"))
+		upload_name, data = uploaded_drawing(file_id, schedule)
+		if not str(upload_name or "").strip().lower().endswith(".pdf"):
+			frappe.throw(_("Only a marked-up PDF can be sent as an upload"))
+		filename = filename or upload_name
 	name = str(filename or "").strip().lower()
 	extension = name.rsplit(".", 1)[-1] if "." in name else ""
 	if extension not in EXTENSIONS:
-		frappe.throw(_("Upload the .ilq.json file the CAD toolkit wrote (ILQUOTE), or an ASCII .dxf"))
-	limit = MAX_DXF_BYTES if extension == "dxf" else MAX_BYTES
-	if not isinstance(content, str) or not content:
-		frappe.throw(_("The file is empty"))
-	if len(content) > (limit * 4) // 3 + 4:
-		frappe.throw(_("The file is larger than {0} MB").format(limit // (1024 * 1024)))
-	try:
-		data = base64.b64decode(content, validate=True)
-	except (binascii.Error, ValueError):
-		frappe.throw(_("The file could not be read"))
+		frappe.throw(
+			_("Upload the .ilq.json file the CAD toolkit wrote (ILQUOTE), an ASCII .dxf or a Bluebeam PDF")
+		)
+	if not file_id:
+		limit = MAX_DXF_BYTES if extension == "dxf" else MAX_PDF_BYTES if extension == "pdf" else MAX_BYTES
+		if not isinstance(content, str) or not content:
+			frappe.throw(_("The file is empty"))
+		if len(content) > (limit * 4) // 3 + 4:
+			frappe.throw(_("The file is larger than {0} MB").format(limit // (1024 * 1024)))
+		try:
+			data = base64.b64decode(content, validate=True)
+		except (binascii.Error, ValueError):
+			frappe.throw(_("The file could not be read"))
 	if not data:
 		frappe.throw(_("The file is empty"))
-	if extension == "dxf":
+	if extension == "pdf":
+		data_package = _pdf_package(data, str(filename), options, report, schedule)
+	elif extension == "dxf":
 		from illumenate_lighting.illumenate_lighting.portal.dxf_ingest import DxfError, package_from_dxf
 
 		try:
@@ -187,6 +203,178 @@ def read_package(filename, content, options=None, report=None):
 	except UnicodeDecodeError:
 		frappe.throw(_("The file could not be read"))
 	return package, hashlib.sha256(data).hexdigest()
+
+
+# --- Bluebeam PDFs (WP5, WP6) ----------------------------------------------------------------------
+
+# A parsed PDF is kept between the preview and the commit (same bytes, options and previous ids). The
+# limits are the upload's (20 MiB, 500 pages); no background job: the reader only walks the PDF's objects.
+PDF_CACHE_PREFIX = "ill_bluebeam_package:"
+PDF_CACHE_SECONDS = 30 * 60
+PDF_OPTION_KEYS = ("types", "presets", "kit")
+
+
+def _pdf_package(data, filename, options, report, schedule_name):
+	"""The package ``bluebeam_ingest`` reads from a marked-up PDF, with the user's CAD catalog and the
+	ids the schedule's previous import gave each markup (``markup_map_json``); cached by SHA-256."""
+	from illumenate_lighting.illumenate_lighting.portal.bluebeam_ingest import BluebeamError, package_from_pdf
+
+	chosen = _options(options)
+	wanted = {
+		key: chosen[key] for key in PDF_OPTION_KEYS if isinstance(chosen.get(key), dict) and chosen[key]
+	}
+	wanted["markup_map"] = previous_markup_map(schedule_name) if schedule_name else {}
+	key = (
+		PDF_CACHE_PREFIX
+		+ hashlib.sha256(
+			"\n".join(
+				(
+					str(frappe.session.user),
+					hashlib.sha256(data).hexdigest(),
+					str(filename),
+					json.dumps(wanted, sort_keys=True, default=str),
+				)
+			).encode()
+		).hexdigest()
+	)
+	cached = frappe.cache().get_value(key)
+	if isinstance(cached, dict) and cached.get("package"):
+		package, found = copy.deepcopy(cached["package"]), copy.deepcopy(cached.get("report") or {})
+	else:
+		found = {}
+		try:
+			package = package_from_pdf(bytes(data), filename, wanted, report=found, catalog=_pdf_catalog())
+		except BluebeamError as error:
+			frappe.throw(str(error))
+		frappe.cache().set_value(key, {"package": package, "report": found}, expires_in_sec=PDF_CACHE_SECONDS)
+	if isinstance(report, dict):
+		report.update(found)
+	return package
+
+
+def _pdf_catalog():
+	"""The user's CAD catalog; a fixture type code listed twice (company and Global) keeps the one
+	``fixture_types.find_by_code`` picks, as a DXF's ``ILM-FIX`` layers do."""
+	from illumenate_lighting.illumenate_lighting.system_design import cad_catalog
+
+	catalog = cad_catalog.cad_catalog()
+	rows = catalog.get("library_types") or []
+	codes = [str(row.get("code") or "").upper() for row in rows]
+	repeated = {code for code in codes if code and codes.count(code) > 1}
+	if not repeated:
+		return catalog
+	from illumenate_lighting.illumenate_lighting.portal import fixture_types
+
+	keep = {}
+	for code in repeated:
+		row = fixture_types.find_by_code(code)
+		keep[code] = row.get("name") if row else None
+	rows = [
+		row
+		for row in rows
+		if str(row.get("code") or "").upper() not in repeated
+		or row.get("id") == keep[str(row["code"]).upper()]
+	]
+	return {**catalog, "library_types": rows}
+
+
+def previous_markup_map(schedule_name):
+	"""``{markup name: id}`` of the schedule's newest import, so a re-uploaded PDF keeps its ids."""
+	if not frappe.db.exists("DocType", DOCTYPE) or not frappe.db.has_column(DOCTYPE, "markup_map_json"):
+		return {}
+	rows = frappe.get_all(
+		DOCTYPE,
+		filters={"schedule": schedule_name},
+		fields=["markup_map_json"],
+		order_by="creation desc",
+		limit=1,
+	)
+	try:
+		value = json.loads((rows[0].get("markup_map_json") if rows else None) or "{}")
+	except ValueError:
+		return {}
+	return {str(k): str(v) for k, v in value.items() if isinstance(v, str)} if isinstance(value, dict) else {}
+
+
+def uploaded_drawing(file_id, schedule_name):
+	"""``(file name, bytes)`` of a marked-up PDF too large to send inline, uploaded first through the
+	portal's pipeline (``portal.files.upload``). It must be the user's own private upload, unbound or
+	bound to this schedule, still a valid PDF with the SHA-256 taken at upload. It is read, not moved."""
+	from illumenate_lighting.illumenate_lighting.portal.file_validation import stored_bytes, validate_content
+	from illumenate_lighting.illumenate_lighting.portal.files import UPLOAD_DOCTYPE
+
+	try:
+		file = frappe.get_doc("File", str(file_id or "").strip())
+	except frappe.DoesNotExistError:
+		frappe.throw(_("The uploaded drawing was not found; upload it again"))
+	if file.attached_to_doctype != UPLOAD_DOCTYPE or not file.is_private:
+		frappe.throw(_("Use a verified private upload"), frappe.PermissionError)
+	artifact = frappe.get_doc(UPLOAD_DOCTYPE, file.attached_to_name)
+	if artifact.requested_by != frappe.session.user or artifact.file != file.name:
+		frappe.throw(_("This upload is unavailable"), frappe.PermissionError)
+	bound = artifact.parent_type or artifact.parent_name
+	if bound and (artifact.parent_type, artifact.parent_name) != (SCHEDULE, schedule_name):
+		frappe.throw(_("The upload belongs to another request"), frappe.PermissionError)
+	if artifact.state not in ("STAGING", "FINALIZED"):
+		frappe.throw(_("The upload is not ready"))
+	content = stored_bytes(file)
+	try:
+		metadata = validate_content(file.file_name, content)
+	except ValueError as error:
+		frappe.throw(str(error))
+	if metadata["sha256"] != artifact.sha256 or metadata["mime_type"] != "application/pdf":
+		frappe.throw(_("Uploaded content changed; upload the file again"))
+	return file.file_name, content
+
+
+def reader_issues(report):
+	"""The PDF reader's issues on a run or control of the package: errors fail its row, warnings are
+	messages on it (as the server checks do)."""
+	return [
+		issue
+		for issue in (report or {}).get("issues") or []
+		if issue.get("kept") and issue.get("severity") in ("error", "warning")
+	]
+
+
+def reader_rows(report):
+	"""An error row for each markup the PDF reader could not use, so the import waits for the fix."""
+	return [
+		{
+			"id": issue["ref"],
+			"fixture_type": "",
+			"family": "MARKUP",
+			"style": issue.get("subject") or "",
+			"status": "error",
+			"messages": [issue["text"]],
+			"parts": [],
+			"markup": {"code": issue["code"], "page": issue.get("page")},
+		}
+		for issue in (report or {}).get("issues") or []
+		if issue.get("severity") == "error" and not issue.get("kept")
+	]
+
+
+def reader_warnings(report):
+	"""Reader warnings that belong to no row (a fixture type not in the library, a loose wire end...)."""
+	return [
+		issue["text"]
+		for issue in (report or {}).get("issues") or []
+		if issue.get("severity") == "warning" and not issue.get("kept")
+	]
+
+
+def held_removals(removals, report):
+	"""Removals without the lines of markups the reader could not use this time (never a removal)."""
+	held = {issue["held"] for issue in (report or {}).get("issues") or [] if issue.get("held")}
+	if not held:
+		return removals
+	return [
+		row
+		for row in removals
+		if row["id"] not in held
+		and not (str(row["id"]).endswith(KIT_SUFFIX) and row["id"][: -len(KIT_SUFFIX)] in held)
+	]
 
 
 def _options(value):
@@ -2319,7 +2507,8 @@ def _catalog_check(package, schedule_name=None):
 def _toolkit_check(package):
 	check = package["check"]
 	problems = []
-	if check["errors"]:
+	# A Bluebeam PDF's counts are its reader's issues: each error is an error row of the preview.
+	if check["errors"] and (package.get("source") or {}).get("tool") != "bluebeam":
 		problems.append(
 			_(
 				"The drawing has {0} ILCHECK errors; fix or override them in AutoCAD, then run ILQUOTE again"
@@ -2678,15 +2867,21 @@ def _counts(rows, other_rows, removals, type_rows=()):
 	return counts
 
 
-def _plan(doc, package, choices, type_options=None):
-	"""``(rows, other_rows, type_rows, removals, saves, others)`` for ``package`` on ``doc``."""
+def _plan(doc, package, choices, type_options=None, reader=None):
+	"""``(rows, other_rows, type_rows, removals, saves, others)`` for ``package`` on ``doc``.
+
+	``reader`` is a Bluebeam PDF's reader report: its issues join the server checks, and each markup it
+	could not use is an error row (whose earlier line is kept, not removed)."""
 	from illumenate_lighting.illumenate_lighting.portal.configurator_access import FLAG
 
 	# The configurators check access again; an editor of this schedule may configure for it.
 	frappe.flags[FLAG] = doc.name
 	planner = Planner(doc, package, _sales_staff(), choices, type_options)
 	rows, other_rows, type_rows, removals, saves, others = planner.plan()
-	saves = apply_checks(package, rows, other_rows, server_issues(package), saves)
+	saves = apply_checks(package, rows, other_rows, server_issues(package) + reader_issues(reader), saves)
+	if reader:
+		rows = rows + reader_rows(reader)
+		removals = held_removals(removals, reader)
 	return rows, other_rows, type_rows, removals, saves, others
 
 
@@ -2777,15 +2972,19 @@ def _type_options(options):
 
 @frappe.whitelist(methods=["POST"])
 @rate_limit(limit=20, seconds=60)
-def preview_drawing_import(schedule, filename, content, choices=None, options=None):
-	"""Dry run: every run's planned build and status, the lines to remove and the design delta."""
+def preview_drawing_import(schedule, filename, content=None, choices=None, options=None, file_id=None):
+	"""Dry run: every run's planned build and status, the lines to remove and the design delta.
+
+	``file_id``: a marked-up PDF uploaded first through the portal pipeline, instead of ``content``."""
 	from illumenate_lighting.illumenate_lighting.portal.configurator_access import strip_prices
 	from illumenate_lighting.illumenate_lighting.system_design import telemetry
 
 	doc = _schedule(schedule)
 	report = {}
 	try:
-		package, digest = read_package(filename, content, options, report=report)
+		package, digest = read_package(
+			filename, content, options, report=report, schedule=doc.name, file_id=file_id
+		)
 	except Exception as error:
 		telemetry.record(
 			"cad_preview_failed",
@@ -2797,13 +2996,13 @@ def preview_drawing_import(schedule, filename, content, choices=None, options=No
 	listed = custom_styles(package, style_map)
 	package, mapped = map_custom_styles(package, style_map)
 	rows, other_rows, type_rows, removals, _saves, _others = _plan(
-		doc, package, _choices(choices), _type_options(options)
+		doc, package, _choices(choices), _type_options(options), reader=report
 	)
 	note_mapped(rows, mapped)
 	problem = _editable_problem(doc)
 	scale = scale_summary(package)
 	warnings = _catalog_check(package, doc.name) + scale_messages(package, rows, scale)
-	warnings += version_check(package)[1]
+	warnings += version_check(package)[1] + reader_warnings(report)
 	blocking = _toolkit_check(package)
 	counts = _counts(rows, other_rows, removals, type_rows)
 	groups = choice_groups(rows, option_values(rows) if counts["needs_choice"] else {})
@@ -2845,6 +3044,7 @@ def preview_drawing_import(schedule, filename, content, choices=None, options=No
 			"drawing_styles": preview_styles(package),
 			"can_save_global": _can_save_global(),
 			"layers": report.get("layers") or [],
+			"markups": report.get("markups"),
 			"warnings": warnings,
 			"blocking": blocking,
 			"new_version_required": bool(problem),
@@ -3086,11 +3286,13 @@ def commit_drawing_import(
 	new_version=None,
 	plan_pdf=None,
 	options=None,
+	file_id=None,
 ):
 	"""Plan again and apply the drawing to ``schedule`` in one transaction, all or nothing.
 
 	Returns the receipt the toolkit reads back (``ILRECEIPT``), or ``{"success": False, ...}`` with the
 	rows to fix. ``new_version`` imports into a new version when the schedule is locked or quoted.
+	``file_id`` is a marked-up PDF uploaded through the portal pipeline, instead of ``content``.
 	"""
 	from illumenate_lighting.illumenate_lighting.portal.line_add import append_line
 	from illumenate_lighting.illumenate_lighting.portal.schedule_lines import require_fresh
@@ -3098,7 +3300,10 @@ def commit_drawing_import(
 	doc = _schedule(schedule, lock=True)
 	require_fresh(doc, expected_modified)
 	source_schedule = doc.name
-	package, digest = read_package(filename, content, options)
+	report = {}
+	package, digest = read_package(
+		filename, content, options, report=report, schedule=doc.name, file_id=file_id
+	)
 	plan = read_plan_pdf(plan_pdf)
 	blocking = _toolkit_check(package)
 	if blocking:
@@ -3113,7 +3318,9 @@ def commit_drawing_import(
 	type_options = _type_options(options)
 	style_saves = _save_style_options(options)
 	package, mapped = map_custom_styles(package, style_map)
-	rows, other_rows, type_rows, removals, saves, others = _plan(doc, package, choices, type_options)
+	rows, other_rows, type_rows, removals, saves, others = _plan(
+		doc, package, choices, type_options, reader=report
+	)
 	note_mapped(rows, mapped)
 	counts = _counts(rows, other_rows, removals, type_rows)
 	if counts["error"] or counts["needs_choice"]:
@@ -3223,6 +3430,7 @@ def commit_drawing_import(
 		style_map=style_map,
 		type_rows=type_rows,
 		styles=saved_styles,
+		reader=report,
 	)
 	if plan is not None:
 		store_plan_pdf(record, doc, plan)
@@ -3423,6 +3631,7 @@ def _store(
 	style_map=None,
 	type_rows=(),
 	styles=(),
+	reader=None,
 ):
 	from frappe.utils import now_datetime
 
@@ -3468,6 +3677,16 @@ def _store(
 			"check_warnings": package["check"]["warnings"],
 			"package_sha256": digest,
 			"package_json": canonical_json(package),
+			# Bluebeam PDFs: the id each markup (/NM) got, read by the next upload, and what was ignored.
+			**(
+				{
+					"markup_map_json": canonical_json(reader.get("markup_map") or {}),
+					"ignored_count": int(reader.get("ignored_count") or 0),
+					"ignored_json": canonical_json(reader.get("ignored") or []),
+				}
+				if reader and "markup_map" in reader
+				else {}
+			),
 		}
 	)
 	record.flags.cad_import_service_write = True

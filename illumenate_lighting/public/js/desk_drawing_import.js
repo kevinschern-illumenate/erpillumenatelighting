@@ -1,15 +1,19 @@
-// Draw-to-quote plan 2.8 and implementation plan WP 1.7: staff import a drawing (AutoCAD ilq/2 package or
-// ASCII DXF) from the schedule form, for design-services jobs and dealer jobs sent in by email. Same server
+// Draw-to-quote plan 2.8 and implementation plan WP 1.7: staff import a drawing (AutoCAD ilq/2 package,
+// ASCII DXF, or a PDF marked up in Bluebeam Revu, Bluebeam WP5/WP6) from the schedule form, for design-services jobs and dealer jobs sent in by email. Same server
 // path as the portal: a dry run with open choices, DXF layer styles and Types answered here, then an
 // all-or-nothing import. An import into a dealer's schedule is recorded as made on the dealer's behalf.
 // The server refuses users the CAD rollout does not include; values from the package are escaped.
 // Fixture types (other manufacturers' fixtures drawn as blocks) are listed after the runs: one
 // specification-only OTHER line each, quantity counted. Per type staff may keep the schedule's values,
 // save the type to the dealer's library or upload a missing spec sheet (the portal upload pipeline);
-// those answers travel as options.type_options.
+// those answers travel as options.type_options. A PDF over 5 MB is uploaded first (the portal pipeline,
+// not bound to the schedule) and sent as file_id; its markups report (counts by kind and page, ignored
+// Subjects, reader issues) is shown escaped.
 (function () {
 	var BASE = 'illumenate_lighting.illumenate_lighting.portal.drawing_import.';
 	var UPLOAD = '/api/method/illumenate_lighting.illumenate_lighting.portal.files.upload';
+	var INLINE_BYTES = 5 * 1024 * 1024;
+	var MAX_PDF_BYTES = 20 * 1024 * 1024;
 	var SPEC_SHEET = {
 		line: function () { return __('On the line'); },
 		library: function () { return __('From the library'); },
@@ -67,7 +71,7 @@
 				'"></td></tr>';
 		}).join('');
 		if (!rows) return '';
-		return '<h6>' + esc(__('DXF layers')) + '</h6><table class="table table-sm table-bordered"><thead><tr><th>' +
+		return '<h6>' + esc(__('Layers and run styles')) + '</h6><table class="table table-sm table-bordered"><thead><tr><th>' +
 			[__('Layer'), __('Runs'), __('Resolved style'), __('Preset'), __('Type')].map(esc).join('</th><th>') + '</th></tr></thead><tbody>' + rows + '</tbody></table>';
 	}
 
@@ -115,6 +119,44 @@
 		}).join('');
 		return line + (rows ? '<table class="table table-sm table-bordered"><thead><tr><th>' + [__('Sheet'), __('Scale'), __('Runs on it')].map(esc).join('</th><th>') +
 			'</th></tr></thead><tbody>' + rows + '</tbody></table>' : '');
+	}
+
+	var KINDS = {
+		run: function () { return __('Runs'); },
+		fixture: function () { return __('Fixtures'); },
+		room: function () { return __('Rooms'); },
+		cabinet: function () { return __('Cabinets'); },
+		psu: function () { return __('Power supplies'); },
+		control: function () { return __('Controls'); },
+		wire: function () { return __('Wires'); },
+		jumper: function () { return __('Jumpers'); },
+		feed: function () { return __('Feed points'); },
+		other: function () { return __('Other'); },
+	};
+
+	function kindCounts(counts) {
+		return Object.keys(counts || {}).sort().map(function (kind) {
+			return __('{0}: {1}', [KINDS[kind] ? KINDS[kind]() : kind, counts[kind]]);
+		}).join(' · ');
+	}
+
+	// A Bluebeam PDF's markups: per page what the reader found, the Subjects it ignored, its issues.
+	function markups(message) {
+		var report = message.markups;
+		if (!report) return '';
+		var rows = (report.pages || []).map(function (page) {
+			return '<tr data-markup-page="' + esc(page.page) + '"><td>' + esc(page.label || __('Page {0}', [page.page])) + '</td><td>' + esc(page.scale || '') +
+				'</td><td>' + esc(kindCounts(page.counts)) + '</td><td>' + esc(page.ignored || 0) + '</td></tr>';
+		}).join('');
+		var notes = (report.ignored || []).map(function (item) {
+			return '<li data-markup-ignored>' + esc(__('Ignored on page {0}: {1} ({2})', [item.page, item.subject, item.count])) + '</li>';
+		}).concat((report.issues || []).filter(function (issue) { return issue && issue.code !== 'BB_IGNORED_MARKUPS'; }).map(function (issue) {
+			return '<li data-markup-issue="' + esc(issue.code) + '"><span class="indicator-pill ' + (issue.severity === 'error' ? 'red' : issue.severity === 'warning' ? 'orange' : 'blue') + '">' +
+				esc(issue.severity) + '</span> ' + esc((issue.page ? __('Page {0}', [issue.page]) + ': ' : '') + (issue.text || '')) + '</li>';
+		})).join('');
+		return '<h6>' + esc(__('Markups')) + '</h6><p class="text-muted small">' + esc(__('Read with the Bluebeam kit {0}: {1}', [report.kit_version || '', kindCounts(report.counts)])) +
+			'</p><table class="table table-sm table-bordered"><thead><tr><th>' + [__('Page'), __('Scale'), __('ilLumenate markups'), __('Ignored')].map(esc).join('</th><th>') +
+			'</th></tr></thead><tbody>' + rows + '</tbody></table>' + (notes ? '<ul class="small list-unstyled">' + notes + '</ul>' : '');
 	}
 
 	function checkbox(attribute, code, label, checked) {
@@ -195,7 +237,7 @@
 			return '<div class="alert alert-warning">' + esc(text) + '</div>';
 		}).join('');
 		var counts = message.counts || {};
-		return warnings + sheets(message) + layers(message) + customStyles(message) + drawingStyles(message) + groups(message) + '<p>' + esc(__('{0} ready, {1} need a choice, {2} with errors; {3} to add, {4} to update, {5} unchanged, {6} to remove.',
+		return warnings + sheets(message) + markups(message) + layers(message) + customStyles(message) + drawingStyles(message) + groups(message) + '<p>' + esc(__('{0} ready, {1} need a choice, {2} with errors; {3} to add, {4} to update, {5} unchanged, {6} to remove.',
 			[counts.ok || 0, counts.needs_choice || 0, counts.error || 0, counts.add || 0, counts.update || 0, counts.unchanged || 0, counts.remove || 0])) +
 			'</p><div class="table-responsive"><table class="table table-sm table-bordered"><thead><tr><th>' +
 			[__('Run'), __('Type'), __('Style'), __('Drawn (in)'), __('Built (in)'), __('Change'), __('Status'), __('Details')].map(esc).join('</th><th>') +
@@ -232,6 +274,27 @@
 				if (!message.success || !message.file_id) throw new Error(__('The spec sheet could not be uploaded.'));
 				return message.file_id;
 			});
+	}
+
+	// A marked-up PDF too large to send inline: a private upload of the user's, not bound to the schedule.
+	function uploadDrawing(file) {
+		if (window.PortalUploads && window.PortalUploads.upload) {
+			return window.PortalUploads.upload(file).then(function (receipt) { return receipt.file_id; });
+		}
+		var body = new FormData();
+		body.append('file', file);
+		return fetch(UPLOAD, { method: 'POST', credentials: 'same-origin', headers: { 'X-Frappe-CSRF-Token': frappe.csrf_token }, body: body })
+			.then(function (response) { return response.json().catch(function () { return {}; }); })
+			.then(function (result) {
+				var message = result.message || {};
+				if (!message.success || !message.file_id) throw new Error(__('The PDF could not be uploaded.'));
+				return message.file_id;
+			});
+	}
+
+	// The file as the server reads it: inline base64 content, or a large PDF's upload id.
+	function fileArgs(state) {
+		return state.file_id ? { file_id: state.file_id } : { content: state.content };
 	}
 
 	function collect($wrapper, uploads) {
@@ -284,7 +347,7 @@
 	}
 
 	function open(frm) {
-		var state = { filename: null, content: null, preview: null, plan: '', uploads: {}, uploading: 0 };
+		var state = { filename: null, content: null, file_id: null, preview: null, plan: '', uploads: {}, uploading: 0 };
 		function show(previous) {
 			dialog.fields_dict.preview.$wrapper.html(state.preview ? table(state.preview, previous, state.uploads) : '');
 		}
@@ -304,17 +367,16 @@
 				var answers = collect(dialog.fields_dict.preview.$wrapper, state.uploads);
 				frappe.call({
 					method: BASE + 'commit_drawing_import',
-					args: {
+					args: Object.assign({
 						schedule: frm.doc.name,
 						filename: state.filename,
-						content: state.content,
 						expected_modified: frm.doc.modified,
 						choices: JSON.stringify(answers.choices),
 						options: JSON.stringify(answers.options),
 						plan_pdf: state.plan,
 						confirm_removals: values.confirm_removals ? 1 : 0,
 						new_version: values.new_version ? 1 : 0,
-					},
+					}, fileArgs(state)),
 					freeze: true,
 					callback: function (r) {
 						var message = r.message || {};
@@ -338,20 +400,19 @@
 				});
 			},
 			secondary_action_label: __('Update preview'),
-			secondary_action: function () { if (state.content) preview(); },
+			secondary_action: function () { if (state.content || state.file_id) preview(); },
 		});
 
 		function preview() {
 			var answers = state.preview ? collect(dialog.fields_dict.preview.$wrapper, state.uploads) : { choices: {}, options: {} };
 			frappe.call({
 				method: BASE + 'preview_drawing_import',
-				args: {
+				args: Object.assign({
 					schedule: frm.doc.name,
 					filename: state.filename,
-					content: state.content,
 					choices: JSON.stringify(answers.choices),
 					options: JSON.stringify(answers.options),
-				},
+				}, fileArgs(state)),
 				freeze: true,
 				callback: function (r) {
 					state.preview = r.message || null;
@@ -379,20 +440,33 @@
 			});
 		});
 
-		var input = $('<input type="file" accept=".json,.ilq,.dxf,application/json" class="form-control">');
+		var input = $('<input type="file" accept=".json,.ilq,.dxf,.pdf,application/json,application/pdf" class="form-control">');
 		var plan = $('<input type="file" accept=".pdf,application/pdf" class="form-control mt-2">');
 		dialog.fields_dict.picker.$wrapper.empty().append(
-			$('<label>').text(__('Drawing package (.ilq.json) or ASCII DXF')), input,
+			$('<label>').text(__('Drawing package (.ilq.json), ASCII DXF or Bluebeam PDF')), input,
 			$('<label class="mt-2">').text(__('Plotted plan (PDF, optional)')), plan
 		);
 		input.on('change', function () {
 			var file = this.files && this.files[0];
 			if (!file) return;
+			state.preview = null;
+			state.uploads = {};
+			state.content = null;
+			state.file_id = null;
+			if (/\.pdf$/i.test(file.name) && file.size > INLINE_BYTES) {
+				if (file.size > MAX_PDF_BYTES) { frappe.msgprint(esc(__('The PDF is larger than 20 MB.'))); return; }
+				uploadDrawing(file).then(function (id) {
+					state.filename = file.name;
+					state.file_id = id;
+					preview();
+				}, function (error) {
+					frappe.msgprint(esc((error && error.message) || __('The PDF could not be uploaded.')));
+				});
+				return;
+			}
 			readFile(file, function (content) {
 				state.filename = file.name;
 				state.content = content;
-				state.preview = null;
-				state.uploads = {};
 				preview();
 			});
 		});
@@ -404,7 +478,7 @@
 		dialog.show();
 	}
 
-	window.DeskDrawingImport = { table: table, collect: collect };
+	window.DeskDrawingImport = { table: table, collect: collect, markups: markups, fileArgs: fileArgs };
 
 	frappe.ui.form.on('ilL-Project-Fixture-Schedule', {
 		refresh: function (frm) {
