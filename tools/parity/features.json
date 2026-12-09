@@ -541,13 +541,16 @@
 				"how": "Shows the DMX patch (addresses per universe)"
 			},
 			"bluebeam": {
-				"status": "planned",
-				"how": "The server patches DMX addresses (drawing_checks.dmx_patch) once controls are read",
-				"wp": "WP8"
+				"status": "supported",
+				"how": "The drawing schedule PDF lists the DMX patch (drawing_checks.dmx_patch against the user's CAD catalog) for every source tool when the drawing has DMX receivers (bluebeam_output.dmx_patch_rows)",
+				"tests": [
+					"tests/portal_unit/test_bluebeam_output.py::test_dmx_patch_table_lists_each_receiver_as_ildmx_patches_it",
+					"tests/portal_unit/test_bluebeam_output.py::test_no_dmx_patch_table_without_dmx_receivers"
+				]
 			},
 			"dxf": {
 				"status": "not_applicable",
-				"how": "The DXF upload reads runs, rooms, cabinets and fixtures only"
+				"how": "DXF packages carry no controls, so the schedule PDF has no DMX patch"
 			}
 		},
 		{
@@ -702,13 +705,12 @@
 				"how": "ILCHECK (il-check-controls, il-controls.lsp)"
 			},
 			"bluebeam": {
-				"status": "planned",
-				"how": "Ported to drawing_checks with the phase 2 markups (wires, jumpers, controls, zones)",
-				"wp": "WP8"
+				"status": "server",
+				"how": "Ported: drawing_checks.check_package"
 			},
 			"dxf": {
 				"status": "not_applicable",
-				"how": "DXF packages carry no wires, jumpers, controls or zones"
+				"how": "DXF packages carry no controls"
 			}
 		},
 		{
@@ -735,13 +737,12 @@
 				"how": "ILCHECK (il-check-controls, il-controls.lsp)"
 			},
 			"bluebeam": {
-				"status": "planned",
-				"how": "Ported to drawing_checks with the phase 2 markups (wires, jumpers, controls, zones)",
-				"wp": "WP8"
+				"status": "server",
+				"how": "Ported: drawing_checks.check_package; the ilq/2 schema refuses it in a valid package, so only an unvalidated one has it"
 			},
 			"dxf": {
 				"status": "not_applicable",
-				"how": "DXF packages carry no wires, jumpers, controls or zones"
+				"how": "DXF packages carry no controls"
 			}
 		},
 		{
@@ -800,13 +801,12 @@
 				"how": "ILCHECK (il-check-controls, il-controls.lsp)"
 			},
 			"bluebeam": {
-				"status": "planned",
-				"how": "Ported to drawing_checks with the phase 2 markups (wires, jumpers, controls, zones)",
-				"wp": "WP8"
+				"status": "server",
+				"how": "Ported: drawing_checks.check_package"
 			},
 			"dxf": {
 				"status": "not_applicable",
-				"how": "DXF packages carry no wires, jumpers, controls or zones"
+				"how": "DXF packages carry no wire paths or controls"
 			}
 		},
 		{
@@ -1077,13 +1077,12 @@
 				"how": "ILCHECK (il-check, il-model.lsp)"
 			},
 			"bluebeam": {
-				"status": "planned",
-				"how": "Ported to drawing_checks with the phase 2 markups (wires, jumpers, controls, zones)",
-				"wp": "WP8"
+				"status": "server",
+				"how": "Ported: drawing_checks.check_package (a run with no segments, or whose last segment ends in a JUMPER); the reader refuses a jumper that joins nothing (BB_BAD_MARKUP)"
 			},
 			"dxf": {
 				"status": "not_applicable",
-				"how": "DXF packages carry no wires, jumpers, controls or zones"
+				"how": "DXF runs carry no jumpers"
 			}
 		},
 		{
@@ -1222,13 +1221,12 @@
 				"how": "ILCHECK (il-check-controls, il-controls.lsp)"
 			},
 			"bluebeam": {
-				"status": "planned",
-				"how": "Ported to drawing_checks with the phase 2 markups (wires, jumpers, controls, zones)",
-				"wp": "WP8"
+				"status": "server",
+				"how": "Ported: drawing_checks.check_package; the ilq/2 schema refuses it in a valid package, so only an unvalidated one has it"
 			},
 			"dxf": {
 				"status": "not_applicable",
-				"how": "DXF packages carry no wires, jumpers, controls or zones"
+				"how": "DXF packages carry no zones"
 			}
 		},
 		{
@@ -1335,13 +1333,12 @@
 				"how": "ILCHECK (il-check, il-model.lsp)"
 			},
 			"bluebeam": {
-				"status": "planned",
-				"how": "Ported to drawing_checks with the phase 2 markups (wires, jumpers, controls, zones)",
-				"wp": "WP8"
+				"status": "server",
+				"how": "Ported: drawing_checks.check_package; outside AutoCAD only once the plan marks a PSU or a wire path (drawing_checks.supplies_drawn), so a plan without power markups is not flagged run by run"
 			},
 			"dxf": {
 				"status": "not_applicable",
-				"how": "DXF packages carry no wires, jumpers, controls or zones"
+				"how": "DXF packages carry no PSUs or wire paths, so the server rule does not apply (drawing_checks.supplies_drawn); the System Designer estimates home runs"
 			}
 		},
 		{
@@ -1548,13 +1545,12 @@
 				"how": "ILCHECK (il-check, il-model.lsp)"
 			},
 			"bluebeam": {
-				"status": "planned",
-				"how": "Ported to drawing_checks with the phase 2 markups (wires, jumpers, controls, zones)",
-				"wp": "WP8"
+				"status": "server",
+				"how": "Ported: drawing_checks.check_package; the reader attaches each wire end to a PSU, control, cabinet or run (BB_UNCONNECTED otherwise)"
 			},
 			"dxf": {
 				"status": "not_applicable",
-				"how": "DXF packages carry no wires, jumpers, controls or zones"
+				"how": "DXF packages carry no wire paths"
 			}
 		},
 		{
@@ -1565,13 +1561,12 @@
 				"how": "ILCHECK (il-check-controls, il-controls.lsp)"
 			},
 			"bluebeam": {
-				"status": "planned",
-				"how": "Ported to drawing_checks with the phase 2 markups (wires, jumpers, controls, zones)",
-				"wp": "WP8"
+				"status": "server",
+				"how": "Ported: drawing_checks.check_package"
 			},
 			"dxf": {
 				"status": "not_applicable",
-				"how": "DXF packages carry no wires, jumpers, controls or zones"
+				"how": "DXF packages carry no zones"
 			}
 		},
 		{
@@ -1582,13 +1577,12 @@
 				"how": "ILCHECK (il-check-controls, il-controls.lsp)"
 			},
 			"bluebeam": {
-				"status": "planned",
-				"how": "Ported to drawing_checks with the phase 2 markups (wires, jumpers, controls, zones)",
-				"wp": "WP8"
+				"status": "server",
+				"how": "Ported: drawing_checks.check_package"
 			},
 			"dxf": {
 				"status": "not_applicable",
-				"how": "DXF packages carry no wires, jumpers, controls or zones"
+				"how": "DXF packages carry no zones"
 			}
 		},
 		{
@@ -1599,13 +1593,12 @@
 				"how": "ILCHECK (il-check-controls, il-controls.lsp)"
 			},
 			"bluebeam": {
-				"status": "planned",
-				"how": "Ported to drawing_checks with the phase 2 markups (wires, jumpers, controls, zones)",
-				"wp": "WP8"
+				"status": "server",
+				"how": "Ported: drawing_checks.check_package; the ilq/2 schema refuses it in a valid package, so only an unvalidated one has it"
 			},
 			"dxf": {
 				"status": "not_applicable",
-				"how": "DXF packages carry no wires, jumpers, controls or zones"
+				"how": "DXF packages carry no zones"
 			}
 		},
 		{

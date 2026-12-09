@@ -8,8 +8,10 @@ ILRISER).
   from the stored package and receipt of the ``ilL-CAD-Import`` record with the dependency-free
   :mod:`..system_design.simple_pdf`: the run schedule (ILOUT's run table: run, Type, style, room,
   drawn and built length, part number), the cut list per drawn segment, the fixture type schedule
-  (ILOUT's type table) and a simple riser (each PSU with its runs and loads, grouped by cabinet;
-  ILRISER's content, not its drawing). Deterministic: the same record gives the same bytes.
+  (ILOUT's type table), a simple riser (each PSU with its runs and loads, grouped by cabinet;
+  ILRISER's content, not its drawing) and, when the drawing has DMX receivers, ILDMX's patch table
+  (``drawing_checks.dmx_patch`` against the user's CAD catalog). Deterministic: the same record (and
+  catalog) gives the same bytes.
 - :func:`download_checked_pdf`: for a Bluebeam import with its stored marked-up PDF (``source_file``),
   a copy with one Square markup around each markup an issue is about (red error, amber warning, blue
   info), all on the optional content group ``ilLumenate check``; issues on no markup are listed in one
@@ -408,6 +410,37 @@ def riser(package, receipt):
 	return {"cabinets": cabinets, "unpowered": unpowered}
 
 
+def dmx_catalog():
+	"""The user's ``cad-catalog/1`` for the DMX patch, or None when there is none or it cannot be built."""
+	from illumenate_lighting.illumenate_lighting.system_design import cad_catalog
+
+	try:
+		return cad_catalog.cad_catalog()
+	except Exception:
+		# The patch is a preview; a catalog that cannot be built must not stop the schedule.
+		frappe.log_error(title="Drawing schedule: DMX patch skipped")
+		return None
+
+
+def _whole(value):
+	number = _number(value)
+	return str(int(number)) if number is not None and number.is_integer() else _text(value, 20)
+
+
+def dmx_patch_rows(package, catalog):
+	"""ILDMX's patch table: one row per DMX receiver (a control whose catalog entry receives DMX) as
+	``drawing_checks.dmx_patch`` places it, by universe then start: universe, control, start and end
+	channel, and ``auto`` when the start was not fixed in the drawing. Empty without receivers."""
+	from illumenate_lighting.illumenate_lighting.system_design import drawing_checks
+
+	if not catalog or not package.get("controls"):
+		return []
+	return [
+		[_whole(universe), _text(control, 60), _whole(start), _whole(end), "auto" if auto else ""]
+		for universe, control, start, end, auto in drawing_checks.dmx_patch(package, catalog)
+	]
+
+
 def _load_text(load):
 	parts = [_text(load["id"], 60)]
 	if load.get("type"):
@@ -566,13 +599,25 @@ def schedule_pdf(record):
 			flow.paragraph(_("Runs: {0}").format(", ".join(_text(run, 60) for run in data["unpowered"])), 8.5)
 	else:
 		_draw_riser(flow, data)
+	patch = dmx_patch_rows(package, dmx_catalog() if package.get("controls") else None)
+	if patch:
+		flow.heading(_("DMX patch"), 12.0)
+		flow.paragraph(_("Preview; the System Designer exports the final patch."), 8.5)
+		_table(
+			flow,
+			[_("UNIVERSE"), _("CONTROL"), _("START"), _("END"), ""],
+			[72.0, 180.0, 60.0, 60.0, flow.width - 372.0],
+			patch,
+			"",
+		)
 	return flow.finish().to_bytes()
 
 
 @frappe.whitelist(methods=["GET"])
 @rate_limit(limit=30, seconds=60)
 def download_drawing_schedule_pdf(cad_import):
-	"""The import's run schedule, cut list, fixture types and riser as a PDF download (any source tool)."""
+	"""The import's run schedule, cut list, fixture types, riser and DMX patch as a PDF download (any source
+	tool)."""
 	record = import_record(cad_import)
 	content = schedule_pdf(record)
 	_download(f"{_stem(record.drawing_file, record.name)}-schedule.pdf", content)

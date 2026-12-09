@@ -102,9 +102,9 @@ def keyed(issues):
 
 
 # Run hints that fire on most drawings (a run in no room, a length off the cut increment, an end-fed run
-# over its max run): a case lists them only when its rules name them. The LISP parity tests compare them
-# on every case.
-HINT_CODES = frozenset({"RUN_NO_ROOM", "CUT_SNAP", "TAPE_RUN_TOO_LONG"})
+# over its max run, a run with no supply): a case lists them only when its rules name them. The LISP parity
+# tests compare them on every case.
+HINT_CODES = frozenset({"RUN_NO_ROOM", "CUT_SNAP", "TAPE_RUN_TOO_LONG", "RUN_UNCONNECTED"})
 
 
 def asserted(issues, case):
@@ -122,9 +122,14 @@ def full(issues):
 
 def polyline(segments):
 	"""(vertices, breaks, spans) whose lit pieces are SEGMENTS: an arc of the segment's radius, then
-	straight; pieces joined by jumper breaks. No segments: one span, all jumper (RUN_NO_TAPE)."""
+	straight; pieces joined by jumper breaks. No segments: one span, all jumper (RUN_NO_TAPE). A last
+	segment ending in a JUMPER: a straight span of its jumper length after it (JUMPER_SPAN_AT_END)."""
 	if not segments:
 		return [[0.0, 0.0, 0.0], [12.0, 0.0, 0.0]], [], [0]
+	if segments[-1].get("end_type") == "JUMPER":
+		vertices, breaks, _spans = polyline([*segments[:-1], {**segments[-1], "end_type": "ENDCAP"}])
+		vertices.append([vertices[-1][0] + float(segments[-1].get("jumper_length_in") or 12.0), 0.0, 0.0])
+		return vertices, breaks, [len(vertices) - 2]
 	vertices, breaks, x = [[0.0, 0.0, 0.0]], [], 0.0
 	for index, segment in enumerate(segments):
 		if index:
@@ -300,6 +305,27 @@ class Fixture(unittest.TestCase):
 				self.assertTrue(found, f"no case expects {code}")
 				self.assertTrue(len(found) < len(listed), f"no case where {code} must not fire")
 
+	def test_run_unconnected_outside_autocad_only_once_supplies_are_drawn(self):
+		case = next(case for case in CASES if case["name"] == "clean-straight-tape")
+		catalog = case_catalog(case)
+
+		def unconnected(tool, **sections):
+			package = {**case_package(case), **sections}
+			package["source"] = {**package["source"], "tool": tool}
+			issues = drawing_checks.check_package(package, catalog)
+			return [issue["ref"] for issue in issues if issue["code"] == "RUN_UNCONNECTED"]
+
+		# ILCHECK reports every run with no supply; so does an AutoCAD package.
+		self.assertEqual(unconnected("autocad"), ["T1-01"])
+		# A DXF or a Bluebeam plan without power markups: the System Designer sizes the supplies.
+		self.assertEqual(unconnected("dxf"), [])
+		self.assertEqual(unconnected("bluebeam"), [])
+		# Once the plan marks a PSU or a wire, a run without one is reported.
+		self.assertEqual(unconnected("bluebeam", psus=[{"id": "PS-01", "runs": []}]), ["T1-01"])
+		wire = {"id": "W-1", "from": "PS-01", "to": "CAB-1", "kind": "lv", "path_length_in": 12}
+		self.assertEqual(unconnected("bluebeam", wire_paths=[wire]), ["T1-01"])
+		self.assertEqual(unconnected("bluebeam", psus=[{"id": "PS-01", "runs": ["T1-01"]}]), [])
+
 	def test_dealer_data_rules_report_every_problem_in_dealer_data_texts(self):
 		problems = drawing_checks.dealer_data_problems(
 			{
@@ -443,7 +469,11 @@ class LispParity(unittest.TestCase):
 				python = lisp_comparable(
 					drawing_checks.check_package(ilq_schema.with_defaults(written), catalog)
 				)
-				self.assertEqual(full(python), full(self.lisp_issues(model, lisp_catalog)))
+				# What il-package cannot write (a span at a run's end is left out of its segments).
+				lost = set(case.get("lisp_package_loses") or [])
+				expected = [i for i in self.lisp_issues(model, lisp_catalog) if i["code"] not in lost]
+				self.assertEqual(full(python), full(expected))
+				self.assertFalse(lost & {i["code"] for i in python}, "the written package lost them")
 
 
 if __name__ == "__main__":

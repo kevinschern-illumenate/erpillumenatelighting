@@ -134,7 +134,7 @@ class OutputHarness(unittest.TestCase):
 		return None
 
 	@contextmanager
-	def module(self, server_issues=SERVER_ISSUES):
+	def module(self, server_issues=SERVER_ISSUES, catalog=CATALOG):
 		with load_service(ROOT + ".portal.bluebeam_output", self.extras) as (module, frappe):
 			frappe.db.get_value.side_effect = self._get_value
 			frappe.db.has_column.return_value = True
@@ -149,15 +149,15 @@ class OutputHarness(unittest.TestCase):
 			drawing_import = importlib.import_module(ROOT + ".portal.drawing_import")
 			cad_catalog = importlib.import_module(ROOT + ".system_design.cad_catalog")
 			with (
-				patch.object(cad_catalog, "cad_catalog", lambda user=None: copy.deepcopy(CATALOG)),
+				patch.object(cad_catalog, "cad_catalog", lambda user=None: copy.deepcopy(catalog)),
 				patch.object(drawing_import, "server_issues", lambda package: copy.deepcopy(server_issues)),
 			):
 				self.frappe = frappe
 				self.drawing_import = drawing_import
 				yield module
 
-	def download(self, endpoint):
-		with self.module() as module:
+	def download(self, endpoint, **options):
+		with self.module(**options) as module:
 			getattr(module, endpoint)(IMPORT)
 			response = self.frappe.local.response
 			return response.filename, response.filecontent, response.type
@@ -232,6 +232,75 @@ class SchedulePdf(OutputHarness):
 		text = page_text(self.download("download_drawing_schedule_pdf")[1])
 		self.assertIn("No PSU drawn in this cabinet", text)
 		self.assertIn("Runs without a PSU in the drawing: L1-01, L1-02", text)
+
+	def test_dmx_patch_table_lists_each_receiver_as_ildmx_patches_it(self):
+		package = json.loads(self.record.package_json)
+		package["controls"] = [
+			{"id": "CTL-01", "handle": "C1", "item_code": "DMXC-WALL", "erp": {}},
+			{
+				"id": "DEC-02",
+				"handle": "C2",
+				"item_code": "DMXD-5",
+				"dmx": {"universe": 2, "start_address": 10},
+			},
+			{
+				"id": "DEC-01",
+				"handle": "C3",
+				"item_code": "DMXD-5",
+				"dmx": {"universe": 2, "start_address": "auto"},
+			},
+			{"id": "DEC-03", "handle": "C4", "item_code": "DMXD-5"},
+		]
+		self.record["package_json"] = json.dumps(package)
+		catalog = {
+			**copy.deepcopy(CATALOG),
+			"controllers": [
+				{
+					"code": "DMXC-WALL",
+					"kind": "controller",
+					"ports": [{"name": "DMX512", "protocol": "DMX512"}],
+				},
+				{"code": "DMXD-5", "kind": "decoder", "receives_dmx": True, "dmx_footprint": 5},
+			],
+		}
+		with self.module(catalog=catalog) as module:
+			rows = module.dmx_patch_rows(package, catalog)
+		# drawing_checks.dmx_patch: by universe, then start; fixed starts kept, auto ones in the next free block.
+		self.assertEqual(
+			rows,
+			[
+				["1", "DEC-03", "1", "5", "auto"],
+				["2", "DEC-01", "1", "5", "auto"],
+				["2", "DEC-02", "10", "14", ""],
+			],
+		)
+		text = page_text(self.download("download_drawing_schedule_pdf", catalog=catalog)[1])
+		self.assertIn("DMX patch", text)
+		self.assertIn("Preview; the System Designer exports the final patch.", text)
+		self.assertRegex(text, r"UNIVERSE\s+CONTROL\s+START\s+END")
+		self.assertRegex(text, r"2\s+DEC-02\s+10\s+14")
+		self.assertRegex(text, r"1\s+DEC-03\s+1\s+5\s+auto")
+		self.assertNotIn("CTL-01", text)
+
+	def test_no_dmx_patch_table_without_dmx_receivers(self):
+		self.assertNotIn("DMX patch", page_text(self.download("download_drawing_schedule_pdf")[1]))
+		package = json.loads(self.record.package_json)
+		package["controls"] = [{"id": "DEC-01", "handle": "C1", "item_code": "DMXD-5", "erp": {}}]
+		self.record["package_json"] = json.dumps(package)
+		# The control is no DMX receiver in this catalog (CATALOG has no controllers).
+		self.assertNotIn("DMX patch", page_text(self.download("download_drawing_schedule_pdf")[1]))
+		with (
+			self.module() as module,
+			patch.object(
+				importlib.import_module(ROOT + ".system_design.cad_catalog"),
+				"cad_catalog",
+				MagicMock(side_effect=RuntimeError("no catalog")),
+			),
+		):
+			module.download_drawing_schedule_pdf(IMPORT)
+			content = self.frappe.local.response.filecontent
+			self.frappe.log_error.assert_called_once_with(title="Drawing schedule: DMX patch skipped")
+		self.assertNotIn("DMX patch", page_text(content))
 
 	def test_ft_in(self):
 		with self.module() as module:

@@ -84,6 +84,36 @@ Rules ported (code, severity):
   port with the zone's port name, or the port's ``protocol`` is not the zone method's protocol
   (method ``none`` wants none).
 
+- Wiring (``il-check``, after each run's style rules and after the runs): ``JUMPER_SPAN_AT_END``
+  (warning, ref the run): the LISP reports an open run with a jumper span (a polyline segment drawn as
+  jumper cable) as its first or last segment. A package carries only the lit pieces, and the LISP's
+  ``il-run-pieces`` drops a span at either end, so the written package does not show one; what a
+  package can say is reported: a run with no segments (its whole path is span, so it has one at its
+  end, read as open: the package does not say closed), and a run whose last segment's ``end_type`` is
+  ``JUMPER`` (a jumper after the last piece, joining nothing). The first only an unvalidated package can
+  have; the LISP writer never writes the second, and the Bluebeam reader refuses a jumper that joins
+  nothing (``BB_BAD_MARKUP``). ``RUN_UNCONNECTED`` (warning, ref the run): a run with an id, no
+  ``cabinet``, that no PSU lists and no wire path ends at (nor at the tag of the group listing it,
+  ``il-run-fed-p``). The LISP reports it whether or not the drawing has any PSU, and so does an AutoCAD
+  package here; a package from another front end (DXF, Bluebeam) is checked only once it has a PSU or a
+  wire path (:func:`supplies_drawn`): DXF reads no wiring, and a Bluebeam plan without power markups is
+  sized by the System Designer, so the rule would warn on every run. ``WIRE_UNKNOWN_END`` (error, ref
+  the wire, after the runs): a wire path's end is not a run, PSU, control or cabinet id. As in the LISP,
+  a group's id is not an end here (the schema allows one, and ``il-run-fed-p`` counts it as feeding the
+  group), so a wire to a group tag is reported even in a valid package.
+- Controls (``il-check-controls``, per control before the DMX rules): ``CONTROL_NO_SIGNAL`` (warning): a
+  DMX receiver in the catalog with no ``control_from`` and no wire path from or to it (not reported for a
+  ``CONTROL_UNKNOWN`` control, nor without a catalog); ``CONTROL_UNKNOWN_SOURCE`` (error): its
+  ``control_from`` names no control in the package. Per zone, after the DMX rules: ``ZONE_EMPTY``
+  (warning): no runs; ``RUN_IN_TWO_ZONES`` (error, ref the run): a run a zone lists that an earlier zone
+  (or the same one) listed; then ``ZONE_NO_CONTROL`` (warning): no control, and the method sends a
+  protocol that needs one (not ``none``, ``0-10V``, ``DALI-2`` or phase dimming); ``ZONE_UNKNOWN_CONTROL``
+  (error): its control is not in the package; else ``PROTOCOL_MISMATCH``. Last, per wire path:
+  ``DATA_TOO_LONG`` (warning, ref the wire): a ``data`` wire from a control whose catalog entry has
+  ``max_data_length_ft`` is longer (``path_length_in / 12``). ``CONTROL_UNKNOWN_SOURCE``,
+  ``ZONE_UNKNOWN_CONTROL`` and ``RUN_IN_TWO_ZONES`` are refused by the ``ilq/2`` schema's cross
+  references, so only an unvalidated package can have them; they are kept for the LISP's sake.
+
 - Groups (``il-check-groups``, model only, ref the group id): ``GROUP_UNKNOWN_RUN``,
   ``GROUP_RUN_IN_TWO_GROUPS``, ``GROUP_EMPTY`` and ``GROUP_TOO_MANY`` (more than 12 runs, stacked
   copies included) are errors a valid package cannot have, kept for the LISP's sake; ``GROUP_MIXED_STYLE``,
@@ -112,11 +142,9 @@ Where the package differs from the LISP model:
   id: a placed fixture in no room, only when the drawing has rooms). The drawing import plans fixture
   types itself (:data:`FIXTURE_CODES` are row errors there), so its server checks leave them out.
 
-Not ported (drawing housekeeping the import decides itself, or wiring rules planned for the Bluebeam
-reader, WP8; ``tools/parity/features.json`` says which): ``CATALOG_STALE``, ``TOOLKIT_OUTDATED``,
-``SCALE_UNVERIFIED``, ``RUN_MISSING_ID``, ``RUN_DUPLICATE_ID``, ``JUMPER_SPAN_AT_END``,
-``RUN_UNCONNECTED``, ``WIRE_UNKNOWN_END``, ``CONTROL_NO_SIGNAL``, ``CONTROL_UNKNOWN_SOURCE``,
-``ZONE_EMPTY``, ``RUN_IN_TWO_ZONES``, ``ZONE_NO_CONTROL``, ``ZONE_UNKNOWN_CONTROL``, ``DATA_TOO_LONG``.
+Not ported (drawing housekeeping the import decides itself; ``tools/parity/features.json`` says
+which): ``CATALOG_STALE``, ``TOOLKIT_OUTDATED``, ``SCALE_UNVERIFIED``, ``RUN_MISSING_ID``,
+``RUN_DUPLICATE_ID``.
 
 Overrides (``package["check"]["overrides"]``): :func:`apply_overrides` drops the issues an override
 with the same code and ref covers, and :func:`issue_counts` counts errors and warnings the way the
@@ -172,6 +200,16 @@ PORTED_CODES = (
 			"DMX_UNIVERSE_FULL",
 			"DMX_ADDRESS_OVERLAP",
 			"PROTOCOL_MISMATCH",
+			"JUMPER_SPAN_AT_END",
+			"RUN_UNCONNECTED",
+			"WIRE_UNKNOWN_END",
+			"CONTROL_NO_SIGNAL",
+			"CONTROL_UNKNOWN_SOURCE",
+			"ZONE_EMPTY",
+			"ZONE_NO_CONTROL",
+			"ZONE_UNKNOWN_CONTROL",
+			"RUN_IN_TWO_ZONES",
+			"DATA_TOO_LONG",
 		}
 	)
 )
@@ -615,7 +653,36 @@ def _hint_issues(run, run_id, hint):
 	return issues
 
 
-def _run_issues(run, catalog):
+def jumper_span_at_end(run):
+	"""Whether the run ends in jumper span that joins nothing (``JUMPER_SPAN_AT_END``): no lit piece at all
+	(the whole run is span, so it has one at its end), or a last piece followed by a jumper."""
+	segments = _items(run.get("segments"))
+	return not segments or _j(segments[-1], "end_type") == "JUMPER"
+
+
+def supplies_drawn(package):
+	"""Whether ``RUN_UNCONNECTED`` applies: always for an AutoCAD package (ILCHECK reports every run with
+	no supply), for any other front end only once the drawing marks a PSU or a wire path."""
+	if ((package.get("source") or {}).get("tool") or "autocad") == "autocad":
+		return True
+	return bool(_items(package.get("psus")) or _items(package.get("wire_paths")))
+
+
+def run_fed(package, run_id):
+	"""``il-run-fed-p``: a PSU lists the run, or a wire ends at it or at the tag of the group listing it."""
+	group = next(
+		(group for group in _items(package.get("groups")) if run_id in _items(_j(group, "runs"))), None
+	)
+	fed = any(run_id in _items(_j(psu, "runs")) for psu in _items(package.get("psus")))
+	for wire in _items(package.get("wire_paths")):
+		if run_id in (_j(wire, "to"), _j(wire, "from")):
+			fed = True
+		if group is not None and _j(group, "id") in (_j(wire, "to"), _j(wire, "from")):
+			fed = True
+	return fed
+
+
+def _run_issues(run, catalog, package):
 	issues = []
 	run_id = run.get("id")
 	if run.get("fixture_type") is None or run.get("fixture_type") == "":
@@ -632,9 +699,45 @@ def _run_issues(run, catalog):
 				"The whole run is marked as jumper span; take a span off with ILJUMPER",
 			)
 		)
+	if jumper_span_at_end(run):
+		text = (
+			"A jumper span at the run's end joins nothing and is left out; trim it, or count it in the "
+			"lead (ILFEED)"
+		)
+		issues.append(_issue("JUMPER_SPAN_AT_END", run_id, "warning", text))
+	issues.extend(_style_issues(run, run_id, catalog))
+	if (
+		run_id is not None
+		and supplies_drawn(package)
+		and not run_fed(package, run_id)
+		and run.get("cabinet") is None
+	):
+		text = "Run has no supply location (ILCONNECT or ILWIRE)"
+		issues.append(_issue("RUN_UNCONNECTED", run_id, "warning", text))
+	return issues
+
+
+def _wire_issues(package):
+	"""``WIRE_UNKNOWN_END``: a wire end that is no run (with an id), PSU, control or cabinet. Group tags are
+	not ends here, as in the LISP (``il-run-fed-p`` still counts a wire into a group's tag as feeding it)."""
+	ends = [run.get("id") for run in _items(package.get("runs")) if run.get("id") not in (None, "")]
+	for section in ("psus", "controls", "cabinets"):
+		ends.extend(_j(item, "id") for item in _items(package.get(section)))
+	issues = []
+	for wire in _items(package.get("wire_paths")):
+		for end in (_j(wire, "from"), _j(wire, "to")):
+			if end not in ends:
+				text = f"Wire end {_il_str(end)} is not a run, PSU or cabinet"
+				issues.append(_issue("WIRE_UNKNOWN_END", _j(wire, "id"), "error", text))
+	return issues
+
+
+def _style_issues(run, run_id, catalog):
+	"""The style rules of one run (``il-check``'s style ``cond``)."""
+	issues = []
 	style = run.get("style")
 	if not has_style(style):
-		return [*issues, _issue("RUN_NO_STYLE", run_id, "error", "Run has no style (ILSTYLE)")]
+		return [_issue("RUN_NO_STYLE", run_id, "error", "Run has no style (ILSTYLE)")]
 	if is_custom(style):
 		issues.append(_issue("CUSTOM_STYLE", run_id, "info", custom_issue_text(style)))
 		return [*issues, *_hint_issues(run, run_id, run_hint(run, catalog))]
@@ -812,13 +915,36 @@ def dmx_patch(package, catalog):
 	return rows
 
 
+def _model_control(controls, control_id):
+	"""``il-model-control``: the first control with that id."""
+	return next((control for control in controls if control.get("id") == control_id), None)
+
+
+# Zone methods whose zones need no control output in the drawing (*il-check-controls*).
+ZONE_METHODS_WITHOUT_CONTROL = ("0-10V", "DALI-2", "phase-forward", "phase-reverse")
+
+
 def _control_issues(package, catalog):
+	"""``il-check-controls``: per control, the DMX patch, per zone, then data wires."""
 	issues = []
-	controls = _items(package.get("controls"))
+	controls = [control for control in _items(package.get("controls")) if isinstance(control, dict)]
+	wires = [wire for wire in _items(package.get("wire_paths")) if isinstance(wire, dict)]
 	for control in controls:
-		if catalog is not None and cat_control(catalog, control.get("item_code")) is None:
+		item = cat_control(catalog, control.get("item_code")) if catalog is not None else None
+		if catalog is not None and item is None:
 			text = f"{_il_str(control.get('item_code'))} is not a control in the current catalog"
 			issues.append(_issue("CONTROL_UNKNOWN", control.get("id"), "error", text))
+		elif (
+			_j(item, "receives_dmx") is True
+			and control.get("control_from") is None
+			and not any(control.get("id") in (wire.get("from"), wire.get("to")) for wire in wires)
+		):
+			text = "Decoder has no DMX source: set its controller or draw a data wire (ILWIRE)"
+			issues.append(_issue("CONTROL_NO_SIGNAL", control.get("id"), "warning", text))
+		source = control.get("control_from")
+		if source is not None and _model_control(controls, source) is None:
+			text = f"Signal source {_il_str(source)} is not a control"
+			issues.append(_issue("CONTROL_UNKNOWN_SOURCE", control.get("id"), "error", text))
 	if catalog is not None:
 		patch = dmx_patch(package, catalog)
 		for universe, ref, start, end, _auto in patch:
@@ -829,23 +955,56 @@ def _control_issues(package, catalog):
 				if universe == other[0] and ref < other[1] and start <= other[3] and end >= other[2]:
 					text = f"{ref} and {other[1]} share channels in universe {_itoa(universe)}"
 					issues.append(_issue("DMX_ADDRESS_OVERLAP", ref, "error", text))
+	zoned = []
 	for zone in _items(package.get("zones")):
-		link = zone.get("control") if isinstance(zone.get("control"), dict) else {}
-		if link.get("id") is None:
+		if not isinstance(zone, dict):
 			continue
-		control = next((item for item in controls if item.get("id") == link["id"]), None)
-		item = cat_control(catalog, control.get("item_code")) if control and catalog is not None else None
+		runs = _items(zone.get("runs"))
+		if not runs:
+			issues.append(_issue("ZONE_EMPTY", zone.get("id"), "warning", "Zone has no runs"))
+		for run_id in runs:
+			if run_id in zoned:
+				text = f"{_il_str(run_id)} is in more than one zone"
+				issues.append(_issue("RUN_IN_TWO_ZONES", run_id, "error", text))
+			else:
+				zoned.append(run_id)
+		method = zone.get("method")
+		wanted = ZONE_PROTOCOLS.get(method)
+		link = zone.get("control") if isinstance(zone.get("control"), dict) else {}
+		control_id = link.get("id")
+		if control_id is None:
+			if wanted is not None and method not in ZONE_METHODS_WITHOUT_CONTROL:
+				text = f"{method} zone has no control output"
+				issues.append(_issue("ZONE_NO_CONTROL", zone.get("id"), "warning", text))
+			continue
+		control = _model_control(controls, control_id)
+		if control is None:
+			text = f"{_il_str(control_id)} is not a control in the drawing"
+			issues.append(_issue("ZONE_UNKNOWN_CONTROL", zone.get("id"), "error", text))
+			continue
+		item = cat_control(catalog, control.get("item_code")) if catalog is not None else None
 		if item is None:
 			continue
 		port = _first(_j(item, "ports"), "name", link.get("port"))
 		protocol = _j(port, "protocol")
-		wanted = ZONE_PROTOCOLS.get(zone.get("method"))
 		if port is None:
-			text = f"{link['id']} has no output {_il_str(link.get('port'))}"
+			text = f"{control_id} has no output {_il_str(link.get('port'))}"
 			issues.append(_issue("PROTOCOL_MISMATCH", zone.get("id"), "error", text))
 		elif wanted is not None and protocol != wanted:
-			text = f"{zone.get('method')} zone on a {_il_str(protocol)} output of {link['id']}"
+			text = f"{method} zone on a {_il_str(protocol)} output of {control_id}"
 			issues.append(_issue("PROTOCOL_MISMATCH", zone.get("id"), "error", text))
+	for wire in wires:
+		if catalog is None or wire.get("kind") != "data":
+			continue
+		control = _model_control(controls, wire.get("from"))
+		item = cat_control(catalog, control.get("item_code")) if control is not None else None
+		limit, length = _j(item, "max_data_length_ft"), wire.get("path_length_in")
+		if _number(limit) and _number(length) and length / 12.0 > limit:
+			text = (
+				f"{num_str(length / 12.0, 1)} ft of data from {_il_str(control.get('id'))}; it allows "
+				f"{num_str(limit, 1)} ft"
+			)
+			issues.append(_issue("DATA_TOO_LONG", wire.get("id"), "warning", text))
 	return issues
 
 
@@ -1075,8 +1234,8 @@ def fixture_issues(package):
 def check_package(package: dict, catalog: dict | None) -> list[dict]:
 	"""Every ported ILCHECK issue in PACKAGE (``ilq/2``, defaults filled) against CATALOG (``cad-catalog/1``).
 
-	Issues are ``{"code", "ref", "severity", "text"}`` in the LISP's order: runs, PSUs, controls, groups,
-	then fixture types and placed fixtures.
+	Issues are ``{"code", "ref", "severity", "text"}`` in the LISP's order: runs, wire ends, PSUs,
+	controls (and zones and data wires), groups, then fixture types and placed fixtures.
 	Overrides are not applied; see :func:`apply_overrides`.
 	"""
 	issues = []
@@ -1085,7 +1244,8 @@ def check_package(package: dict, catalog: dict | None) -> list[dict]:
 			_issue("CATALOG_MISSING", "drawing", "error", "Load the CAD catalog (ILCATALOG) before checking")
 		)
 	for run in _items(package.get("runs")):
-		issues.extend(_run_issues(run, catalog))
+		issues.extend(_run_issues(run, catalog, package))
+	issues.extend(_wire_issues(package))
 	issues.extend(_psu_issues(package, catalog))
 	issues.extend(_control_issues(package, catalog))
 	issues.extend(group_issues(package))
