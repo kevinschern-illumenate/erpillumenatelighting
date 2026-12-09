@@ -309,11 +309,22 @@ on web allowed for runs and counts; the kit is per user only; no Studio integrat
 | Import | `.pdf` accepted (inline up to 20 MB, larger through the user's own private upload), parsed once per preview and commit (cached), `markup_map_json` on the import record so re-uploads keep ids and an unchanged one writes nothing, Markups report in the portal and Desk preview | `portal/drawing_import.py`, `ill_cad_import.json`, the import JS |
 | Spike kit | Click-by-click Revu steps and an analyzer that decodes the exported .btx, columns XML, profile, Markups Summary and PDF and drafts the spike report | `tools/bluebeam_spike/SPIKE_STEPS.md`, `analyze_spike.py` |
 
-Waiting on the spike (files exported from real Revu): reading custom column values (`bluebeam_ingest.column_values`
-returns nothing until the corpus shows where Revu stores them, so every value comes from the Subject), the master
-Tool Set and columns XML (copied into the kit verbatim from `tools/bluebeam/seed/`; nothing is generated), the
-Revu PDF subtypes for Count and Area, `/NM` stability, snap tolerances, jumpers, and whether calibrated viewports
-count as verified. Set `ill_cad_min_versions` `{"bluebeam": "0.1.0"}` once pilots use the kit.
+Built since (2026-12-09, without the spike, so these parts are tested on synthetic files only):
+
+| Part | Built | Where |
+| --- | --- | --- |
+| Custom columns | Read from any private key on a PDF annotation (a tolerant decoder; `/BSIColumnData` is the third-party name) and from a Markups Summary CSV or XML uploaded with the PDF (rows join by ID = `/NM`, then page, Subject and length). Every `ilL` column is mapped; the Subject wins what it fixes (BB_COLUMN_CONFLICT) | `portal/bluebeam_ingest.py`, `system_design/pdf_markups.py` |
+| Groups, copies, zones, links | ilL Group, ilL Copies (a stack group as ILSTACK makes), ilL Zone, ilL PSU, ilL Cabinet, ilL Item, ilL Rating; feed and lead; room environment and level; fixture placement details | `portal/bluebeam_ingest.py` |
+| Jumpers | `IL Jumper` Length markups join run B to the end of run A as a JUMPER segment | `portal/bluebeam_ingest.py` |
+| Overrides | Accept a warning with a reason in the preview; stored on the import (`overrides_json`) and applied by the next preview, for every source tool | `portal/drawing_import.py`, the import JS |
+| Tool Sets and columns XML | Generated from the user's exported seed (`tools/bluebeam/seed/ilLumenate-master.btx`, `columns.xml`): each tool a copy of the seed tool of its kind with its Subject and values changed, re-encoded exactly; anything not reproducible exactly ships the seed unchanged with the reason | `system_design/bluebeam_kit.py` |
+| Output | Drawing schedule PDF (runs, cut list, fixture types, riser) for any import; checked Bluebeam PDF with an `IL Check <code>` square per issue on an "ilLumenate check" layer | `portal/bluebeam_output.py` |
+
+Still to confirm with real Revu (`tools/bluebeam_spike/SPIKE_STEPS.md`, `docs/BLUEBEAM_SPIKE_REPORT.md`): where
+Revu keeps column values and the Summary's headers and IDs, that generated Tool Sets and columns XML import, the
+PDF subtypes Revu writes for Count and Area, `/NM` stability, snap tolerances, and that Revu shows the checked
+PDF's layer (Gate C). Custom column names may not contain `/` (Revu refuses it), so watts per foot is `ilL W-ft`.
+Set `ill_cad_min_versions` `{"bluebeam": "0.1.0"}` once pilots use the kit.
 
 ## Phase 0 live data (read-only, 2026-11-20)
 
