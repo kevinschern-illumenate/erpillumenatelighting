@@ -17,38 +17,51 @@ Every entity is on layer 0 with colour and linetype ByBlock, so a block takes it
 colour. Only lines, arcs, circles, polylines, solid hatches and text are used, which ILTYPE copies on
 AutoCAD full, LT and Mac. No block name starts with ``IL-`` (the toolkit's own symbols).
 
-Run: ``python3 -m tools.cad_toolkit.symbols.build_symbol_library`` (needs ``pip install ezdxf``).
+The geometry lives in one place: every block's primitives (lines, circles, arcs, polylines, solid fills
+and text) are recorded into ``symbols.json`` (schema ``ilsymbols/1``), and both the DXF (this script)
+and the PDF sheet (``symbols_pdf.py``, for Bluebeam and anyone without CAD) are written from that JSON.
+
+Run: ``python3 -B -m tools.cad_toolkit.symbols.build_symbol_library`` (needs ``pip install ezdxf``, a
+dev-only dependency). It records ``symbols.json``, then writes the DXF and the PDF from it.
 """
 
+import json
 import math
 from pathlib import Path
 
-import ezdxf
-from ezdxf.enums import TextEntityAlignment
-
 REPO = Path(__file__).resolve().parents[3]
 OUTPUT = REPO / "illumenate_lighting/public/cad_toolkit/ilLumenate-lighting-symbols.dxf"
+SYMBOLS_JSON = Path(__file__).resolve().parent / "symbols.json"
+SCHEMA = "ilsymbols/1"
 SYMBOL_SCALE = 48  # the library sheet shows plan symbols as on a 1/4" = 1'-0" plan
 BYBLOCK = {"layer": "0", "color": 0, "linetype": "BYBLOCK"}
 
 
 class Block:
-	"""Drawing helpers over one block definition (paper or real inches, base point at 0,0)."""
+	"""Records one block's primitives (paper or real inches, base point at 0,0) for ``symbols.json``.
 
-	def __init__(self, doc, name):
-		self.block = doc.blocks.new(name=name)
+	Primitives: ``line`` (a, b), ``circle`` (c, r), ``arc`` (c, r, start, end in degrees, counter-clockwise),
+	``polyline`` (points, closed), ``fill`` (a solid closed polygon: points) and ``text`` (text, height,
+	at, align ``middle_center``). Points are ``[x, y]``.
+	"""
+
+	def __init__(self):
+		self.primitives = []
+
+	def _add(self, kind, **values):
+		self.primitives.append({"type": kind, **values})
 
 	def line(self, a, b):
-		self.block.add_line(a, b, dxfattribs=BYBLOCK)
+		self._add("line", a=list(a), b=list(b))
 
 	def circle(self, r, c=(0, 0)):
-		self.block.add_circle(c, r, dxfattribs=BYBLOCK)
+		self._add("circle", c=list(c), r=r)
 
 	def arc(self, r, start, end, c=(0, 0)):
-		self.block.add_arc(c, r, start, end, dxfattribs=BYBLOCK)
+		self._add("arc", c=list(c), r=r, start=start, end=end)
 
 	def poly(self, points, closed=True):
-		self.block.add_lwpolyline(points, close=closed, dxfattribs=BYBLOCK)
+		self._add("polyline", points=[list(point) for point in points], closed=closed)
 
 	def rect(self, w, h, c=(0, 0)):
 		x, y = c
@@ -57,10 +70,8 @@ class Block:
 		)
 
 	def fill(self, points):
-		"""A solid hatch over a closed polygon, outlined so it still reads on screens that hide fills."""
-		hatch = self.block.add_hatch(dxfattribs=BYBLOCK)
-		hatch.set_solid_fill(color=0)
-		hatch.paths.add_polyline_path(points, is_closed=True)
+		"""A solid fill over a closed polygon, outlined so it still reads on screens that hide fills."""
+		self._add("fill", points=[list(point) for point in points])
 		self.poly(points)
 
 	def disc(self, r, c=(0, 0), start=0.0, end=360.0, steps=24):
@@ -72,9 +83,7 @@ class Block:
 		self.fill(points[:-1] if end - start >= 360 else points)
 
 	def text(self, value, height, at=(0, 0)):
-		self.block.add_text(value, height=height, dxfattribs={**BYBLOCK, "style": "Standard"}).set_placement(
-			at, align=TextEntityAlignment.MIDDLE_CENTER
-		)
+		self._add("text", text=value, height=height, at=list(at), align="middle_center")
 
 	def arrow(self, a, b, head):
 		"""A line from A to B with a solid head at B."""
@@ -451,14 +460,127 @@ REAL = [
 ]
 
 
-def build(path=OUTPUT):
+DOC = [
+	"The ilLumenate lighting symbols: one record per block of ilLumenate-lighting-symbols.dxf, written by",
+	"tools/cad_toolkit/symbols/build_symbol_library.py. The DXF and ilLumenate-lighting-symbols.pdf are drawn",
+	"from these primitives. Units are inches with the base point at 0,0: paper inches for size_rule symbol",
+	"(insert at the drawing's symbol scale), true inches for size_rule real (insert at scale 1). Angles are",
+	"degrees, arcs counter-clockwise from start to end; text is centred on at, height is the cap height.",
+]
+
+
+def record():
+	"""The ``ilsymbols/1`` document: every block's primitives, in sheet order."""
+	symbols = []
+	for size_rule, rows in (("symbol", PLAN), ("real", REAL)):
+		for category, name, description, draw in rows:
+			block = Block()
+			draw(block)
+			symbols.append(
+				{
+					"name": name,
+					"category": category,
+					"description": description,
+					"size_rule": size_rule,
+					"units": "in",
+					"primitives": block.primitives,
+				}
+			)
+	return {"schema": SCHEMA, "_doc": DOC, "units": "in", "symbol_scale": SYMBOL_SCALE, "symbols": symbols}
+
+
+def dumps(library):
+	"""``symbols.json`` text: tab-indented, one primitive per line (floats keep full precision)."""
+
+	def one(value):
+		return json.dumps(value, ensure_ascii=False)
+
+	lines = ["{"]
+	for key in ("schema", "_doc", "units", "symbol_scale"):
+		if key == "_doc":
+			lines.append('\t"_doc": [')
+			lines.extend(f"\t\t{one(line)}," for line in library["_doc"][:-1])
+			lines.append(f"\t\t{one(library['_doc'][-1])}")
+			lines.append("\t],")
+		else:
+			lines.append(f"\t{one(key)}: {one(library[key])},")
+	lines.append('\t"symbols": [')
+	for index, symbol in enumerate(library["symbols"]):
+		lines.append("\t\t{")
+		for key in ("name", "category", "description", "size_rule", "units"):
+			lines.append(f"\t\t\t{one(key)}: {one(symbol[key])},")
+		lines.append('\t\t\t"primitives": [')
+		primitives = symbol["primitives"]
+		for position, primitive in enumerate(primitives):
+			comma = "," if position < len(primitives) - 1 else ""
+			lines.append(f"\t\t\t\t{one(primitive)}{comma}")
+		lines.append("\t\t\t]")
+		lines.append("\t\t}" + ("," if index < len(library["symbols"]) - 1 else ""))
+	lines.append("\t]")
+	lines.append("}")
+	return "\n".join(lines) + "\n"
+
+
+def load(path=SYMBOLS_JSON):
+	library = json.loads(Path(path).read_text(encoding="utf-8"))
+	if library.get("schema") != SCHEMA:
+		raise ValueError(f"{path} is not {SCHEMA}")
+	return library
+
+
+def add_primitive(block, primitive):
+	"""Draw one ``symbols.json`` primitive into an ezdxf block layout (layer 0, ByBlock)."""
+	from ezdxf.enums import TextEntityAlignment
+
+	kind = primitive["type"]
+	if kind == "line":
+		block.add_line(primitive["a"], primitive["b"], dxfattribs=BYBLOCK)
+	elif kind == "circle":
+		block.add_circle(primitive["c"], primitive["r"], dxfattribs=BYBLOCK)
+	elif kind == "arc":
+		block.add_arc(
+			primitive["c"], primitive["r"], primitive["start"], primitive["end"], dxfattribs=BYBLOCK
+		)
+	elif kind == "polyline":
+		block.add_lwpolyline(primitive["points"], close=primitive["closed"], dxfattribs=BYBLOCK)
+	elif kind == "fill":
+		hatch = block.add_hatch(dxfattribs=BYBLOCK)
+		hatch.set_solid_fill(color=0)
+		hatch.paths.add_polyline_path(primitive["points"], is_closed=True)
+	elif kind == "text":
+		if primitive.get("align", "middle_center") != "middle_center":
+			raise ValueError(f"unsupported text alignment {primitive['align']!r}")
+		block.add_text(
+			primitive["text"], height=primitive["height"], dxfattribs={**BYBLOCK, "style": "Standard"}
+		).set_placement(primitive["at"], align=TextEntityAlignment.MIDDLE_CENTER)
+	else:
+		raise ValueError(f"unknown primitive {kind!r}")
+
+
+def build(path=OUTPUT, library=None):
+	"""Write the DXF from ``library`` (``symbols.json`` when omitted): the blocks and the labelled sheet."""
+	import ezdxf
+	from ezdxf.enums import TextEntityAlignment
+
+	library = library or load()
+	symbols = library["symbols"]
+	by_rule = {
+		size_rule: [
+			(symbol["category"], symbol["name"], symbol["description"])
+			for symbol in symbols
+			if symbol["size_rule"] == size_rule
+		]
+		for size_rule in ("symbol", "real")
+	}
 	doc = ezdxf.new("R2010", setup=True)
 	doc.header["$INSUNITS"] = 1  # inches
 	doc.header["$MEASUREMENT"] = 0
 	doc.layers.add("E-LITE-FIXT", color=2)  # the toolkit's fixture layer
 	doc.layers.add("LIB-ANNO", color=7)  # library sheet labels, not part of any block
-	for _category, name, _description, draw in PLAN + REAL:
-		draw(Block(doc, name))
+	for symbol in symbols:
+		block = doc.blocks.new(name=symbol["name"])
+		for primitive in symbol["primitives"]:
+			add_primitive(block, primitive)
 	msp = doc.modelspace()
 	label = {"layer": "LIB-ANNO", "style": "Standard"}
 
@@ -478,8 +600,8 @@ def build(path=OUTPUT):
 
 	y = -110.0
 	for section, rows, scale, cell in (
-		("Plan symbols", PLAN, SYMBOL_SCALE, 48.0),
-		("Real-size blocks", REAL, 1, 132.0),
+		("Plan symbols", by_rule["symbol"], library.get("symbol_scale", SYMBOL_SCALE), 48.0),
+		("Real-size blocks", by_rule["real"], 1, 132.0),
 	):
 		write(section, 16, (0, y))
 		y -= 36
@@ -489,8 +611,8 @@ def build(path=OUTPUT):
 			y -= 24
 			items = [row for row in rows if row[0] == category]
 			columns = 6 if scale > 1 else 4
-			height = max(_block_height(doc, name) * scale for _c, name, _d, _f in items) + 34
-			for index, (_category, name, description, _draw) in enumerate(items):
+			height = max(_block_height(doc, name) * scale for _c, name, _d in items) + 34
+			for index, (_category, name, description) in enumerate(items):
 				x = (index % columns) * (cell * (3.0 if scale > 1 else 1.0)) + cell
 				row_y = y - (index // columns) * height - height / 2 + 12
 				msp.add_blockref(
@@ -513,5 +635,15 @@ def _block_height(doc, name):
 	return box.size.y if box.has_data else 1.0
 
 
+def main():
+	from tools.cad_toolkit.symbols import symbols_pdf
+
+	SYMBOLS_JSON.write_text(dumps(record()), encoding="utf-8")
+	library = load()
+	print(SYMBOLS_JSON)
+	print(build(OUTPUT, library))
+	print(symbols_pdf.write(library))
+
+
 if __name__ == "__main__":
-	print(build())
+	main()

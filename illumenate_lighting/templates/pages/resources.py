@@ -24,6 +24,9 @@ READINESS_CACHE_KEY = "illumenate:cad_catalog_readiness_counts"
 READINESS_CACHE_SECONDS = 600
 TOOLKIT_URL = "/assets/illumenate_lighting/cad_toolkit/"
 CATALOG_URL = "/api/method/illumenate_lighting.illumenate_lighting.system_design.api.download_cad_catalog"
+BLUEBEAM_KIT_URL = (
+	"/api/method/illumenate_lighting.illumenate_lighting.system_design.api.download_bluebeam_kit"
+)
 
 
 def get_context(context):
@@ -95,6 +98,8 @@ def drawing_tools():
 	return {
 		"toolkit": {"url": TOOLKIT_URL + toolkit[0], "version": toolkit[1]} if toolkit else None,
 		"catalog_url": CATALOG_URL,
+		# Bluebeam Revu: tool list, custom columns and symbols from the same catalog (system_design.bluebeam_kit).
+		"bluebeam_kit_url": BLUEBEAM_KIT_URL,
 		"checklist_url": TOOLKIT_URL + "ilLumenate-DXF-drafting-checklist.pdf",
 		# Plan symbols and real-size fixture blocks (tools/cad_toolkit/symbols/build_symbol_library.py).
 		"symbols_url": TOOLKIT_URL + "ilLumenate-lighting-symbols.dxf",
