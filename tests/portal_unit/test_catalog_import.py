@@ -265,9 +265,32 @@ class CatalogImport(unittest.TestCase):
 			self.assertEqual(response["results"][0]["warnings"], ["Review options"])
 			state.failures["ilL-Extrusion-Kit-Template"] = RuntimeError("internal error")
 			response = service.check(catalog())
-			self.assertEqual(response["results"][0]["message"], "RuntimeError: Review options")
+			self.assertEqual(response["results"][0]["message"], "RuntimeError: internal error")
 			frappe.local.message_log = []
 			self.assertEqual(len(service._error_text(RuntimeError("x" * 1200))), 1000)
+
+	def test_a_caught_lookup_message_never_replaces_the_real_error(self):
+		"""A template's validate catches a failed lookup ("... not found"); the row reports the
+		exception that actually stopped the insert, not that leftover message."""
+		with engine() as (service, frappe, state):
+			state.warnings["ilL-Extrusion-Kit-Template"] = [
+				{"message": "ilL-Extrusion-Kit-Template RA01 not found"},
+			]
+			state.failures["ilL-Extrusion-Kit-Template"] = frappe.ValidationError("Pick a Target Brand")
+			response = service.check(catalog())
+			self.assertEqual(response["results"][0]["message"], "Pick a Target Brand")
+			# The exception's message is in the log too: it is used as is.
+			frappe.local.message_log = [{"message": "Other"}, {"message": "<b>Pick a Target Brand</b>"}]
+			self.assertEqual(
+				service._error_text(frappe.ValidationError("Pick a Target Brand")), "Pick a Target Brand"
+			)
+			# An exception without text, or a missing mandatory field, reads from the log.
+			frappe.local.message_log = [{"message": "Value missing for Kit: Series"}]
+			self.assertEqual(
+				service._error_text(frappe.MandatoryError("[Kit, RA01]: series")),
+				"Value missing for Kit: Series",
+			)
+			self.assertEqual(service._error_text(frappe.ValidationError()), "Value missing for Kit: Series")
 
 	def test_audit_failure_never_misreports_a_committed_import_as_rolled_back(self):
 		with (

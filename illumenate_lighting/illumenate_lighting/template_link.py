@@ -35,14 +35,24 @@ PUBLICATION = "ilL-Product-Publication"
 # ---------------------------------------------------------------- permissions
 
 
-def require_template_access(doctype, name):
-	"""System User, write on the template, and the catalog capability (D28)."""
+def require_template_access(doctype, name, doc=None):
+	"""System User, write on the template, and the catalog capability (D28).
+
+	Pass ``doc`` when the template is being saved: a new template is not in the database
+	yet, and ``has_permission`` with only its name would load it and fail with "not found"
+	(a catalog import creating a template already linked to its Webflow Product). A new
+	template needs create permission instead of write.
+	"""
 	from illumenate_lighting.illumenate_lighting.portal.staff import allowed
 
 	user = frappe.session.user
 	if user != "Administrator" and frappe.db.get_value("User", user, "user_type") != "System User":
 		frappe.throw(_("Only ERPNext desk users can do this."), frappe.PermissionError)
-	if not frappe.has_permission(doctype, "write", doc=name):
+	if doc is not None and doc.is_new():
+		permitted = frappe.has_permission(doctype, "create", doc=doc)
+	else:
+		permitted = frappe.has_permission(doctype, "write", doc=doc if doc is not None else name)
+	if not permitted:
 		frappe.throw(_("You don't have permission to change this template."), frappe.PermissionError)
 	if not allowed("catalog"):
 		frappe.throw(_("This action needs the ilL Catalog Publisher role."), frappe.PermissionError)
@@ -126,7 +136,7 @@ def validate_webflow_product(doc):
 			_("An Active + Live template needs its Webflow Product. Change the Product Status first.")
 		)
 	if new and new != old:
-		require_template_access(doc.doctype, doc.name)
+		require_template_access(doc.doctype, doc.name, doc=doc)
 		_check_link(doc, new)
 	if doc.get("product_status") == LIVE_STATUS and not new:
 		became_live = not before or before.get("product_status") != LIVE_STATUS

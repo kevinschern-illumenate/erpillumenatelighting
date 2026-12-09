@@ -43,6 +43,8 @@ def load_service(relative, extras=None):
 	frappe.PermissionError = PermissionError
 	frappe.ValidationError = ValueError
 	frappe.DoesNotExistError = LookupError
+	# Frappe raises it (a ValidationError) for missing mandatory fields; its text is a bare field list.
+	frappe.MandatoryError = type("MandatoryError", (ValueError,), {})
 	# Frappe raises it (a ValidationError) when two saves of one document race.
 	frappe.TimestampMismatchError = type("TimestampMismatchError", (ValueError,), {})
 	frappe.as_json = lambda value: json.dumps(value, default=str)

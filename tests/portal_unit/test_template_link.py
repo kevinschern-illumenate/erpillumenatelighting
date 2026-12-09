@@ -187,6 +187,28 @@ class LinkRules(unittest.TestCase):
 		with self.assertRaises(PermissionError):
 			self.module.validate_webflow_product(doc)
 
+	def test_a_new_template_created_already_linked_checks_access_on_the_unsaved_document(self):
+		"""A catalog import creates a template with its Webflow Product set. The template is not
+		in the database yet, so access is checked on the document (create), never by name, which
+		would load it and fail with "not found"."""
+		for doctype in (KIT, TAPE):
+			with self.subTest(doctype=doctype):
+				self.products = {
+					"kit-ra01": {"product_type": "Extrusion Kit"},
+					"neon-1": {"product_type": "LED Neon"},
+				}
+				product = "kit-ra01" if doctype == KIT else "neon-1"
+				doc = Doc(doctype, "new-1", new=True, target_brands=[brand()], webflow_product=product)
+				self.frappe.has_permission.reset_mock(return_value=True)
+				self.frappe.has_permission.return_value = True
+				self.module.validate_webflow_product(doc)
+				self.frappe.has_permission.assert_called_once_with(doctype, "create", doc=doc)
+		# An existing template is still checked for write on the document being saved.
+		self.frappe.has_permission.reset_mock()
+		existing = self.template(before=self.template(), webflow_product="kit-ra01")
+		self.module.validate_webflow_product(existing)
+		self.frappe.has_permission.assert_called_once_with(KIT, "write", doc=existing)
+
 	# ---- writing the product side
 
 	def test_linking_saves_the_product_with_its_mirror_field(self):
