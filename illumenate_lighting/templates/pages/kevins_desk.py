@@ -2,13 +2,14 @@
 
 Anyone but the desk owner, including a guest, gets the site's 404 page (never a login prompt).
 The page's CSS and JS are inlined into this gated response instead of being served from /assets,
-so nothing about the desk is public. Styles are the Command Center's own cc.css plus kd.css.
+so nothing about the desk is public (only the shared Inter font file comes from /assets). Styles are the Command Center's own cc.css plus kd.css.
 """
 
 from pathlib import Path
 
 import frappe
 
+from illumenate_lighting.command_center import assets
 from illumenate_lighting.kevins_desk import access, schedule
 
 no_cache = 1
@@ -16,11 +17,10 @@ sitemap = 0
 
 APP = Path(__file__).resolve().parents[2]
 SOURCES = {
-	"cc_css": APP / "command_center/page/cc.css",
 	"kd_css": APP / "kevins_desk/page/kd.css",
 	"kd_js": APP / "kevins_desk/page/kd.js",
 }
-CLOSERS = {"cc_css": "</style", "kd_css": "</style", "kd_js": "</script"}
+CLOSERS = {"kd_css": "</style", "kd_js": "</script"}
 _cache = {}
 
 
@@ -46,7 +46,8 @@ def get_context(context):
 			"title": "Kevin's Desk",
 			"no_cache": 1,
 			"sitemap": 0,
-			"cc_css": asset("cc_css"),
+			# the Command Center's design tokens + components (not its sidebar shell)
+			"cc_css": assets.styles(("tokens.css", "cc.css")),
 			"kd_css": asset("kd_css"),
 			"kd_js": asset("kd_js"),
 			"desk": {

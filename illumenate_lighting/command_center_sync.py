@@ -1,32 +1,26 @@
 """Push the Command Center page and gateway into the site on every migrate.
 
-The Command Center is a Web Page (``illumenate-command-center``) plus a Server Script
-(``ilL Command Center Gateway``). Both live in the database, so a normal app deploy never
-touched them. This hook copies the source files kept in the app into those records after
-``bench migrate`` (which Frappe Cloud runs on every deploy), so merging to GitHub is enough.
+Since Dec 2026 the Command Center page is an app route (templates/pages/command_center.py), so its
+JS and CSS ship with the app and need no sync. The gateway is still a Server Script
+(``ilL Command Center Gateway``), which lives in the database, so this hook copies the source file
+into it after ``bench migrate`` (which Frappe Cloud runs on every deploy).
 
 Source files (edit these, not the records in the desk):
-    illumenate_lighting/command_center/page/cc.js     -> Web Page JavaScript
-    illumenate_lighting/command_center/page/cc.css    -> Web Page CSS
     illumenate_lighting/command_center/ss/cc_gateway.py -> Server Script (API ill_cc_gateway)
+
+The old Web Page record (``illumenate-command-center``) is unpublished once (its route is now served
+by the app page) and otherwise left alone, so its Version history and backups stay readable.
 
 Behaviour
     * Only writes when the content actually changed.
-    * Before overwriting the page's JS/CSS it attaches the previous version to the Web Page
-      as a private file (cc.backup-<timestamp>.js/.css), so a bad deploy can be undone by hand.
-      The backup is best-effort (System Settings may not allow .js/.css uploads): if it fails
-      the page is still updated, and Web Page's Version history keeps the old values anyway.
-    * Finds the page by name, or by its route (/command-center) if it was renamed.
     * Gives the Command Center roles access to the app doctypes in GRANTS (meeting agenda, inbound
       shipments, purchasing settings): Viewer reads, Editor reads and writes. Like the roles, a grant is
       only added when that role has no rule on the doctype yet, so desk changes are kept.
     * Creates the Command Center roles if missing. People are given a role only at the moment
       the role is first created; after that the desk (User -> Roles) is the only authority,
       so removing someone in the desk is never undone by a later deploy.
-    * Keeps the page out of search engines without changing who can open it: a Website Route
-      Meta for the route carries <meta name="robots" content="noindex, nofollow">, and Website
-      Settings > Robots Txt disallows the route, which is also what drops it from /sitemap.xml.
-      Both are separate steps, so a problem there never blocks the JS/CSS update.
+    * Keeps the page out of search engines: the page itself carries <meta name="robots" content=
+      "noindex, nofollow">, and Website Settings > Robots Txt disallows the route.
     * Never raises: any problem is written to the Error Log and the migrate carries on.
     * Prints one "Command Center sync: ..." line per step, so the deploy log shows the outcome.
 """
@@ -39,8 +33,6 @@ WEB_PAGE = "illumenate-command-center"
 WEB_PAGE_ROUTE = "command-center"
 SERVER_SCRIPT = "ilL Command Center Gateway"
 API_METHOD = "ill_cc_gateway"
-# the page is for signed-in staff: keep it out of search engines (see _sync_noindex_meta)
-ROBOTS_META = "noindex, nofollow"
 
 # role -> people to seed when the role is first created (matched by the part before "@")
 ROLES = {
@@ -88,8 +80,7 @@ def sync():
 		_sync_roles,
 		_sync_permissions,
 		_sync_server_script,
-		_sync_web_page,
-		_sync_noindex_meta,
+		_retire_web_page,
 		_sync_sitemap_exclusion,
 	):
 		# Every after_migrate hook shares one transaction, so on failure undo only this step,
@@ -181,106 +172,28 @@ def _sync_server_script():
 	return f"Server Script {SERVER_SCRIPT!r} updated"
 
 
-def _backup(page, ext, content):
-	"""Attach the old JS/CSS to the page. Best-effort: never blocks the update."""
-	if not (content or "").strip():
-		return
-	frappe.db.savepoint("command_center_backup")
-	try:
-		frappe.get_doc(
-			{
-				"doctype": "File",
-				"file_name": f"cc.backup-{frappe.utils.now_datetime().strftime('%Y%m%d-%H%M%S')}.{ext}",
-				"attached_to_doctype": "Web Page",
-				"attached_to_name": page,
-				"is_private": 1,
-				"content": content,
-			}
-		).insert(ignore_permissions=True)
-	except Exception:
-		frappe.db.rollback(save_point="command_center_backup")
-		frappe.log_error(title=f"Command Center sync: {ext} backup skipped (Version history still has it)")
-
-
 def _find_web_page():
 	if frappe.db.exists("Web Page", WEB_PAGE):
 		return WEB_PAGE
 	return frappe.db.get_value("Web Page", {"route": WEB_PAGE_ROUTE}, "name")
 
 
-def _sync_web_page():
-	name = _find_web_page()
-	if not name:
-		# the page (and its HTML) is set up by hand once; nothing to update until it exists
-		frappe.log_error(
-			title="Command Center sync: Web Page not found",
-			message=f"No Web Page named {WEB_PAGE!r} or with route {WEB_PAGE_ROUTE!r}; page not updated.",
-		)
-		return f"Web Page not found (name {WEB_PAGE!r} / route {WEB_PAGE_ROUTE!r}); skipped"
-	js, css = _read("page", "cc.js"), _read("page", "cc.css")
-	doc = frappe.get_doc("Web Page", name)
-	changed = []
-	if (doc.javascript or "").replace("\r\n", "\n") != js:
-		_backup(name, "js", doc.javascript)
-		doc.javascript = js
-		changed.append("javascript")
-	if (doc.css or "").replace("\r\n", "\n") != css:
-		_backup(name, "css", doc.css)
-		doc.css = css
-		changed.append("css")
-	if not doc.insert_style:
-		# Frappe only renders the css field when Insert Style is ticked
-		doc.insert_style = 1
-		changed.append("insert_style")
-	if not changed:
-		return f"Web Page {name!r} unchanged (route /{doc.route})"
-	doc.save(ignore_permissions=True)
-	from frappe.website.utils import clear_cache
+def _retire_web_page():
+	"""Unpublish the old Web Page: /command-center is served by the app page now.
 
-	clear_cache()
-	return f"Web Page {name!r} updated: {', '.join(changed)} (route /{doc.route})"
-
-
-def _page_route():
-	"""The Command Center's live route without slashes (follows a renamed route), or None."""
-	name = _find_web_page()
-	if not name:
-		return None
-	return (frappe.db.get_value("Web Page", name, "route") or "").strip("/") or None
-
-
-def _sync_noindex_meta():
-	"""Make the page render <meta name="robots" content="noindex, nofollow">.
-
-	Web Page has no meta tag table of its own (only meta_title/description/image); its
-	"Set Meta Tags" button opens a Website Route Meta named after the route, whose rows Frappe
-	renders on that route. Only the robots row is managed here; other rows are left alone.
+	The record is kept (its JS/CSS, backups and Version history stay readable). Publishing it again
+	would not bring it back: the app's website route rule wins for /command-center.
 	"""
-	route = _page_route()
-	if not route:
-		return "noindex meta skipped (Web Page not found)"
-	if frappe.db.exists("Website Route Meta", route):
-		doc = frappe.get_doc("Website Route Meta", route)
-	else:
-		doc = frappe.new_doc("Website Route Meta")
-		doc.name = route  # "Prompt" naming: the name is the route
-	rows = [t for t in doc.meta_tags if (t.key or "").strip().lower() == "robots"]
-	if rows and all(t.key == "robots" and t.value == ROBOTS_META for t in rows):
-		return f"noindex meta unchanged (/{route})"
-	for t in rows:
-		t.key, t.value = "robots", ROBOTS_META
-	if not rows:
-		doc.append("meta_tags", {"key": "robots", "value": ROBOTS_META})
-	if doc.is_new():
-		doc.insert(ignore_permissions=True)
-		action = "added"
-	else:
-		doc.save(ignore_permissions=True)
-		action = "updated"
+	name = _find_web_page()
+	if not name:
+		return "old Web Page not found (nothing to retire)"
+	if not frappe.db.get_value("Web Page", name, "published"):
+		return f"old Web Page {name!r} already unpublished"
+	frappe.db.set_value("Web Page", name, "published", 0)
 	from frappe.website.utils import clear_cache
 
 	clear_cache()
-	return f"noindex meta {action} (Website Route Meta {route!r}: robots = {ROBOTS_META!r})"
+	return f"old Web Page {name!r} unpublished (/command-center is the app page)"
 
 
 def _robots_with_disallow(robots_txt, path):
@@ -324,16 +237,12 @@ def _robots_with_disallow(robots_txt, path):
 
 
 def _sync_sitemap_exclusion():
-	"""Keep the page out of /sitemap.xml.
+	"""Keep /command-center disallowed in robots.txt (it was added while the page was a Web Page).
 
-	Frappe v16 lists every published, guest-viewable Web Page in the sitemap; the only per-route
-	opt-out (short of unpublishing, which would take the page down) is a robots.txt rule:
-	frappe/www/sitemap.py skips routes that Website Settings > Robots Txt disallows for "*".
-	Existing robots.txt content is kept; the rule is added only if the route is not blocked yet.
+	The app page has sitemap = 0 and a noindex meta; the robots rule stays so crawlers that already
+	know the URL keep away. Existing robots.txt content is kept; the rule is added only if missing.
 	"""
-	route = _page_route()
-	if not route:
-		return "sitemap exclusion skipped (Web Page not found)"
+	route = WEB_PAGE_ROUTE
 	current = frappe.db.get_single_value("Website Settings", "robots_txt") or ""
 	updated = _robots_with_disallow(current, f"/{route}")
 	if updated is None:

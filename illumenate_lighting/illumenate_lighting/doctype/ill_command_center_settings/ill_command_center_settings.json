@@ -1,0 +1,94 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-12-09 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "section_layout",
+  "new_shell",
+  "section_desk",
+  "brief_enabled",
+  "brief_hour",
+  "section_tv",
+  "tv_rotate_seconds",
+  "tv_show_money"
+ ],
+ "fields": [
+  {
+   "fieldname": "section_layout",
+   "fieldtype": "Section Break",
+   "label": "Layout"
+  },
+  {
+   "fieldname": "new_shell",
+   "fieldtype": "Check",
+   "label": "Use the new layout",
+   "default": "0",
+   "description": "Sidebar by job, one tab row, My Desk as the home page. Anyone can still open the other layout with ?shell=new or ?shell=classic."
+  },
+  {
+   "fieldname": "section_desk",
+   "fieldtype": "Section Break",
+   "label": "My Desk"
+  },
+  {
+   "fieldname": "brief_enabled",
+   "fieldtype": "Check",
+   "label": "Show the daily brief card",
+   "default": "1",
+   "description": "A card pinned to the top of everyone's My Desk: late, due today, decisions and yesterday's shipments."
+  },
+  {
+   "fieldname": "brief_hour",
+   "fieldtype": "Int",
+   "label": "Brief starts at (hour, Pacific)",
+   "default": "6",
+   "non_negative": 1,
+   "description": "Before this hour the card still shows the previous day's brief."
+  },
+  {
+   "fieldname": "section_tv",
+   "fieldtype": "Section Break",
+   "label": "TV dashboards"
+  },
+  {
+   "fieldname": "tv_rotate_seconds",
+   "fieldtype": "Int",
+   "label": "Seconds per screen",
+   "default": "20",
+   "non_negative": 1,
+   "description": "How long each screen of #tv/mfg and #tv/exec stays up before rotating."
+  },
+  {
+   "fieldname": "tv_show_money",
+   "fieldtype": "Check",
+   "label": "Show dollars on TV screens",
+   "default": "0",
+   "description": "Off keeps $ off the warehouse TV even when the signed-in TV account has a finance role."
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "issingle": 1,
+ "links": [],
+ "modified": "2026-12-09 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "ilLumenate Lighting",
+ "name": "ilL-Command-Center-Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "read": 1,
+   "role": "System Manager",
+   "write": 1,
+   "create": 1,
+   "email": 1,
+   "print": 1,
+   "share": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}
