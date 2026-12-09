@@ -13,12 +13,18 @@ spike tooling. The findings go in [`docs/BLUEBEAM_SPIKE_REPORT.md`](../../docs/B
 | 2.2 | How are vertices and scale stored (viewports, measures, multi-viewport pages)? | `probe_pdf` dumps `/VP`, `/Measure`, vertices |
 | 2.3 | Where do Subject, layer and custom columns live? Readable without Revu? | `probe_pdf` `Subj`, `layer`, `extra_keys` |
 | 2.4 | Curves, and Revu's own stored length | `probe_pdf` `path`, `length_basis`, `Contents`, `contents_length_in` |
-| 2.5 | Tool Set, custom-column profile, Markups List CSV/XML | Exported files in the corpus; read by hand |
+| 2.5 | Tool Set, custom-column profile, Markups List CSV/XML | `analyze_spike` decodes `.btx`/`.bpx`/`.xml` and reads the summaries |
 | 2.6 | Length accuracy against AutoCAD | `compare_lengths` |
 | 2.7 | Report and Gate C decision | `docs/BLUEBEAM_SPIKE_REPORT.md` |
 
 Revu runs on Windows only, so the corpus is built by staff on a Windows machine. The
 tools here run anywhere with Python 3.10+ and `pypdf` (already a server dependency).
+
+**The click-by-click checklist for Revu 21 is [`SPIKE_STEPS.md`](SPIKE_STEPS.md).** It covers
+spike items 1-10 of the report (Tool Set format, column values, measure keys, Count, Scaler,
+`/NM` round trips) and ends with the one command to run, `analyze_spike` (section 2 below).
+The markup Subjects and custom columns are the contract in
+[`tools/bluebeam/conventions.json`](../bluebeam/conventions.json); the tables below follow it.
 
 ## 1. Build the sample corpus (WP 2.1)
 
@@ -39,38 +45,41 @@ For each plan set:
 2. **Calibrate in Revu.** Open the plotted PDF, set the scale (Measure → Calibrate or the
    scale dropdown). On sheets with more than one scale, create one **viewport** per scale
    (Measurements → Viewports) and name it.
-3. **Mark up with these tools**, one Tool Set named `ilLumenate`:
+3. **Mark up with these tools**, one Tool Set named `ilLumenate` (Subjects from
+   `conventions.json`; matched case-insensitively after collapsing spaces; `<...>` are
+   values, `[...]` optional):
 
-   | Tool | Use | Subject (one tool per style) |
-   |---|---|---|
-   | **Polylength** | Every tape/linear run, one tool per product style | Product style code, e.g. `HD27-DRY`, `HD27-DAMP` |
-   | **Length** | Short straight runs and jumpers | Same style codes |
-   | **Area** | Each room (gives room name and environment) | `Room` |
-   | **Count** | Power supplies, drivers, fixtures | `PSU`, `Driver`, fixture type code |
+   | Tool | Use | Subject | Example |
+   |---|---|---|---|
+   | **Polylength** | Every tape/linear run, one tool per product style | `IL Run <style>[ @<type>]` | `IL Run HD27-DRY @L1` |
+   | **Length** | Short straight runs | `IL Run <style>[ @<type>]` | `IL Run HD27-DAMP @L2` |
+   | **Area** | Each room | `IL Room <name>` | `IL Room Kitchen` |
+   | **Count** | Fixtures (custom symbol, Drawing mode) | `IL Fixture <type>` | `IL Fixture D1` |
+   | Rectangle / Area, Count, Polylength, Length | Phase 2: cabinets, PSUs, controls, wire, jumpers, feeds | `IL Cabinet[ @<tag>]`, `IL PSU <item>[ @<tag>]`, `IL Control <item>[ @<tag>]`, `IL Wire <class>`, `IL Jumper`, `IL Feed` | `IL PSU PS-96-24 @PS-01` |
 
-   Draw each run in the same direction as the toolkit run starts (feed end first).
-   Draw at least two runs with arcs (Polylength arc segments) in `curved-coves`.
-4. **Custom columns** (Markups List → Manage Columns → Add):
-
-   | Column | Type | Content |
-   |---|---|---|
-   | `Run ID` | Text | The toolkit run id, e.g. `L1-01` (this is how `compare_lengths` matches runs) |
-   | `Type` | Choice | Fixture type tag from the schedule, e.g. `L1` |
-   | `Feed` | Choice | `End`, `Center`, `Both`, `Jumper` |
-
-   Fill them in for every markup. Leave a few markups without `Run ID` on purpose so the
-   order fallback is exercised.
-5. **Export** (all from the same saved markup state):
-   - the marked-up PDF, saved normally (not flattened): `plan.pdf`;
-   - Markups List → Export Markups Summary as **CSV**: `markups.csv`;
-   - Markups Summary as **XML**: `markups.xml`;
-   - the Tool Set: `toolset.btx`;
-   - the Revu profile that holds the custom columns (Revu → Profiles → Export), if the
-     columns are not in the Tool Set: `profile.bpx`.
-6. **Round-trip variants** for the `/NM` stability question (WP 2.5), saved next to the
-   main files: `plan.saved-again.pdf` (open, move one markup, save), `plan.copy-paste.pdf`
-   (copy a markup and paste it), `plan.duplicated-page.pdf` (duplicate a page),
-   `plan.flattened.pdf` (Flatten Markups).
+   Markups whose Subject does not start with `IL` are ignored by the import. Draw each run
+   in the same direction as the toolkit run starts (feed end first). Draw at least two
+   runs with arcs (Polylength arc segments) in `curved-coves`.
+4. **Custom columns** (Markups list > Manage Columns > Custom Columns > Add), named exactly
+   as in `conventions.json`. Phase 1: `ilL Kind` (Choice), `ilL Type`, `ilL Style`,
+   `ilL Feed` (Choice: End, Double-end, Center, Multi-feed), `ilL Lead (in)` (Number),
+   `ilL Env` (Choice), `ilL Level`, `ilL Label`, `ilL Mount`, `ilL Aim`, `ilL Circuit`,
+   `ilL Zone`, `ilL Note`, `ilL W/ft` (Number), `ilL Max run (ft)` (Number), `ilL Watts`
+   (Formula), `ilL Over max` (Formula), `ilL Catalog`. `SPIKE_STEPS.md` part C lists the
+   types and choices. For `compare_lengths`, put the toolkit run id (e.g. `L1-01`) in
+   `ilL Note` or the markup's comment: it matches ids found in custom-column data,
+   `/Contents`, `/Subj` or `/T`. Leave a few runs without an id so the order fallback is
+   exercised.
+5. **Export** (all from the same saved markup state; `SPIKE_STEPS.md` part H):
+   `plan.pdf` (not flattened), Markups Summary as **CSV** `markups.csv` and **XML**
+   `markups.xml` (with the ID, Parent and `ilL` columns), the Tool Set `toolset.btx`,
+   Manage Columns > Export `columns.xml`, and the profile `profile.bpx`. The master Tool
+   Set and `columns.xml` also go in `tools/bluebeam/seed/` (`ilLumenate-master.btx`,
+   `columns.xml`, optional `ilLumenate.bpx`).
+6. **Round-trip variants** for `/NM` stability (`SPIKE_STEPS.md` part I), each made from a
+   copy of `plan.pdf`: `plan.saved-again.pdf`, `plan.save-as.pdf`, `plan.copy-paste.pdf`,
+   `plan.duplicated-page.pdf`, `plan.edited-in-markups-list.pdf`, and optionally
+   `plan.flattened.pdf`.
 
 ### Where the files go
 
@@ -80,17 +89,47 @@ tools/system_designer/fixtures/cad/bluebeam/<job>/
   markups.csv
   markups.xml
   toolset.btx
+  toolset.edited.btx        (item 1 hand-edit test)
+  columns.xml
   truth.ilq.json
   profile.bpx               (optional)
-  plan.<variant>.pdf        (optional round-trip variants)
-  NOTES.md                  (Revu version and edition, scale per sheet, anything odd)
+  plan.<variant>.pdf        (round-trip variants)
+  NOTES.md                  (Revu version and plan, scale per viewport, manual answers, anything odd)
+  analysis.json, analysis.md (written by analyze_spike)
 ```
 
 Keep each job folder **under 5 MB** (crop or simplify the plan if needed) and use **no
 confidential data**: no client names, addresses, title blocks or real project numbers.
 Redraw or replace the title block before plotting.
 
-## 2. Run the probe
+## 2. Run the analyzer (spike items 1-10)
+
+From the repository root:
+
+```
+python3 -m tools.bluebeam_spike.analyze_spike tools/system_designer/fixtures/cad/bluebeam/<job>
+```
+
+It reads every file in the job folder and prints one status line per spike item
+(`answered`, `partial`, `needs-manual`, `n/a`) with evidence, then writes `analysis.json`
+and `analysis.md` (sections numbered like `docs/BLUEBEAM_SPIKE_REPORT.md`). It decodes
+`.btx`/`.bpx`/`.bax`/`.xml` (hex/base64 zlib payloads included), probes each PDF with
+`probe_pdf` and dumps every non-standard key (e.g. `/BSIColumnData`), diffs `/NM` against each
+`plan.<variant>.pdf`, reads the Markups Summary CSV/XML (columns, ID/Parent, ID = `/NM`?),
+and checks Subjects against `conventions.json`. All inputs are untrusted: XML with a DOCTYPE
+is refused, sizes are capped, nothing is executed or fetched. `--out-dir` writes elsewhere.
+
+For the item 1 hand-edit test it prints a command like:
+
+```
+python3 -m tools.bluebeam_spike.analyze_spike --edit-btx <job>/toolset.btx \
+	--old "IL Fixture D1" --new "IL Fixture D9" --out <job>/toolset.edited.btx
+```
+
+which writes a copy with the Subject changed in plain text and inside the decoded payloads
+(re-encoded the same way). Import the copy in Revu and record whether it loads.
+
+## 3. Run the probe
 
 From the repository root:
 
@@ -128,7 +167,7 @@ The length formula is documented in the module docstring of `probe_pdf.py`
 (ISO 32000-1 §12.9). Whether Revu follows it exactly is one of the things the spike
 confirms.
 
-## 3. Compare lengths with ground truth (WP 2.6)
+## 4. Compare lengths with ground truth (WP 2.6)
 
 ```
 python3 -m tools.bluebeam_spike.compare_lengths /tmp/<job>.probe.json \
@@ -142,10 +181,10 @@ and the summary line (mean, max |%|, p95 |%|) paste straight into the report. Op
 `--subtypes /PolyLine,/Line` (default), `--assume-unit ft` when the probe could not read
 the unit label, `--tolerance-pct 1.0`, `--out result.json`.
 
-## 4. Tests
+## 5. Tests
 
 ```
-python3 -B -m unittest discover -s tests/portal_unit -p test_bluebeam_probe.py
+python3 -B -m unittest discover -s tests/portal_unit -p 'test_bluebeam*'
 ```
 
 The tests build synthetic PDFs with pypdf (no Revu files are checked in yet).
