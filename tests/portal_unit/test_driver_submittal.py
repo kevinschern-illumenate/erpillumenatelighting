@@ -586,6 +586,18 @@ class DriverSubmittal(unittest.TestCase):
 		self.assertIn("Required source document is missing", errors[0])
 		self.saved.assert_not_called()
 
+	def test_retired_rows_on_the_items_spec_do_not_make_it_ambiguous(self):
+		"""PS-UNIV keeps its per-protocol rows inactive on the one spec each wattage uses."""
+		self.candidates.append(Record(self.variant, name="retired-elv", is_active=0))
+		entries, warnings = self.gather()
+		self.assertEqual(entries[0]["source_kind"], "filled_submittal", warnings)
+		self.saved.assert_called_once()
+		self.candidates.append(Record(self.variant, name="another-active-row"))
+		self.saved.reset_mock()
+		entries, warnings = self.gather()
+		self.assertIn("matches multiple template variants", warnings[0])
+		self.saved.assert_not_called()
+
 	def test_ordinary_accessory_still_uses_approved_item_literature(self):
 		self.line["accessory_item"] = "BRACKET"
 		get_value = self.get_value
