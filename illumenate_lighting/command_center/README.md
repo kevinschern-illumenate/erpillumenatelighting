@@ -19,6 +19,17 @@ The old Web Page `illumenate-command-center` is unpublished by the sync and othe
 
 **Layout switch:** ilL-Command-Center-Settings → *Use the new layout*. `?shell=new` or `?shell=classic` overrides it for one visit.
 
+## v11 redesign (Dec 2026, PR #589)
+
+Built from the Command Center + My Desk PRD with Kevin's decisions. Everything below works in both layouts unless it says "new layout".
+
+- **New layout** (`#cc.shell`, `03-shell.js`, `shell.css`): a left sidebar grouped by job (Today, Pipeline, Operations, Team, Insights, Admin) replaces the three rows of tabs; on a phone it is a bottom bar plus a drawer. Counts come from the same numbers as the classic tabs. Pipeline stays in every role's sidebar.
+- **Quality of life** (`04-ux.js`, `ux.css`): the address bar keeps the page, tab and open record (`#purch?tab=bills`, `#orders?open=Quotation:QTN-1`), refreshes keep scroll and open folds, "updated 3 min ago" turns amber after 10 minutes, View menu (compact rows, dark theme), keyboard shortcuts (`g`+letter, `/`, `j`/`k`/Enter, `?`).
+- **My Desk** (`#desk`, `05-desk.js`, `my_desk.py`, `my_desk_rules.py`): every staff member's home page. Their ToDos, assigned tickets and requests, plus lanes their roles own (sales, purchasing, manufacturing, accounts). Done / Later / Waiting on someone marks are kept in `ilL-Desk-Item-State` and come back when the record changes or the date arrives. Quick add understands "tomorrow", "fri", "in 3 days", "12/20", record refs (SO-1234, PO 15059, QTN-…, WO-…, MR-…, HD-…) and `#tags`. The daily brief is a pinned card at the top (no email); turn it off in settings. Kevin's Desk (`/kd/<slug>`) stays separate and private.
+- **Command bar** (`06-cmd.js`, `search.py`): Ctrl/⌘K from any page. Jumps to pages, runs actions (add task, refresh, theme, quick add to My Desk) and searches orders, quotes, customers, suppliers, POs, work orders, MRs, items, tickets, projects, invoices and delivery notes through `frappe.get_list`, so people only find what they can read.
+- **Bell** (`notifications.py`): the person's ERPNext Notification Log (mentions, assignments, alerts) with an unread count; opening one marks it read.
+- **Order 360** (`search.order_360`): under every `#so-<order>` page, the delivery notes, invoices (with what is still owed and the QBO pay link), payments, purchase and work orders and comments, oldest first. A completed or closed order now opens this view instead of "Order not open".
+
 ## What v5 adds (everything in the v4 plan, Phases 1 to 4)
 
 - **Workbench** (Phases 1-2): one card per stage; per doctype browse, search, sort, status mix, side sheet with edit, `+ New` (drafts only).
@@ -208,4 +219,6 @@ The page sends `<meta name="robots" content="noindex, nofollow">` itself and is 
 
 - `tests/check_gateway_sandbox.py`: compiles the gateway under RestrictedPython and runs every action against a fake `frappe`, emulating both the v16 and v15 aggregate rules (`pip install RestrictedPython`, then `python illumenate_lighting/command_center/tests/check_gateway_sandbox.py`). Named `check_*` so pytest/unittest never collect it.
 - `tests/portal_unit/test_warehouse_flow.py`: work order lanes, coverage, pick quantities, order steps and the stock hand-out for the flow endpoint.
+- `tests/smoke_shell.js`: the new layout, My Desk, the command bar, bell and Order 360 against the same mock.
+- `tests/portal_unit/test_command_center_page.py`, `test_my_desk.py`, `test_command_center_search.py`: the page route and boot, My Desk lanes/marks/quick add, search, bell and Order 360.
 - `tests/smoke.js`: loads the joined page JS (`tests/source.cjs`) in jsdom against a mock gateway and walks every page (`npm i jsdom`, then `node illumenate_lighting/command_center/tests/smoke.js`).

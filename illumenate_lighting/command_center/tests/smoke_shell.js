@@ -35,6 +35,25 @@ async function boot(roles, hash = '#pipeline', extra = {}) {
       if (m === 'quick_add') return ok({ name: 'TD-9', date: '2026-11-18', ref: ['Sales Order', 'ilL-SAL-ORD-68552'], tag: 'sales' });
       if (m === 'set_state') return ok({ item_id: body.item_id, state: body.state, until: body.until || null });
     }
+    // phase 5: command bar search, bell, Order 360
+    if (url.includes('command_center.search.') || url.includes('command_center.notifications.')) {
+      const ok = x => ({ ok: true, status: 200, json: async () => ({ message: x }) });
+      const m = url.split(/command_center\.(?:search|notifications)\./)[1].split('?')[0], body = opt && opt.body ? JSON.parse(opt.body) : {};
+      (w.__p5 = w.__p5 || []).push({ m, url, body });
+      if (m === 'search') return ok({ q: 'acme', hits: [ { dt: 'Sales Order', name: 'ilL-SAL-ORD-70001', title: 'Acme <Lighting>', sub: 'Completed', href: '#so-ilL-SAL-ORD-70001', inside: true },
+        { dt: 'Customer', name: 'Acme', title: 'Acme', sub: 'Dealer', href: '/app/customer/Acme', inside: false } ] });
+      if (m === 'get') return ok({ unread: 2, items: [ { name: 'N1', subject: 'Jay mentioned you on <b>SO</b>', type: 'Mention', from_user: 'jay@x.com', dt: 'Sales Order', doc: 'ilL-SAL-ORD-1', href: '#so-ilL-SAL-ORD-1', read: 0, at: '2026-11-17 08:00:00' },
+        { name: 'N2', subject: 'Assigned PO-1', type: 'Assignment', from_user: '', dt: 'Purchase Order', doc: 'PO-1', href: '/app/purchase-order/PO-1', read: 0, at: '2026-11-16 08:00:00' } ] });
+      if (m === 'mark_read') return ok({ marked: body.name ? 1 : 2 });
+      if (m === 'order_360') { const so = decodeURIComponent(url.split('name=')[1] || '');
+        return ok({ order: { name: so, customer: 'Acme', status: so.endsWith('70001') ? 'Completed' : 'To Deliver', transaction_date: '2026-10-01', grand_total: 5000, per_delivered: 100, per_billed: 50, po_no: 'PO-77' },
+          delivery_notes: [ { name: 'DN-1', docstatus: 1, posting_date: '2026-10-20', status: 'Completed', grand_total: 5000, tracking_number: '1Z9' } ],
+          invoices: [ { name: 'ilL-ACC-SINV-1', docstatus: 1, posting_date: '2026-10-21', due_date: '2026-11-20', status: 'Unpaid', grand_total: 2500, outstanding_amount: 1000, custom_qbo_payment_link: 'https://pay.example/1' } ],
+          payments: [ { name: 'PE-1', docstatus: 1, posting_date: '2026-10-25', paid_amount: 1500, mode_of_payment: 'ACH' } ],
+          purchase_orders: [], work_orders: [ { name: 'WO-1', docstatus: 1, production_item: 'FIX-1', qty: 4, produced_qty: 4, status: 'Completed', planned_start_date: '2026-10-05' } ],
+          comments: [ { name: 'C1', comment_type: 'Comment', content: 'Customer <i>happy</i>', owner: 'kevins@x.com', creation: '2026-10-26 10:00:00' } ],
+          money: { billed: 2500, owed: 1000, paid: 1500 } }); }
+    }
     return base(url, opt);
   };
   w.eval(js); await sleep(250);
@@ -133,6 +152,35 @@ const $ = (w, s) => w.document.querySelector(s);
   const sf = $(wd, '#sform');
   if (sf) { sf.querySelector('[name="on"]').value = 'Vendor'; sf.querySelector('[name="until"]').value = '2026-11-21'; sf.dispatchEvent(new wd.Event('submit', { cancelable: true })); await sleep(80); }
   check('Waiting on someone… saves who and when', wd.__md.some(x => x.m === 'set_state' && x.body.state === 'wait' && x.body.waiting_on === 'Vendor' && x.body.until === '2026-11-21'));
+
+  // ---- phase 5: command bar, bell, Order 360 ----
+  const wc = await boot(['System Manager'], '#pipeline');
+  check('the top bar has a Search button and a bell', !!$(wc, '#cccmdb') && !!$(wc, '#ccbell'));
+  await sleep(50);
+  check('the bell shows the unread count', $(wc, '#ccbell .bell-n').textContent === '2');
+  wc.document.dispatchEvent(new wc.KeyboardEvent('keydown', { key: 'k', ctrlKey: true })); await sleep(30);
+  check('Ctrl+K opens the command bar with pages listed', $(wc, '#cccmd').classList.contains('on') && wc.document.activeElement === $(wc, '#cccmdq') && wc.document.querySelectorAll('#cccmdr .cmd-i').length > 10);
+  const q = $(wc, '#cccmdq'); q.value = 'acme'; q.dispatchEvent(new wc.Event('input')); await sleep(300);
+  const items = [...wc.document.querySelectorAll('#cccmdr .cmd-i')].map(x => x.textContent);
+  check('typing searches ERPNext records and escapes titles', items[0].includes('Acme <Lighting>') && !$(wc, '#cccmdr b, #cccmdr Lighting') && (wc.__p5 || []).some(c => c.m === 'search' && c.url.includes('q=acme')));
+  check('the quick-add action offers the typed text', items.some(t => t.includes('Add “acme” to My Desk')));
+  q.dispatchEvent(new wc.KeyboardEvent('keydown', { key: 'Enter' })); await sleep(250);
+  check('Enter opens the order inside the Command Center', wc.location.hash === '#so-ilL-SAL-ORD-70001' && !$(wc, '#cccmd').classList.contains('on'));
+  check('a closed order shows Order 360 instead of "not open"', !!$(wc, '#so360[data-alone] .o3-t') && $(wc, '#ccmain').textContent.includes('still owed') && !$(wc, '#ccmain').textContent.includes('Order not open'));
+  check('Order 360 lists shipped, invoiced, paid and building in date order', [...wc.document.querySelectorAll('#so360 .o3-t tbody tr td:nth-child(2)')].map(t => t.textContent).join(',') === 'Building,Shipped,Invoiced,Paid');
+  check('Order 360 shows the pay link and escapes comments', !!$(wc, '#so360 a[href="https://pay.example/1"]') && !$(wc, '#so360 i') && $(wc, '#so360').textContent.includes('Customer <i>happy</i>'));
+  await go(wc, '#so-ilL-SAL-ORD-1'); await sleep(150);
+  check('an open order keeps its page and adds Order 360 below', !!$(wc, '#so360:not([data-alone]) .o3-t') && $(wc, '#ccmain').textContent.includes('Order lines'));
+  $(wc, '#ccbellw').open = true; $(wc, '#ccbellw').dispatchEvent(new wc.Event('toggle')); await sleep(30);
+  check('the bell lists notifications, escaped', wc.document.querySelectorAll('#ccbellpop .nt-i.unread').length === 2 && !$(wc, '#ccbellpop .nt-s b'));
+  $(wc, '#ccbellpop [data-nt="N2"]').dispatchEvent(new wc.MouseEvent('click', { bubbles: true, cancelable: true })); await sleep(30);
+  check('opening a notification marks it read', $(wc, '#ccbell .bell-n').textContent === '1' && wc.__p5.some(c => c.m === 'mark_read' && c.body.name === 'N2'));
+  $(wc, '#ccbellw').open = true; $(wc, '#ccbellw').dispatchEvent(new wc.Event('toggle')); await sleep(30);
+  $(wc, '#ccbellpop [data-ntall]').click(); await sleep(30);
+  check('Mark all read clears the badge', $(wc, '#ccbell .bell-n').textContent === '' && !$(wc, '#ccbellpop .nt-i.unread'));
+  wc.document.dispatchEvent(new wc.KeyboardEvent('keydown', { key: 'k', metaKey: true })); await sleep(20);
+  $(wc, '#cccmdq').dispatchEvent(new wc.KeyboardEvent('keydown', { key: 'Escape' })); await sleep(20);
+  check('Esc closes the command bar', !$(wc, '#cccmd').classList.contains('on'));
 
   const viewer = await boot(['Command Center Viewer']);
   const names = [...viewer.document.querySelectorAll('#ccside .side-n')].map(x => x.textContent);

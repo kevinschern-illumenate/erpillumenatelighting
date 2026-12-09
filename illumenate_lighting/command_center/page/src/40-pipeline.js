@@ -201,7 +201,8 @@
 
   V.so = (m, id) => {
     const s = D.ship.find(x => x.so === id);
-    if (!s) return `<a href="#orders" class="small">← All sales orders</a>` + header('Order not open', `${esc(id)} isn't an open sales order (it may be completed or closed).`, `<a class="cc-btn soft" target="_blank" href="/app/sales-order/${encodeURIComponent(id)}">Open in ERPNext</a>`);
+    // not open (completed, closed, a draft): Order 360 alone, from the order_360 endpoint
+    if (!s) return `<a href="#orders" class="small" style="display:inline-block;margin-bottom:10px">← All sales orders</a>` + (LOGGED ? `<div id="so360" data-so="${esc(id)}" data-alone="1"><div class="card s12"><div class="skel"></div></div></div>` : header('Order not open', `${esc(id)} isn't an open sales order (it may be completed or closed).`, `<a class="cc-btn soft" target="_blank" href="/app/sales-order/${encodeURIComponent(id)}">Open in ERPNext</a>`));
     const pur = soPurch(s.so), wos = soWOs(s.so), nw = D.needwo.filter(n => n.so === s.so), td = soTodos(s.so), tk = soTasks(s.so), fl = soFlags(s), tks = D.tkBySO[s.so] || [];
     const q = s.quotation && D.qByName[s.quotation];
     return `<a href="#orders" class="small" style="display:inline-block;margin-bottom:10px">← All sales orders</a>` + header(esc(short(s.so)), `${cust(s.customer)} · ${esc(s.status)} · due ${fmtd(s.delivery)} · ${money(s.value)}`,
@@ -222,7 +223,7 @@
             <td class="num">${!r.draft_po && !r.mr && !r.manufactured && LOGGED ? `<button class="cc-btn soft" data-mr="${esc(r.item)}">Draft MR</button>` : ''}</td></tr>`).concat(soPOs(s.so).map(p => `<tr><td colspan="3">${link('purchase-order', p.name)} <span class="small">${esc(p.supplier || '')} · ${esc(p.vendor_status || p.status || '')}</span></td><td colspan="3">${p.eta ? (p.overdue ? badge('ETA ' + fmtd(p.eta) + ' · overdue', 'bad') : p.will_miss ? badge('ETA ' + fmtd(p.eta) + ' · late for this order', 'warn') : 'ETA ' + fmtd(p.eta)) : '<span class="calc">No ETA</span>'}</td></tr>`)), '', 's6')}
         ${tableCard('Manufacturing', `${wos.filter(w => w.flag === 'Active').length} active work orders${nw.length ? ` · ${nw.length} line(s) need one` : ''}`, ['Work order', 'Item', '#Qty', 'Status'],
           wos.map(w => `<tr><td>${link('work-order', w.wo)}</td><td>${esc(w.name || w.item)}</td><td class="num">${w.qty}</td><td>${w.flag === 'Active' ? badge(w.status, w.draft ? 'warn' : 'info') : badge('Duplicate/stale', 'bad')}</td></tr>`).concat(nw.map(n => `<tr><td>${badge('Needs WO', 'bad')}</td><td>${link('item', n.item)}</td><td class="num">${n.qty}</td><td></td></tr>`)), '', 's6')}
-      </div>`;
+      </div>${LOGGED ? `<div id="so360" data-so="${esc(s.so)}" style="margin-top:20px"></div>` : ''}`;
   };
 
   V.purch_low = () => {

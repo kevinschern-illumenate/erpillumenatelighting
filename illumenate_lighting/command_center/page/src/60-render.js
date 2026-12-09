@@ -38,6 +38,7 @@
     bind(); bindProjects(); bindPipe(); bindStages(); if (wbIsView()) WB.mount();
     if (v === 'desk') MD.mount(); if (v === 'exec') EX.mount(); if (v === 'review') RV.mount(); if (v === 'mfg') PB.mount(); if (v === 'ship') { FL.mount(); const fr = $('#flrefresh'); if (fr) fr.onclick = () => { FL.at = 0; flFetch(true); }; } if (v === 'purch') PU.mount(); if (agIsView()) AG.mount();
     if (so && !PU.data && !PU.busy && !PU.err) puFetch();
+    if (so) o3Mount(so);
     root.querySelectorAll('[data-go]').forEach(b => b.onclick = () => { location.hash = b.dataset.go; });
     stampTick(); syncTabUrl(); openPending();
   }

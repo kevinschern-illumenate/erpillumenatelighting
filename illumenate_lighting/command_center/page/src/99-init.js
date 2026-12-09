@@ -1,5 +1,5 @@
   /* ---------------- init ---------------- */
-  shellInit(); applyPrefs(); viewMenu(); S.view = routeFromHash();
+  shellInit(); applyPrefs(); viewMenu(); cmdInit(); S.view = routeFromHash();
   $('#ccwho').innerHTML = LOGGED ? `Signed in as ${esc(USER)}` : `Viewing as guest · <a href="/login?redirect-to=/command-center">Log in</a> to add tasks, close ToDos and draft orders`;
   $('#ccrefresh').onclick = () => { AG.at = 0; load(true); };   // AG.at = 0: the agenda re-reads too
   $('#ccadd').onclick = openModal; $('#tCancel').onclick = closeModal; $('#tform').onsubmit = addTask;
