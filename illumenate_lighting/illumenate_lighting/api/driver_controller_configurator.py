@@ -487,6 +487,36 @@ def _interchangeable(matches: list, spec_field: str) -> list:
     return [next((row for row in matches if row.get("is_default")), matches[0])]
 
 
+def current_driver_variant_name(variants: list, config: dict) -> str | None:
+    """The variant row a saved power supply configuration names, under its current row name.
+
+    Re-entering a template's variant rows gives them new row names. PS-UNIV's ELV and 0-10V
+    rows were deleted and added again on 2026-12-08, so lines saved before that name rows
+    that are gone, and their submittals reported the variant unavailable. The saved spec and
+    selections still identify the product. Use the active row on that spec that matches
+    every saved selection, else one of those rows when they all order the same thing (see
+    _interchangeable). Anything else keeps the saved name, so the line still reports the
+    variant unavailable. Callers still check the spec's Item against the scheduled Item.
+    """
+    saved = config.get("variant_name")
+    spec_name = config.get("spec_name")
+    if not saved or not spec_name or any(row.name == saved for row in variants):
+        return saved
+    candidates = [row for row in variants if row.is_active and row.get("driver_spec") == spec_name]
+    selections = config.get("selections") or {}
+    exact = [
+        row
+        for row in candidates
+        if all(
+            _normalise_axis_value(row.get(field)) == _normalise_axis_value(selections[field])
+            for field in DRIVER_VARIANT_AXES.values()
+            if field in selections
+        )
+    ]
+    chosen = _interchangeable(exact or candidates, "driver_spec") if (exact or candidates) else []
+    return chosen[0].name if len(chosen) == 1 else saved
+
+
 def _allowed_values(template, option_type: str) -> list[dict]:
     """Active allowed_options rows for one option type, in display order."""
     values = []

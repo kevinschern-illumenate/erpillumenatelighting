@@ -10,7 +10,7 @@ from unittest.mock import MagicMock, patch
 
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import ArrayObject, DictionaryObject, FloatObject, NameObject, TextStringObject
-from test_driver_configuration import driver_module
+from test_driver_configuration import DRIVER_AXES, _normalise, driver_module
 from test_packets import pdf_bytes
 from test_services import ROOT, Record, load_service
 
@@ -64,6 +64,20 @@ def form_pdf(fields):
 
 
 class DriverSubmittal(unittest.TestCase):
+	@classmethod
+	def setUpClass(cls):
+		# The real configurator, for the saved-variant remap the submittal path calls.
+		deps = {
+			ROOT + ".doctype.ill_controller_template.ill_controller_template": types.SimpleNamespace(
+				CONTROLLER_VARIANT_AXES={}
+			),
+			ROOT + ".doctype.ill_driver_template.ill_driver_template": types.SimpleNamespace(
+				DRIVER_VARIANT_AXES=DRIVER_AXES, _normalise_axis_value=_normalise
+			),
+		}
+		with load_service(ROOT + ".api.driver_controller_configurator", deps) as (configurator, _):
+			cls.configurator = configurator
+
 	def setUp(self):
 		self.variant = Record(
 			name="row100",
@@ -215,6 +229,7 @@ class DriverSubmittal(unittest.TestCase):
 		return {
 			ROOT + ".api.exports": types.SimpleNamespace(_save_file_ignore_permissions=self.saved),
 			ROOT + ".portal.access": types.SimpleNamespace(can_read_schedule=MagicMock(return_value=True)),
+			ROOT + ".api.driver_controller_configurator": self.configurator,
 		}
 
 	def configure(self, pdf, frappe):
@@ -502,6 +517,63 @@ class DriverSubmittal(unittest.TestCase):
 						}
 					),
 				)
+				entries, warnings = self.gather()
+				self.assertEqual(entries[0]["source_kind"], "template_spec_sheet", warnings)
+		self.saved.assert_not_called()
+
+	def saved_line(self, variant, spec, selections):
+		self.line.update(
+			driver_template="DRV",
+			variant_selections=json.dumps(
+				{
+					"product_category": "Driver",
+					"variant_name": variant,
+					"spec_name": spec,
+					"selections": selections,
+				}
+			),
+		)
+
+	def test_a_line_on_a_re_entered_variant_row_fills_the_row_on_its_saved_spec(self):
+		"""PS-UNIV, 2026-12-08: rows deleted and added again got new names; lines kept the old ones."""
+		self.variant.update(input_protocol="ELV")
+		self.template.variants.append(Record(self.variant, name="row100-triac", input_protocol="TRIAC"))
+		self.saved_line(
+			"deleted-row", "SPEC-100", {"wattage": "100", "voltage_output": "24V", "input_protocol": "ELV"}
+		)
+		remap = self.configurator.current_driver_variant_name
+		self.assertEqual(remap(self.template.variants, json.loads(self.line.variant_selections)), "row100")
+		entries, warnings = self.gather()
+		self.assertEqual(entries[0]["source_kind"], "filled_submittal", warnings)
+		self.saved.assert_called_once()
+
+	def test_saved_variants_are_remapped_only_onto_one_product_on_the_saved_spec(self):
+		remap = self.configurator.current_driver_variant_name
+		triac = Record(self.variant, name="row100-triac", input_protocol="TRIAC")
+		self.variant.update(input_protocol="ELV")
+		rows = [*self.template.variants, triac]
+		saved = {"variant_name": "deleted-row", "spec_name": "SPEC-100"}
+		cases = [
+			# A row that still exists is never replaced.
+			({"variant_name": "row60", "spec_name": "SPEC-100"}, rows, "row60"),
+			# Without a saved spec nothing identifies the product.
+			({"variant_name": "deleted-row", "selections": {"wattage": "100"}}, rows, "deleted-row"),
+			({**saved, "selections": {"wattage": 100.0, "input_protocol": "TRIAC"}}, rows, "row100-triac"),
+			# Rows on the spec that order the same thing are interchangeable.
+			({**saved, "selections": {"input_protocol": "DALI"}}, rows, "row100"),
+			({**saved, "selections": {}}, rows, "row100"),
+			# Rows that differ in what they order stay ambiguous; inactive rows never match.
+			({**saved, "selections": {}}, [self.variant, Record(triac, variant_code="X")], "deleted-row"),
+			({**saved, "selections": {}}, [Record(self.variant, is_active=0)], "deleted-row"),
+		]
+		for config, variants, expected in cases:
+			with self.subTest(config=config, rows=[row.name for row in variants]):
+				self.assertEqual(remap(variants, config), expected)
+
+	def test_a_gone_row_whose_spec_has_no_row_or_another_item_stays_unavailable(self):
+		for spec in ("SPEC-OLD", "SPEC-60"):
+			with self.subTest(spec=spec):
+				self.saved_line("deleted-row", spec, {"wattage": "60"})
 				entries, warnings = self.gather()
 				self.assertEqual(entries[0]["source_kind"], "template_spec_sheet", warnings)
 		self.saved.assert_not_called()

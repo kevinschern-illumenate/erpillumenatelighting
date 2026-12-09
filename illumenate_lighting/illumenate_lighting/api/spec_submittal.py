@@ -2397,10 +2397,23 @@ def generate_filled_driver_line_submittal(
 		"part_number": config.get("part_number"),
 	}
 	overrides = {key: value for key, value in overrides.items() if value not in (None, "")}
+	from illumenate_lighting.illumenate_lighting.api.driver_controller_configurator import (
+		current_driver_variant_name,
+	)
+
+	variant_name = current_driver_variant_name(
+		frappe.get_doc("ilL-Driver-Template", driver_template_name).variants or [], config
+	)
+	if variant_name != config.get("variant_name"):
+		_debug(
+			f"generate_filled_driver_line_submittal: saved variant {config.get('variant_name')} "
+			f"is gone; {variant_name} orders the same spec",
+			warnings,
+		)
 	result = _generate_filled_variant_submittal(
 		"Driver",
 		driver_template_name,
-		config.get("variant_name"),
+		variant_name,
 		warnings,
 		overrides,
 		is_private=1,
