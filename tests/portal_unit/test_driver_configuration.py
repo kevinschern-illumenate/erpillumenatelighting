@@ -577,3 +577,39 @@ class DriverStepsAgree(unittest.TestCase):
 		)
 		self.assertFalse(result["success"])
 		self.assertEqual(result["missing_steps"], ["Dimming Input"])
+
+
+class DriverPricing(unittest.TestCase):
+	"""A variant's MSRP is its full price: base + the wattage adder, the Item's Standard Selling rate."""
+
+	def pricing(self, variant_msrp):
+		deps = {
+			ROOT + ".doctype.ill_controller_template.ill_controller_template": types.SimpleNamespace(
+				CONTROLLER_VARIANT_AXES={}
+			),
+			ROOT + ".doctype.ill_driver_template.ill_driver_template": types.SimpleNamespace(
+				DRIVER_VARIANT_AXES=DRIVER_AXES, _normalise_axis_value=_axis
+			),
+		}
+		template = Record(
+			base_price_msrp=115.0,
+			allowed_options=[
+				Record(_option("Wattage", "30"), msrp_adder=0.0),
+				Record(_option("Wattage", "100"), msrp_adder=105.0),
+			],
+		)
+		with load_service(ROOT + ".api.driver_controller_configurator", deps) as (service, frappe):
+			frappe.defaults = types.SimpleNamespace(get_global_default=lambda key: "USD")
+			steps = [{"name": "wattage", "option_type": "Wattage"}]
+			return service._calculate_pricing(template, steps, {"wattage": "100"}, Record(msrp=variant_msrp))
+
+	def test_a_variant_msrp_is_not_added_to_again(self):
+		pricing = self.pricing(220.0)
+		self.assertEqual(pricing["total_msrp"], 220.0, "PS-UNIV 100W showed 220 + 105 = 325")
+		self.assertEqual(pricing["option_adders"], 0.0)
+
+	def test_without_a_variant_msrp_the_base_takes_the_adders(self):
+		pricing = self.pricing(0)
+		self.assertEqual(
+			(pricing["base_price"], pricing["option_adders"], pricing["total_msrp"]), (115.0, 105.0, 220.0)
+		)

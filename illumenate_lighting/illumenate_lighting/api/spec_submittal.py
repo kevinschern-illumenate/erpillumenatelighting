@@ -2289,7 +2289,7 @@ def _template_variants_for_item(kind: str, item: str, specs: list, template: str
 	base = {"parenttype": cfg["template_doctype"], "parentfield": "variants"}
 	if template:
 		base["parent"] = template
-	fields = ["name", "parent", cfg["spec_field"], "item"]
+	fields = ["name", "parent", cfg["spec_field"], "item", "is_active"]
 	if kind == "Driver":
 		fields += ["wattage", "voltage_output", "input_protocol", "output_protocol"]
 	matches = [{cfg["spec_field"]: ["in", specs]}] if specs else []
@@ -2321,6 +2321,9 @@ def _driver_document_source(line) -> dict | None:
 		return {**config, "template": template, "item_code": item}
 	specs = frappe.get_all("ilL-Spec-Driver", filters={"item": item}, pluck="name")
 	rows = _template_variants_for_item("Driver", item, specs, template)
+	if len(rows) > 1:
+		# A retired row (PS-UNIV's per-protocol rows, 2026-12-09) does not make the Item ambiguous.
+		rows = [row for row in rows if row.get("is_active")] or rows
 	if len(rows) == 1:
 		row = rows[0]
 		return {
@@ -2397,10 +2400,23 @@ def generate_filled_driver_line_submittal(
 		"part_number": config.get("part_number"),
 	}
 	overrides = {key: value for key, value in overrides.items() if value not in (None, "")}
+	from illumenate_lighting.illumenate_lighting.api.driver_controller_configurator import (
+		current_driver_variant_name,
+	)
+
+	variant_name = current_driver_variant_name(
+		frappe.get_doc("ilL-Driver-Template", driver_template_name).variants or [], config
+	)
+	if variant_name != config.get("variant_name"):
+		_debug(
+			f"generate_filled_driver_line_submittal: saved variant {config.get('variant_name')} "
+			f"is gone; {variant_name} orders the same spec",
+			warnings,
+		)
 	result = _generate_filled_variant_submittal(
 		"Driver",
 		driver_template_name,
-		config.get("variant_name"),
+		variant_name,
 		warnings,
 		overrides,
 		is_private=1,

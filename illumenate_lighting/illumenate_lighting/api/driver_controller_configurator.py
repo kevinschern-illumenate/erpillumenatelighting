@@ -486,6 +486,37 @@ def _same_orderable(matches: list, spec_field: str):
     return next((m for m in matches if m.get("is_default")), matches[0])
 
 
+def current_driver_variant_name(variants: list, config: dict) -> str | None:
+    """The variant row a saved power supply configuration names, under its current row name.
+
+    Re-entering a template's variant rows gives them new row names. PS-UNIV's ELV and 0-10V
+    rows were deleted and added again on 2026-12-08, so lines saved before that name rows
+    that are gone, and their submittals reported the variant unavailable. The saved spec and
+    selections still identify the product. Use the active row on that spec that matches
+    every saved selection, else one of those rows when they all order the same thing (see
+    _same_orderable). Anything else keeps the saved name, so the line still reports the
+    variant unavailable. Callers still check the spec's Item against the scheduled Item.
+    """
+    saved = config.get("variant_name")
+    spec_name = config.get("spec_name")
+    if not saved or not spec_name or any(row.name == saved for row in variants):
+        return saved
+    candidates = [row for row in variants if row.is_active and row.get("driver_spec") == spec_name]
+    selections = config.get("selections") or {}
+    exact = [
+        row
+        for row in candidates
+        if all(
+            _normalise_axis_value(row.get(field)) == _normalise_axis_value(selections[field])
+            for field in DRIVER_VARIANT_AXES.values()
+            if field in selections
+        )
+    ]
+    pool = exact or candidates
+    chosen = _same_orderable(pool, "driver_spec") if pool else None
+    return chosen.name if chosen else saved
+
+
 def _allowed_values(template, option_type: str) -> list[dict]:
     """Active allowed_options rows for one option type, in display order."""
     values = []
@@ -566,8 +597,14 @@ def _build_part_number(template, active_steps: list[dict], selections: dict, var
 
 
 def _calculate_pricing(template, active_steps: list[dict], selections: dict, variant) -> dict:
-    """Variant MSRP (or template base) plus the adders of the selected options."""
-    base_price = variant.get("msrp") or template.base_price_msrp or 0
+    """The variant's own MSRP, else the template base plus the adders of the selected options.
+
+    A variant MSRP is already the full price. Every power supply template prices its variants
+    at the base plus that wattage's adder, which is the Item's Standard Selling rate (PS-UNIV
+    100W: 115 + 105 = 220). Adding the adders on top again showed 325.
+    """
+    if variant.get("msrp"):
+        return _pricing(variant.get("msrp"), 0.0)
 
     option_adders = 0.0
     for step in active_steps:
@@ -576,7 +613,10 @@ def _calculate_pricing(template, active_steps: list[dict], selections: dict, var
             if opt["value"] == selected:
                 option_adders += float(opt["msrp_adder"] or 0)
                 break
+    return _pricing(template.base_price_msrp or 0, option_adders)
 
+
+def _pricing(base_price, option_adders: float) -> dict:
     return {
         "base_price": float(base_price),
         "option_adders": option_adders,
