@@ -120,6 +120,8 @@
             const [background, color] = sync ? ['#fdc757', '#172e48'] : ['#e6eef4', '#00588c'];
             if (button && button.css) {
                 button.css({'background-color': background, color, 'border-color': background, 'font-weight': 'bold'});
+                // First in the toolbar, left of Actions (owner, 2026-12-09).
+                button.prependTo(button.parent());
             }
         }});
     });

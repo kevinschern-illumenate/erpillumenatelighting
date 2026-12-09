@@ -166,6 +166,11 @@ frappe.ui.form.on("ilL-Webflow-Product", {
 				}, __("Actions"));
 			}
 
+			// Toolbar order (owner, 2026-12-09): Sync to Webflow, Open in Webflow (a button or a
+			// dropdown), then Actions and the rest.
+			const $toolbar = sync_btn.parent();
+			$toolbar.children(`[data-label="${encodeURIComponent(__("Open in Webflow"))}"]`).prependTo($toolbar);
+			sync_btn.prependTo($toolbar);
 		}
 
 		// Show sync status indicator
