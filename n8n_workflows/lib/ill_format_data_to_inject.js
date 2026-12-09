@@ -290,23 +290,24 @@ const mappingScript = `<script>
       }
       
       // --- C2. POWER SUPPLY SPECIFICATIONS (drivers; 2026-12-08) ---
-      // data.wattage_table: one column per wattage. In #specifications .spec-title-wrapper the
-      // first #power-wattage-title is the header pattern, cloned once per column (no headers with
-      // one column). In each of #specifications, #input, #output and #dimming the first
-      // #spec-data-item is the row pattern: #spec-data-title takes the label and the first
-      // #spec-data-value is cloned once per column; a row with the same value at every wattage
-      // (row.span) gets one cell, class span-all, as the #safety rows. The last row gets last-row; a section without
-      // rows is hidden. Ids repeat across these sections, so every lookup stays in its section.
+      // data.wattage_table: one column per wattage. In #wattage-section the first #wattage header is
+      // the header pattern, cloned once per column (no headers with
+      // one column). In each of #wattage-section (the specifications rows), #input, #output and
+      // #dimming the first #spec-data-item is the row pattern: #spec-data-title takes the label and
+      // the first #wattage-specs is cloned once per column; a row with the same value at every
+      // wattage (row.span) gets one cell, class span-all, as the #safety rows. The last row gets
+      // last-row; a section without rows is hidden. Ids repeat across these sections, so every
+      // lookup stays in its section.
       // #safety: Certifications and Operating Temperature; an empty one hides its row, both
       // empty hide the section.
       if (data.product_type === 'Driver') {
           const wattage = data.wattage_table || {};
           const wattageColumns = wattage.columns || [];
-          const wattageSection = document.getElementById('specifications');
-          const wattageHead = wattageSection ? wattageSection.querySelector('.spec-title-wrapper') : null;
-          const wattageHeaders = wattageHead ? Array.from(wattageHead.querySelectorAll('#power-wattage-title')) : [];
+          const wattageSection = document.getElementById('wattage-section');
+          const wattageHeaders = wattageSection ? Array.from(wattageSection.querySelectorAll('#wattage')) : [];
           if (wattageHeaders.length) {
               const headerPattern = wattageHeaders[0];
+              const wattageHead = headerPattern.parentNode;
               wattageHeaders.forEach(el => el.remove());
               if (wattageColumns.length > 1) {
                   wattageColumns.forEach(column => {
@@ -317,8 +318,8 @@ const mappingScript = `<script>
                   });
               }
           }
-          ['specifications', 'input', 'output', 'dimming'].forEach(key => {
-              const section = document.getElementById(key);
+          [['specifications', 'wattage-section'], ['input', 'input'], ['output', 'output'], ['dimming', 'dimming']].forEach(([key, id]) => {
+              const section = document.getElementById(id);
               if (!section) return;
               const rows = (wattage.sections || {})[key] || [];
               const items = Array.from(section.querySelectorAll('#spec-data-item'));
@@ -335,7 +336,7 @@ const mappingScript = `<script>
                   line.classList.toggle('last-row', r === rows.length - 1);
                   const title = line.querySelector('#spec-data-title');
                   if (title) title.innerText = row.label || '';
-                  const cells = Array.from(line.querySelectorAll('#spec-data-value'));
+                  const cells = Array.from(line.querySelectorAll('#wattage-specs'));
                   if (cells.length) {
                       const cellPattern = cells[0];
                       const cellParent = cellPattern.parentNode;

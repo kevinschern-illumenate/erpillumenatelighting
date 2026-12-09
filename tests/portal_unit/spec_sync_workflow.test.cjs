@@ -226,14 +226,14 @@ function test_driver_record_pivots_the_wattage_table() {
 }
 
 // The live page's structure (source saved 2026-12-08): ids repeat across the sections.
-const PS_VALUE = '<div id="spec-data-value" class="spec-body power">#spec-data-value</div>';
+const PS_VALUE = '<div id="wattage-specs" class="spec-body power">#wattage-specs</div>';
 const psRow = (last) =>
   `<div id="spec-data-item" class="spec-data-item${last ? " last-row" : ""}">` +
   '<div id="spec-data-title" class="spec-h3">#spec-data-title</div>' +
   PS_VALUE.repeat(3) +
   "</div>";
 const psSection = (id, title, headers) =>
-  `<div id="${id}" class="section-wrapper"><div class="spec-title-wrapper"><div class="spec-h2">${title}</div>` +
+  `<div id="${id}" class="section-wrapper"><div class="${headers ? "table" : "spec"}-title-wrapper"><div class="spec-h2">${title}</div>` +
   (headers || "") +
   "</div>" +
   psRow(false) +
@@ -242,9 +242,9 @@ const psSection = (id, title, headers) =>
 const POWER_SUPPLY_PAGE =
   '<html><head></head><body><div class="spec-main-wrapper">' +
   psSection(
-    "specifications",
+    "wattage-section",
     "Specifications",
-    '<div id="power-wattage-title" class="spec-h2 wattage">#power-wattage-title</div>'.repeat(3)
+    '<div id="wattage" class="spec-h2 wattage">#wattage</div>'.repeat(3)
   ) +
   psSection("input", "input") +
   psSection("output", "output") +
@@ -298,9 +298,9 @@ const textsOf = (html, pattern) =>
 function test_driver_sheet_fills_one_column_per_wattage() {
   const html = renderPage(POWER_SUPPLY_PAGE, driverRecord({}));
   if (!html) return;
-  const specs = sectionOf(html, "specifications");
+  const specs = sectionOf(html, "wattage-section");
   assert.deepEqual(textsOf(specs, 'class="spec-h2 wattage"'), ["30W", "60W", "96W"]);
-  assert.ok(!html.includes('id="power-wattage-title"'), "header ids removed");
+  assert.ok(!html.includes('id="wattage"'), "header ids removed");
   assert.deepEqual(textsOf(specs, 'id="spec-data-title"'), ["Dimensions", "Weight"]);
   assert.deepEqual(textsOf(specs, 'class="spec-body power"'), ["4 x 2", "5 x 2", "6 x 2", "1 lb", "2 lb", "—"]);
   assert.deepEqual(
@@ -318,14 +318,14 @@ function test_driver_sheet_fills_one_column_per_wattage() {
   );
   assert.deepEqual(textsOf(sectionOf(html, "output"), 'class="spec-body power span-all"'), ["24V"]);
   // The filled sections only: an empty section is hidden, not emptied.
-  for (const id of ["specifications", "input", "output"]) {
+  for (const id of ["wattage-section", "input", "output"]) {
     const section = sectionOf(html, id);
-    assert.ok(!section.includes('id="spec-data-value"'), `${id}: cell ids removed`);
-    assert.ok(!section.includes("#spec-data-value"), `${id}: no placeholder cells left`);
+    assert.ok(!section.includes('id="wattage-specs"'), `${id}: cell ids removed`);
+    assert.ok(!section.includes("#wattage-specs"), `${id}: no placeholder cells left`);
   }
   // No Dimming rows: the section is hidden.
   assert.ok(/id="dimming"[^>]*display: none/.test(html), "empty Dimming hidden");
-  assert.ok(!/id="specifications"[^>]*display: none/.test(html));
+  assert.ok(!/id="wattage-section"[^>]*display: none/.test(html));
   // The generic specifications block is skipped for drivers.
   assert.ok(!html.includes("Generic Row"), "generic specifications not drawn");
   // Safety compliance.
@@ -346,7 +346,7 @@ function test_driver_sheet_with_one_column_has_no_headers() {
     })
   );
   if (!html) return;
-  const specs = sectionOf(html, "specifications");
+  const specs = sectionOf(html, "wattage-section");
   assert.deepEqual(textsOf(specs, 'class="spec-h2 wattage"'), []);
   assert.deepEqual(textsOf(specs, 'class="spec-body power"'), ["5 x 2"]);
   for (const id of ["input", "output", "dimming"])
