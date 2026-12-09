@@ -18,7 +18,7 @@
       if (manual) WHO = null;
       D = (await r.json()).message; prep(); PL.stale = true; render(); whoami();
       if (manual) toast('Up to date with ERPNext');
-    } catch (e) { $('#ccmain').innerHTML = `<div class="err">Couldn't load data from ERPNext: ${esc(e.message)}. Try Refresh.</div>`; }
+    } catch (e) { $('#ccmain').innerHTML = `<div class="err">Couldn't load data from ERPNext: ${esc(e.message)}. <button type="button" class="cc-btn soft" id="ccretry">Try again</button></div>`; const rb = $('#ccretry'); if (rb) rb.onclick = () => load(true); }
     finally { b.disabled = false; b.classList.remove('spinning'); }
   }
   function prep() {

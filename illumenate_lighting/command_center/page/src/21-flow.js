@@ -155,7 +155,7 @@
   function flRedraw() {
     // the stage stepper's Manufacturing count comes from this data once it is in
     if (SHELL && D) shellNav(S.view, CUR_M || M()); const ch = $('.chev'); if (ch && PIPE.includes(S.view)) ch.outerHTML = stepper(CUR_M || M(), S.view);
-    const r = $('#flroot'); if (r && S.view === 'mfg') r.innerHTML = FL.body();
+    const r = $('#flroot'); if (r && S.view === 'mfg') keepPlace(r, () => { r.innerHTML = FL.body(); });
     const sh = $('#flship'); if (sh && S.view === 'ship') sh.innerHTML = FL.shipBody();
     FL.bind();
   }

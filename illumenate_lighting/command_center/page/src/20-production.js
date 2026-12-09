@@ -227,7 +227,7 @@
     try { PB.data = await call(PB_API, {}); PB.at = Date.now(); if (manual) toast('Production board refreshed'); }
     catch (e) { PB.err = e.message; }
     PB.busy = false;
-    if (S.view === 'mfg') { const r = $('#pbroot'); if (r) { r.innerHTML = PB.body(); PB.bind(); } }
+    if (S.view === 'mfg') { const r = $('#pbroot'); if (r) { keepPlace(r, () => { r.innerHTML = PB.body(); }); PB.bind(); } }
   }
   PB.bind = () => {
     root.querySelectorAll('[data-pbf]').forEach(b => b.onclick = () => { PB.filter = b.dataset.pbf; $('#pbroot').innerHTML = PB.body(); PB.bind(); });

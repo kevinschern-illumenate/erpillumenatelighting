@@ -1,5 +1,5 @@
   /* ---------------- init ---------------- */
-  shellInit();
+  shellInit(); applyPrefs(); viewMenu(); S.view = routeFromHash();
   $('#ccwho').innerHTML = LOGGED ? `Signed in as ${esc(USER)}` : `Viewing as guest · <a href="/login?redirect-to=/command-center">Log in</a> to add tasks, close ToDos and draft orders`;
   $('#ccrefresh').onclick = () => { AG.at = 0; load(true); };   // AG.at = 0: the agenda re-reads too
   $('#ccadd').onclick = openModal; $('#tCancel').onclick = closeModal; $('#tform').onsubmit = addTask;
@@ -12,7 +12,7 @@
   });
   $('#ccmeeting').onchange = e => { S.meeting = e.target.checked; root.classList.toggle('meeting', S.meeting); if (S.meeting && S.source === 'kevins@') S.source = ''; if (D) render(); };
   let qt; $('#ccq').oninput = e => { clearTimeout(qt); qt = setTimeout(() => { S.q = e.target.value.toLowerCase(); if (D) render(); }, 150); };
-  window.addEventListener('hashchange', () => { WB.preApplied = null; S.view = (location.hash || '#pipeline').slice(1); if (D) { render(); window.scrollTo({ top: 0, behavior: 'smooth' }); } });
+  window.addEventListener('hashchange', () => { WB.preApplied = null; S.view = routeFromHash(); if (D) { render(); window.scrollTo({ top: 0, behavior: 'smooth' }); } });
   let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { if (D && ['pipeline', 'finance', 'inbox'].includes(S.view)) render(); }, 200); });
   load();
   // the agenda is shared during the meeting: pick up others' changes every 30 s (not while typing)

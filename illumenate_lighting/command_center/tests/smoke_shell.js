@@ -60,6 +60,36 @@ const $ = (w, s) => w.document.querySelector(s);
   $(w, '.side-scrim').click();
   check('the scrim closes it', !cc.classList.contains('side-open'));
 
+  // ---- phase 3: place kept on refresh, URL state, keys, view options ----
+  await go(w, '#purch'); await sleep(150);
+  const det = w.document.querySelector('#ccmain details:not(.ql-menu)') || w.document.querySelector('#ccmain details');
+  if (det) det.open = true;
+  w.document.querySelector('#ccrefresh').click(); await sleep(300);
+  const det2 = w.document.querySelector('#ccmain details:not(.ql-menu)') || w.document.querySelector('#ccmain details');
+  check('refresh keeps an open fold open', !det || (det2 && det2.open));
+  $(w, '.pu-flow [data-putab="bills"]').click(); await sleep(50);
+  check('the address bar follows the purchasing tab', w.location.hash === '#purch?tab=bills');
+  await go(w, '#mfg?tab=paint'); await sleep(250);
+  check('#mfg?tab=paint opens the Paint report', /Report: Paint/.test(($(w, '.pb-rep summary') || {}).textContent || ''));
+  await go(w, '#orders?open=Quotation:QTN-9'); await sleep(250);
+  check('?open= opens the record sheet', $(w, '#ccsheet2').classList.contains('on') && /QTN-9/.test($(w, '#ccsheet2').textContent));
+  w.document.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape' })); await sleep(50);
+  const key = k => w.document.dispatchEvent(new w.KeyboardEvent('keydown', { key: k, bubbles: true }));
+  key('g'); key('u'); await sleep(150);
+  check('g then u goes to Purchasing', w.location.hash.startsWith('#purch'));
+  key('?'); check('? opens the shortcut list', $(w, '#cckeys').classList.contains('on') && /Next row/.test($(w, '#cckeys').textContent));
+  key('Escape'); check('Esc closes it', !$(w, '#cckeys').classList.contains('on'));
+  await go(w, '#inbox'); key('j'); key('j');
+  check('j moves the row focus', w.document.querySelectorAll('#ccmain .kb-on').length === 1);
+  key('/'); check('/ focuses the filter box', w.document.activeElement === $(w, '#ccq'));
+  w.document.activeElement.blur();
+  const pc = $(w, '#ccview [data-pref="compact"]'), pd = $(w, '#ccview [data-pref="dark"]');
+  pc.checked = true; pc.onchange(); pd.checked = true; pd.onchange();
+  check('compact rows and dark theme apply and persist', cc.classList.contains('compact') && cc.classList.contains('dark') && w.localStorage.getItem('cc.pref.dark.kevins@x.com') === '1');
+  w.dispatchEvent(new w.Event('beforeprint')); check('printing drops the dark theme', !cc.classList.contains('dark'));
+  w.dispatchEvent(new w.Event('afterprint')); check('and brings it back', cc.classList.contains('dark'));
+  check('the stamp is relative', /updated (just now|\d+ min ago|\d)/.test($(w, '#ccstamp').textContent));
+
   const viewer = await boot(['Command Center Viewer']);
   const names = [...viewer.document.querySelectorAll('#ccside .side-n')].map(x => x.textContent);
   check('a viewer without finance roles has no Finance item', !names.includes('Finance') && names.includes('Executive'));

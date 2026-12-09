@@ -2,6 +2,7 @@
   const agNavCount = () => { const m = (AG.list || []).find(x => x.name === agDefault()); return m && m.status === 'Open' && m.open ? m.open : null; };
   let WORK_SEG = false;
   const workSeg = () => `<div class="seg" style="margin:-8px 0 20px"><button data-go="work" class="${S.view === 'work' || S.view.startsWith('p-') ? 'on' : ''}">Projects</button><button data-go="tasks" class="${S.view === 'tasks' ? 'on' : ''}">All tasks &amp; to-dos</button></div>`;
+  let LAST_VIEW = null;
   function render() {
     const m = M();
     $('#ccstamp').textContent = 'Live from ERPNext · updated ' + new Date(D.generated.replace(' ', 'T')).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
@@ -30,12 +31,15 @@
     else if (v === 'purch') html = V.purch(m);
     else html = ({ inbox: V.inbox, finance: V.fin, tasks: V.tasks })[v] ? ({ inbox: V.inbox, finance: V.fin, tasks: V.tasks })[v](m) : V[v](m);
     CUR_STEP = null; WORK_SEG = false; CUR_LINKS = null;
-    $('#ccmain').innerHTML = html;
+    // same page again (a refresh, a filter): keep open folds, scroll and focus; a new page starts fresh
+    if (LAST_VIEW === S.view) keepPlace($('#ccmain'), () => { $('#ccmain').innerHTML = html; }); else $('#ccmain').innerHTML = html;
+    LAST_VIEW = S.view;
     catShow(v === 'catalog' && catOK()); if (v === 'catalog') { catBind(); if (!WHO) whoami(); }
     bind(); bindProjects(); bindPipe(); bindStages(); if (wbIsView()) WB.mount();
     if (v === 'exec') EX.mount(); if (v === 'review') RV.mount(); if (v === 'mfg') PB.mount(); if (v === 'ship') { FL.mount(); const fr = $('#flrefresh'); if (fr) fr.onclick = () => { FL.at = 0; flFetch(true); }; } if (v === 'purch') PU.mount(); if (agIsView()) AG.mount();
     if (so && !PU.data && !PU.busy && !PU.err) puFetch();
     root.querySelectorAll('[data-go]').forEach(b => b.onclick = () => { location.hash = b.dataset.go; });
+    stampTick(); syncTabUrl(); openPending();
   }
   function bind() {
     bindSV();

@@ -14,7 +14,7 @@ const smoke = fs.readFileSync(path.join(__dirname, 'smoke.js'), 'utf8').split('\
 const from = smoke.findIndex(l => l.startsWith('const TODAY')), to = smoke.findIndex(l => l.startsWith('const sleep'));
 const mock = `(function(){const w=window;document.cookie='user_id=kevins%40x.com';\n${smoke.slice(from, to).join('\n')}\n})();`;
 const mockSafe = mock.replace(/<\/script/gi, "<\\/script");
-const css = ['tokens.css', 'cc.css', 'shell.css'].map(f => path.join(APP, 'command_center/page', f)).filter(fs.existsSync).map(f => fs.readFileSync(f, 'utf8')).join('\n');
+const css = ['tokens.css', 'cc.css', 'shell.css', 'ux.css'].map(f => path.join(APP, 'command_center/page', f)).filter(fs.existsSync).map(f => fs.readFileSync(f, 'utf8')).join('\n');
 const js = require('./source.cjs')();
 const boot = { user: 'kevins@x.com', shell, roles: ['System Manager'], brief: true, tv_rotate: 20, tv_money: false };
 const html = fs.readFileSync(path.join(APP, 'templates/pages/command_center.html'), 'utf8')
@@ -31,6 +31,7 @@ const srv = http.createServer((q, r) => {
   for (const [w, tag] of [[1440, 'desktop'], [390, 'phone']]) {
     const p = await b.newPage({ viewport: { width: w, height: 900 } });
     p.on('pageerror', e => errs.push(`${tag}: ${e.message}`));
+    if (process.env.CC_PREFS) await p.addInitScript(prefs => prefs.split(',').forEach(k => localStorage.setItem('cc.pref.' + k + '.kevins@x.com', '1')), process.env.CC_PREFS);
     for (const v of views) {
       await p.goto(`http://localhost:${port}/command-center#${v}`); await p.waitForTimeout(900);
       await p.screenshot({ path: path.join(out, `${tag}-${shell}-${v.replace(/\W/g, '_')}.png`) });

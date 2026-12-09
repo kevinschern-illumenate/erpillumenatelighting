@@ -360,7 +360,7 @@
     catch (e) { PU.err = e.message; }
     PU.busy = false;
     const v = String(S.view || '');
-    if (v === 'purch') { const r = $('#puroot'); if (r) { r.innerHTML = PU.body(); PU.bind(); } if (SHELL && D) shellNav(S.view, CUR_M || M()); const st = root.querySelector('.chev'); if (st && PU.data) st.outerHTML = stepper(CUR_M || M(), 'purch'); }
+    if (v === 'purch') { const r = $('#puroot'); if (r) { keepPlace(r, () => { r.innerHTML = PU.body(); }); PU.bind(); } if (SHELL && D) shellNav(S.view, CUR_M || M()); const st = root.querySelector('.chev'); if (st && PU.data) st.outerHTML = stepper(CUR_M || M(), 'purch'); }
     else if (v.startsWith('so-') && PU.data) render();
     if (PU.data && $('#agpk') && AG.pick && AG.pick.tab === 'suggested') agPickDraw();
   }

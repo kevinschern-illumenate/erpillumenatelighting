@@ -1,0 +1,57 @@
+/* ilLumenate Command Center (v11, phase 3): view options, keyboard focus, loading states, dark theme fixes.
+   Works in both layouts. */
+
+/* compact rows (View → Compact rows) */
+#cc.compact td { padding-top: 6px; padding-bottom: 6px; font-size: 12.5px; }
+#cc.compact th { padding-top: 7px; padding-bottom: 7px; }
+#cc.compact .card { padding: 16px 18px; }
+#cc.compact .card.flush { padding: 0; }
+#cc.compact .card.flush .card-h { padding: 14px 18px 0; }
+#cc.compact .grid { gap: 14px; }
+#cc.compact .cc-main { padding-top: 16px; }
+#cc.compact .tile, #cc.compact .stat { padding: 14px 16px; }
+
+/* stale data: the live dot and stamp turn amber after 10 minutes */
+#cc.stale .cc-pulse { background: var(--warn); animation: none; }
+#cc.stale #ccstamp { color: #ffc46b; }
+
+/* keyboard row focus (j / k) */
+#cc .kb-on { outline: 2px solid var(--focus); outline-offset: -2px; background: var(--infob); }
+
+/* View menu */
+#cc .view-menu > summary { padding: 6px 10px; }
+#cc .view-menu .ql-pop { min-width: 240px; }
+#cc .vm-row { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: var(--r-sm); color: var(--ink); font-size: 13px; cursor: pointer; }
+#cc .vm-row:hover { background: var(--line2); }
+#cc kbd { display: inline-block; min-width: 20px; padding: 1px 6px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; background: var(--surface-2); color: var(--ink2); font: 600 11px/16px Inter, sans-serif; text-align: center; }
+
+/* keyboard help */
+#cc .cc-keys { position: fixed; inset: 0; z-index: 1002; display: none; align-items: center; justify-content: center; background: rgba(16,24,40,.45); padding: 16px; }
+#cc .cc-keys.on { display: flex; }
+#cc .cc-keys-b { background: var(--card); border-radius: var(--r-lg); box-shadow: var(--sh-2); padding: 20px 24px; width: min(640px, 100%); max-height: 90vh; overflow: auto; }
+#cc .cc-keys h3 { margin: 0; font-size: var(--fs-lg); }
+#cc .kk-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 28px; }
+#cc .kk { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--line2); font-size: 13px; color: var(--ink2); }
+@media (max-width: 560px) { #cc .kk-cols { grid-template-columns: 1fr; } }
+
+/* loading: a skeleton instead of a lone spinner */
+#cc .cc-loading { position: relative; flex-direction: column; gap: 12px; padding: 32px 0; }
+#cc .cc-loading::after { content: ""; display: block; width: min(640px, 90%); height: 120px; border-radius: var(--r-md);
+  background: linear-gradient(90deg, var(--line2) 0, var(--surface-2) 40%, var(--line2) 80%) 0 0 / 200% 100%,
+    repeating-linear-gradient(transparent 0 30px, var(--card) 30px 40px);
+  background-blend-mode: normal; animation: ccshimmer 1.4s linear infinite; }
+@keyframes ccshimmer { to { background-position: -200% 0, 0 0; } }
+@media (prefers-reduced-motion: reduce) { #cc .cc-loading::after, #cc .cc-pulse { animation: none; } }
+#cc .err .cc-btn { margin-left: 8px; }
+
+/* dark theme: what cc.css draws with fixed light colours */
+#cc.dark .cc-nav { background: rgba(17,26,43,.92); }
+#cc.dark input, #cc.dark select, #cc.dark textarea { background: var(--surface-2); color: var(--ink); border-color: var(--line); }
+#cc.dark .cc-search input { background: transparent; }
+#cc.dark .cc-btn.soft { background: var(--surface-3); color: var(--ink2); border-color: var(--line); }
+#cc.dark .cc-btn.soft:hover { background: var(--line); color: var(--ink); }
+#cc.dark .wb-banner { background: var(--warnb); border-color: transparent; color: var(--warnt); }
+#cc.dark .err { border-color: transparent; }
+#cc.dark .tip { background: #e6ebf3; color: #101828; }
+#cc.dark .side-i.on { background: rgba(243,156,18,.14); }
+#cc.dark img { opacity: .92; }

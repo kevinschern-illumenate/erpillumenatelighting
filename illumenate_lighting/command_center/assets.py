@@ -12,7 +12,7 @@ from pathlib import Path
 
 PAGE = Path(__file__).resolve().parent / "page"
 SRC = PAGE / "src"
-CSS_FILES = ("tokens.css", "cc.css", "shell.css")
+CSS_FILES = ("tokens.css", "cc.css", "shell.css", "ux.css")
 _cache = {}
 
 

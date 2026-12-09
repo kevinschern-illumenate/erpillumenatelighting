@@ -56,7 +56,7 @@
   }
   function sideLink([k, n, ic], cur) {
     const ext = k.startsWith('/'), [c, tone] = SIDE_COUNT[k] || [];
-    const cnt = c === 0 || c === '0' || c == null ? '' : `<span class="side-ct ${tone || ''}">${esc(c)}</span>`;
+    const cnt = c === 0 || c === '0' || c == null || c === '…' ? '' : `<span class="side-ct ${tone || ''}">${esc(c)}</span>`;
     const dot = !cnt && tone && tone !== 'good' ? `<span class="dot ${tone}" aria-label="${tone === 'bad' ? 'needs attention' : 'check'}"></span>` : '';
     return `<a class="side-i ${cur === k ? 'on' : ''}" href="${ext ? k : '#' + k}"${ext ? ' target="_blank" rel="noopener"' : ''}${cur === k ? ' aria-current="page"' : ''} title="${esc(n)}">${icon(ic)}<span class="side-n">${esc(n)}</span>${cnt}${dot}</a>`;
   }
