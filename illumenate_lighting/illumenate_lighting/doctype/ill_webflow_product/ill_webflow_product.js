@@ -166,6 +166,11 @@ frappe.ui.form.on("ilL-Webflow-Product", {
 				}, __("Actions"));
 			}
 
+			// Toolbar order (owner, 2026-12-09): Sync to Webflow, Open in Webflow (a button or a
+			// dropdown), then Actions and the rest.
+			const $toolbar = sync_btn.parent();
+			$toolbar.children(`[data-label="${encodeURIComponent(__("Open in Webflow"))}"]`).prependTo($toolbar);
+			sync_btn.prependTo($toolbar);
 		}
 
 		// Show sync status indicator
@@ -339,6 +344,7 @@ const SPEC_LINKS = [
 ];
 
 function on_template_change(frm, fieldname) {
+	showProductName(frm);
 	// A template drives the configurator, so enable it, and carry the
 	// template's category and series onto the product when it has them.
 	if (!frm.doc[fieldname]) {
@@ -417,13 +423,27 @@ function clear_only_webflow_sync_section(frm) {
 	]);
 }
 
-// The Product Name under the record name in the sidebar (owner, 2026-12-01).
+// The Product Name under the record name in the sidebar (owner, 2026-12-01), then a link to the
+// linked template on its own row (owner, 2026-12-09), as the template links back here.
 function showProductName(frm) {
 	const $meta = $(frm.page.wrapper).find(".layout-side-section .sidebar-meta-details").first();
-	$meta.find(".ill-product-name").remove();
-	if (frm.is_new() || !frm.doc.product_name) return;
-	$('<div class="ill-product-name text-muted"></div>')
-		.text(frm.doc.product_name)
-		.css({"word-break": "break-word", "margin-top": "2px"})
-		.insertAfter($meta.children().first());
+	$meta.find(".ill-product-name, .ill-product-template-link").remove();
+	if (frm.is_new()) return;
+	if (frm.doc.product_name) {
+		$('<div class="ill-product-name text-muted"></div>')
+			.text(frm.doc.product_name)
+			.css({"word-break": "break-word", "margin-top": "2px"})
+			.insertAfter($meta.children().first());
+	}
+	const field = Object.keys(TEMPLATE_LINKS).find((name) => frm.doc[name]);
+	if (!field) return;
+	const doctype = TEMPLATE_LINKS[field];
+	const $name = $meta.find(".ill-product-name").first();
+	$('<a class="ill-product-template-link"></a>')
+		.text(__("Go to {0}", [doctype]))
+		.attr("href", `/app/${frappe.router.slug(doctype)}/${encodeURIComponent(frm.doc[field])}`)
+		.attr("title", frm.doc[field])
+		.css({display: "block", "margin-top": "4px"})
+		// Under the Product Name (or the record name), above the sidebar's icons.
+		.insertAfter($name.length ? $name : $meta.children().first());
 }

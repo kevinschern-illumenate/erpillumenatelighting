@@ -230,17 +230,25 @@ One order or order request: review, progress, items, shipments, invoices and the
 					<ul class="ill-rows">
 					{% for invoice in invoices %}
 						<li>
-							<div>
+							<div class="ill-rows__main">
 								<p class="ill-rows__title">{{ invoice.name | e }}</p>
 								<div class="ill-rows__meta">
 									{{ frappe.utils.format_date(invoice.posting_date) | e }} · {{ invoice.status | e }} ·
 									{% if invoice.is_return %}{{ _("Credit note") }}{% elif invoice.outstanding_amount > 0 %}{{ _("Outstanding") }} {{ frappe.format_value(invoice.outstanding_amount, {"fieldtype": "Currency", "currency": invoice.currency}) | e }}{% else %}{{ _("Settled") }}{% endif %}
 									{% if invoice.due_date %} · {{ _("Due") }} {{ frappe.utils.format_date(invoice.due_date) | e }}{% endif %}
 								</div>
+								{% if invoice.pay_url %}
+								<p class="ill-rows__hint"><i class="fa fa-info-circle" aria-hidden="true"></i> {{ _("After paying online, it can take a few minutes for the payment to show here.") }}</p>
+								{% endif %}
 							</div>
 							<div class="ill-rows__end">
-								<div>{{ frappe.format_value(invoice.grand_total, {"fieldtype": "Currency", "currency": invoice.currency}) | e }}</div>
-								<a class="small" href="{{ download_url | e }}?doctype=Sales%20Invoice&name={{ invoice.name | urlencode }}"><i class="fa fa-download" aria-hidden="true"></i> {{ _("Download PDF") }}</a>
+								<div class="ill-rows__amount">{{ frappe.format_value(invoice.grand_total, {"fieldtype": "Currency", "currency": invoice.currency}) | e }}</div>
+								<div class="ill-rows__actions">
+									<a class="small" href="{{ download_url | e }}?doctype=Sales%20Invoice&name={{ invoice.name | urlencode }}"><i class="fa fa-download" aria-hidden="true"></i> {{ _("Download PDF") }}</a>
+									{% if invoice.pay_url %}
+									<a class="btn btn-accent btn-sm" href="{{ invoice.pay_url | e }}" target="_blank" rel="noopener noreferrer"><i class="fa fa-credit-card" aria-hidden="true"></i> {{ _("Pay Online") }}<span class="sr-only"> {{ _("(opens QuickBooks in a new tab)") }}</span></a>
+									{% endif %}
+								</div>
 							</div>
 						</li>
 					{% endfor %}

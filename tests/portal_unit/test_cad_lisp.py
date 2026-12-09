@@ -1286,6 +1286,42 @@ class Cabinets(unittest.TestCase):
 		self.assertNotIn(orphan, d.order)
 		self.assertIn(loose, d.order)  # room tags are not redrawn by ILUPDATE, so they stay
 
+	def test_ilupdate_repairs_room_ids_the_package_would_refuse(self):
+		# Toolkits before 0.10.2 kept an apostrophe from the room's name in its id; the package refuses it.
+		d = self.drawing
+		bad = "Z-117-MEN'S-RESTROOM"
+		room = d.polyline(
+			"40", [(0, 0), (100, 0), (100, 100), (0, 100)], {"kind": "ROOM", "id": bad, "name": "117 MEN'S RESTROOM", "self": "40"}
+		)
+		tag = d.insert("41", "IL-ROOMTAG", (50.0, 50.0, 0.0), 48.0, {"kind": "TAG", "owner": "40"}, [("ID", bad, (50.0, 50.0, 0.0), 6.0)])
+		outline = self.ilcab(points=[(10, 20)], corners=[(34, 38)])
+		d.xdata[outline]["room"] = bad
+		self.lisp.call("il-update-all", None)
+		self.assertEqual(d.xdata[room]["id"], "Z-117-MENS-RESTROOM")
+		self.assertEqual(d.xdata[outline]["room"], "Z-117-MENS-RESTROOM")
+		self.assertEqual(self.text(tag, "ID"), "Z-117-MENS-RESTROOM")
+		self.lisp.call("il-update-all", None)
+		self.assertEqual(d.xdata[room]["id"], "Z-117-MENS-RESTROOM", "a valid id is left alone")
+
+	def test_room_ids_are_cleaned_like_the_portal_cleans_older_packages(self):
+		from illumenate_lighting.illumenate_lighting.system_design import ilq_schema
+
+		for name, expected in (
+			("117 MEN'S RESTROOM", "Z-117-MENS-RESTROOM"),
+			("Kitchen / Pantry", "Z-Kitchen---Pantry"),
+			('Joe\u2019s "Den" #2', "Z-Joes-Den--2"),
+			("Caf\u00e9 & Bar", "Z-Caf----Bar"),
+			("  ", "Z-Room"),
+			("A" * 60, "Z-" + "A" * 38),
+		):
+			with self.subTest(name):
+				self.assertEqual(self.lisp.call("il-room-slug", name), expected)
+				portal = ilq_schema.clean_id("Z-" + name.strip())
+				self.assertEqual("Z-Room" if portal == "Z" else portal, expected)
+				self.assertTrue(self.lisp.call("il-cad-id-p", expected))
+		self.assertFalse(self.lisp.call("il-cad-id-p", "Z-117-MEN'S-RESTROOM"))
+		self.assertFalse(self.lisp.call("il-cad-id-p", "-Z"))
+
 	def test_model_keeps_its_shape_and_the_package_validates(self):
 		self.room()
 		self.ilcab(points=[(10, 20)], corners=[(34, 38)], words=["Wet"], strings=["", "Under stair"])
@@ -1380,8 +1416,18 @@ class Json(unittest.TestCase):
 		self.assertIsNone(self.lisp.call("il-json-parse", '{"a": [1, 2'))
 		self.assertTrue(self.lisp.get("*il-jr-error*"))
 
-	def test_unicode_escapes_become_ascii(self):
-		self.assertEqual(self.lisp.call("il-json-parse", '"0\\u201310 V \\u0041"'), "0?10 V A")
+	def test_unicode_escapes_become_characters(self):
+		self.assertEqual(self.lisp.call("il-json-parse", '"0\\u201310 V \\u0041 90\\u00b0"'), "0\u201310 V A 90\u00b0")
+		self.assertEqual(self.lisp.call("il-json-parse", '"\\u0007\\u0085"'), "??")
+
+	def test_writes_plain_ascii_whatever_the_code_page(self):
+		# A degree sign and an en dash as AutoCAD 2021+ gives them (Unicode), a right quote as AutoCAD
+		# before 2021 gives it (Windows-1252 byte 146), and a byte Windows-1252 leaves undefined (129).
+		text = self.lisp.call("il-json-text", from_python_json({"room": "Bay 90\u00b0 \u2013 Joe" + chr(146) + "s" + chr(129)}))
+		self.assertTrue(text.isascii())
+		self.assertEqual(text, '{"room":"Bay 90\\u00b0 \\u2013 Joe\\u2019s?"}')
+		self.assertEqual(json.loads(text), {"room": "Bay 90\u00b0 \u2013 Joe\u2019s?"})
+		self.assertEqual(to_python_json(self.lisp.call("il-json-parse", text)), {"room": "Bay 90\u00b0 \u2013 Joe\u2019s?"})
 
 
 def run(run_id, vertices, style, room="Z-Kitchen", fixture_type="L1", **extra):
@@ -2390,7 +2436,7 @@ class CustomStyleCommands(unittest.TestCase):
 		self.lisp.call("c:ILSTYLEOUT")
 		[(value, path)] = written
 		self.assertEqual(path, "C:/jobs/job-styles.json")
-		self.assertEqual((value["schema"], value["drawing"], value["toolkit"]["version"]), ("ilstyles/1", "job.dwg", "0.10.0"))
+		self.assertEqual((value["schema"], value["drawing"], value["toolkit"]["version"]), ("ilstyles/1", "job.dwg", self.lisp.get("*il-version*")))
 		self.assertEqual([style["label"] for style in value["styles"]], ["Cove kit", "HD 27K"])
 		first = value["styles"][0]
 		self.assertEqual((first["code"], first["family"], first["tape"]["template"]), ("COVE", "Extrusion Kit", "led-hd-sw"))
@@ -2892,6 +2938,192 @@ class KitStyleCommand(unittest.TestCase):
 		with self.assertRaises(Exception):
 			self.lisp.call("il-new-kit-style", from_python_json(catalog))
 		self.assertTrue(any("Download the current catalog" in str(text) for text in printed))
+
+
+RESTYLE_HD = {
+	"id": "tape:led-hd-sw:27",
+	"label": "HD 2700K",
+	"family": "LED Tape",
+	"template": "led-hd-sw",
+	"selections": {"environment_rating": "Dry", "cct": "2700K", "output_level": "300 lm/ft"},
+}
+RESTYLE_COB = {"id": "tape:cob-fc-sw", "label": "COB", "family": "COB Tape", "template": "cob-fc-sw", "selections": {}}
+RESTYLE_KIT = {
+	"id": "kit:KIT-AZ01+led-hd-sw",
+	"label": "Cove kit",
+	"family": "Extrusion Kit",
+	"template": "KIT-AZ01",
+	"selections": {},
+	"tape": {"family": "LED Tape", "template": "led-hd-sw", "selections": RESTYLE_HD["selections"]},
+}
+
+
+class RestyleCommand(unittest.TestCase):
+	"""ILRESTYLE (0.10.3): runs already drawn take another style and keep their id, feed and schedule line."""
+
+	def setUp(self):
+		self.lisp = mini_lisp.Interpreter()
+		self.drawing = FakeDrawing(self.lisp)
+		self.lisp.run(package_bundle.joined_lisp().replace(LOADED, ""))
+		self.store = {
+			"SETTINGS": json.dumps({"symbol_scale": 48, "current_style": RESTYLE_COB["id"]}),
+			"STYLES": json.dumps([RESTYLE_HD, RESTYLE_COB, RESTYLE_KIT]),
+		}
+		self.catalog = self.lisp.call("il-catalog-read", str(FIXTURES / "catalog.sample.json"))
+		self.stub(
+			il_fetch=lambda key: self.store.get(key),
+			il_store=lambda key, text: self.store.__setitem__(key, text) or text,
+			command=lambda *a: None,
+			setvar=lambda *a: None,
+			initget=lambda *a: None,
+			getenv=lambda *a: None,
+			il_catalog=lambda: self.catalog,
+			il_require_catalog=lambda: self.catalog,
+		)
+		self.lisp.set("*il-style*", None)
+		d = self.drawing
+		self.runs = [
+			d.polyline(handle, [(0, y), (48, y)], self.run_xdata(run_id, handle), closed=False)
+			for run_id, handle, y in (("L1-01", "A1", 0), ("L1-02", "A2", 100), ("L1-03", "A3", 200))
+		]
+		self.group = d.insert(
+			"G1", "IL-GROUPTAG", (0.0, 300.0, 0.0), 48.0, {"kind": "GROUP", "id": "G-01", "type": "G1", "runs": "L1-02,L1-03", "self": "G1"}
+		)
+		self.answer()
+
+	def run_xdata(self, run_id, handle):
+		return {
+			"kind": "RUN",
+			"id": run_id,
+			"type": "L1",
+			"style": RESTYLE_HD["id"],
+			"feed": "double-end",
+			"start_feed": "Left",
+			"lead_in": "36",
+			"line_key": f"key-{run_id}",
+			"part_number": "IL-HD-27-48",
+			"configured_name": "ILL-CFG-0001",
+			"config_hash": "abc",
+			"server_in": "48",
+			"self": handle,
+		}
+
+	def stub(self, **functions):
+		for name, function in functions.items():
+			self.lisp.set(name.replace("_", "-"), function)
+
+	def answer(self, words=(), choices=()):
+		words, choices = iter(words), iter(choices)
+
+		def choose(title, items, default):
+			value = next(choices, None)
+			return value if value is not None else items[default - 1]
+
+		self.stub(getkword=lambda *a: next(words, None), il_choose=choose)
+
+	def restyle(self, runs, words=(), choices=()):
+		self.drawing.selection = list(runs)
+		self.answer(words, choices)
+		self.lisp.call("c:ILRESTYLE")
+
+	def x(self, ename):
+		return self.drawing.xdata[ename]
+
+	def test_a_run_takes_the_current_style_and_keeps_its_id_feed_and_line(self):
+		run = self.runs[0]
+		self.restyle([run])
+		x = self.x(run)
+		self.assertEqual(x["style"], RESTYLE_COB["id"])
+		self.assertEqual(
+			(x["id"], x["type"], x["feed"], x["start_feed"], x["lead_in"], x["line_key"]),
+			("L1-01", "L1", "double-end", "Left", "36", "key-L1-01"),
+		)
+		for stale in ("part_number", "configured_name", "config_hash", "server_in"):
+			self.assertNotIn(stale, x)
+		self.assertEqual(self.drawing.value(run, 8), "E-LITE-TAPE")
+		self.assertEqual(self.x(self.runs[1])["style"], RESTYLE_HD["id"], "an unselected run is left alone")
+
+	def test_choose_picks_another_style_and_a_kit_moves_to_the_extrusion_layer(self):
+		run = self.runs[0]
+		self.restyle([run], words=["Choose"], choices=["Recent style in this drawing", "Cove kit  [Extrusion Kit]"])
+		self.assertEqual(self.x(run)["style"], RESTYLE_KIT["id"])
+		self.assertEqual(self.drawing.value(run, 8), "E-LITE-EXTR")
+
+	def test_a_grouped_run_brings_its_group_mates_unless_declined(self):
+		self.restyle([self.runs[1]])
+		self.assertEqual([self.x(r)["style"] for r in self.runs[1:]], [RESTYLE_COB["id"]] * 2)
+		self.setUp()
+		self.restyle([self.runs[1]], words=["No"])
+		self.assertEqual([self.x(r)["style"] for r in self.runs[1:]], [RESTYLE_COB["id"], RESTYLE_HD["id"]])
+
+	def test_a_style_a_group_cannot_hold_leaves_grouped_runs_alone(self):
+		self.restyle(self.runs, words=["Choose"], choices=["Recent style in this drawing", "Cove kit  [Extrusion Kit]"])
+		self.assertEqual([self.x(r)["style"] for r in self.runs], [RESTYLE_KIT["id"], RESTYLE_HD["id"], RESTYLE_HD["id"]])
+
+	def test_nothing_selected_changes_nothing(self):
+		with self.assertRaises(mini_lisp.Exit):
+			self.restyle([])
+		self.assertEqual([self.x(r)["style"] for r in self.runs], [RESTYLE_HD["id"]] * 3)
+
+	def extrude(self, runs):
+		self.drawing.selection = list(runs)
+		self.answer()
+		self.lisp.call("c:ILEXTR")
+
+	def saved_styles(self):
+		return {style["id"]: style for style in json.loads(self.store["STYLES"])}
+
+	def test_ilextr_puts_a_tape_run_in_a_kit_and_keeps_its_tape_id_feed_and_line(self):
+		run = self.runs[0]
+		self.extrude([run])
+		x = self.x(run)
+		kit = self.saved_styles()[x["style"]]
+		self.assertEqual(kit["family"], "Extrusion Kit")
+		self.assertEqual(kit["template"], "KIT-AZ01")
+		self.assertEqual(kit["selections"], {"finish": "Black", "lens_appearance": "White", "mounting_method": "Mounting Clip"})
+		self.assertEqual((kit["tape"]["template"], kit["tape"]["selections"]), ("led-hd-sw", RESTYLE_HD["selections"]))
+		self.assertEqual((x["id"], x["feed"], x["lead_in"], x["line_key"]), ("L1-01", "double-end", "36", "key-L1-01"))
+		self.assertNotIn("part_number", x)
+		self.assertEqual(self.drawing.value(run, 8), "E-LITE-EXTR")
+		self.assertEqual(self.x(self.runs[1])["style"], RESTYLE_HD["id"], "an unselected run is left alone")
+
+	def test_ilextr_gives_runs_on_different_tapes_one_kit_style_each_and_reuses_a_kit(self):
+		self.drawing.xdata[self.group]["runs"] = "L1-03"  # run 2 leaves the group
+		self.x(self.runs[1])["style"] = RESTYLE_COB["id"]
+		self.extrude([self.runs[0], self.runs[1]])
+		styles = self.saved_styles()
+		a, b = self.x(self.runs[0])["style"], self.x(self.runs[1])["style"]
+		self.assertNotEqual(a, b)
+		self.assertEqual(styles[a]["tape"]["template"], "led-hd-sw")
+		self.assertEqual(styles[b]["tape"]["template"], "cob-fc-sw")
+		self.extrude([self.runs[0]])
+		self.assertEqual(self.x(self.runs[0])["style"], a, "the same kit and tape is the same style")
+
+	def test_ilextr_leaves_grouped_runs_and_runs_that_are_not_tape_alone(self):
+		self.x(self.runs[0])["style"] = "kit:not-a-tape"
+		with self.assertRaises(mini_lisp.Exit):
+			self.extrude(self.runs)
+		self.assertEqual([self.x(r)["style"] for r in self.runs], ["kit:not-a-tape", RESTYLE_HD["id"], RESTYLE_HD["id"]])
+
+	def test_ilextr_takes_the_tape_of_a_run_already_in_a_kit(self):
+		self.x(self.runs[0])["style"] = RESTYLE_KIT["id"]
+		self.extrude([self.runs[0]])
+		kit = self.saved_styles()[self.x(self.runs[0])["style"]]
+		self.assertEqual(kit["tape"]["template"], "led-hd-sw")
+		self.assertEqual(self.drawing.value(self.runs[0], 8), "E-LITE-EXTR")
+
+	def test_ilextr_with_nothing_selected_changes_nothing(self):
+		with self.assertRaises(mini_lisp.Exit):
+			self.extrude([])
+		self.assertEqual([self.x(r)["style"] for r in self.runs], [RESTYLE_HD["id"]] * 3)
+
+	def test_ilstyle_still_sets_the_current_style_and_ilhelp_lists_ilrestyle(self):
+		self.answer(choices=["Recent style in this drawing", "HD 2700K  [LED Tape]"])
+		self.lisp.call("c:ILSTYLE")
+		self.assertEqual(json.loads(self.store["SETTINGS"])["current_style"], RESTYLE_HD["id"])
+		help_text = (REPO / "tools/cad_toolkit/lisp/il-commands.lsp").read_text(encoding="ascii").split("(defun c:ILHELP", 1)[1]
+		self.assertIn("ILRESTYLE", help_text)
+		self.assertIn("ILEXTR", help_text)
 
 
 class AccoreconsoleRunner(unittest.TestCase):

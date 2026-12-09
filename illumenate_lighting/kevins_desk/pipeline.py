@@ -25,8 +25,14 @@ OPEN_SO = ["To Deliver and Bill", "To Deliver"]
 OPEN_PO = ["To Receive and Bill", "To Receive"]
 TAG_LINE = re.compile(r"\[(ad-hoc|email|review|cleanup|meeting)\] Owners:.*$", re.S)
 GMAIL = re.compile(r'href="(https://mail\.google\.com[^"]+)"')
+# a Gmail link by API thread id (as mail.gmail_url writes it): the thread a ToDo already covers
+GMAIL_THREAD = re.compile(r'href="https://mail\.google\.com/[^"#]*#[a-z]+/([0-9a-f]{16})"')
 FIRST_P = re.compile(r"<p[^>]*>(.*?)</p>", re.S | re.I)
 TAGS = re.compile(r"<[^>]+>")
+# paragraphs added to a ToDo after the fact ("Update 12/8: ...", merges, self-note links): never its title
+NOTE_P = re.compile(
+	r"^((update|merged|closed|priority review) \(?\d|merged from\b|re-dated in\b|your self-notes?\b)", re.I
+)
 
 
 def desk_url(dt, name):
@@ -192,11 +198,17 @@ def tickets():
 # ---------------- the owner's ToDos (direct) ----------------
 
 
+def plain(fragment):
+	text = TAGS.sub(" ", fragment)
+	return TAG_LINE.sub("", html.unescape(" ".join(text.split()))).strip()
+
+
 def todo_title(description):
+	"""The ToDo's first paragraph that says what the task is, skipping notes added later ("Update 12/8: ...")."""
 	raw = description or ""
-	first = FIRST_P.search(raw)
-	text = TAGS.sub(" ", first.group(1) if first else raw)
-	text = TAG_LINE.sub("", html.unescape(" ".join(text.split()))).strip()
+	paras = [t for t in (plain(m.group(1)) for m in FIRST_P.finditer(raw)) if t]
+	text = next((t for t in paras if not NOTE_P.match(t)), None) or plain(FIRST_P.sub(" ", raw))
+	text = text or (paras[0] if paras else "")
 	return (text[:157] + "...") if len(text) > 160 else (text or "(no description)")
 
 
@@ -241,6 +253,7 @@ def todos(user, today):
 				"assigned_by": r.get("assigned_by"),
 				"tags": tags,
 				"gmail": html.unescape(gmail.group(1)) if gmail else None,
+				"gmail_threads": sorted(set(GMAIL_THREAD.findall(r.get("description") or ""))),
 				"ref": {
 					"dt": r["reference_type"],
 					"name": r["reference_name"],

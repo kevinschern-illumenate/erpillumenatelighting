@@ -127,7 +127,9 @@ def record_issues(doctype, record):
 					error("allowed_options", f"{kind} code {code} maps to multiple choices")
 				seen[key] = value
 			if row.get("is_default"):
-				if kind in defaults:
+				# Feed directions take one default per Feed Position (Start, End, Both).
+				slot = (kind, row.get("feed_position") or "Both") if kind == "Feed Direction" else kind
+				if slot in defaults:
 					error("allowed_options", f"Choose one default for {kind}")
-				defaults.add(kind)
+				defaults.add(slot)
 	return errors

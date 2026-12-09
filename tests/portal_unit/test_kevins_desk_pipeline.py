@@ -3,6 +3,7 @@
 import ast
 import types
 import unittest
+import unittest.mock
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -274,6 +275,36 @@ class DeskEndpoints(unittest.TestCase):
 			store[f"kevins_desk:{OWNER}:mail"]["threads"], [{"id": "gmail:sales@example.com:t2"}]
 		)
 
+	def test_done_hides_every_mailbox_copy_of_a_merged_conversation(self):
+		with endpoints() as (api, stubs, _, store):
+			stubs.mail.build.return_value = {
+				"mailboxes": [],
+				"threads": [{"id": "gmail:kevins@example.com:k1"}],
+			}
+			api.today()
+			api.mark_done(
+				"gmail:kevins@example.com:k1",
+				"m9",
+				"Quote",
+				'[{"id": "gmail:sales@example.com:s1", "message_id": "m9s"}]',
+			)
+		own = {"sales@example.com"}
+		self.assertEqual(
+			stubs.done.hide_thread.call_args_list,
+			[
+				unittest.mock.call("kevins@example.com", "k1", "m9", "Quote", own),
+				unittest.mock.call("sales@example.com", "s1", "m9s", "Quote", own),
+			],
+		)
+		self.assertEqual(store[f"kevins_desk:{OWNER}:mail"]["threads"], [])
+
+	def test_a_bad_copy_hides_nothing(self):
+		with endpoints() as (api, stubs, _, _store):
+			for bad in ([{"id": "ToDo:T-1"}], [{"id": None}], ["gmail:sales@example.com:s1"]):
+				with self.assertRaises(Exception):
+					api.mark_done("gmail:sales@example.com:t1", "m1", "Hi", bad)
+		stubs.done.hide_thread.assert_not_called()
+
 	def test_done_on_anything_else_is_not_found_and_without_a_cache_is_still_done(self):
 		with endpoints() as (api, stubs, _, store):
 			for bad in (None, "Sales Order:SO-1", "nonsense"):
@@ -354,7 +385,10 @@ TODOS = [
 	},
 	{
 		"name": "T-late",
-		"description": "<div>Send drawings</div>",
+		"description": "<div>Send drawings</div><p>Your self-notes: "
+		'<a href="https://mail.google.com/mail/?authuser=k@x.example#all/1a2524e138807a66">a</a>, '
+		'<a href="https://mail.google.com/mail/?authuser=k@x.example#all/thread-a:r-640">b</a>, '
+		'<a href="https://mail.google.com/mail/?authuser=s@x.example#inbox/1a1ea4121ef15a2f">c</a></p>',
 		"date": date(2026, 11, 2),
 		"priority": "High",
 	},
@@ -482,7 +516,28 @@ class PipelineWidgets(unittest.TestCase):
 		self.assertEqual(today["ref"], {"dt": "Quotation", "name": "QTN 7", "url": "/desk/quotation/QTN%207"})
 		self.assertEqual((today["url"], today["flag"]), ("/desk/todo/T-today", "today"))
 		self.assertEqual((todos[0]["title"], todos[0]["flag"]), ("Send drawings", "late"))
+		self.assertEqual(todos[0]["gmail_threads"], ["1a1ea4121ef15a2f", "1a2524e138807a66"])
+		self.assertEqual(today["gmail_threads"], [])  # a web-UI link is not a thread id
 		self.assertIsNone(data["todos_error"])
+
+	def test_todo_title_skips_notes_added_after_the_fact(self):
+		with pipeline() as (pipe, _frappe, _gw):
+			t = pipe.todo_title
+			self.assertEqual(
+				t(
+					"<p>Update 12/8 (pm): Sent the quote.</p><p><b>Quote Acme lobby coves</b></p><p>Details</p>"
+				),
+				"Quote Acme lobby coves",
+			)
+			for note in ("Merged from ToDo 74ak9oi7pu", "Re-dated in the 12/2 review", "Your self-note: x"):
+				self.assertEqual(t(f"<p>{note}</p><p>Call Bob</p>"), "Call Bob")
+			self.assertEqual(  # a task that starts with the word "Update" is still a title
+				t("<p>Update the QuickBooks connector</p><p>Update 12/8: half done</p>"),
+				"Update the QuickBooks connector",
+			)
+			self.assertEqual(t("<p>Update 12/8: only notes</p>"), "Update 12/8: only notes")
+			self.assertEqual(t("Plain text, no paragraphs"), "Plain text, no paragraphs")
+			self.assertEqual(t(""), "(no description)")
 
 	def test_todo_failure_is_reported_not_raised(self):
 		with pipeline() as (pipe, frappe, _gw):

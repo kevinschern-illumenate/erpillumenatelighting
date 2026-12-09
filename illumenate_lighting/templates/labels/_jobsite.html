@@ -1,0 +1,37 @@
+{#- Jobsite destination, 4 x 6 in (101.6 x 152.4 mm): jobsite.html (colour, Linear gradient
+    header) and jobsite_mono.html (black only, for the thermal 4 x 6 printers).
+    Reads: room (or section), fixture_tag (or fixture_type), project, order (or so),
+    run (or subcomponent), carton / carton_count (or unit_no / unit_count on per-unit
+    labels), part_number, notes, qr_src; title changes the header's words.
+    An empty value leaves its field blank to write in. -#}
+{% import "templates/labels/_brand.html" as k with context %}
+{% macro jobsite(c, mono=False) -%}
+{%- set ink = "#000" if mono else "#172E48" %}
+{%- set muted = "#000" if mono else "#5D6D7F" %}
+{%- if mono %}
+{{ k.img(b.wordmark_black, 5.64, 6.0, 33.6, 4.41) }}
+{{ k.img(b.pin_black, 86.79, 7.76, 9.17, 9.17) }}
+<div class="img" style="left:5.64mm; top:25.4mm; width:90.32mm; height:0.56mm; background:#000;"></div>
+{%- else %}
+{{ k.img(b.header_jobsite, 0, 0, 101.6, 26.11) }}
+{{ k.img(b.wordmark_white, 5.64, 6.0, 33.6, 4.41) }}
+{{ k.img(b.pin_white, 86.79, 7.76, 9.17, 9.17) }}
+{%- endif %}
+{{ k.text(c.get("title") or "Jobsite destination", 5.64, 13.2, 78, 8.4, 19, 12, "manrope-semibold", color=("#000" if mono else "#fff")) }}
+{#- Fields: margin 5.64, gap 1.76, 90.32 wide -#}
+{{ k.field(5.64, 30.34, 90.32, 19.76, "Room / location", c.get("room") or c.get("section"), 22, 9, "manrope-semibold", lines=2, mono=mono) }}
+{{ k.field(5.64, 51.86, 90.32, 14.82, "Fixture tag", c.get("fixture_tag") or c.get("fixture_type"), 24, 9, "manrope-semibold", mono=mono) }}
+{{ k.field(5.64, 68.44, 56.0, 10.58, "Project", c.get("project"), 10, 6, "poppins-medium", mono=mono) }}
+{{ k.field(63.4, 68.44, 32.56, 10.58, "Order", c.get("order") or c.get("so"), 10, 6, "poppins-medium", mono=mono) }}
+{%- set per_unit = c.get("unit_text") %}
+{{ k.field(5.64, 80.78, 48.82, 10.58, "Run / segment", c.get("run") or c.get("subcomponent"), 10, 6, "poppins-medium", mono=mono) }}
+{{ k.field(56.22, 80.78, 18.99, 10.58, "Carton", c.get("carton") or (c.get("unit_no") if per_unit else ""), 12, 7, "manrope-semibold", mono=mono) }}
+{{ k.field(76.97, 80.78, 18.99, 10.58, "Of", c.get("carton_count") or (c.get("unit_count") if per_unit else ""), 12, 7, "manrope-semibold", mono=mono) }}
+{{ k.field(5.64, 93.12, 90.32, 10.58, "Part number", c.get("part_number"), 11, 6.5, "manrope-semibold", lines=2, mono=mono) }}
+{%- set qr = c.get("qr_src") %}
+{{ k.field(5.64, 105.46, 90.32, 36.36, "Installer notes", c.get("notes"), 9, 6.5, "poppins", lines=10, mono=mono, right=(23 if qr else 0), valign="top") }}
+{%- if qr %}
+<img class="qr" src="{{ qr }}" style="left:74.16mm; top:120.02mm; width:20mm; height:20mm;">
+{%- endif %}
+{{ k.footer(5.64, 145.7, 90.32, b, star=("sparkle_black" if mono else "sparkle_gold_700"), color=muted, items=("+1 (425) 381-2447", "hi@illumenate.lighting"), pt=5.6, caps=False, lead="Questions on site?", lead_color=ink) }}
+{%- endmacro %}

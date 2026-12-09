@@ -756,6 +756,43 @@
 	&__end {
 		text-align: right;
 	}
+	// Optional pieces for rows with an amount and actions (invoices).
+	&__main {
+		flex: 1 1 16rem;
+		min-width: 0;
+	}
+	&__amount {
+		font-weight: 600;
+		font-variant-numeric: tabular-nums;
+	}
+	&__actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.5rem 1rem;
+		align-items: center;
+		justify-content: flex-end;
+		margin-top: 0.4rem;
+		.btn {
+			white-space: nowrap;
+		}
+	}
+	&__hint {
+		margin: 0.5rem 0 0;
+		color: var(--c-muted);
+		font-size: 0.8rem;
+		.fa {
+			margin-right: 0.2rem;
+		}
+	}
+	// Once the end column wraps under the details, line it up on the left.
+	@media (max-width: 575.98px) {
+		&__end {
+			text-align: left;
+		}
+		&__actions {
+			justify-content: flex-start;
+		}
+	}
 }
 
 // Action links in the summary column.

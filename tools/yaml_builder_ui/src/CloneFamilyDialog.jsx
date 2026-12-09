@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import schema from './catalog-schema.json';
+import schema from './schema.js';
 import { emptyCatalog, referenceSummary } from './catalog-model.js';
 import { AS_IS_LIMIT, cloneFamily, DEFAULT_LIMIT, discoverFamily, rootTypes, ruleRenamer } from './clone-model.js';
 

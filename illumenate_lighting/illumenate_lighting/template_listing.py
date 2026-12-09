@@ -95,6 +95,12 @@ def refresh_template(template):
 		template_output_options.refresh(template)
 	except Exception:
 		frappe.log_error(title=f"Template output options refresh failed: {template.name}")
+	from illumenate_lighting.illumenate_lighting import driver_wattage_table
+
+	try:
+		driver_wattage_table.refresh(template)
+	except Exception:
+		frappe.log_error(title=f"Driver wattage table refresh failed: {template.name}")
 	from illumenate_lighting.illumenate_lighting import template_light_source
 
 	try:

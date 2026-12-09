@@ -1,6 +1,7 @@
 """Spec sheet payload v2: template and product kept apart, legacy view unchanged (plan 4.6)."""
 
 import json
+import types
 import unittest
 from pathlib import Path
 
@@ -33,9 +34,19 @@ class Doc(Row):
 		}
 
 
+def export_stub():
+	"""Stand-in for api.webflow_export_v2 (its imports need a site): controller_temperature_text
+	is tested in test_controller_spec_rows; here only its wiring is checked."""
+	export = types.ModuleType(ROOT + ".api.webflow_export_v2")
+	export.controller_temperature_text = lambda min_c, max_c: (
+		f"{min_c:g}C to {max_c:g}C" if min_c not in (None, "") and max_c not in (None, "") and (min_c or max_c) else None
+	)
+	return {export.__name__: export}
+
+
 class Payload(unittest.TestCase):
 	def setUp(self):
-		context = load_service(ROOT + ".spec_sheet_data")
+		context = load_service(ROOT + ".spec_sheet_data", export_stub())
 		self.module, self.frappe = context.__enter__()
 		self.addCleanup(context.__exit__, None, None, None)
 		self.frappe.conf = {"illumenate_environment": "staging"}
@@ -215,7 +226,7 @@ if __name__ == "__main__":
 
 class ControllerSeries(unittest.TestCase):
 	def setUp(self):
-		context = load_service(ROOT + ".spec_sheet_data")
+		context = load_service(ROOT + ".spec_sheet_data", export_stub())
 		self.module, self.frappe = context.__enter__()
 		self.addCleanup(context.__exit__, None, None, None)
 
@@ -243,3 +254,24 @@ class ControllerSeries(unittest.TestCase):
 		self.assertEqual(controller["series_name"], "Bluetooth Mesh Decoder")
 		fixture = self.module.template_section(Doc("ilL-Fixture-Template", "ILL-SH03-SW", series="SH03"))
 		self.assertNotIn("series_code", fixture)
+
+	def test_series_and_temperature_for_a_driver_template(self):
+		self.frappe.db.get_value.return_value = {
+			"code": "PS",
+			"series_name": "AC to DC Constant Voltage Power Supply",
+		}
+		driver = self.module.template_section(
+			Doc(
+				"ilL-Driver-Template",
+				"ILL-PS-24V",
+				series="PS",
+				operating_temp_min_c=-20,
+				operating_temp_max_c=50,
+			)
+		)
+		self.assertEqual(driver["series_code"], "PS")
+		self.assertEqual(driver["series_name"], "AC to DC Constant Voltage Power Supply")
+		self.assertEqual(driver["operating_temperature"], "-20C to 50C")
+		unset = self.module.template_section(Doc("ilL-Driver-Template", "ILL-PS-12V"))
+		self.assertEqual(unset["operating_temperature"], "")
+		self.assertNotIn("series_code", unset)

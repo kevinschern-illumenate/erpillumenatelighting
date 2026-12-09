@@ -1,0 +1,6 @@
+<p>{% set c = ill_email_context("Sales Order", ill_sales_order) %}{% set who = ill_email_context("Contact", contact) %}Hi {{ who.greeting_name }},</p>
+<p>{% if c.found %}Great news! Here's the shipping update for {% if c.found %}order <strong>{{ c.name }}</strong>{% if c.po_no %} (your PO {{ c.po_no }}){% endif %}{% if c.job_name %} for {{ c.job_name }}{% endif %}{% endif %}.{% else %}Happy to track that down! Could you send the order number or your PO number? I'll look it up right away.{% endif %}</p>
+<p>{% for s in c.order.shipments %}Shipped {{ s.date }}{% if s.carrier %} by {{ s.carrier }}{% endif %}{% if s.number %}, tracking {% if s.url %}<a href="{{ s.url }}">{{ s.number }}</a>{% else %}{{ s.number }}{% endif %}{% endif %}.<br>{% endfor %}</p>
+<p>{% if c.found and not c.order.shipments %}This order is <strong>{{ c.order.progress }}</strong> and hasn't shipped yet.{% if c.order.ship_date %} {{ c.order.ship_date_label }}: <strong>{{ c.order.ship_date }}</strong>. We'll send tracking the moment it ships.{% endif %}{% endif %}</p>
+<p>{% if c.portal_url %}<a href="{{ c.portal_url }}">Track it in the dealer portal</a>{% endif %}</p>
+<p>Thanks,<br>{{ full_name }}<br>ilLumenate Lighting</p>

@@ -313,7 +313,7 @@ Submit runs these checks, in this order, on portal orders only. Each failure sto
 
 **Objective:** read the stage pill and know what will move it next.
 
-The **Stage** is worked out from data ERPNext already has. It shows as a coloured pill beside the status on the form (hover it for Waiting On and Stage Detail) and in the list's Stage column. **Stage Override** wins until it is cleared, except that a cancelled order is always **Cancelled** and a Completed or Closed order is always **Completed**.
+The **Stage** is worked out from data ERPNext already has. It shows as a coloured pill beside the status on the form (hover it for Waiting On and Stage Detail) and in the list's Stage column. **Stage Override** wins until it is cleared, except that a cancelled order is always **Cancelled** and a Completed or Closed order is always **Completed**. Helpdesk tickets linked to the order, or to the quote it was made from, show the same stage (Module 02, Lesson 2.9 "Ticket stage").
 
 #### Stage lifecycle
 

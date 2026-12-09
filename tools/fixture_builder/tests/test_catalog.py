@@ -38,6 +38,52 @@ class CatalogTests(unittest.TestCase):
 	def setUpClass(cls):
 		cls.schema = build_schema()
 
+	def test_every_current_field_is_authorable(self):
+		"""Check accepts every field of every authorable DocType, with the same sample values
+		tools/yaml_builder_ui/tests/schema-coverage.test.js gives the editor."""
+		from illumenate_lighting.illumenate_lighting.catalog_authoring.catalog import _record_errors
+
+		doctypes = self.schema["doctypes"]
+
+		def sample(field):
+			kind = field["fieldtype"]
+			if kind in ("Check", "Int"):
+				return 1
+			if kind in ("Float", "Currency", "Percent"):
+				return 1.5
+			if kind == "JSON":
+				return "{}"
+			if kind == "Select":
+				choices = [choice for choice in (field.get("options") or "").split("\n") if choice]
+				return choices[-1] if choices else f"sample {field['fieldname']}"
+			if kind == "Date":
+				return "2026-01-01"
+			if kind == "Datetime":
+				return "2026-01-01 00:00:00"
+			if kind in ("Table", "Table MultiSelect"):
+				return [full(field["options"])]
+			return f"sample {field['fieldname']}"
+
+		def full(doctype):
+			return {field["fieldname"]: sample(field) for field in doctypes[doctype]["fields"]}
+
+		# Type and choice checks only: business rules (record_issues) judge real values, not samples.
+		field_errors = (
+			": unknown field",
+			": required",
+			": expected",
+			": unsupported choice",
+			": invalid JSON",
+		)
+		for doctype, meta in doctypes.items():
+			if meta.get("istable"):
+				continue
+			with self.subTest(doctype=doctype):
+				errors = _record_errors(doctype, {"name": "Sample", **full(doctype)}, self.schema, doctype)
+				self.assertEqual(
+					[error for error in errors if error.endswith(field_errors) or ": expected" in error], []
+				)
+
 	def test_browser_metadata_tracks_live_doctypes(self):
 		self.assertEqual(json.loads(SNAPSHOT.read_text(encoding="utf-8")), self.schema)
 		for product in PRODUCTS.values():

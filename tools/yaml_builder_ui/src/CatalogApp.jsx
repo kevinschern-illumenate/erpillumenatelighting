@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { parse, stringify } from 'yaml';
-import schema from './catalog-schema.json';
+import schema, { isStaleSchemaIssue, parentTypes, schemaStatus } from './schema.js';
 import examples from './catalog-examples.json';
 import starterLibrary from './catalog-starters.json';
 import ImportResults, { ApiError } from './ImportResults.jsx';
@@ -31,7 +31,6 @@ const STORAGE = 'illumenate-product-catalog-v2';
 // Catalogs downloaded with "Add to ERPNext reference", until the checked-in reference includes them.
 const PENDING = 'illumenate-erp-reference-pending';
 const VIEW = 'illumenate-catalog-view';
-const parentTypes = Object.keys(schema.doctypes).filter(name => !schema.doctypes[name].istable);
 const shortName = name => name.replace(/^ilL-/, '');
 // The server timestamp is already in the site's timezone; keep that clock time.
 const loadedTime = timestamp => timestamp?.slice(11, 16) || 'unknown';
@@ -270,7 +269,11 @@ export default function CatalogApp({ onLegacy, loadReference, api, mode = 'verce
   // Serializing a large catalog is slow, so it happens only for the preview and downloads.
   const toYaml = () => '# ilLumenate product catalog — validate and generate with tools.fixture_builder\n' + stringify(resolved, { lineWidth: 0 });
   const yaml = useMemo(() => (showPreview ? toYaml() : ''), [resolved, showPreview]); // eslint-disable-line react-hooks/exhaustive-deps
-  const issues = useMemo(() => catalogIssues(mode === 'erp' ? { ...catalog, add_to_reference: false } : catalog, schema, reference), [catalog, reference, mode]);
+  const allIssues = useMemo(() => catalogIssues(mode === 'erp' ? { ...catalog, add_to_reference: false } : catalog, schema, reference), [catalog, reference, mode]);
+  // On the bundled fallback the field list may be older than ERPNext: Check, not the editor, settles unknown fields.
+  const fallbackSchema = mode === 'erp' && schemaStatus.source === 'fallback';
+  const issues = useMemo(() => (fallbackSchema ? allIssues.filter(issue => !isStaleSchemaIssue(issue)) : allIssues), [allIssues, fallbackSchema]);
+  const deferredIssues = fallbackSchema ? allIssues.length - issues.length : 0;
   const missing = useMemo(() => unresolvedLinks(catalog, schema, reference), [catalog, reference]);
   const unconfirmed = useMemo(() => unconfirmedLinks(catalog, reference), [catalog, reference]);
   const cellIssues = useMemo(() => issueIndex(issues, missing, catalog, schema), [issues, missing, catalog]);
@@ -285,7 +288,7 @@ export default function CatalogApp({ onLegacy, loadReference, api, mode = 'verce
   const productTypes = [...new Set([product.template, 'Item', product.spec, ...Object.keys(examples[workspace.active]?.records || {}),
     ...familyTypes(product, schema), 'ilL-Webflow-Product'])].filter(name => schema.doctypes[name]);
   const productStarted = name => Boolean(catalog.records[name]?.length || resolved.external_links[name]?.length);
-  const otherTypes = [...new Set([...Object.keys(catalog.records), ...parentTypes])].filter(name => !productTypes.includes(name)).filter(typeFilter);
+  const otherTypes = [...new Set([...Object.keys(catalog.records), ...parentTypes()])].filter(name => !productTypes.includes(name)).filter(typeFilter);
   const shownProductTypes = productTypes.filter(typeFilter);
   const productDone = productTypes.filter(productStarted).length;
   const starters = useMemo(() => [...builtinStarters(examples, schema, starterLibrary), ...savedStarters], [savedStarters]);
@@ -596,6 +599,8 @@ export default function CatalogApp({ onLegacy, loadReference, api, mode = 'verce
         {value.label}
       </button>)}
     </nav>
+    {fallbackSchema && <p className="catalog-stale" role="status">Couldn't load the current field list from ERPNext ({schemaStatus.error}), so the editor is using the one built into this page, which may be older.
+      {deferredIssues > 0 && ` ${plural(deferredIssues, 'unknown field or choice')} will be checked by ERPNext when you click Check.`} Reload the page to try again.</p>}
     {message && <div className="catalog-notice" role="status">{typeof message === 'string' ? message : <ApiError error={message} />}<button onClick={() => setMessage('')} aria-label="Dismiss message">×</button></div>}
     <div className="catalog-toolbar">
       <label>Catalog name <input value={catalog.series_name} onChange={e => setCatalog({ ...catalog, series_name: e.target.value }, { label: 'Rename catalog', key: 'series_name' })} placeholder="Your product family" /></label>

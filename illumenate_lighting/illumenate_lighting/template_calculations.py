@@ -131,6 +131,11 @@ MANAGED_LABELS = (
 	"Protection",
 	"Weight",
 	"Available Models",
+	# Driver spec sheet rows (owner, 2026-12-08).
+	"Voltage / Frequency",
+	"Maximum Input Current",
+	"Maximum Output Current",
+	"0-10V Current Draw",
 )
 
 # Environment Ratings are always listed Dry, Damp, Wet (owner, 2026-11-03); others follow A-Z.
@@ -143,6 +148,9 @@ SKIPPED_LINKED_ROWS = {
 	# The controller spec sheet shows 9 rows and no model list (owner, 2026-12-02); the Webflow
 	# export still adds "Available Models".
 	"Controller": ("Available Models",),
+	# Drivers list "Voltage / Frequency" from the wattage table (owner, 2026-12-08); the export
+	# still adds "Input Voltage" from the default variant. "Available Models" stays.
+	"Driver": ("Input Voltage",),
 	# The calculation has "Color Rendering (CRI)" already (owner, 2026-11-13; Tape/Neon
 	# 2026-11-19).
 	"Fixture Template": ("Color Rendering",),
@@ -1143,8 +1151,9 @@ class TemplateCalculator:
 			finish_values = set()
 			for o_row in template_doc.get("allowed_options") or []:
 				if is_tape:
+					# Tape finishes read "White PCB" (owner, 2026-12-07).
 					if o_row.get("option_type") == "PCB Finish" and o_row.get("pcb_finish"):
-						finish_values.add(o_row.get("pcb_finish"))
+						finish_values.add(f"{o_row.get('pcb_finish')} PCB")
 				elif o_row.get("option_type") == "Finish" and o_row.get("finish"):
 					disp = frappe.db.get_value(
 						"ilL-Attribute-Finish", o_row.get("finish"), "finish_name"
@@ -1526,113 +1535,42 @@ class TemplateCalculator:
 				append_spec(self, "Performance", "Warranty", f"{warranty} years", "", 130)
 
 		elif self.product_type == "Driver":
-			variants = frappe.get_all(
-				"ilL-Child-Driver-Template-Variant",
-				filters={"parent": template_doc.name, "parenttype": "ilL-Driver-Template", "is_active": 1},
-				fields=["driver_spec"],
+			# One row per label from the template's wattage table (owner, 2026-12-08); no TBD rows.
+			from illumenate_lighting.illumenate_lighting.api.webflow_export_v2 import (
+				controller_temperature_text,
 			)
+			from illumenate_lighting.illumenate_lighting.driver_wattage_table import rows_for, web_rows
 
-			spec_names = []
-			for v in variants:
-				if v.get("driver_spec"):
-					spec_names.append(v.get("driver_spec"))
-
-			iv_list = set()
-			pf_list = set()
-			eff_list = set()
-			dims_list = set()
-			inrush_list = set()
-			max_input_list = set()
-			out_v_list = set()
-			dimming_list = set()
-
-			for s in spec_names:
-				d_spec = frappe.get_doc("ilL-Spec-Driver", s)
-
-				v_min = d_spec.get("input_voltage_min")
-				v_max = d_spec.get("input_voltage_max")
-				v_type = d_spec.get("input_voltage_type")
-				if v_min and v_max and v_type:
-					iv_list.add(f"{v_min} - {v_max} {v_type}")
-
-				pf = d_spec.get("power_factor")
-				if pf:
-					pf_list.add(str(pf))
-
-				eff = d_spec.get("efficiency")
-				if eff:
-					eff_list.add(str(eff))
-
-				w_mm = d_spec.get("width_mm")
-				h_mm = d_spec.get("height_mm")
-				d_mm = d_spec.get("depth_mm")
-				if w_mm and h_mm and d_mm:
-					w_in = format_inches(w_mm)
-					h_in = format_inches(h_mm)
-					d_in = format_inches(d_mm)
-					dims_list.add(f"{w_in} ({w_mm}mm) × {h_in} ({h_mm}mm) × {d_in} ({d_mm}mm)")  # noqa: RUF001
-
-				inrush = d_spec.get("inrush_aA") or d_spec.get("inrush_aa") or d_spec.get("inrush_a")
-				if inrush:
-					inrush_list.add(f"{inrush}A")
-
-				max_in = d_spec.get("max_input_aA") or d_spec.get("max_input_aa") or d_spec.get("max_input_a")
-				if max_in:
-					max_input_list.add(f"{max_in}A")
-
-				out_v = d_spec.get("voltage_output")
-				if out_v:
-					out_v_list.add(str(out_v))
-
-				for p in d_spec.get("input_protocols") or []:
-					proto = p.get("protocol")
-					if proto:
-						lbl = frappe.db.get_value("ilL-Attribute-Dimming Protocol", proto, "label")
-						dimming_list.add(lbl or proto)
-
-			if iv_list:
-				append_spec(self, "Electrical", "Input Voltage", ", ".join(sorted(iv_list)), "", 10)
-			if pf_list:
-				append_spec(self, "Electrical", "Power Factor", ", ".join(sorted(pf_list)), "", 20)
-
-			append_spec(self, "Electrical", "Total Harmonic Distortion", "TBD", "", 30)
-
-			if eff_list:
-				append_spec(self, "Electrical", "Efficiency", ", ".join(sorted(eff_list)), "", 40)
-
-			append_spec(self, "Electrical", "Start Up Time", "TBD", "", 50)
-			append_spec(self, "Electrical", "Minimum Load", "TBD", "", 60)
-
-			if dims_list:
-				append_spec(self, "Physical", "Dimensions", ", ".join(sorted(dims_list)), "", 70)
-			if inrush_list:
-				append_spec(self, "Electrical", "Inrush Current", ", ".join(sorted(inrush_list)), "", 80)
-			if max_input_list:
-				append_spec(
-					self, "Electrical", "Max Input Current", ", ".join(sorted(max_input_list)), "", 90
-				)
-			if out_v_list:
-				append_spec(self, "Electrical", "Output Voltage", ", ".join(sorted(out_v_list)), "", 100)
-
-			append_spec(self, "Electrical", "Max Output Current", "TBD", "", 110)
-
-			if dimming_list:
+			# spec_group is a Select (Electrical, Physical, Performance, Optical, Control, Environmental).
+			groups = {"Dimensions": "Physical", "Dimming": "Control", "0-10V Current Draw": "Control"}
+			order = 0
+			for label, value in web_rows(rows_for(template_doc)):
+				order += 10
+				group = groups.get(label, "Electrical")
 				append_spec(
 					self,
-					"Control",
-					"Dimming",
-					", ".join(sorted(dimming_list)),
+					group,
+					label,
+					value,
 					"",
-					120,
-					"ilL-Attribute-Dimming Protocol",
+					order,
+					"ilL-Attribute-Dimming Protocol" if label == "Dimming" else "",
 				)
 
-			append_spec(self, "Compliance", "Certifications", "TBD", "", 130)
-			append_spec(self, "Environmental", "Operating Temperature", "TBD", "", 140)
+			certifications = (template_doc.get("safety_certifications") or "").strip()
+			if certifications:
+				order += 10
+				append_spec(self, "Compliance", "Certifications", certifications, "", order)
+			temperature = controller_temperature_text(
+				template_doc.get("operating_temp_min_c"), template_doc.get("operating_temp_max_c")
+			)
+			if temperature:
+				order += 10
+				append_spec(self, "Environmental", "Operating Temperature", temperature, "", order)
 
 			warranty = template_doc.get("warranty_years") or template_doc.get("warranty")
 			if warranty:
-				append_spec(self, "Performance", "Warranty", f"{warranty} years", "", 150)
+				append_spec(self, "Performance", "Warranty", f"{warranty} years", "", order + 10)
 
 		elif self.product_type == "Extrusion Kit":
 			# 1. Lenses
@@ -1933,19 +1871,27 @@ class TemplateCalculator:
 			)
 		return values
 
+	def _allowed_option_order(self, template) -> list[str]:
+		"""Option types in the row order of the template's Allowed Options, active values only."""
+		order = []
+		for row in template.allowed_options or []:
+			option_type = getattr(row, "option_type", None)
+			if option_type and option_type not in order and self._get_variant_allowed_values(template, option_type):
+				order.append(option_type)
+		return order
+
 	def populate_driver_configurator_options(self):
 		"""Populate configurator options from the linked Driver template.
 
-		Driver flow: Wattage → Voltage Output → Input Protocol → Output Protocol.
-		Every axis is independent; the configurator resolves the full selection
-		to exactly one ilL-Child-Driver-Template-Variant row.
+		The steps follow the row order of the template's Allowed Options (owner, 2026-12-08), one
+		step per option type with active values, labelled with the option type: the part number
+		reads in the order the rows are listed. Every axis is independent; the configurator
+		resolves the full selection to exactly one ilL-Child-Driver-Template-Variant row.
 		"""
 		template = self._template_doc("ilL-Driver-Template", self.driver_template)
 		option_flow = [
-			(1, "Wattage", "Wattage", 0),
-			(2, "Voltage Output", "Output Voltage", 0),
-			(3, "Input Protocol", "Dimming Input", 0),
-			(4, "Output Protocol", "Output Protocol", 0),
+			(step, option_type, option_type, 0)
+			for step, option_type in enumerate(self._allowed_option_order(template), start=1)
 		]
 		self._populate_variant_configurator_options(template, option_flow)
 
@@ -1958,11 +1904,7 @@ class TemplateCalculator:
 		template has one.
 		"""
 		template = self._template_doc("ilL-Controller-Template", self.controller_template)
-		order = []
-		for row in template.allowed_options or []:
-			option_type = getattr(row, "option_type", None)
-			if option_type and option_type not in order and self._get_variant_allowed_values(template, option_type):
-				order.append(option_type)
+		order = self._allowed_option_order(template)
 		type_step = order.index("Controller Type") + 1 if "Controller Type" in order else 0
 		option_flow = [
 			(step, option_type, option_type, type_step if option_type in ("Channels", "Zones") else 0)
@@ -2213,10 +2155,12 @@ class TemplateCalculator:
 		)
 		if not rows:
 			return self._get_feed_direction_values(9)  # the fixture's leader lengths
-		return [
-			{"value": row.get("label"), "label": row.get("label"), "code": row.get("code") or ""}
-			for row in rows
-		]
+		return with_blank_endcap(
+			[
+				{"value": row.get("label"), "label": row.get("label"), "code": row.get("code") or ""}
+				for row in rows
+			]
+		)
 
 	def _get_tape_neon_allowed_values(self, template, option_type: str) -> list:
 		"""Extract allowed values from tape/neon template's allowed_options child table.
@@ -2393,43 +2337,28 @@ class TemplateCalculator:
 					{"value": c.name, "label": c.get("display_name") or c.name, "code": c.get("code", "")}
 				)
 		elif option_type == "Feed Direction":
-			values = self._get_feed_direction_values(step)
+			# The template's own Feed Direction rows (owner, 2026-12-07): steps 8 and 10 are its
+			# Start and End directions by Feed Position; 9 and 11, the leader lengths, only follow
+			# a direction the template has.
+			direction_step = step if step in (8, 10) else step - 1
+			side = "Start Feed Direction" if direction_step == 8 else "End Feed Direction"
+			directions = self._get_tape_neon_allowed_values(template, side)
+			if step in (8, 10):
+				values = directions
+			elif directions:
+				values = self._get_feed_direction_values(step)
 		elif option_type == "Length":
 			values = self._get_length_metadata(template)
 
 		return values
 
 	def _get_feed_direction_values(self, step: int) -> list:
-		"""Get feed direction or feed length values depending on step.
-
-		Steps 8 (start feed), 10 (end feed) = directions (End, Back, etc.);
-		steps 9 (start leader), 11 (end leader) = standard leader lengths.
-		"""
-		if step in (8, 10):
-			# Direction options
-			if frappe.db.exists("DocType", "ilL-Attribute-Feed-Direction"):
-				directions = frappe.get_all(
-					"ilL-Attribute-Feed-Direction",
-					filters={"is_active": 1}
-					if frappe.db.has_column("ilL-Attribute-Feed-Direction", "is_active")
-					else {},
-					fields=["direction_name as name", "code", "description"],
-					order_by="direction_name",
-				)
-				values = [{"value": d.name, "label": d.name, "code": d.get("code", "")} for d in directions]
-			else:
-				values = [
-					{"value": "End", "label": "End", "code": "E"},
-					{"value": "Back", "label": "Back", "code": "B"},
-				]
-			# End feed direction can also be "Endcap" (no leader)
-			if step == 10:
-				values.append({"value": "Endcap", "label": "Endcap", "code": "CAP"})
-			return values
-		else:
-			# Leader length options (steps 9, 11)
-			standard_lengths = [2, 4, 6, 8, 10, 15, 20, 25, 30]
-			return [{"value": str(l), "label": f"{l} ft", "code": str(l)} for l in standard_lengths]
+		"""The standard leader lengths of a feed length step (9 or 11), "None (Endcap)" first.
+		Feed directions come from the template's own Feed Direction rows."""
+		standard_lengths = [2, 4, 6, 8, 10, 15, 20, 25, 30]
+		return with_blank_endcap(
+			[{"value": str(l), "label": f"{l} ft", "code": str(l)} for l in standard_lengths]
+		)
 
 	def _get_length_metadata(self, template) -> list:
 		"""Get length constraints as metadata for the Length step."""
@@ -2744,6 +2673,18 @@ def default_required(option_type):
 	return 0 if option_type == "Feed Direction" else 1
 
 
+BLANK_FEED_LENGTH = "None (Endcap)"
+
+
+def with_blank_endcap(values):
+	"""A feed length step's values with "None (Endcap)" first: no leader, so a blank code that adds
+	nothing to the part number (owner, 2026-12-07). Empty values stay empty (no feed step)."""
+	if not values:
+		return values
+	blank = {"value": BLANK_FEED_LENGTH, "label": BLANK_FEED_LENGTH, "code": ""}
+	return [blank] + [value for value in values if (value.get("code") or "") != ""]
+
+
 def neon_step_order(template):
 	"""Number an LED Neon template's steps 1, 2, ... in ``neon_step_types`` order, skipping types
 	with no step.
@@ -2953,7 +2894,7 @@ def _refresh_hand_set_values(template):
 			continue
 
 		if label == "Start Feed Length" or label == "End Feed Length":
-			values = [build_value("", "Endcap", 0)]
+			values = [build_value("", BLANK_FEED_LENGTH, 0)]
 			for fl in sorted(
 				feed_lengths_by_step.get(cfg_row.option_step, []),
 				key=lambda r: (r.display_order or 0, r.idx or 0),

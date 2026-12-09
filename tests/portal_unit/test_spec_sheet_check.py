@@ -1,6 +1,9 @@
 """What a template needs before its spec sheet is generated (owner, 2026-11-03)."""
 
+import sys
+import types
 import unittest
+from unittest.mock import patch
 
 from test_services import ROOT, Record, load_service
 
@@ -162,8 +165,67 @@ class Pages(unittest.TestCase):
 			self.assertEqual(module.page_slug_for("Extrusion Kit"), "extrusion-kit")
 			self.assertEqual(module.page_slug_for("LED Neon"), "neon")
 			self.assertEqual(module.page_slug_for("Fixture Template"), "linear-fixtures")
-			self.assertEqual(module.page_slug_for("Driver"), "driver")
 			self.assertEqual(module.page_slug_for("Controller"), "controller")
+
+	def test_driver_page_slug_is_power_supply(self):
+		with load_service(ROOT + ".spec_sheet_check") as (module, _frappe):
+			self.assertEqual(module.page_slug_for("Driver"), "power-supply")
+
+
+class CheckTemplate(unittest.TestCase):
+	"""Actions > Spec Sheet Check: the Generate Spec check, on demand (owner, 2026-12-09)."""
+
+	def test_checks_the_saved_template_after_a_read_permission_check(self):
+		with load_service(ROOT + ".spec_sheet_check") as (module, frappe):
+			template = Template(KIT, name="KIT-RA01")
+			frappe.get_doc.return_value = template
+			module.check = lambda doc: {"missing": ["Sublabel"], "warnings": [], "page_url": None, "doc": doc}
+			result = module.check_template(KIT, "KIT-RA01")
+			frappe.has_permission.assert_called_once_with(KIT, "read", "KIT-RA01", throw=True)
+			self.assertEqual(result["missing"], ["Sublabel"])
+			self.assertIs(result["doc"], template)
+
+	def test_only_product_templates(self):
+		with load_service(ROOT + ".spec_sheet_check") as (module, frappe):
+			with self.assertRaises(ValueError):
+				module.check_template("Item", "X")
+			frappe.get_doc.assert_not_called()
+
+
+class Report(unittest.TestCase):
+	"""The Spec Sheet Readiness report: one row per template, across every template type."""
+
+	def rows(self, **filters):
+		with load_service(ROOT + ".report.spec_sheet_readiness.spec_sheet_readiness") as (module, frappe):
+			frappe._dict = Record
+			frappe.get_all.side_effect = lambda doctype, **kwargs: (
+				[Record(name="KIT-A", template_name="Kit A", is_active=1)] if doctype == KIT else []
+			)
+			frappe.get_doc.side_effect = lambda doctype, name: Template(doctype, name=name)
+			fake_check = types.ModuleType("spec_sheet_check")
+			fake_check.check = lambda doc: {
+				"missing": ["Sublabel", "Hero Image"],
+				"warnings": ["Certification Dry Rated has no Badge Image (its badge is skipped)"],
+				"page_url": "https://illumenate.lighting/spec-sheet-templates/extrusion-kit",
+			}
+			with patch.dict(sys.modules, {ROOT + ".spec_sheet_check": fake_check}):
+				_columns, data = module.execute(filters)
+			return data, frappe.get_all
+
+	def test_lists_what_each_template_is_missing(self):
+		data, get_all = self.rows()
+		self.assertEqual(len(data), 1)
+		row = data[0]
+		self.assertEqual((row["template_type"], row["template"], row["ready"]), (KIT, "KIT-A", 0))
+		self.assertEqual(row["missing"], "Sublabel; Hero Image")
+		self.assertIn("Badge Image", row["warnings"])
+		self.assertEqual(get_all.call_count, 6, "every template type is read")
+		self.assertEqual(get_all.call_args.kwargs["filters"], {"is_active": 1})
+
+	def test_template_type_and_inactive_filters(self):
+		_data, get_all = self.rows(template_type=KIT, include_inactive=1)
+		self.assertEqual(get_all.call_count, 1)
+		self.assertEqual(get_all.call_args.kwargs["filters"], {})
 
 
 if __name__ == "__main__":

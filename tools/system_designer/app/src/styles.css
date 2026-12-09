@@ -332,6 +332,9 @@
 	.ill-sd__board {
 		grid-template-columns: 1fr;
 	}
+	.ill-sd__pool {
+		position: static;
+	}
 }
 .ill-sd__pool {
 	/* Grid items default to their content's width; let long part numbers wrap inside the box instead. */
@@ -339,8 +342,10 @@
 	border: 1px solid var(--sd-border);
 	border-radius: 14px;
 	padding: 8px 12px;
+	/* Beside the cabinets the pool stays in view below the designer's top bar; stacked above them it
+	   scrolls away, or it would sit on top of the boards it feeds. */
 	position: sticky;
-	top: 8px;
+	top: calc(var(--sd-sticky-top, 0px) + var(--sd-topbar-height, 0px) + 8px);
 }
 .ill-sd__pool h3,
 .ill-sd__pool h4 {

@@ -1,0 +1,55 @@
+{#- LED tape reel wrap, 8 x 3.5 in (203.2 x 88.9 mm): reel_wrap.html (colour) and
+    reel_wrap_mono.html (black only, for thermal printers). Folds 88.9 mm from the left:
+    brand face (Abstract gradient, or a hairline frame in mono, with logo, reel mark and
+    "Reel / LED tape") on the left,
+    information face on the right. Source: ilL-Reel (reels.label_context).
+    Reads: item_code (or part_number), barcode_src + reel_id, item_name, cct, voltage,
+    starting_length (or reel_length), lot, shelf, specs or watts / cri / ip_rating /
+    cut_length / density, certifications, qr_src; face_eyebrow and face_title change the
+    brand face's words. An empty value leaves its field blank to write in. -#}
+{% import "templates/labels/_brand.html" as k with context %}
+{% macro reel_wrap(c, mono=False) -%}
+{#- Brand face -#}
+{%- set face_ink = "#000" if mono else "#fff" %}
+{%- if mono %}
+<div class="fld" style="left:3mm; top:3mm; width:82.9mm; height:82.9mm; border-width:0.75pt; border-color:#000; border-radius:5.08mm;"></div>
+{{ k.img(b.logo_black, 6.35, 6.35, 26.11, 16.76) }}
+{{ k.img(b.reel_black, 67.03, 7.06, 15.52, 15.52) }}
+{%- else %}
+{{ k.img(b.face_reel, 0, 0, 88.9, 88.9) }}
+{{ k.img(b.logo_white, 6.35, 6.35, 26.11, 17.3) }}
+{{ k.img(b.reel_white, 67.03, 7.06, 15.52, 15.52) }}
+{%- endif %}
+{%- set star = b.sparkle_black if mono else b.sparkle_gold %}
+{%- if star %}<img class="img" src="{{ star }}" style="left:6.35mm; top:66.55mm; width:2.1mm; height:2.1mm;">{% endif %}
+{{ k.cap(c.get("face_eyebrow") or "Reel", 9.6, 66.4, 40, 6.5, ("#000" if mono else "#FDC757"), 0.18) }}
+{{ k.text(c.get("face_title") or "LED tape", 5.9, 68.9, 77, 13.6, 30, 16, "manrope-semibold", color=face_ink, leading=1.25) }}
+{#- Information face: margin 4.94, gap 1.76, 104.42 wide, half 51.33 -#}
+{%- set has_bars = c.get("barcode_src") %}
+{{ k.field(93.84, 4.94, 104.42, 15.52, "Part number", c.get("part_number") or c.get("item_code"), 18, 8, "manrope-semibold", lines=2, right=(41 if has_bars else 0), mono=mono) }}
+{%- if has_bars %}
+<img class="bars" src="{{ c.barcode_src }}" style="left:160.7mm; top:5.9mm; width:34mm; height:7.6mm;">
+{{ k.text(c.get("reel_id") or c.get("barcode"), 160.7, 13.6, 34, 2.6, 6, 5, "poppins-medium", color=("#000" if mono else "#5D6D7F"), align="center") }}
+{%- endif %}
+{{ k.field(93.84, 22.22, 104.42, 10.58, "Tape series / description", c.get("item_name"), 10, 6.5, "poppins-medium", mono=mono) }}
+{{ k.field(93.84, 34.56, 51.33, 9.88, "CCT / color", c.get("cct") or c.get("color"), 11, 7, "manrope-semibold", mono=mono) }}
+{{ k.field(146.93, 34.56, 51.33, 9.88, "Voltage", c.get("voltage"), 11, 7, "manrope-semibold", mono=mono) }}
+{{ k.field(93.84, 46.2, 51.33, 9.88, "Reel length", c.get("reel_length") or c.get("starting_length"), 11, 7, "manrope-semibold", mono=mono) }}
+{%- set lot_bin = [c.get("lot"), c.get("shelf")]|select|join(" / ") %}
+{{ k.field(146.93, 46.2, 51.33, 9.88, "Lot / bin", lot_bin, 11, 6.5, "manrope-semibold", mono=mono) }}
+{%- set known = [("Power", c.get("watts")), ("CRI", c.get("cri")), ("IP", c.get("ip_rating")), ("Cut every", c.get("cut_length")), ("Density", c.get("density"))] %}
+{%- set specs = c.get("specs") or (known|selectattr(1)|list) %}
+{{ k.zone(93.84, 57.84, 51.33, 21.89, "Specifications", mono=mono) }}
+{{ k.chips(specs, 95.84, 62.6, 47.33, 15.1, mono=mono) }}
+{%- set certs = c.get("certifications") or [] %}
+{%- if certs is string %}{% set certs = certs.split(",")|map("trim")|select|list %}{% endif %}
+{{ k.zone(146.93, 57.84, 51.33, 21.89, "Certifications", mono=mono) }}
+{%- if c.get("qr_src") %}
+<div class="fld" style="left:180.73mm; top:60.6mm; width:16.4mm; height:16.4mm; background:#fff; border-width:0.5pt; border-color:{{ '#000' if mono else '#E8EAED' }}; border-radius:1mm;"></div>
+<img class="qr" src="{{ c.qr_src }}" style="left:181.93mm; top:61.8mm; width:14mm; height:14mm;">
+{{ k.pills(certs, 148.93, 62.6, 30.3, 15.1, cols=1, rows=3, mono=mono) }}
+{%- else %}
+{{ k.pills(certs, 148.93, 62.6, 47.33, 15.1, mono=mono) }}
+{%- endif %}
+{{ k.footer(94.19, 83.0, 104, b, star=("sparkle_black" if mono else "sparkle_gold"), color=("#000" if mono else "#5D6D7F")) }}
+{%- endmacro %}

@@ -157,6 +157,234 @@ function test_series_fields_do_not_change_other_product_types() {
   assert.deepEqual(textOf(html, "series-code"), ["BLED-PWM-5C-SF", "BLED-PWM-5C-SF"]);
 }
 
+// --- Power supply (Driver) spec sheet: /spec-sheet-templates/power-supply ----------------------
+
+// Runs "Get Product Info" (spec_sheet_record.js) on a get_spec_sheet_data reply; plain objects out.
+function runRecord(template, context) {
+  const code = fs.readFileSync("n8n_workflows/lib/spec_sheet_record.js", "utf8");
+  const input = { message: { template, context: context || {} } };
+  const $input = { first: () => ({ json: input }) };
+  const out = require("vm").runInNewContext(`(function() {${code}\n})()`, { $input });
+  return JSON.parse(JSON.stringify(out[0].json.message.products[0]));
+}
+
+function test_driver_record_pivots_the_wattage_table() {
+  const cell = (section, spec_label, column_label, value) => ({ section, spec_label, column_label, value });
+  const record = runRecord(
+    {
+      name: "ILL-PS-24V",
+      wattage_specs: [
+        cell("Specifications", "Dimensions", "30W", "4 x 2 x 1 in"),
+        cell("Specifications", "Dimensions", "60W", "5 x 2 x 1 in"),
+        cell("Specifications", "Dimensions", "96W", "6 x 2 x 1 in"),
+        cell("Input", "Input Voltage", "30W", "120-277V"),
+        cell("Input", "Input Voltage", "60W", "120-277V"),
+        cell("Input", "Input Voltage", "96W", "—"),
+        cell("Output", "Output Voltage", "30W", "24V"),
+        cell("Output", "Output Voltage", "60W", "24V"),
+        cell("Output", "Output Voltage", "96W", "24V\n12V (12)"),
+        cell("Output", "Max Output Current", "30W", "1.25A"),
+        cell("Output", "Max Output Current", "60W", "2.5A"),
+        cell("Output", "Max Output Current", "96W", "4A"),
+        cell("Output", "Minimum Load", "30W", "10%"),
+        cell("Output", "Minimum Load", "60W", "10%"),
+        cell("Output", "Minimum Load", "96W", "10%"),
+      ],
+      safety_certifications: "UL Listed, Class 2",
+      operating_temperature: "-4°F (-20°C) to 122°F (50°C)",
+    },
+    { template_doctype: "ilL-Driver-Template", template_id: "ILL-PS-24V", product_type: "Driver" }
+  );
+  assert.deepEqual(record.wattage_table, {
+    columns: ["30W", "60W", "96W"],
+    sections: {
+      specifications: [
+        { label: "Dimensions", values: ["4 x 2 x 1 in", "5 x 2 x 1 in", "6 x 2 x 1 in"], span: false },
+      ],
+      input: [{ label: "Input Voltage", values: ["120-277V", "120-277V", "—"], span: false }],
+      output: [
+        { label: "Output Voltage", values: ["24V", "24V", "24V\n12V (12)"], span: false },
+        { label: "Max Output Current", values: ["1.25A", "2.5A", "4A"], span: false },
+        // The same value at every wattage prints once (owner, 2026-12-08).
+        { label: "Minimum Load", values: ["10%", "10%", "10%"], span: true },
+      ],
+      dimming: [],
+    },
+  });
+  assert.deepEqual(record.safety, {
+    certifications: "UL Listed, Class 2",
+    operating_temperature: "-4°F (-20°C) to 122°F (50°C)",
+  });
+  assert.equal(record.driver_template, "ILL-PS-24V");
+  // Other templates get an empty table and empty safety facts.
+  const other = runRecord({ name: "ILL-SH01-SW" }, { template_doctype: "ilL-Fixture-Template" });
+  assert.deepEqual(other.wattage_table, {
+    columns: [],
+    sections: { specifications: [], input: [], output: [], dimming: [] },
+  });
+  assert.deepEqual(other.safety, { certifications: "", operating_temperature: "" });
+}
+
+// The live page's structure (source saved 2026-12-08): ids repeat across the sections.
+const PS_VALUE = '<div id="wattage-specs" class="spec-body power">#wattage-specs</div>';
+const psRow = (last) =>
+  `<div id="spec-data-item" class="spec-data-item${last ? " last-row" : ""}">` +
+  '<div id="spec-data-title" class="spec-h3">#spec-data-title</div>' +
+  PS_VALUE.repeat(3) +
+  "</div>";
+const psSection = (id, title, headers) =>
+  `<div id="${id}" class="section-wrapper"><div class="${headers ? "table" : "spec"}-title-wrapper"><div class="spec-h2">${title}</div>` +
+  (headers || "") +
+  "</div>" +
+  psRow(false) +
+  psRow(true) +
+  "</div>";
+const POWER_SUPPLY_PAGE =
+  '<html><head></head><body><div class="spec-main-wrapper">' +
+  psSection(
+    "wattage-section",
+    "Specifications",
+    '<div id="wattage" class="spec-h2 wattage">#wattage</div>'.repeat(3)
+  ) +
+  psSection("input", "input") +
+  psSection("output", "output") +
+  psSection("dimming", "dimming") +
+  '<div id="safety" class="section-wrapper"><div class="spec-title-wrapper"><div class="spec-h2">safety compliance</div></div>' +
+  '<div id="spec-data-item" class="spec-data-item"><div class="spec-h3">Certifications</div>' +
+  '<div id="power-safety-cert" class="spec-body power">#power-safety-cert</div></div>' +
+  '<div id="spec-data-item" class="spec-data-item last-row"><div class="spec-h3">Operating Temperature</div>' +
+  '<div id="power-oper-temp" class="spec-body power">#power-oper-temp</div></div></div>' +
+  CONTROLLER_BUILDER_PAGE.slice(
+    CONTROLLER_BUILDER_PAGE.indexOf('<div id="part-no-builder">'),
+    CONTROLLER_BUILDER_PAGE.lastIndexOf("</body>")
+  ) +
+  "</div></body></html>";
+
+const driverRecord = (extra) => ({
+  product_slug: "ill-ps-24v",
+  product_name: "Power Supply 24V",
+  product_type: "Driver",
+  driver_template: "ILL-PS-24V",
+  configurator_options: controllerRecord({}).configurator_options,
+  specifications: [{ spec_label: "Generic Row", spec_value: "generic value", display_order: 1 }],
+  wattage_table: {
+    columns: ["30W", "60W", "96W"],
+    sections: {
+      specifications: [
+        { label: "Dimensions", values: ["4 x 2", "5 x 2", "6 x 2"] },
+        { label: "Weight", values: ["1 lb", "2 lb", "—"] },
+      ],
+      input: [{ label: "Input Voltage", values: ["120-277V", "120-277V", "120-277V"], span: true }],
+      output: [{ label: "Output Voltage", values: ["24V", "24V", "24V"], span: true }],
+      dimming: [],
+    },
+  },
+  safety: { certifications: "UL Listed, Class 2", operating_temperature: "-4°F (-20°C) to 122°F (50°C)" },
+  ...extra,
+});
+
+// One section of the drawn page, from its id to the next section (or the builder).
+const sectionOf = (html, id) => {
+  const start = html.indexOf(`id="${id}"`);
+  const from = html.indexOf(">", start);
+  const ends = ['class="section-wrapper', 'id="part-no-builder"']
+    .map((marker) => html.indexOf(marker, from))
+    .filter((index) => index !== -1);
+  return html.slice(start, ends.length ? Math.min(...ends) : undefined);
+};
+const textsOf = (html, pattern) =>
+  [...html.matchAll(new RegExp(`${pattern}[^>]*>([^<]*)<`, "g"))].map((match) => match[1].trim());
+
+function test_driver_sheet_fills_one_column_per_wattage() {
+  const html = renderPage(POWER_SUPPLY_PAGE, driverRecord({}));
+  if (!html) return;
+  const specs = sectionOf(html, "wattage-section");
+  assert.deepEqual(textsOf(specs, 'class="spec-h2 wattage"'), ["30W", "60W", "96W"]);
+  assert.ok(!html.includes('id="wattage"'), "header ids removed");
+  assert.deepEqual(textsOf(specs, 'id="spec-data-title"'), ["Dimensions", "Weight"]);
+  assert.deepEqual(textsOf(specs, 'class="spec-body power"'), ["4 x 2", "5 x 2", "6 x 2", "1 lb", "2 lb", "—"]);
+  assert.deepEqual(
+    [...specs.matchAll(/class="(spec-data-item[^"]*)"/g)].map((match) => match[1]),
+    ["spec-data-item", "spec-data-item last-row"]
+  );
+  const input = sectionOf(html, "input");
+  assert.deepEqual(textsOf(input, 'id="spec-data-title"'), ["Input Voltage"]);
+  // A row with one value at every wattage: one cell across the row.
+  assert.deepEqual(textsOf(input, 'class="spec-body power span-all"'), ["120-277V"]);
+  assert.deepEqual(textsOf(input, 'class="spec-body power"'), []);
+  assert.deepEqual(
+    [...input.matchAll(/class="(spec-data-item[^"]*)"/g)].map((match) => match[1]),
+    ["spec-data-item last-row"]
+  );
+  assert.deepEqual(textsOf(sectionOf(html, "output"), 'class="spec-body power span-all"'), ["24V"]);
+  // The filled sections only: an empty section is hidden, not emptied.
+  for (const id of ["wattage-section", "input", "output"]) {
+    const section = sectionOf(html, id);
+    assert.ok(!section.includes('id="wattage-specs"'), `${id}: cell ids removed`);
+    assert.ok(!section.includes("#wattage-specs"), `${id}: no placeholder cells left`);
+  }
+  // No Dimming rows: the section is hidden.
+  assert.ok(/id="dimming"[^>]*display: none/.test(html), "empty Dimming hidden");
+  assert.ok(!/id="wattage-section"[^>]*display: none/.test(html));
+  // The generic specifications block is skipped for drivers.
+  assert.ok(!html.includes("Generic Row"), "generic specifications not drawn");
+  // Safety compliance.
+  const safety = sectionOf(html, "safety");
+  assert.deepEqual(textsOf(safety, 'id="power-safety-cert"'), ["UL Listed, Class 2"]);
+  assert.deepEqual(textsOf(safety, 'id="power-oper-temp"'), ["-4°F (-20°C) to 122°F (50°C)"]);
+  assert.ok(!safety.includes("display: none"), "both safety rows shown");
+}
+
+function test_driver_sheet_with_one_column_has_no_headers() {
+  const html = renderPage(
+    POWER_SUPPLY_PAGE,
+    driverRecord({
+      wattage_table: {
+        columns: ["60W"],
+        sections: { specifications: [{ label: "Dimensions", values: ["5 x 2"] }], input: [], output: [], dimming: [] },
+      },
+    })
+  );
+  if (!html) return;
+  const specs = sectionOf(html, "wattage-section");
+  assert.deepEqual(textsOf(specs, 'class="spec-h2 wattage"'), []);
+  assert.deepEqual(textsOf(specs, 'class="spec-body power"'), ["5 x 2"]);
+  for (const id of ["input", "output", "dimming"])
+    assert.ok(new RegExp(`id="${id}"[^>]*display: none`).test(html), `${id} hidden`);
+}
+
+function test_driver_safety_rows_hide_when_empty() {
+  const one = renderPage(
+    POWER_SUPPLY_PAGE,
+    driverRecord({ safety: { certifications: "UL Listed", operating_temperature: "" } })
+  );
+  if (!one) return;
+  const safety = sectionOf(one, "safety");
+  assert.deepEqual(textsOf(safety, 'id="power-safety-cert"'), ["UL Listed"]);
+  assert.ok(
+    /style="display: none;"><div class="spec-h3">Operating Temperature/.test(safety),
+    "empty temperature row hidden"
+  );
+  assert.ok(!/style="display: none;"><div class="spec-h3">Certifications/.test(safety));
+  assert.ok(!/id="safety"[^>]*display: none/.test(one));
+  const none = renderPage(
+    POWER_SUPPLY_PAGE,
+    driverRecord({ safety: { certifications: "", operating_temperature: "" } })
+  );
+  if (!none) return;
+  assert.ok(/id="safety"[^>]*display: none/.test(none), "no safety facts: section hidden");
+}
+
+function test_driver_series_block_uses_the_template_series() {
+  const html = renderPage(
+    POWER_SUPPLY_PAGE,
+    driverRecord({ series_code: "PS", series_name: "AC to DC Constant Voltage Power Supply" })
+  );
+  if (!html) return;
+  assert.deepEqual(textOf(html, "series-code"), ["PS", "PS"]);
+  assert.deepEqual(textOf(html, "series-desc"), ["ilLumenate AC to DC Constant Voltage Power Supply"]);
+}
+
 const OVERVIEW_PAGE =
   '<html><head></head><body><div id="product-overview" class="section-wrapper"><div class="spec-h2">Product overview</div>' +
   '<img src="placeholder.svg" id="product-overview-img" class="overview-dims-img"/></div>' +
@@ -467,6 +695,11 @@ const tests = [
   test_controller_series_block_uses_the_template_series,
   test_controller_without_a_series_keeps_the_template_code,
   test_series_fields_do_not_change_other_product_types,
+  test_driver_record_pivots_the_wattage_table,
+  test_driver_sheet_fills_one_column_per_wattage,
+  test_driver_sheet_with_one_column_has_no_headers,
+  test_driver_safety_rows_hide_when_empty,
+  test_driver_series_block_uses_the_template_series,
   test_lib_snippets_match_live_nodes,
   test_staging_error_path_has_no_missing_node_refs,
   test_footer_star_is_drawn_without_a_font,

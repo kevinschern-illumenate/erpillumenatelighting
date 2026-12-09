@@ -44,7 +44,7 @@ SHARED_PAGES = {
 	"COB Tape": "tape-sheets",
 	"LED Sheet": "tape-sheets",
 	"LED Neon": "neon",
-	"Driver": "driver",
+	"Driver": "power-supply",
 	"Controller": "controller",
 }
 
@@ -186,3 +186,15 @@ def _check_kit(template, missing, warnings):
 	for kind, image in images.items():
 		if not image:
 			warnings.append(f"No Component Image for {kind} (its first item's Variant Of item has no image)")
+
+
+@frappe.whitelist()
+def check_template(template_doctype, template_id):
+	"""Actions > Spec Sheet Check on a template (owner, 2026-12-09): the check Generate Spec runs,
+	without generating anything, so staff can see what is left while filling the template in."""
+	from illumenate_lighting.illumenate_lighting.web_listing_schema import TEMPLATE_DOCTYPES
+
+	if template_doctype not in TEMPLATE_DOCTYPES:
+		frappe.throw(f"{template_doctype} is not a product template.")
+	frappe.has_permission(template_doctype, "read", template_id, throw=True)
+	return check(frappe.get_doc(template_doctype, template_id))

@@ -89,6 +89,7 @@ illumenate_lighting.patches.create_qbo_integration_user
 illumenate_lighting.patches.webflow_product_owner_changes_2026_11_05
 illumenate_lighting.patches.create_webflow_auto_push_user
 illumenate_lighting.patches.add_qbo_payment_method_fields
+illumenate_lighting.patches.add_qbo_card_last4_field
 illumenate_lighting.patches.add_qbo_invoice_payment_link
 illumenate_lighting.patches.add_delivery_note_contact_phone_fields
 illumenate_lighting.patches.add_build_points_fields
@@ -127,3 +128,5 @@ illumenate_lighting.patches.add_cable_custom_build_fields
 illumenate_lighting.patches.dedupe_webflow_product_compatible_products #2026-12-04
 illumenate_lighting.patches.seed_availability_warehouses
 illumenate_lighting.patches.add_availability_fields
+illumenate_lighting.patches.add_helpdesk_saved_replies #2026-12-08 more, friendlier saved replies
+illumenate_lighting.patches.catalog_builder_permissions #2026-12-08 rerun for ilL-Attribute-Driver-Form

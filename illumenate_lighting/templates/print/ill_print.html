@@ -158,7 +158,10 @@
 	.ill-doc .ill-sum { text-align: right; font-size: 9px; }
 	.ill-doc .ill-sum .ill-label { display: inline; margin-right: 8px; }
 	.ill-doc .ill-tag-inline { margin-top: 3px; }
-	.ill-doc .ill-pay-link { margin-top: 4px; }
+	/* "Pay online" is the one call to action on an invoice: gold accent bar, navy label, blue link. */
+	.ill-doc .ill-pay-link { margin-top: 6px; padding: 3px 0 3px 7px; border-left: 2px solid #fdc757; }
+	.ill-doc .ill-pay-link .ill-label { color: #172e48; margin-bottom: 1px; }
+	.ill-doc .ill-pay-link a, .ill-doc .ill-pay-link .ill-pay-url { font-size: 8.5px; font-weight: 600; color: #00588c !important; text-decoration: underline; word-break: break-all; }
 	.ill-doc .ill-build-name { font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; font-weight: 700; font-size: 11px; color: #172e48; }
 	.ill-doc .ill-steps { font-size: 8px; line-height: 1.5; color: #3a4047; }
 

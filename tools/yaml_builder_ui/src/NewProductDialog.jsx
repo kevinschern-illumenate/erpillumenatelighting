@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import schema from './catalog-schema.json';
+import schema from './schema.js';
 import { applyStarter, defaultName, placeholders, starterPreview, templateName } from './starter-model.js';
 
 const shortName = name => name.replace(/^ilL-/, '');

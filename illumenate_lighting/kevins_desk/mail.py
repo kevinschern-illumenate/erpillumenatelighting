@@ -13,6 +13,8 @@ Thread state, from the last message:
     recent   we wrote last, under 3 days ago                                        -> no label
     none     handled: left the inbox, or the last message only says thanks       -> no label
     stale    we wrote last more than 30 days ago                                    -> no label
+    note     a note to self (only the desk's own addresses on it), still unread in the inbox -> no label;
+             once read it is "none"
 Automated mail (List-Unsubscribe / List-Id / bulk precedence / Auto-Submitted / no-reply style senders /
 vendor-system subdomains / the skipped domains), company system senders (info@, notifications@) and cold
 pitches from unknown senders never become items and lose @Action/@Waiting. So does a thread Kevin marked done
@@ -102,7 +104,8 @@ SIGNATURE = re.compile(
 STALE_DAYS = 30
 SENT_Q = "in:sent newer_than:30d"
 WAIT_DAYS = 3
-LATE = {"reply": 2, "waiting": 7}  # days before an item is flagged late
+LATE = {"reply": 2, "waiting": 7, "note": 7}  # days before an item is flagged late
+OWED = ("reply", "waiting", "note")  # thread states that become items on the desk
 PER_QUERY = 50
 DIRECTORY_TTL = 3600
 THREAD_CACHE_TTL = 6 * 3600  # read threads, kept by historyId so only changed threads are read again
@@ -168,6 +171,7 @@ def read_thread(thread, me, ours, now, team=()):
 	internal thread is asking us something. Any other company address (info@, notifications@) is a system
 	sender: Helpdesk tickets and portal notices, covered by the desk's pipeline, so nothing is owed in Gmail.
 	A reply that only says thanks owes nothing; a thread waiting more than 30 days is stale.
+	A thread only ``me`` wrote, to nobody but ``me``, is a note to self: a task while it is unread in the inbox.
 	"""
 	msgs = sorted(thread.get("messages") or [], key=lambda m: int(m.get("internalDate") or 0))
 	if not msgs:
@@ -185,6 +189,15 @@ def read_thread(thread, me, ours, now, team=()):
 		if a
 	)
 	system_sender = domain(sender) in ours and sender not in me and sender not in team
+	people = {
+		a.lower()
+		for m in msgs
+		for k in ("from", "to", "cc", "bcc")
+		if headers(m).get(k)
+		for _, a in getaddresses([headers(m)[k]])
+		if a
+	}
+	self_note = bool(people) and people <= me
 	last_ours = sender in me or (sender in team and outside_party)
 	if not last_ours:
 		counterpart_name, counterpart = name, sender
@@ -204,7 +217,10 @@ def read_thread(thread, me, ours, now, team=()):
 	last_at = datetime.fromtimestamp(int(last.get("internalDate") or 0) / 1000, tz=UTC)
 	age = (now - last_at).total_seconds() / 86400
 	labels = {lb for m in msgs for lb in m.get("labelIds") or []}
-	if not last_ours:
+	if self_note:
+		counterpart_name, counterpart, automated = "", "", False
+		state = "note" if {"INBOX", "UNREAD"} <= labels else "none"
+	elif not last_ours:
 		owed = "INBOX" in labels and not is_ack(last.get("snippet"), name)
 		state = "reply" if owed else "none"
 	else:
@@ -222,6 +238,7 @@ def read_thread(thread, me, ours, now, team=()):
 		"labels": labels,
 		"message_id": last.get("id"),
 		"rfc_message_id": last_h.get("message-id"),
+		"rfc_ids": sorted({(headers(m).get("message-id") or "").strip().lower() for m in msgs} - {""}),
 	}
 
 
@@ -282,12 +299,14 @@ def gmail_url(mailbox, thread_id):
 
 
 def to_item(info, mailbox, team, directory, ours):
-	kind, link = who(info["counterpart"], team, directory, ours)
+	note = info["state"] == "note"
+	kind, link = ("self", None) if note else who(info["counterpart"], team, directory, ours)
 	title = info["subject"] or "(no subject)"
 	stack, hat, topic = thread_stack({"title": title, "snippet": info["snippet"], "who": kind})
 	days = int(info["age_days"])
 	party = (
-		(team.get(info["counterpart"]) or {}).get("name")
+		("Note to self" if note else None)
+		or (team.get(info["counterpart"]) or {}).get("name")
 		or (link and link["name"])
 		or info["counterpart_name"]
 	)
@@ -307,7 +326,7 @@ def to_item(info, mailbox, team, directory, ours):
 		"age_days": days,
 		"snippet": info["snippet"][:200],
 		"amount": None,
-		"status": "Needs reply" if info["state"] == "reply" else f"Waiting {days}d",
+		"status": {"reply": "Needs reply", "note": "Note to self"}.get(info["state"], f"Waiting {days}d"),
 		"flag": "late" if info["age_days"] >= LATE[info["state"]] else None,
 		"url": gmail_url(mailbox, info["id"]),
 		"hat": hat,
@@ -315,6 +334,7 @@ def to_item(info, mailbox, team, directory, ours):
 		"topic": topic,
 		"message_id": info["message_id"],
 		"rfc_message_id": info["rfc_message_id"],
+		"rfc_ids": info["rfc_ids"],  # internal: merge_copies matches mailboxes on these, then drops them
 	}
 
 
@@ -399,7 +419,7 @@ def ingest(gm, mailbox, me, ours, team, directory, now, scope=DEFAULT_SCOPE, don
 		info["done"] = bool(mark) and mark == info["message_id"]
 		item = (
 			None
-			if info["automated"] or info["done"] or info["state"] not in ("reply", "waiting")
+			if info["automated"] or info["done"] or info["state"] not in OWED
 			else to_item(info, mailbox, team, directory, ours)
 		)
 		if item and item["who"] == "unknown" and is_cold(item["title"], info["snippet"]):
@@ -433,10 +453,48 @@ def ingest(gm, mailbox, me, ours, team, directory, now, scope=DEFAULT_SCOPE, don
 	return items, changed
 
 
+def merge_copies(items, owner=""):
+	"""One item per conversation, however many of the desk's mailboxes hold a copy. Pure.
+
+	A reply from kevins@ with sales@ in cc lands in both mailboxes as two Gmail threads with different ids;
+	the copies share the messages' Message-ID headers. Items sharing any Message-ID are one conversation:
+	the copy with the newest message stays (the owner's own mailbox on a tie) and lists the others in
+	``copies`` so Done can hide every copy. ``rfc_ids`` is dropped from every item.
+	"""
+	groups = []  # [Message-IDs, items]
+	for it in items:
+		ids = set(it.pop("rfc_ids", None) or ())
+		hits = [g for g in groups if ids & g[0]]
+		if not hits:
+			groups.append([ids, [it]])
+			continue
+		first = hits[0]
+		for g in hits[1:]:
+			first[0] |= g[0]
+			first[1] += g[1]
+			groups.remove(g)
+		first[0] |= ids
+		first[1].append(it)
+	out = []
+	for _ids, group in groups:
+		group.sort(key=lambda x: (x["last_at"], x["mailbox"] == owner), reverse=True)
+		keep, rest = group[0], group[1:]
+		if rest:
+			keep = dict(
+				keep,
+				copies=[
+					{"id": x["id"], "mailbox": x["mailbox"], "message_id": x["message_id"]} for x in rest
+				],
+			)
+		out.append(keep)
+	return out
+
+
 def build(owner, team, now=None, done=None):
 	"""Threads from every connected mailbox, and each mailbox's state (no tokens in the output).
 
 	done: {(mailbox, thread_id): message_id} of threads marked done (done.marks()); they are left out.
+	The same conversation in two mailboxes is one item (merge_copies).
 	"""
 	now = now or datetime.now(UTC)
 	rows = mailboxes.rows()
@@ -481,4 +539,5 @@ def build(owner, team, now=None, done=None):
 				frappe.log_error(title=f"Kevin's Desk: Gmail {row['mailbox']} failed")
 				entry.update(state="error", error=str(e)[:200])
 		out["mailboxes"].append(entry)
+	out["threads"] = merge_copies(out["threads"], (owner or "").lower())
 	return out

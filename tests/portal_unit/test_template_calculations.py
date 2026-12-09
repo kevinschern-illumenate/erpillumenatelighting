@@ -135,7 +135,45 @@ class TemplateCalculations(unittest.TestCase):
 			specifications, _steps = outcome(lambda: load(LISTING).compute(template))
 		found = {row["spec_label"]: row["spec_value"] for row in specifications}
 		self.assertEqual(found.get("Mounting Options"), "3M Adhesive Backing")
-		self.assertEqual(found.get("Finish Options"), "White")
+		self.assertEqual(found.get("Finish Options"), "White PCB")
+
+	def test_feed_lengths_start_with_blank_endcap(self):
+		# Owner, 2026-12-07: "None (Endcap)" (no code) is always the first feed length, once.
+		with site():
+			calculations = load(CALCULATIONS)
+			blank = {"value": "None (Endcap)", "label": "None (Endcap)", "code": ""}
+			two = {"value": "2ft", "label": "2ft", "code": "2"}
+			self.assertEqual(calculations.with_blank_endcap([dict(blank), two]), [blank, two])
+			self.assertEqual(calculations.with_blank_endcap([]), [])
+			template = tape_template()
+			template.set("feed_lengths", [{"step": 9, "code": "5", "label": "5ft"}])
+			_specifications, steps = outcome(lambda: load(LISTING).compute(template))
+		lengths = [
+			json.loads(step["allowed_values_json"])
+			for step in steps
+			if step["option_label"].endswith("Feed Length")
+		]
+		self.assertTrue(lengths)
+		for values in lengths:
+			self.assertEqual(values[0], blank)
+
+	def test_fixture_feed_steps_follow_the_templates_feed_directions(self):
+		# Owner, 2026-12-07: a fixture's Start/End Feed Direction steps are its own Feed Direction
+		# rows by Feed Position, with no added Endcap; without rows there are no feed steps.
+		def feed_steps(template):
+			with site():
+				_specifications, steps = outcome(lambda: load(LISTING).compute(template))
+			return {
+				step["option_label"]: [value["code"] for value in json.loads(step["allowed_values_json"])]
+				for step in steps
+				if step["option_type"] == "Feed Direction"
+			}
+
+		found = feed_steps(scenarios()["fixture"])
+		self.assertEqual(found["Start Feed Direction"], ["E", "B"])
+		self.assertEqual(found["End Feed Direction"], ["E"])
+		self.assertEqual(found["End Feed Length"][0], "")
+		self.assertEqual(feed_steps(scenarios()["fixture_without_options"]), {})
 
 	def test_products_saved_on_their_own_fill_their_tables_as_before(self):
 		for name, (product_name, product_type, field, template_name) in PRODUCT_CASES.items():

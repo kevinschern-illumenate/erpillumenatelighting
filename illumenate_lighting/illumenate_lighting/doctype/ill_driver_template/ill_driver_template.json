@@ -37,6 +37,9 @@
   "product_data_section",
   "display_name",
   "warranty_years",
+  "safety_certifications",
+  "operating_temp_min_c",
+  "operating_temp_max_c",
   "product_data_column",
   "hero_image",
   "hero_image_alt",
@@ -49,7 +52,9 @@
   "spec_gallery",
   "web_configurator_section",
   "auto_populate_configurator",
-  "part_no_configurator"
+  "part_no_configurator",
+  "wattage_specs_section",
+  "wattage_specs"
  ],
  "fields": [
   {
@@ -235,6 +240,21 @@
    "label": "Warranty (Years)"
   },
   {
+   "fieldname": "safety_certifications",
+   "fieldtype": "Small Text",
+   "label": "Certifications (Safety Compliance)"
+  },
+  {
+   "fieldname": "operating_temp_min_c",
+   "fieldtype": "Float",
+   "label": "Operating Temp Min (°C)"
+  },
+  {
+   "fieldname": "operating_temp_max_c",
+   "fieldtype": "Float",
+   "label": "Operating Temp Max (°C)"
+  },
+  {
    "fieldname": "product_data_column",
    "fieldtype": "Column Break"
   },
@@ -311,12 +331,25 @@
    "label": "Part No. Configurator",
    "options": "ilL-Child-Webflow-Configurator-Option",
    "description": "The configurator steps and their allowed values. The website and the dealer portal read them from here."
+  },
+  {
+   "fieldname": "wattage_specs_section",
+   "fieldtype": "Section Break",
+   "label": "Wattage Specifications"
+  },
+  {
+   "fieldname": "wattage_specs",
+   "fieldtype": "Table",
+   "label": "Wattage Specifications",
+   "options": "ilL-Child-Driver-Wattage-Spec",
+   "read_only": 1,
+   "description": "Rebuilt on save from the active variants' driver specs: one column per wattage, a line per form where the forms differ."
   }
  ],
  "index_web_pages_for_search": 1,
  "istable": 0,
  "links": [],
- "modified": "2026-11-11 21:31:07.000000",
+ "modified": "2026-12-08 10:19:46.000000",
  "modified_by": "Administrator",
  "module": "ilLumenate Lighting",
  "name": "ilL-Driver-Template",

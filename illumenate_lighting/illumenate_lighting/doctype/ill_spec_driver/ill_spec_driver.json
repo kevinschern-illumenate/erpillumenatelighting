@@ -54,7 +54,17 @@
   "column_break_dimensions",
   "weight_grams",
   "certifications_section",
-  "certifications"
+  "certifications",
+  "sheet_section",
+  "input_frequency",
+  "start_up_time",
+  "minimum_load",
+  "power_factor_text",
+  "thd_text",
+  "efficiency_text",
+  "inrush_text",
+  "max_input_current_text",
+  "dim_current_draw_ma"
  ],
  "fields": [
   {
@@ -338,12 +348,62 @@
    "label": "Location Rating",
    "default": "Dry",
    "options": "Dry\nDamp\nWet"
+  },
+  {
+   "fieldname": "sheet_section",
+   "fieldtype": "Section Break",
+   "label": "Spec Sheet"
+  },
+  {
+   "fieldname": "input_frequency",
+   "fieldtype": "Data",
+   "label": "Input Frequency"
+  },
+  {
+   "fieldname": "start_up_time",
+   "fieldtype": "Data",
+   "label": "Start-Up Time"
+  },
+  {
+   "fieldname": "minimum_load",
+   "fieldtype": "Data",
+   "label": "Minimum Load"
+  },
+  {
+   "fieldname": "power_factor_text",
+   "fieldtype": "Small Text",
+   "label": "Power Factor"
+  },
+  {
+   "fieldname": "thd_text",
+   "fieldtype": "Small Text",
+   "label": "THD"
+  },
+  {
+   "fieldname": "efficiency_text",
+   "fieldtype": "Small Text",
+   "label": "Efficiency"
+  },
+  {
+   "fieldname": "inrush_text",
+   "fieldtype": "Small Text",
+   "label": "Inrush Current"
+  },
+  {
+   "fieldname": "max_input_current_text",
+   "fieldtype": "Small Text",
+   "label": "Max Input Current"
+  },
+  {
+   "fieldname": "dim_current_draw_ma",
+   "fieldtype": "Float",
+   "label": "0-10V Current Draw (mA)"
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-10-13 12:00:00.000000",
+ "modified": "2026-12-08 10:03:22.000000",
  "modified_by": "Administrator",
  "module": "ilLumenate Lighting",
  "name": "ilL-Spec-Driver",

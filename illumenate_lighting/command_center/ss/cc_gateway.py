@@ -139,6 +139,7 @@ def main():
             "ilL-Attribute-CCT", "ilL-Attribute-CRI", "ilL-Attribute-Certification", "ilL-Attribute-Controller Type",
             "ilL-Attribute-Dimming Protocol", "ilL-Attribute-Endcap Color", "ilL-Attribute-Endcap Style",
             "ilL-Attribute-Environment Rating", "ilL-Attribute-Feed-Direction", "ilL-Attribute-Finish",
+            "ilL-Attribute-Driver-Form",
             "ilL-Attribute-IP Rating", "ilL-Attribute-Joiner Angle", "ilL-Attribute-Joiner System",
             "ilL-Attribute-LED Package", "ilL-Attribute-Lead Time Class", "ilL-Attribute-Leader Cable",
             "ilL-Attribute-Lens Appearance", "ilL-Attribute-Lens Interface Type", "ilL-Attribute-Mounting Method",
@@ -184,12 +185,12 @@ def main():
     # single (settings) doctypes: plain Desk links on the ilLumenate landing; the desk enforces permission
     SETTINGS = ["ilL-Purchasing-Settings", "ilL-Production-Settings", "ilL-Portal-Routing-Settings",
                 "ilL-Product-Finder-Settings", "ilL-System-Designer-Settings", "Email Campaign Benchmark Settings",
-                "ilL-Email-Settings"]
+                "ilL-Email-Settings", "ilL-Command-Center-Settings"]
     # never exposed: session tokens and singles holding credentials
     # (ilL-Desk-Settings: Kevin's private desk link, and from Phase 3 its mailbox tokens;
     #  ilL-Desk-Done: the Gmail threads he marked done on it)
     # (ilL-Shipping-Settings: the EasyPost / n8n webhook secret)
-    EXCLUDED = ["ilL-Webflow-Session", "ilL-Webflow-Settings", "ilL-QBO-Settings", "ilL-Desk-Settings",
+    EXCLUDED = ["ilL-Webflow-Session", "ilL-Webflow-Settings", "ilL-QBO-Settings", "ilL-Desk-Settings", "ilL-Desk-Item-State",
                 "ilL-Desk-Done", "ilL-Shipping-Settings"]
     # generated or audit records: listed and opened, never saved or created here
     READ_ONLY = [
@@ -1017,7 +1018,8 @@ def main():
             or_filters=recent("state", ["Approved", "Rejected", "Resolved"])))
         tickets = fetch("HD Ticket", ["name", "ill_project", "ill_fixture_schedule", "ill_quotation",
                                       "ill_sales_order", "ill_sales_invoice", "priority", "agent_group",
-                                      "ticket_type", "status"],
+                                      "ticket_type", "status", "ill_stage", "ill_waiting_on",
+                                      "ill_stage_note", "ill_stage_override"],
                         or_filters=recent("status", ["Resolved", "Closed"]), limit=1000)
 
         frappe.response["message"] = {

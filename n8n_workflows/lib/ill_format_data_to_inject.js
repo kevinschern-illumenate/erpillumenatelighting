@@ -78,7 +78,8 @@ const HIGHLIGHT_RULES = {
 const TAPE_RULES = [
     { spec: 'Light Color (CCT)', step_type: 'CCT' },
     { spec: 'Mounting Options', step_type: 'PCB Mounting' },
-    { spec: 'Finish Options', step_type: 'PCB Finish' },
+    // The spec row reads "White PCB" for the White option (owner, 2026-12-07).
+    { spec: 'Finish Options', step_type: 'PCB Finish', suffix: ' PCB' },
     { spec: 'Watts per Foot', step_type: 'Output Level', byIndex: true },
     { spec: 'Max Run Length', step_type: 'Output Level', byIndex: true },
     { spec: 'Max Footage per 100W Supply', step_type: 'Output Level', byIndex: true },
@@ -98,7 +99,7 @@ erpData.spec_highlights = {};
     erpData.spec_highlights[rule.spec] = rule.whole
         ? { whole: values.map(token).join(' ') }
         : rule.byIndex ? { byIndex: values.map(token) }
-        : { byLabel: Object.fromEntries(values.filter(v => v.label).map(v => [String(v.label).trim().toLowerCase(), token(v)])) };
+        : { byLabel: Object.fromEntries(values.filter(v => v.label).map(v => [(String(v.label).trim() + (rule.suffix || '')).toLowerCase(), token(v)])) };
 });
 
 // 3d. Fixture highlight tokens (owner, 2026-11-24): per step, its options' "<step>:<code>" tags
@@ -218,8 +219,9 @@ const mappingScript = `<script>
       }
 
       // --- C. DYNAMIC SPECIFICATIONS GRID ---
+      // Not for drivers: their page has a column per wattage (C2).
       const specSection = document.getElementById('specifications');
-      if (specSection && Array.isArray(data.specifications)) {
+      if (specSection && Array.isArray(data.specifications) && data.product_type !== 'Driver') {
           const masterSpecItem = specSection.querySelector('#spec-data-item');
           if (masterSpecItem) {
               masterSpecItem.style.display = 'none';
@@ -287,6 +289,89 @@ const mappingScript = `<script>
           }
       }
       
+      // --- C2. POWER SUPPLY SPECIFICATIONS (drivers; 2026-12-08) ---
+      // data.wattage_table: one column per wattage. In #wattage-section the first #wattage header is
+      // the header pattern, cloned once per column (no headers with
+      // one column). In each of #wattage-section (the specifications rows), #input, #output and
+      // #dimming the first #spec-data-item is the row pattern: #spec-data-title takes the label and
+      // the first #wattage-specs is cloned once per column; a row with the same value at every
+      // wattage (row.span) gets one cell, class span-all, as the #safety rows. The last row gets
+      // last-row; a section without rows is hidden. Ids repeat across these sections, so every
+      // lookup stays in its section.
+      // #safety: Certifications and Operating Temperature; an empty one hides its row, both
+      // empty hide the section.
+      if (data.product_type === 'Driver') {
+          const wattage = data.wattage_table || {};
+          const wattageColumns = wattage.columns || [];
+          const wattageSection = document.getElementById('wattage-section');
+          const wattageHeaders = wattageSection ? Array.from(wattageSection.querySelectorAll('#wattage')) : [];
+          if (wattageHeaders.length) {
+              const headerPattern = wattageHeaders[0];
+              const wattageHead = headerPattern.parentNode;
+              wattageHeaders.forEach(el => el.remove());
+              if (wattageColumns.length > 1) {
+                  wattageColumns.forEach(column => {
+                      const header = headerPattern.cloneNode(true);
+                      header.removeAttribute('id');
+                      header.innerText = column;
+                      wattageHead.appendChild(header);
+                  });
+              }
+          }
+          [['specifications', 'wattage-section'], ['input', 'input'], ['output', 'output'], ['dimming', 'dimming']].forEach(([key, id]) => {
+              const section = document.getElementById(id);
+              if (!section) return;
+              const rows = (wattage.sections || {})[key] || [];
+              const items = Array.from(section.querySelectorAll('#spec-data-item'));
+              const rowPattern = items[0];
+              if (!rows.length || !rowPattern) {
+                  section.style.display = 'none';
+                  return;
+              }
+              const rowParent = rowPattern.parentNode;
+              items.forEach(el => el.remove());
+              rows.forEach((row, r) => {
+                  const line = rowPattern.cloneNode(true);
+                  line.removeAttribute('id');
+                  line.classList.toggle('last-row', r === rows.length - 1);
+                  const title = line.querySelector('#spec-data-title');
+                  if (title) title.innerText = row.label || '';
+                  const cells = Array.from(line.querySelectorAll('#wattage-specs'));
+                  if (cells.length) {
+                      const cellPattern = cells[0];
+                      const cellParent = cellPattern.parentNode;
+                      cells.forEach(el => el.remove());
+                      (row.span ? (row.values || []).slice(0, 1) : row.values || []).forEach(value => {
+                          const cell = cellPattern.cloneNode(true);
+                          cell.removeAttribute('id');
+                          if (row.span) cell.classList.add('span-all');
+                          cell.innerText = value;
+                          cellParent.appendChild(cell);
+                      });
+                  }
+                  rowParent.appendChild(line);
+              });
+          });
+          const safetySection = document.getElementById('safety');
+          if (safetySection) {
+              const safety = data.safety || {};
+              const shown = [
+                  ['#power-safety-cert', safety.certifications],
+                  ['#power-oper-temp', safety.operating_temperature],
+              ].filter(([selector, value]) => {
+                  const el = safetySection.querySelector(selector);
+                  if (!el) return false;
+                  if (value) {
+                      el.innerText = value;
+                      return true;
+                  }
+                  (el.closest('.spec-data-item') || el).style.display = 'none';
+                  return false;
+              });
+              if (!shown.length) safetySection.style.display = 'none';
+          }
+      }
+
       // --- D. PART NUMBER BUILDER ---
       const builderSection = document.getElementById('part-no-builder');
       if (builderSection && Array.isArray(data.configurator_options) && data.configurator_options.length > 0) {
@@ -294,7 +379,8 @@ const mappingScript = `<script>
           // 1. Setup Fixed Series Block
           // A controller's block is its template's Series (owner, 2026-12-02), not the template
           // code: BLED, "ilLumenate Bluetooth Mesh Decoder". Without a Series, the code and name.
-          const controllerSeries = data.product_type === 'Controller' && data.series_code;
+          // Drivers too (2026-12-08): PS, "ilLumenate AC to DC Constant Voltage Power Supply".
+          const controllerSeries = ['Controller', 'Driver'].includes(data.product_type) && data.series_code;
           const seriesSlug = controllerSeries ? String(data.series_code).toUpperCase() : (data.product_slug || "").toUpperCase();
           const seriesCodes = builderSection.querySelectorAll('#series-code');
           seriesCodes.forEach(el => el.innerText = seriesSlug);
@@ -632,7 +718,11 @@ const mappingScript = `<script>
           const rows = (Array.isArray(data.spec_gallery) ? data.spec_gallery : [])
               .filter(row => row.section === 'Dimensions' && row.image);
           const titlePattern = dimItem.querySelector('#dimension-title');
-          const imgPattern = dimItem.querySelector('#spec-dims-img-other');
+          // Fixture templates (owner, 2026-12-07) use #linear-dims-img, a full-width drawing;
+          // the other templates keep #spec-dims-img-other (150px wide).
+          const imgPattern = (data.product_type === 'Fixture Template'
+              && dimItem.querySelector('#linear-dims-img'))
+              || dimItem.querySelector('#spec-dims-img-other');
           if (!rows.length || !imgPattern) {
               dimItem.style.display = 'none';
           } else if (data.product_type === 'Controller') {

@@ -85,6 +85,43 @@ ILCHECK warning `TOOLKIT_OUTDATED`. The bundle zip is reproducible and committed
 
 **0.8.0** (2026-12-01) combines everything released on `main` (multi-run groups in 0.6.0, linear fixture styles in 0.7.0) with the custom styles, custom max-run override and real-size cabinets built on a branch as 0.6.0 to 0.6.2 (never released). ILSTYLE offers saved preset, new tape or neon style, new linear fixture style and custom style (no template). A group's runs need catalog styles: a custom style in a group is an import error until it is mapped to a preset. Bundle `ilLumenate-cad-toolkit-0.8.0.zip`; set `ill_cad_min_versions` to `{"autocad": "0.8.0"}` once pilots have it. The two notes below describe the branch work under its old numbers.
 
+**0.10.4** (2026-12-09): ILEXTR assigns an extrusion to tape runs already drawn without choosing the tape
+again. It asks the kit, finish, lens and mounting once (`il-pick-kit-template`, shared with ILSTYLE's new kit
+style) and builds a kit style per distinct tape the selected runs carry (`il-run-kit-tape`, `il-extr-style`),
+reusing an identical kit style or numbering a clashing name. Restyling reuses `il-restyle-run`, so ids, feed,
+jumpers and schedule line keys are kept and build stamps cleared. Grouped runs and non-tape runs are left
+alone. The same release makes the import honour a drawn PSU that names an Item: the runs it feeds are built
+without supplies of their own and the PSU is one accessory line (see CAD_MULTI_RUN_GROUPS_PDR.md 5.6, "Drawn
+supplies"); a toolkit change is not needed, the package already carries `psus[].item_code` and `runs`.
+Bundle `ilLumenate-cad-toolkit-0.10.4.zip`.
+
+**0.10.3** (2026-12-07): ILRESTYLE changes the style of runs already drawn. Select runs, then keep the
+current style or choose one exactly as ILSTYLE offers (`il-choose-style`, now shared by both commands).
+Each run keeps its id, Type, feed, lead, jumpers, room, PSU and schedule line key, so the next import
+updates the same schedule line; the build stamps of the last import (part number, configured name,
+config hash, server length) are cleared, the run moves to its new style's layer and is recoloured and
+retagged, and runs now over the style's max run are counted. A run in a multi-run group brings its
+group mates (a group has one style) unless declined; a style a group cannot hold (kit or custom) leaves
+grouped runs as they are. Bundle `ilLumenate-cad-toolkit-0.10.3.zip`.
+
+**0.10.2** (2026-12-07): valid room ids. A room's id was made from its name with only spaces and slashes
+replaced, so "117 MEN'S RESTROOM" became `Z-117-MEN'S-RESTROOM`, which the `ilq/2` CadId refuses (the
+whole package failed with "is not valid under any of the given schemas"). `il-room-slug` now uses
+`il-id-clean` (letters, digits, `.`, `_` and `-` kept, apostrophes and quotes dropped, anything else `-`,
+at most 40 characters), so a valid name keeps its id; ILUPDATE repairs the ids already in a drawing
+(`il-repair-room-ids`, the room tag too) and reassigns everything in the room. The portal repairs
+packages from older toolkits the same way before checking them (`ilq_schema.repair_room_ids`). Bundle
+`ilLumenate-cad-toolkit-0.10.2.zip`.
+
+**0.10.1** (2026-12-07): packages are plain ASCII. AutoCAD writes text files in the Windows code page, so
+a degree sign or an accented letter in a room name, label or note was written as one Windows-1252 byte (0xB0
+for a degree sign), which is not UTF-8, and the portal refused the upload ("The file could not be read").
+The JSON writer now writes every other character as a `\u` escape (`il-jw-string`, with the Windows-1252
+table for AutoCAD before 2021), and the reader turns escapes back into characters where this AutoCAD has
+them (`il-jr-native`). The portal reads files from older toolkits too: `ilq_schema.decode_text` tries
+UTF-8, then Windows-1252, then Latin-1, for drawing packages and ILSTYLEOUT style files. Bundle
+`ilLumenate-cad-toolkit-0.10.1.zip`.
+
 **0.10.0** (2026-12-01, CAD catalog template export, `docs/CAD_CATALOG_TEMPLATE_EXPORT_PLAN.md`): ILSTYLE builds
 extrusion kit + tape styles from the catalog's kit choices (finish, lens, mounting, then a compatible tape);
 ILCHECK adds `KIT_OPTION_GONE`, `KIT_TAPE_NOT_LISTED`, `KIT_TAPE_UNVERIFIED`, `PROFILE_OVER_WATTS`,
@@ -265,6 +302,39 @@ raise `ill_cad_min_versions` to `{"autocad": "0.9.0"}` once pilots have it. Olde
 package that has fixture types (strict schema). Run the ILSPIKE block cases on LT and Mac before pilots
 (capability matrix below). Not in this release (PDR phase 3): fixtures in ILZONE zones, System
 Designer placement of each instance, Bluebeam Count markups.
+
+## Bluebeam Revu front end (2026-12-09)
+
+Plan: the "Bluebeam Draw-to-Quote Tool: Implementation Plan" doc. Decisions: Revu Core or higher; Bluebeam
+on web allowed for runs and counts; the kit is per user only; no Studio integration for now.
+
+| Part | Built | Where |
+| --- | --- | --- |
+| Contract | Markup Subjects (`IL Run <style>[ @<type>]`, `IL Fixture <type>`, `IL Room <name>`, `IL Cabinet[ @<tag>]`, `IL PSU <item>[ @<tag>]`, `IL Control <item>[ @<tag>]`, `IL Wire <class>`, `IL Jumper`, `IL Feed`) and the `ilL ...` custom columns | `tools/bluebeam/conventions.json` |
+| Parity | A registry row for every toolkit command, ILCHECK code, package section, catalog key, column, Subject and reader check, with what AutoCAD, Bluebeam and DXF do; CI gates fail when one is missing or a supported row has no test | `tools/parity/features.json`, `tests/portal_unit/test_parity_registry.py` |
+| Server checks | RUN_MISSING_TYPE, RUN_NO_ROOM, RUN_NO_STYLE, CUT_SNAP and TAPE_RUN_TOO_LONG ported with parity cases (the preview now shows RUN_NO_ROOM and TAPE_RUN_TOO_LONG warnings for every source) | `system_design/drawing_checks.py`, `check-cases.json` |
+| Symbols | `symbols.json` is the one geometry: the DXF library and the new symbols PDF are both written from it | `tools/cad_toolkit/symbols/` |
+| Kit | Per-user zip from the CAD catalog: README.pdf, tools.json and tools.csv (a tool per preset, template, library type, symbol, driver and controller, with W/ft and max-run hints), columns.md, Choice CSVs, the symbols PDF, conventions.json, kit.json. Resources page card; `download_bluebeam_kit` | `system_design/bluebeam_kit.py`, `system_design/simple_pdf.py` |
+| Reader | Marked-up PDF to `ilq/2` from Subjects: runs (length from the page or viewport measure, curves give a radius, first vertex is the feed end), rooms, fixtures from the library, sheets and scale, PSUs, cabinets, controls, wires and feed points by position; ids stable by markup name; reader checks BB_*; same safety limits as the spike probe | `portal/bluebeam_ingest.py`, `system_design/pdf_markups.py` |
+| Import | `.pdf` accepted (inline up to 20 MB, larger through the user's own private upload), parsed once per preview and commit (cached), `markup_map_json` on the import record so re-uploads keep ids and an unchanged one writes nothing, Markups report in the portal and Desk preview | `portal/drawing_import.py`, `ill_cad_import.json`, the import JS |
+| Spike kit | Click-by-click Revu steps and an analyzer that decodes the exported .btx, columns XML, profile, Markups Summary and PDF and drafts the spike report | `tools/bluebeam_spike/SPIKE_STEPS.md`, `analyze_spike.py` |
+
+Built since (2026-12-09, without the spike, so these parts are tested on synthetic files only):
+
+| Part | Built | Where |
+| --- | --- | --- |
+| Custom columns | Read from any private key on a PDF annotation (a tolerant decoder; `/BSIColumnData` is the third-party name) and from a Markups Summary CSV or XML uploaded with the PDF (rows join by ID = `/NM`, then page, Subject and length). Every `ilL` column is mapped; the Subject wins what it fixes (BB_COLUMN_CONFLICT) | `portal/bluebeam_ingest.py`, `system_design/pdf_markups.py` |
+| Groups, copies, zones, links | ilL Group, ilL Copies (a stack group as ILSTACK makes), ilL Zone, ilL PSU, ilL Cabinet, ilL Item, ilL Rating; feed and lead; room environment and level; fixture placement details | `portal/bluebeam_ingest.py` |
+| Jumpers | `IL Jumper` Length markups join run B to the end of run A as a JUMPER segment | `portal/bluebeam_ingest.py` |
+| Overrides | Accept a warning with a reason in the preview; stored on the import (`overrides_json`) and applied by the next preview, for every source tool | `portal/drawing_import.py`, the import JS |
+| Tool Sets and columns XML | Generated from the user's exported seed (`tools/bluebeam/seed/ilLumenate-master.btx`, `columns.xml`): each tool a copy of the seed tool of its kind with its Subject and values changed, re-encoded exactly; anything not reproducible exactly ships the seed unchanged with the reason | `system_design/bluebeam_kit.py` |
+| Output | Drawing schedule PDF (runs, cut list, fixture types, riser) for any import; checked Bluebeam PDF with an `IL Check <code>` square per issue on an "ilLumenate check" layer | `portal/bluebeam_output.py` |
+
+Still to confirm with real Revu (`tools/bluebeam_spike/SPIKE_STEPS.md`, `docs/BLUEBEAM_SPIKE_REPORT.md`): where
+Revu keeps column values and the Summary's headers and IDs, that generated Tool Sets and columns XML import, the
+PDF subtypes Revu writes for Count and Area, `/NM` stability, snap tolerances, and that Revu shows the checked
+PDF's layer (Gate C). Custom column names may not contain `/` (Revu refuses it), so watts per foot is `ilL W-ft`.
+Set `ill_cad_min_versions` `{"bluebeam": "0.1.0"}` once pilots use the kit.
 
 ## Phase 0 live data (read-only, 2026-11-20)
 

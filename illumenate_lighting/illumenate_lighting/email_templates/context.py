@@ -29,6 +29,7 @@ import frappe
 from illumenate_lighting.illumenate_lighting.email_templates import blocks
 from illumenate_lighting.illumenate_lighting.email_templates import formatting as fmt
 from illumenate_lighting.illumenate_lighting.email_templates.settings import get_settings
+from illumenate_lighting.illumenate_lighting.pay_links import safe_qbo_pay_link as _safe_pay_link
 from illumenate_lighting.illumenate_lighting.portal.routes import portal_path
 
 SCHEDULE = "ilL-Project-Fixture-Schedule"
@@ -610,20 +611,6 @@ def _schedule_rows(c, doc):
 	return rows
 
 
-def _safe_pay_link(value):
-	"""Only an https link on intuit.com counts (the same rule the n8n write-back enforces)."""
-	from urllib.parse import urlparse
-
-	value = fmt.clean(value)
-	if not value:
-		return ""
-	parsed = urlparse(value)
-	host = (parsed.hostname or "").lower()
-	if parsed.scheme == "https" and (host == "intuit.com" or host.endswith(".intuit.com")):
-		return value
-	return ""
-
-
 def _pay_instructions(company):
 	return fmt.text_to_html(_value("Company", company, "custom_invoice_payment_instructions"))
 
@@ -1007,7 +994,14 @@ def _payment_entry(c, doc, settings):
 		amount = doc.get("paid_amount")
 	pay["date"] = fmt.fmt_date(doc.get("posting_date"))
 	pay["amount"] = _money(c, amount)
-	pay["method"] = fmt.clean(doc.get("custom_qbo_payment_method") or doc.get("mode_of_payment"))
+	from illumenate_lighting.illumenate_lighting.api.invoice_payments import payment_method_label
+
+	pay["method"] = fmt.clean(
+		payment_method_label(
+			doc.get("custom_qbo_payment_method") or doc.get("mode_of_payment"),
+			doc.get("custom_qbo_account_last4"),
+		)
+	)
 	reference = fmt.clean(doc.get("custom_qbo_payment_ref_num"))
 	if not reference:
 		reference = fmt.clean(doc.get("reference_no"))

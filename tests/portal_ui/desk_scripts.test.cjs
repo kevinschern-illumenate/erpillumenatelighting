@@ -87,6 +87,13 @@ function setup(t, trigger = staged, progress = () => ({ ...BASELINE }), doc = {}
     },
     is_new: () => false,
     is_dirty: () => Boolean(doc.__dirty),
+    // Desk always gives a form its page; the sidebar shows the record name first.
+    page: {
+      wrapper: $(
+        '<div><div class="layout-side-section"><div class="sidebar-meta-details">'
+        + '<div class="record-name">demo</div><div class="created-by"></div></div></div></div>',
+      ),
+    },
     add_custom_button(label, fn) {
       buttons[label] = fn;
       return $('<button>');
@@ -135,8 +142,18 @@ function setup(t, trigger = staged, progress = () => ({ ...BASELINE }), doc = {}
     timers.clear();
     pending.forEach(([, fn]) => fn());
   };
-  return { frm, buttons, queries, timers, dialogs, messages, requests, clock, runTimers };
+  return { frm, buttons, queries, timers, dialogs, messages, requests, clock, runTimers, handlers };
 }
+
+test('the product form shows its Product Name under the record name, once, as text', t => {
+  const state = setup(t, neverSettles, undefined, { product_name: 'Slim <b>Channel</b>' });
+  state.handlers['ilL-Webflow-Product'].refresh(state.frm);
+  const $meta = state.frm.page.wrapper.find('.sidebar-meta-details');
+  const $names = $meta.find('.ill-product-name');
+  assert.equal($names.length, 1);
+  assert.equal($names.text(), 'Slim <b>Channel</b>');
+  assert.equal($meta.children().eq(1).hasClass('ill-product-name'), true);
+});
 
 test('the product form registers its compatible-product query during refresh', t => {
   const state = setup(t, neverSettles);

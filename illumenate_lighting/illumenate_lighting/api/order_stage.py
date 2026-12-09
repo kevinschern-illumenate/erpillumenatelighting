@@ -14,6 +14,7 @@ Shortages are allocated across every open order in ship-date order, so one order
 stage can change when another order changes. Events therefore queue one refresh of
 all open documents (deduplicated), and a cron sweep catches changes ERPNext makes
 without running document hooks (Close, On Hold, quote expiry, customer replies).
+Helpdesk tickets linked to an order or quote copy its stage at the end of each sweep.
 """
 
 from datetime import date, datetime
@@ -87,6 +88,8 @@ WON_STATUSES = ("Ordered", "Partially Ordered")
 DEFAULT_FOLLOW_UP_DAYS = 7
 JOB_ID = "ill-order-stage-refresh"
 AVAILABILITY_REFRESH = "illumenate_lighting.illumenate_lighting.api.availability.desk.refresh_open_orders"
+# Helpdesk tickets copy the stage of their Sales Order or Quotation (helpdesk_stage.py).
+TICKET_REFRESH = "illumenate_lighting.illumenate_lighting.helpdesk_stage.refresh_tickets"
 
 
 # ---------------------------------------------------------------------------
@@ -418,12 +421,41 @@ def refresh_quotations():
 
 
 def refresh_all():
-	"""Queue worker and cron sweep."""
+	"""Queue worker and cron sweep.
+
+	Each step commits before the next, so the stage writes on every open order are not
+	held locked through the slower availability evaluation (a Sales Order submit or form
+	load that wrote the same rows meanwhile hit "Deadlock Occurred").
+	"""
+	sales_orders = refresh_sales_orders()
+	_commit()
+	quotations = refresh_quotations()
+	_commit()
+	tickets = refresh_tickets()
+	_commit()
 	return {
-		"sales_orders": refresh_sales_orders(),
-		"quotations": refresh_quotations(),
+		"sales_orders": sales_orders,
+		"quotations": quotations,
+		"tickets": tickets,
 		"availability": refresh_availability(),
 	}
+
+
+def _commit():
+	if not frappe.flags.in_test:
+		frappe.db.commit()
+
+
+def refresh_tickets():
+	"""Helpdesk tickets follow the stages just written (never breaks the stage sweep).
+
+	The writes above skip document hooks, so this is how a ticket hears that its order moved.
+	"""
+	try:
+		return frappe.get_attr(TICKET_REFRESH)()
+	except Exception:
+		frappe.log_error(title="Helpdesk ticket stage refresh failed", message=frappe.get_traceback())
+		return None
 
 
 def refresh_availability():

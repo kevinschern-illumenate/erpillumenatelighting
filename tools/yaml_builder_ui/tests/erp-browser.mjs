@@ -14,14 +14,17 @@ const passed = { status: 'Passed', log: 'LOG-CHECK', catalog_hash: 'checked-hash
   summary: { records: 1, checked: 1, created: 0, errors: 0, skipped: 0, warnings: 0, duration_ms: 21 } };
 const imported = { ...passed, status: 'Imported', log: 'LOG-IMPORT', results: [{ ...row, status: 'created' }], summary: { ...passed.summary, checked: 0, created: 1 } };
 const reference = { source: 'live', doctypes: { [doctype]: { source: 'live', records: {} } } };
+// The site's field list, with a field this page's bundled snapshot has never seen.
+const siteSchema = JSON.parse(readFileSync(new URL('../src/catalog-schema.json', import.meta.url)));
+siteSchema.doctypes[doctype].fields.push({ fieldname: 'site_only_field', label: 'Site only field', fieldtype: 'Data' });
 const json = (route, message) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ message }) });
 // A stand-in for the Command Center's Catalog tab: frames the builder and records its messages.
 const HOST = '<!doctype html><html><body><script>window.__msgs = []; addEventListener("message", e => { if (e.origin === location.origin && e.data && e.data.source === "ill-catalog-builder") __msgs.push(e.data); });'
   + 'window.toBuilder = m => document.getElementById("cb").contentWindow.postMessage(Object.assign({ source: "ill-command-center" }, m), location.origin);</script>'
   + '<iframe id="cb" title="Catalog Builder" src="/catalog-builder?embed=1&open=ilL-Extrusion-Kit-Template:OLD-KIT" style="width:1400px;height:900px;border:0"></iframe></body></html>';
-async function open(draft = catalog, { ready = true } = {}) {
+async function open(draft = catalog, { ready = true, routes = {} } = {}) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
-  const state = { calls: [], check: route => json(route, passed), import_catalog: route => json(route, imported), reference: route => json(route, reference), history: route => json(route, []), design_readiness: route => json(route, { incomplete: 0, total: 1 }) };
+  const state = { calls: [], check: route => json(route, passed), import_catalog: route => json(route, imported), reference: route => json(route, reference), history: route => json(route, []), design_readiness: route => json(route, { incomplete: 0, total: 1 }), authoring_schema: route => json(route, siteSchema), ...routes };
   await context.addInitScript(draft => localStorage.setItem('illumenate-product-catalog-v2', JSON.stringify({ active: 'extrusion-kit', drafts: { 'extrusion-kit': draft } })), draft);
   await context.route('http://catalog.test/**', async route => {
     const url = new URL(route.request().url());
@@ -43,6 +46,24 @@ async function open(draft = catalog, { ready = true } = {}) {
   return { context, state, page, check, importButton, errors };
 }
 try {
+  {
+    // The editor validates with ERPNext's field list; if that cannot load, the bundled one never blocks Check.
+    const draft = { ...catalog, records: { [doctype]: [{ ...catalog.records[doctype][0], site_only_field: 'From ERPNext' }] } };
+    let { context, page, state, check, errors } = await open(draft);
+    assert.equal(state.calls[0].method, 'authoring_schema');
+    await expect(page.getByText(/field list/)).toHaveCount(0);
+    await expect(page.locator('.catalog-findings')).toHaveCount(0);
+    await expect(check).toBeEnabled();
+    assert.deepEqual(errors, []);
+    await context.close();
+    ({ context, page, check, errors } = await open(draft, { routes: { authoring_schema: route => route.abort() } }));
+    const banner = page.locator('.catalog-stale', { hasText: "Couldn't load the current field list" });
+    await expect(banner).toContainText('1 unknown field or choice will be checked by ERPNext');
+    await expect(check).toBeEnabled();
+    assert.deepEqual(errors, []);
+    await context.close();
+    console.log('Passed: adopts the ERPNext field list; on failure the bundled one shows a banner and defers unknown fields to Check.');
+  }
   {
     // Bulk row tools: shift-click checking, Set field, Delete all in a child table, Clear all for a DocType.
     const kits = Array.from({ length: 6 }, (_, i) => ({ template_code: `UI-KIT-${i + 1}`, template_name: `Kit ${i + 1}`,

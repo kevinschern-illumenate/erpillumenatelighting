@@ -242,7 +242,8 @@
   }
 
   /* the merged list: groups by hat (most urgent hat first), items ranked by the priority stack */
-  const SOURCE = it => it.source === 'gmail' ? `${it.mailbox.split('@')[0]}@ · ${it.status}`
+  const BOXES = it => [it.mailbox, ...(it.copies || []).map(c => c.mailbox)].map(m => `${m.split('@')[0]}@`).join(' + ');
+  const SOURCE = it => it.source === 'gmail' ? `${BOXES(it)} · ${it.status}`
     : it.source === 'todo' ? 'ToDo' : it.dt;
   function itemRow(it) {
     const party = it.party_link ? out(it.party_link.url, it.party) : esc(it.party || '');
@@ -363,7 +364,10 @@
     p.sending = true;
     renderLists();
     try {
-      await postJSON(API.done, { item: id, message_id: p.item.message_id || null, title: p.item.title || null });
+      const body = { item: id, message_id: p.item.message_id || null, title: p.item.title || null };
+      // the same conversation in the desk's other mailboxes (mail.merge_copies): hide those too
+      if (p.item.copies && p.item.copies.length) body.copies = p.item.copies.map(c => ({ id: c.id, message_id: c.message_id || null }));
+      await postJSON(API.done, body);
       pending.delete(id);
       drop(id, p.item.stack);
     } catch (e) {

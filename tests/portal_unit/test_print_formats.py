@@ -487,6 +487,18 @@ SAMPLES["ill_fixture_schedule___msrp"] = lambda: Doc(
 
 
 class Formats(unittest.TestCase):
+	def test_payment_receipt_shows_quickbooks_method_last_four_and_reference(self):
+		doc = SAMPLES["ill_payment_receipt"]()
+		doc.custom_qbo_payment_method = "Visa"
+		doc.custom_qbo_account_last4 = "1234"
+		doc.custom_qbo_payment_ref_num = "Payment ID 02453G"
+		html = render("ill_payment_receipt", doc)
+		self.assertIn("Visa ending 1234", html)
+		self.assertIn("Payment ID 02453G", html)
+		self.assertNotIn("QuickBooks #2112", html)
+		plain = render("ill_payment_receipt", SAMPLES["ill_payment_receipt"]())
+		self.assertIn("QuickBooks #2112", plain)
+
 	def test_every_format_folder_has_a_matching_record_and_sample(self):
 		folders = sorted(p.name for p in FORMATS.iterdir() if p.is_dir() and not p.name.startswith("__"))
 		self.assertEqual(folders, sorted(SAMPLES))

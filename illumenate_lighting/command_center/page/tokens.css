@@ -1,0 +1,44 @@
+/* ilLumenate design tokens: shared by the Command Center, My Desk and Kevin's Desk.
+   Loaded before cc.css. Colour names stay the ones cc.css already uses (--ink, --line, --good, ...);
+   this file adds the font, spacing, type, radius and elevation scales, the compact density and the dark theme. */
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/assets/illumenate_lighting/fonts/inter/InterVariable.woff2") format("woff2");
+}
+#cc {
+  /* spacing: 4 px steps */
+  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 20px; --sp-6: 24px; --sp-7: 28px; --sp-8: 32px;
+  /* type: six sizes */
+  --fs-xs: 12px; --fs-sm: 13px; --fs-md: 14px; --fs-lg: 16px; --fs-xl: 20px; --fs-2xl: 28px;
+  /* radius and elevation */
+  --r-sm: 6px; --r-md: 10px; --r-lg: 14px;
+  --sh-1: 0 1px 2px rgba(16,24,40,.04), 0 1px 3px rgba(16,24,40,.06);
+  --sh-2: 0 12px 32px rgba(16,24,40,.14), 0 2px 6px rgba(16,24,40,.08);
+  /* surfaces and focus */
+  --surface-1: #fff; --surface-2: #f9fafb; --surface-3: #f2f4f7;
+  --focus: #2a78d6; --accent-weak: #fff4e0;
+  /* density: rows and cells read these */
+  --row-y: 12px; --cell-x: 16px; --row-fs: 13.5px;
+  /* shell sizes */
+  --topbar-h: 52px; --side-w: 232px; --side-w-mini: 64px;
+}
+#cc.compact { --row-y: 6px; --cell-x: 10px; --row-fs: 12.5px; }
+#cc :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+/* Dark theme: the same names, other values. Hard-coded light colours in cc.css are overridden in shell.css. */
+#cc.dark {
+  --bg: #0b1220; --card: #111a2b; --line: #22304a; --line2: #1a2539;
+  --ink: #e6ebf3; --ink2: #a9b6c9; --mute: #6f7f96;
+  --navy: #060b15; --brand: #7fb2ff;
+  --goodb: rgba(18,183,106,.14); --goodt: #5fe0a5;
+  --warnb: rgba(247,144,9,.14); --warnt: #ffc46b;
+  --badb: rgba(240,68,56,.16); --badt: #ff8a80;
+  --infob: rgba(42,120,214,.16); --infot: #8cc0ff;
+  --surface-1: #111a2b; --surface-2: #0f1727; --surface-3: #1a2539;
+  --accent-weak: rgba(243,156,18,.16);
+  --sh: 0 1px 2px rgba(0,0,0,.4); --sh-1: 0 1px 2px rgba(0,0,0,.4); --sh-2: 0 12px 32px rgba(0,0,0,.5);
+  color-scheme: dark;
+}

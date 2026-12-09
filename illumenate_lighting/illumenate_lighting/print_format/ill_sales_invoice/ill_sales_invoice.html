@@ -81,7 +81,15 @@
 					{%- endif -%}
 					<div class="ill-muted">Please reference invoice {{ doc.name | e }} with your payment.</div>
 					{%- if doc.custom_qbo_payment_link -%}
-					<div class="ill-pay-link">Pay online: <span class="ill-mono">{{ doc.custom_qbo_payment_link | e }}</span></div>
+					{%- set pay_link = doc.custom_qbo_payment_link | trim -%}
+					<div class="ill-pay-link">
+						<div class="ill-label">Pay online</div>
+						{%- if pay_link.startswith("http") -%}
+						<a href="{{ pay_link | e }}">{{ pay_link | e }}</a>
+						{%- else -%}
+						<span class="ill-pay-url">{{ pay_link | e }}</span>
+						{%- endif -%}
+					</div>
 					{%- endif -%}
 				</td>
 				<td style="width: 50%;" class="ill-pre">{{ (remit or "") | e }}</td>

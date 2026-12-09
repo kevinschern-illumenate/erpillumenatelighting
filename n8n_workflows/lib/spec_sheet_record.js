@@ -125,6 +125,29 @@ record.output_options = {
   ]),
 };
 
+// Power supplies (drivers; 2026-12-08): the template's wattage table, one column per wattage
+// in stored (ascending) order and, per page section, one row per spec label with a value per
+// column (a dash where a row has none). Plus the Safety Compliance facts.
+const WATTAGE_SECTIONS = {Specifications: 'specifications', Input: 'input', Output: 'output', Dimming: 'dimming'};
+const wattageRows = (t.wattage_specs || []).filter(row => WATTAGE_SECTIONS[row.section]);
+const wattageColumns = [...new Set(wattageRows.map(row => row.column_label))];
+record.wattage_table = {
+  columns: wattageColumns,
+  sections: Object.fromEntries(Object.entries(WATTAGE_SECTIONS).map(([section, key]) => {
+    const rows = wattageRows.filter(row => row.section === section);
+    return [key, [...new Set(rows.map(row => row.spec_label))].map(label => {
+      const values = wattageColumns.map(column =>
+        (rows.find(row => row.spec_label === label && row.column_label === column) || {}).value || '—');
+      // The same value at every wattage prints once across the row (owner, 2026-12-08).
+      return {label, values, span: values.length > 1 && new Set(values).size === 1};
+    })];
+  })),
+};
+record.safety = {
+  certifications: String(t.safety_certifications || '').trim(),
+  operating_temperature: t.operating_temperature || '',
+};
+
 // LED Neon (owner, 2026-11-19): the optional title over the first dimensions drawing, and the
 // Mounting Accessories (each Mounting Accessory Map row's item code and Item Name).
 record.dimensions_title = String(t.dimensions_title || '').trim();

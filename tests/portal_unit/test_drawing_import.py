@@ -1229,6 +1229,187 @@ class DrawingImport(ImportHarness):
 			self.assertEqual((rows[0]["status"], rows[0]["messages"]), ("error", ["Too tight"]))
 
 
+class DrawnSupply(ImportHarness):
+	"""A PSU drawn with ILPSU that names an Item is the schedule's supply for the runs it feeds."""
+
+	DRIVER = types.MappingProxyType({"name": "DRV-1", "item": "PSU-100W", "max_wattage": 240, "max_wattage_per_output": 80, "usable_load_factor": 1, "outputs_count": 3, "independent_outputs_count": 3})
+
+	def setUp(self):
+		super().setUp()
+		self.drivers = [dict(self.DRIVER)]
+		self.extras[ROOT + ".api.portal"] = types.SimpleNamespace(
+			orderable_item_problem=lambda code, staff=False: None if code in CONTROL_SPECS or code == "PSU-100W" else "This Item is not active",
+			is_power_supply_group=lambda group: group == "Power Supplies",
+		)
+		controls_value, controls_all = self._get_value, self._get_all
+		self._get_value = lambda doctype, name, field=None, *a, **k: (
+			Record(item_name="PS 100W", item_group="Power Supplies")
+			if doctype == "Item" and name == "PSU-100W"
+			else controls_value(doctype, name, field, *a, **k)
+		)
+		self._get_all = lambda doctype, **k: (
+			[Record(row) for row in self.drivers] if doctype == "ilL-Spec-Driver" else controls_all(doctype, **k)
+		)
+
+	def drawn(self, runs=("L1-01", "L1-02", "L1-03"), item="PSU-100W"):
+		value = package()
+		value["psus"][0].update(item_code=item, runs=list(runs))
+		return value
+
+	def supply_lines(self):
+		return [line for line in self.schedule.lines if line.get("cad_run_id") == "PS-01"]
+
+	def row(self, result, run_id):
+		return next(item for item in [*result["rows"], *result["other_lines"]] if item["id"] == run_id)
+
+	def test_runs_on_a_drawn_supply_are_built_without_supplies_of_their_own(self):
+		result = self.preview(self.drawn())
+		self.assertTrue(result["success"])
+		for run_id in ("L1-01", "L1-02", "L1-03"):
+			self.assertIn("Powered by drawn supply PS-01", self.row(result, run_id)["messages"])
+		fed = [c for c in self.calls if c["template"] == "led-hd-sw" and c["selections"].get("include_power_supply") is False]
+		self.assertEqual(len(fed), 3)
+		other = next(c for c in self.calls if c["selections"].get("cct") and "include_power_supply" not in c["selections"])
+		self.assertIsNotNone(other)
+
+	def test_the_drawn_supply_is_one_accessory_line_not_one_per_run(self):
+		result = self.commit(self.drawn())
+		self.assertTrue(result["success"], result)
+		(line,) = self.supply_lines()
+		self.assertEqual((line["manufacturer_type"], line["accessory_item"], line["qty"]), ("ACCESSORY", "PSU-100W", 1))
+		self.assertEqual((line["line_id"], line["location"]), ("L1", "Kitchen"))
+		self.assertIn("L1-01, L1-02, L1-03", line["notes"])
+		self.assertEqual(result["receipt"]["supplies"], {"PS-01": line["line_key"]})
+		row = self.row(self.preview(self.drawn()), "PS-01")
+		self.assertEqual((row["family"], row["status"], row["summary"]), ("SUPPLY", "ok", "PS 100W"))
+
+	def test_a_kit_run_on_a_drawn_supply_keeps_its_kit_and_loses_only_the_tape_supply(self):
+		self.preview(self.drawn(runs=("L5-02",)))
+		tape = next(c for c in self.calls if c["selections"].get("include_power_supply") is False)
+		self.assertEqual(tape["family"], "LED Tape")
+		result = self.preview(self.drawn(runs=("L5-02",)))
+		kit = next(item for item in result["rows"] if item["id"] == "L5-02")
+		self.assertEqual({entry["part"] for entry in kit["parts"]}, {"tape", "kit"})
+
+	def test_a_supply_too_small_for_its_runs_warns_but_still_imports(self):
+		self.drivers = [{**self.DRIVER, "max_wattage": 30}]
+		result = self.commit(self.drawn())
+		self.assertTrue(result["success"], result)
+		self.assertEqual(len(self.supply_lines()), 1)
+		row = self.row(self.preview(self.drawn()), "PS-01")
+		self.assertEqual(row["status"], "warning")
+		self.assertTrue(any("rated 30.0 W usable" in text for text in row["messages"]))
+
+	def test_a_supply_without_enough_outputs_warns(self):
+		self.drivers = [{**self.DRIVER, "max_wattage_per_output": 5}]
+		row = self.row(self.preview(self.drawn()), "PS-01")
+		self.assertEqual(row["status"], "warning")
+		self.assertTrue(any("outputs" in text for text in row["messages"]))
+
+	def test_a_supply_the_catalog_has_no_spec_for_says_its_load_was_not_checked(self):
+		self.drivers = []
+		row = self.row(self.preview(self.drawn()), "PS-01")
+		self.assertEqual(row["status"], "warning")
+		self.assertTrue(any("no electrical spec" in text for text in row["messages"]))
+
+	def test_a_psu_without_an_item_changes_nothing(self):
+		result = self.preview(self.drawn(item=None))
+		self.assertFalse(any(c["selections"].get("include_power_supply") is False for c in self.calls))
+		self.assertNotIn("PS-01", [item["id"] for item in result["other_lines"]])
+
+	def test_a_psu_whose_item_cannot_be_ordered_is_an_error_row(self):
+		result = self.preview(self.drawn(item="PSU-GONE"))
+		self.assertEqual(self.row(result, "PS-01")["status"], "error")
+		self.assertFalse(self.commit(self.drawn(item="PSU-GONE"))["success"])
+
+	def test_reimport_updates_the_supply_line_in_place_and_removal_is_confirmed(self):
+		self.commit(self.drawn())
+		key = self.supply_lines()[0]["line_key"]
+		value = self.drawn(runs=("L1-01", "L1-02"))
+		self.assertTrue(self.commit(value)["success"])
+		self.assertEqual([line["line_key"] for line in self.supply_lines()], [key])
+		self.assertIn("L1-01, L1-02", self.supply_lines()[0]["notes"])
+		value["psus"][0]["item_code"] = None
+		result = self.commit(value)
+		self.assertTrue(result["confirm_removals_required"])
+		self.assertIn("PS-01", [row["id"] for row in result["removals"]])
+
+	def test_an_unchanged_reimport_leaves_the_supply_line_alone_and_a_new_type_follows_the_first_run(self):
+		self.commit(self.drawn())
+		self.assertEqual(self.row(self.preview(self.drawn()), "PS-01")["action"], "unchanged")
+		value = self.drawn()
+		for run in value["runs"]:
+			if run["id"] == "L1-01":
+				run["fixture_type"] = "L9"
+		self.assertTrue(self.commit(value)["success"])
+		self.assertEqual(self.supply_lines()[0]["line_id"], "L9")
+
+	def test_a_group_fed_entirely_by_a_drawn_supply_plans_none_of_its_own(self):
+		value = package("group-gather.json")
+		value["groups"][0]["power"] = {"include_supplies": True, "allocation": "grouped"}
+		value["psus"] = [{"id": "PS-01", "item_code": "PSU-100W", "runs": ["T1-01", "T1-02", "T1-03"]}]
+		result = self.preview(value)
+		group = next(item for item in result["rows"] if item["id"] == "G-01")
+		self.assertIn("Powered by drawn supply PS-01", group["messages"])
+		self.assertFalse(self.calls[-1]["selections"]["group_request"]["power"]["include_power_supply"])
+		self.assertEqual(self.row(result, "PS-01")["family"], "SUPPLY")
+
+	def test_a_group_fed_only_in_part_keeps_its_automatic_supplies(self):
+		value = package("group-gather.json")
+		value["groups"][0]["power"] = {"include_supplies": True, "allocation": "grouped"}
+		value["psus"] = [{"id": "PS-01", "item_code": "PSU-100W", "runs": ["T1-01", "T1-04"]}]
+		result = self.preview(value)
+		group = next(item for item in result["rows"] if item["id"] == "G-01")
+		request = next(c for c in self.calls if "group_request" in c["selections"])["selections"]["group_request"]
+		self.assertTrue(request["power"]["include_power_supply"])
+		self.assertTrue(any("feeds only some of this group's runs" in text for text in group["messages"]))
+		single = next(item for item in result["rows"] if item["id"] == "T1-04")
+		self.assertIn("Powered by drawn supply PS-01", single["messages"])
+
+
+class DrawnSupplyHelpers(unittest.TestCase):
+	def setUp(self):
+		from illumenate_lighting.illumenate_lighting.portal import drawn_supply
+
+		self.drawn_supply = drawn_supply
+
+	def test_only_psus_with_an_item_and_runs_are_drawn_supplies(self):
+		package = {"psus": [{"id": "A", "item_code": "X", "runs": ["R1"]}, {"id": "B", "runs": ["R2"]}, {"id": "C", "item_code": "Y", "runs": []}]}
+		self.assertEqual(list(self.drawn_supply.drawn_supplies(package)), ["A"])
+
+	def test_a_run_on_two_supplies_takes_the_first(self):
+		supplies = {"A": {"runs": ["R1", "R2"]}, "B": {"runs": ["R2", "R3"]}}
+		covered, partial = self.drawn_supply.covered_runs({}, supplies)
+		self.assertEqual(covered, {"R1": "A", "R2": "A", "R3": "B"})
+		self.assertEqual(partial, {})
+
+	def test_a_group_is_covered_only_when_every_member_is_fed(self):
+		package = {"groups": [{"id": "G1", "runs": ["R1", "R2"]}, {"id": "G2", "runs": ["R3", "R4"]}]}
+		supplies = {"A": {"runs": ["R1", "R2", "R3"]}}
+		covered, partial = self.drawn_supply.covered_runs(package, supplies)
+		self.assertEqual(covered, {"R1": "A", "R2": "A"})
+		self.assertEqual(partial, {"G2": ["A"]})
+
+	def test_group_members_of_two_groups_never_share_a_circuit_key(self):
+		rows = [
+			{"id": "G-01", "kind": "group", "members": [{"run": "A", "member_key": "M1", "watts": 10, "circuits": 1}]},
+			{"id": "G-02", "kind": "group", "members": [{"run": "B", "member_key": "M1", "watts": 10, "circuits": 2}]},
+			{"id": "R1", "parts": [{"part": "tape", "watts": 8, "runs_count": 1}, {"part": "kit"}]},
+		]
+		circuits = self.drawn_supply.circuits_by_supply(rows, {"A": "PS", "B": "PS", "R1": "PS"})["PS"]
+		keys = [circuit["run_key"] for circuit in circuits]
+		self.assertEqual(len(keys), len(set(keys)))
+		self.assertEqual(sum(circuit["watts"] for circuit in circuits), 28)
+
+	def test_loads_fit_when_circuits_share_outputs_and_fail_when_they_cannot(self):
+		candidate = {"item_code": "X", "max_wattage": 100.0, "max_wattage_per_output": 40.0, "usable_load_factor": 1.0, "outputs_count": 2}
+		small = [{"run_key": str(i), "watts": 15.0} for i in range(4)]
+		self.assertEqual(self.drawn_supply.load_warnings("PS", candidate, small), [])
+		self.assertTrue(self.drawn_supply.load_warnings("PS", candidate, [*small, {"run_key": "x", "watts": 50.0}]))
+		self.assertTrue(self.drawn_supply.load_warnings("PS", candidate, [{"run_key": str(i), "watts": 30.0} for i in range(3)]))
+		self.assertEqual(self.drawn_supply.load_warnings("PS", candidate, []), [])
+
+
 class PureHelpers(unittest.TestCase):
 	def setUp(self):
 		self.context = load_service(ROOT + ".portal.drawing_import")
@@ -1663,6 +1844,356 @@ class FixtureTypes(ImportHarness):
 			diff["fixture_types"],
 			{"added": [{"code": "D2", "count": 2}], "removed": [{"code": "P1", "count": 1}], "changed": [{"code": "D1", "from": 5, "to": 4}]},
 		)
+
+
+
+class BluebeamImport(ImportHarness):
+	"""Bluebeam WP5/WP6: a Revu-marked-up PDF goes through bluebeam_ingest with the user's CAD catalog."""
+
+	def setUp(self):
+		super().setUp()
+		from test_bluebeam_ingest import CATALOG
+
+		self.catalog = copy.deepcopy(CATALOG)
+		self.catalog_calls = 0
+		catalogs = self.extras[ROOT + ".system_design.cad_catalog"]
+
+		def cad_catalog(user=None):
+			self.catalog_calls += 1
+			return self.catalog
+
+		catalogs.cad_catalog = cad_catalog
+
+	def _get_all(self, doctype, **kwargs):
+		if doctype == "ilL-CAD-Import" and kwargs.get("fields") in (["markup_map_json"], ["overrides_json"]):
+			field = kwargs["fields"][0]
+			stored = [record for record in self.imports() if record.get(field)]
+			return [Record({field: stored[-1][field]})] if stored else []
+		return super()._get_all(doctype, **kwargs)
+
+	def imports(self):
+		return [record for record in self.records if record.get("doctype") == "ilL-CAD-Import"]
+
+	def files(self, field):
+		return [record for record in self.records if record.get("doctype") == "File" and record.get("attached_to_field") == field]
+
+	def pdf(self, **kwargs):
+		from test_bluebeam_ingest import clean_pdf
+
+		return base64.b64encode(clean_pdf(**kwargs)).decode()
+
+	def preview_pdf(self, content=None, **kwargs):
+		with self.module() as module:
+			return module.preview_drawing_import("S1", "plan.pdf", content or self.pdf(), **kwargs)
+
+	def commit_pdf(self, content=None, **kwargs):
+		with self.module() as module:
+			kwargs.setdefault("expected_modified", (self.versions[-1] if self.versions else self.schedule).modified)
+			return module.commit_drawing_import("S1", "plan.pdf", content or self.pdf(), **kwargs)
+
+	def test_a_pdf_is_read_with_the_users_catalog_and_reports_its_markups(self):
+		result = self.preview_pdf()
+		self.assertTrue(result["success"], result)
+		self.assertEqual(result["source"]["tool"], "bluebeam")
+		self.assertEqual({row["id"]: row["status"] for row in result["rows"]}, {"L1-01": "ok", "L1-02": "ok"})
+		self.assertEqual(result["counts"]["add"], 2)
+		self.assertEqual(result["markups"]["read"]["runs"], 2)
+		self.assertEqual(result["markups"]["ignored"], [{"page": 1, "subject": "Length Measurement", "count": 1}])
+		self.assertEqual(result["layers"][0]["layer"], "HD27-DRY")
+		self.assertEqual(result["sheets"][0]["id"], "E-101")
+		self.assertEqual(result["sheets"][0]["status"], "declared")
+		call = next(item for item in self.calls if item["template"] == "led-hd-sw")
+		self.assertEqual(call["selections"]["cct"], "2700K")
+
+	def test_commit_keeps_the_markup_map_and_an_unchanged_reupload_writes_nothing(self):
+		result = self.commit_pdf()
+		self.assertTrue(result["success"], result)
+		record = self.imports()[-1]
+		self.assertEqual(json.loads(record["markup_map_json"]), {"ROOM1": "Z-Kitchen", "RUN1": "L1-01", "RUN2": "L1-02"})
+		self.assertEqual(record["ignored_count"], 1)
+		self.assertEqual(json.loads(record["ignored_json"]), [{"count": 1, "page": 1, "subject": "Length Measurement"}])
+		self.assertEqual(record["source_tool"], "bluebeam")
+		saves, schedule_saves = len(self.saves), self.schedule.save.call_count
+		# The same markups saved in another order (Revu re-saves) import as unchanged, by /NM.
+		reordered = self.pdf(order=-1)
+		preview = self.preview_pdf(reordered)
+		self.assertEqual({row["id"]: row.get("action") for row in preview["rows"]}, {"L1-01": "unchanged", "L1-02": "unchanged"})
+		self.assertTrue(self.commit_pdf(reordered)["success"])
+		self.assertEqual(len(self.saves), saves)
+		self.assertEqual(self.schedule.save.call_count, schedule_saves)
+		self.assertEqual(json.loads(self.imports()[-1]["markup_map_json"]), json.loads(record["markup_map_json"]))
+
+	def test_a_markup_the_reader_cannot_use_is_an_error_row_and_its_line_stays(self):
+		from test_bluebeam_ingest import build_pdf, mark
+
+		self.assertTrue(self.commit_pdf()["success"])
+		marks = [
+			mark("/PolyLine", "IL Run HD27-DRY @L1", "RUN1", points=[(100, 100), (172, 100), (172, 136)]),
+			mark("/PolyLine", "IL Run NOPE @L1", "RUN2", points=[(100, 200), (244, 200)]),
+		]
+		content = base64.b64encode(build_pdf([(marks, True)], labels=["E-101"])).decode()
+		result = self.preview_pdf(content)
+		row = next(item for item in result["rows"] if item["id"] == "L1-02")
+		self.assertEqual((row["status"], row["family"], row["style"]), ("error", "MARKUP", "IL Run NOPE @L1"))
+		self.assertIn("NOPE is not a drawing style", row["messages"][0])
+		self.assertEqual(result["counts"]["error"], 1)
+		self.assertEqual(result["removals"], [])
+		refused = self.commit_pdf(content, confirm_removals="1")
+		self.assertFalse(refused["success"])
+		self.assertIn("errors", refused["error"])
+
+	def test_reader_warnings_reach_the_preview(self):
+		from test_bluebeam_ingest import mark
+
+		extra = [
+			mark("/PolyLine", "IL Run HD27-DRY @L2", "RUN3", points=[(100, 300), (172, 300)], contents="9' 0\""),
+			mark("/PolyLine", "IL Wire lv", "WIRE1", points=[(900, 700), (1000, 700)]),
+		]
+		result = self.preview_pdf(self.pdf(extra=extra))
+		row = next(item for item in result["rows"] if item["id"] == "L2-01")
+		self.assertEqual(row["status"], "ok")
+		self.assertTrue(any("Revu shows 108" in text for text in row["messages"]))
+		self.assertTrue(any("IL Wire lv" in text for text in result["warnings"]))
+		self.assertEqual(result["blocking"], [])
+
+	def test_a_parsed_pdf_is_cached_between_preview_and_commit(self):
+		with self.module() as module:
+			module.preview_drawing_import("S1", "plan.pdf", self.pdf())
+			key, value = self.frappe.cache().set_value.call_args.args
+			self.assertEqual(self.frappe.cache().set_value.call_args.kwargs, {"expires_in_sec": 1800})
+		self.assertTrue(key.startswith("ill_bluebeam_package:"))
+		calls = self.catalog_calls
+		with self.module() as module:
+			self.frappe.cache().get_value.return_value = value
+			module.preview_drawing_import("S1", "plan.pdf", self.pdf())
+		self.assertEqual(self.catalog_calls, calls + 1)  # the server checks only; the PDF was not read again
+
+	def test_a_large_pdf_comes_as_the_users_own_upload(self):
+		from test_bluebeam_ingest import clean_pdf
+
+		data = clean_pdf()
+		upload = Record(
+			name="UP-1",
+			requested_by="buyer@example.com",
+			file="FILE-1",
+			parent_type=None,
+			parent_name=None,
+			state="STAGING",
+			sha256=__import__("hashlib").sha256(data).hexdigest(),
+		)
+		file = Record(
+			name="FILE-1",
+			file_name="plan.pdf",
+			attached_to_doctype="ilL-Portal-Upload",
+			attached_to_name="UP-1",
+			is_private=1,
+			get_content=lambda: data,
+		)
+
+		def get_doc(*args):
+			if isinstance(args[0], dict):
+				return self.record_doc(args[0])
+			return {"File": file, "ilL-Portal-Upload": upload}[args[0]]
+
+		with self.module() as module:
+			self.frappe.get_doc.side_effect = get_doc
+			result = module.preview_drawing_import("S1", None, None, file_id="FILE-1")
+			self.assertTrue(result["success"])
+			self.assertEqual(result["drawing"]["file"], "plan.pdf")
+			upload["parent_type"], upload["parent_name"] = "ilL-Project-Fixture-Schedule", "S1"
+			self.assertTrue(module.preview_drawing_import("S1", "plan.pdf", None, file_id="FILE-1")["success"])
+			upload["parent_name"] = "S2"
+			with self.assertRaises(PermissionError):
+				module.preview_drawing_import("S1", "plan.pdf", None, file_id="FILE-1")
+			upload["parent_type"], upload["parent_name"], upload["requested_by"] = None, None, "other@example.com"
+			with self.assertRaises(PermissionError):
+				module.preview_drawing_import("S1", "plan.pdf", None, file_id="FILE-1")
+			upload["requested_by"], upload["sha256"] = "buyer@example.com", "0" * 64
+			with self.assertRaisesRegex(ValueError, "changed"):
+				module.preview_drawing_import("S1", "plan.pdf", None, file_id="FILE-1")
+			with self.assertRaisesRegex(ValueError, "Only a marked-up PDF"):
+				module.preview_drawing_import("S1", "job.ilq.json", None, file_id="FILE-1")
+
+	def test_reader_counts_do_not_block_like_ilcheck_but_the_tool_minimum_does(self):
+		with self.module() as module:
+			value = {"check": {"errors": 2, "warnings": 1}, "source": {"tool": "bluebeam", "version": "0.1.0"}}
+			self.assertEqual(module._toolkit_check(value), [])
+			self.min_versions = {"bluebeam": "0.2.0"}
+			self.assertEqual(len(module._toolkit_check(value)), 1)
+			self.assertEqual(module.EXTENSIONS, ("json", "ilq", "dxf", "pdf"))
+
+
+	# --- Bluebeam phase 3: the Markups Summary, overrides and the kept PDF ---------------------------
+
+	def summary(self, rows=None):
+		from test_bluebeam_ingest import summary_csv
+
+		rows = rows or [
+			{"ID": "RUN1", "Subject": "IL Run HD27-DRY @L1", "ilL Group": "Shelf", "ilL Copies": "2"}
+		]
+		return base64.b64encode(summary_csv(rows)).decode()
+
+	def test_a_markups_summary_sent_with_the_pdf_adds_its_columns(self):
+		result = self.preview_pdf(summary_content=self.summary(), summary_filename="markups.csv")
+		self.assertTrue(result["success"], result)
+		group = next(row for row in result["rows"] if row.get("kind") == "group")
+		self.assertEqual((group["id"], group["runs"]), ("G-Shelf", ["L1-01"]))
+		self.assertEqual(result["markups"]["summary"]["by_id"], 1)
+		with self.module() as module:
+			module.preview_drawing_import("S1", "plan.pdf", self.pdf())
+			plain_key = self.frappe.cache().set_value.call_args.args[0]
+		with self.module() as module:
+			module.preview_drawing_import(
+				"S1", "plan.pdf", self.pdf(), summary_content=self.summary(), summary_filename="markups.csv"
+			)
+			self.assertNotEqual(self.frappe.cache().set_value.call_args.args[0], plain_key)
+		with self.module() as module:
+			with self.assertRaisesRegex(ValueError, "Bluebeam PDF only"):
+				module.preview_drawing_import(
+					"S1",
+					"job.ilq.json",
+					encode(package()),
+					summary_content=self.summary(),
+					summary_filename="m.csv",
+				)
+			with self.assertRaisesRegex(ValueError, "CSV or XML"):
+				module.preview_drawing_import(
+					"S1", "plan.pdf", self.pdf(), summary_content=self.summary(), summary_filename="m.exe"
+				)
+			with self.assertRaisesRegex(ValueError, "could not be read"):
+				module.preview_drawing_import(
+					"S1", "plan.pdf", self.pdf(), summary_content="%%%", summary_filename="m.csv"
+				)
+			with self.assertRaisesRegex(ValueError, "DOCTYPE"):
+				module.preview_drawing_import(
+					"S1",
+					"plan.pdf",
+					self.pdf(),
+					summary_content=base64.b64encode(b'<!DOCTYPE a [<!ENTITY b "c">]><a>&b;</a>').decode(),
+					summary_filename="m.xml",
+				)
+
+	def test_a_summary_upload_must_be_the_users_own_private_file(self):
+		from test_bluebeam_ingest import summary_csv
+
+		data = summary_csv([{"ID": "RUN1", "Subject": "IL Run HD27-DRY @L1", "ilL Zone": "Cove"}])
+		file = Record(
+			name="FILE-S",
+			file_name="markups.csv",
+			owner="buyer@example.com",
+			is_private=1,
+			attached_to_doctype=None,
+			attached_to_name=None,
+			file_size=len(data),
+			get_content=lambda: data,
+		)
+
+		def get_doc(*args):
+			if isinstance(args[0], dict):
+				return self.record_doc(args[0])
+			return {"File": file}[args[0]]
+
+		with self.module() as module:
+			self.frappe.get_doc.side_effect = get_doc
+			result = module.preview_drawing_import("S1", "plan.pdf", self.pdf(), summary_file_id="FILE-S")
+			self.assertEqual(result["markups"]["summary"]["file"], "markups.csv")
+			file["attached_to_doctype"], file["attached_to_name"] = "ilL-Project-Fixture-Schedule", "S1"
+			self.assertTrue(
+				module.preview_drawing_import("S1", "plan.pdf", self.pdf(), summary_file_id="FILE-S")[
+					"success"
+				]
+			)
+			file["attached_to_name"] = "S2"
+			with self.assertRaises(PermissionError):
+				module.preview_drawing_import("S1", "plan.pdf", self.pdf(), summary_file_id="FILE-S")
+			file["attached_to_name"], file["owner"] = "S1", "other@example.com"
+			with self.assertRaises(PermissionError):
+				module.preview_drawing_import("S1", "plan.pdf", self.pdf(), summary_file_id="FILE-S")
+			file["owner"], file["is_private"] = "buyer@example.com", 0
+			with self.assertRaises(PermissionError):
+				module.preview_drawing_import("S1", "plan.pdf", self.pdf(), summary_file_id="FILE-S")
+
+	def warned_pdf(self):
+		from test_bluebeam_ingest import mark
+
+		extra = [
+			mark(
+				"/PolyLine", "IL Run HD27-DRY @L2", "RUN3", points=[(100, 300), (172, 300)], contents="9' 0\""
+			)
+		]
+		return self.pdf(extra=extra)
+
+	def test_accepted_warnings_are_kept_on_the_import_and_applied_by_the_next_preview(self):
+		content = self.warned_pdf()
+		first = self.preview_pdf(content)
+		issue = next(item for item in first["issues"] if item["code"] == "BB_LENGTH_MISMATCH")
+		self.assertEqual(
+			{key: issue[key] for key in ("ref", "severity", "source", "accepted", "can_accept")},
+			{"ref": "L2-01", "severity": "warning", "source": "reader", "accepted": None, "can_accept": True},
+		)
+		self.assertEqual((first["overrides"], first["overrides_source"]), ([], "none"))
+		accepted = [{"code": "BB_LENGTH_MISMATCH", "ref": "L2-01", "note": "Field measured"}]
+		options = json.dumps({"overrides": accepted})
+		second = self.preview_pdf(content, options=options)
+		row = next(item for item in second["rows"] if item["id"] == "L2-01")
+		self.assertFalse(any("Revu shows" in text for text in row["messages"]))
+		issue = next(item for item in second["issues"] if item["code"] == "BB_LENGTH_MISMATCH")
+		self.assertEqual(issue["accepted"], "Field measured")
+		self.assertTrue(self.commit_pdf(content, options=options)["success"])
+		record = self.imports()[-1]
+		self.assertEqual(json.loads(record["overrides_json"]), accepted)
+		self.assertEqual(json.loads(record["package_json"])["check"]["overrides"], accepted)
+		later = self.preview_pdf(content)
+		self.assertEqual((later["overrides"], later["overrides_source"]), (accepted, "previous"))
+		row = next(item for item in later["rows"] if item["id"] == "L2-01")
+		self.assertFalse(any("Revu shows" in text for text in row["messages"]))
+		cleared = self.preview_pdf(content, options=json.dumps({"overrides": []}))
+		row = next(item for item in cleared["rows"] if item["id"] == "L2-01")
+		self.assertTrue(any("Revu shows" in text for text in row["messages"]))
+		with self.assertRaisesRegex(ValueError, "at least 3 characters"):
+			self.preview_pdf(
+				content, options=json.dumps({"overrides": [{"code": "X_Y", "ref": "L2-01", "note": "no"}]})
+			)
+
+	def test_overrides_apply_to_autocad_packages_too(self):
+		self.catalog = None  # no server checks: the AutoCAD package's own path
+		accepted = [{"code": "RUN_OVER_MAX", "ref": "L7-01", "note": "Two feeds on site"}]
+		self.assertTrue(self.commit(options=json.dumps({"overrides": accepted}))["success"])
+		stored = json.loads(self.imports()[-1]["package_json"])["check"]["overrides"]
+		self.assertIn(accepted[0], stored)
+		result = self.preview()
+		self.assertEqual((result["overrides"], result["overrides_source"]), (accepted, "previous"))
+		self.assertEqual(result["issues"], [])
+
+	def test_a_committed_pdf_and_its_summary_are_kept_as_private_files(self):
+		from test_bluebeam_ingest import clean_pdf
+
+		result = self.commit_pdf(summary_content=self.summary(), summary_filename="markups.csv")
+		self.assertTrue(result["success"], result)
+		self.assertEqual(result["source_tool"], "bluebeam")
+		record = self.imports()[-1]
+		(source,) = self.files("source_file")
+		(summary,) = self.files("summary_file")
+		self.assertEqual(
+			{
+				key: source[key]
+				for key in ("file_name", "is_private", "attached_to_doctype", "attached_to_name")
+			},
+			{
+				"file_name": "plan.pdf",
+				"is_private": 1,
+				"attached_to_doctype": "ilL-CAD-Import",
+				"attached_to_name": record.name,
+			},
+		)
+		self.assertEqual(source["content"], clean_pdf())
+		self.assertEqual(summary["file_name"], "markups.csv")
+		values = record.db_set.call_args.args[0]
+		self.assertEqual(set(values), {"source_file", "summary_file"})
+		self.records.clear()
+		self.catalog = None
+		self.assertTrue(self.commit(confirm_removals="1")["success"])
+		self.assertEqual(self.files("source_file"), [])
 
 
 if __name__ == "__main__":

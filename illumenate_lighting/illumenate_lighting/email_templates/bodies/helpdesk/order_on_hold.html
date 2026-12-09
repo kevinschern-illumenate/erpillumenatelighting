@@ -1,0 +1,5 @@
+<p>{% set c = ill_email_context("Sales Order", ill_sales_order) %}{% set who = ill_email_context("Contact", contact) %}Hi {{ who.greeting_name }},</p>
+<p>{% if c.found %}A quick note on {% if c.found %}order <strong>{{ c.name }}</strong>{% if c.po_no %} (your PO {{ c.po_no }}){% endif %}{% if c.job_name %} for {{ c.job_name }}{% endif %}{% endif %}: it's currently on hold, and we need a little something from you to keep it moving.{% else %}Could you send the order number or your PO number? I'll look it up right away.{% endif %}</p>
+<p>{% if c.order.on_hold %}{{ c.order.hold_message }}{% endif %}</p>
+<p>{% if c.found %}Just reply to this email and we'll get it going again!{% endif %}</p>
+<p>Thanks,<br>{{ full_name }}<br>ilLumenate Lighting</p>

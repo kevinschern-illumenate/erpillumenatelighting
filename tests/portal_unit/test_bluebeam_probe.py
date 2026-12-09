@@ -108,7 +108,17 @@ def build_pdf(*, annotate=True, encrypt=False, javascript=False, open_action=Fal
 		)
 		page[name("/Annots")] = ArrayObject([writer._add_object(polyline), writer._add_object(line)])
 	if javascript:
-		writer.add_js("app.alert('hi');")
+		# A document-level /Names /JavaScript tree, written directly: pypdf 7 removed add_js.
+		script = DictionaryObject(
+			{name("/S"): name("/JavaScript"), name("/JS"): TextStringObject("app.alert('hi');")}
+		)
+		writer._root_object[name("/Names")] = DictionaryObject(
+			{
+				name("/JavaScript"): DictionaryObject(
+					{name("/Names"): ArrayObject([TextStringObject("probe"), writer._add_object(script)])}
+				)
+			}
+		)
 	if open_action:
 		writer._root_object[name("/OpenAction")] = DictionaryObject(
 			{name("/S"): name("/JavaScript"), name("/JS"): TextStringObject("app.alert(1)")}

@@ -92,6 +92,50 @@ class TestInvoicePayments(FrappeTestCase):
 		self.assertEqual(second["reference"], "")
 		self.assertEqual(second["qbo_id"], "190")
 
+	def test_quickbooks_payments_card_and_ach_show_last_four(self):
+		rows, _calls = self._run(
+			{
+				"Payment Entry Reference": [
+					{"parent": "PE-CARD", "allocated_amount": 870},
+					{"parent": "PE-ACH", "allocated_amount": 130},
+				],
+				"Payment Entry": [
+					frappe._dict(
+						name="PE-CARD",
+						posting_date="2026-12-07",
+						mode_of_payment="QuickBooks Online",
+						reference_no="QBO-2222",
+						payment_type="Receive",
+						custom_qbo_id="2222",
+						custom_qbo_payment_method="Visa",
+						custom_qbo_payment_ref_num="Payment ID 02453G",
+						custom_qbo_account_last4="1234",
+					),
+					frappe._dict(
+						name="PE-ACH",
+						posting_date="2026-12-08",
+						mode_of_payment="QuickBooks Online",
+						reference_no="QBO-2230",
+						payment_type="Receive",
+						custom_qbo_id="2230",
+						custom_qbo_payment_method="ACH",
+						custom_qbo_account_last4="6789",
+					),
+				],
+			}
+		)
+		card, ach = rows
+		self.assertEqual(card["method"], "Visa ending 1234")
+		self.assertEqual(card["reference"], "Payment ID 02453G")
+		self.assertEqual(ach["method"], "ACH ending 6789")
+
+	def test_payment_method_label(self):
+		label = invoice_payments.payment_method_label
+		self.assertEqual(label("Visa", "1234"), "Visa ending 1234")
+		self.assertEqual(label("Check", None), "Check")
+		self.assertEqual(label("", "1234"), "Account ending 1234")
+		self.assertEqual(label(None, ""), "")
+
 	def test_manual_payment_uses_reference_no(self):
 		rows, _calls = self._run(
 			{

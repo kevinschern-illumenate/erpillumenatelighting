@@ -1,0 +1,5 @@
+<p>{% set c = ill_email_context("Sales Order", ill_sales_order) %}{% set who = ill_email_context("Contact", contact) %}Hi {{ who.greeting_name }},</p>
+<p>I hope your shipment {% if c.found %}for order <strong>{{ c.name }}</strong>{% if c.po_no %} (your PO {{ c.po_no }}){% endif %} {% endif %}arrived safe and sound! Did everything come in complete and undamaged?</p>
+<p>If anything is missing, damaged or not working as expected, reply with photos and we'll make it right. Need installation guides or spec sheets? Just ask!</p>
+<p>We'd love to see the finished install, so photos are always welcome.</p>
+<p>Thanks,<br>{{ full_name }}<br>ilLumenate Lighting</p>
