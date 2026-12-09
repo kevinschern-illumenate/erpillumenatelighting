@@ -127,6 +127,27 @@ def download_cad_catalog():
 	frappe.local.response.type = "download"
 
 
+@frappe.whitelist(methods=["GET"])
+def download_bluebeam_kit():
+	"""The Bluebeam Revu kit (tools, columns, symbols, README) for the user's CAD catalog, as a zip.
+
+	The same access as :func:`download_cad_catalog`: the kit is built from that catalog."""
+	from illumenate_lighting.illumenate_lighting.portal.access import can_view_catalog
+	from illumenate_lighting.illumenate_lighting.system_design import bluebeam_kit, cad_access, cad_catalog
+
+	try:
+		cad_access.require_cad()
+	except DesignError as error:
+		frappe.throw(error.message, frappe.PermissionError)
+	if not (cad_access.is_cad_staff() or can_view_catalog()):
+		frappe.throw(_("The catalog is available to dealers and ilLumenate staff"), frappe.PermissionError)
+	payload = cad_catalog.cad_catalog(frappe.session.user)
+	name, content = bluebeam_kit.kit_zip(payload, **bluebeam_kit.repo_inputs())
+	frappe.local.response.filename = name
+	frappe.local.response.filecontent = content
+	frappe.local.response.type = "download"
+
+
 # --- Opening a schedule (WP-2.3, H6) -------------------------------------------------------------
 
 

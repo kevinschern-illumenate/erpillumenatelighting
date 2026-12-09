@@ -101,6 +101,18 @@ def keyed(issues):
 	return sorted((issue["code"], issue["ref"], issue["severity"]) for issue in issues)
 
 
+# Run hints that fire on most drawings (a run in no room, a length off the cut increment, an end-fed run
+# over its max run, a run with no supply): a case lists them only when its rules name them. The LISP parity
+# tests compare them on every case.
+HINT_CODES = frozenset({"RUN_NO_ROOM", "CUT_SNAP", "TAPE_RUN_TOO_LONG", "RUN_UNCONNECTED"})
+
+
+def asserted(issues, case):
+	"""The issues a case's ``expected`` lists: every ported code but the hints its rules do not name."""
+	skipped = HINT_CODES - set(case["rules"])
+	return [issue for issue in issues if issue["code"] not in skipped]
+
+
 def full(issues):
 	return sorted((issue["code"], issue["ref"], issue["severity"], issue["text"]) for issue in issues)
 
@@ -110,9 +122,14 @@ def full(issues):
 
 def polyline(segments):
 	"""(vertices, breaks, spans) whose lit pieces are SEGMENTS: an arc of the segment's radius, then
-	straight; pieces joined by jumper breaks. No segments: one span, all jumper (RUN_NO_TAPE)."""
+	straight; pieces joined by jumper breaks. No segments: one span, all jumper (RUN_NO_TAPE). A last
+	segment ending in a JUMPER: a straight span of its jumper length after it (JUMPER_SPAN_AT_END)."""
 	if not segments:
 		return [[0.0, 0.0, 0.0], [12.0, 0.0, 0.0]], [], [0]
+	if segments[-1].get("end_type") == "JUMPER":
+		vertices, breaks, _spans = polyline([*segments[:-1], {**segments[-1], "end_type": "ENDCAP"}])
+		vertices.append([vertices[-1][0] + float(segments[-1].get("jumper_length_in") or 12.0), 0.0, 0.0])
+		return vertices, breaks, [len(vertices) - 2]
 	vertices, breaks, x = [[0.0, 0.0, 0.0]], [], 0.0
 	for index, segment in enumerate(segments):
 		if index:
@@ -138,9 +155,12 @@ def optional(values, source, *keys):
 
 
 def lisp_model(package):
+	"""The package as the LISP model: each run's inline style becomes a model style ``style:<index>``
+	the run names (a run with no style names one that is not there, as RUN_NO_STYLE has it)."""
 	styles, runs = [], []
 	for index, run in enumerate(package["runs"]):
-		styles.append(from_python_json({**run["style"], "id": f"style:{index}"}))
+		if drawing_checks.has_style(run.get("style")):
+			styles.append(from_python_json({**run["style"], "id": f"style:{index}"}))
 		vertices, breaks, spans = polyline(run["segments"])
 		values = {
 			"id": run["id"],
@@ -255,7 +275,7 @@ class Fixture(unittest.TestCase):
 					self.assertEqual(ilq_schema.validate_package(package), [])
 				issues = drawing_checks.check_package(package, catalog)
 				self.assertTrue({issue["code"] for issue in issues} <= drawing_checks.PORTED_CODES)
-				self.assertEqual(keyed(issues), keyed(case["expected"]))
+				self.assertEqual(keyed(asserted(issues, case)), keyed(case["expected"]))
 				for expected in case["expected"]:
 					if "text" in expected:
 						texts = [
@@ -266,11 +286,12 @@ class Fixture(unittest.TestCase):
 						self.assertIn(expected["text"], texts)
 				overrides = package["check"]["overrides"]
 				if "expected_after_overrides" in case:
-					kept = drawing_checks.apply_overrides(issues, overrides)
+					kept = drawing_checks.apply_overrides(asserted(issues, case), overrides)
 					self.assertEqual(keyed(kept), keyed(case["expected_after_overrides"]))
 				if "expected_counts" in case:
 					self.assertEqual(
-						list(drawing_checks.issue_counts(issues, overrides)), case["expected_counts"]
+						list(drawing_checks.issue_counts(asserted(issues, case), overrides)),
+						case["expected_counts"],
 					)
 				if "expected_patch" in case:
 					patch = drawing_checks.dmx_patch(package, catalog)
@@ -283,6 +304,27 @@ class Fixture(unittest.TestCase):
 				found = [case for case in listed if code in {issue["code"] for issue in case["expected"]}]
 				self.assertTrue(found, f"no case expects {code}")
 				self.assertTrue(len(found) < len(listed), f"no case where {code} must not fire")
+
+	def test_run_unconnected_outside_autocad_only_once_supplies_are_drawn(self):
+		case = next(case for case in CASES if case["name"] == "clean-straight-tape")
+		catalog = case_catalog(case)
+
+		def unconnected(tool, **sections):
+			package = {**case_package(case), **sections}
+			package["source"] = {**package["source"], "tool": tool}
+			issues = drawing_checks.check_package(package, catalog)
+			return [issue["ref"] for issue in issues if issue["code"] == "RUN_UNCONNECTED"]
+
+		# ILCHECK reports every run with no supply; so does an AutoCAD package.
+		self.assertEqual(unconnected("autocad"), ["T1-01"])
+		# A DXF or a Bluebeam plan without power markups: the System Designer sizes the supplies.
+		self.assertEqual(unconnected("dxf"), [])
+		self.assertEqual(unconnected("bluebeam"), [])
+		# Once the plan marks a PSU or a wire, a run without one is reported.
+		self.assertEqual(unconnected("bluebeam", psus=[{"id": "PS-01", "runs": []}]), ["T1-01"])
+		wire = {"id": "W-1", "from": "PS-01", "to": "CAB-1", "kind": "lv", "path_length_in": 12}
+		self.assertEqual(unconnected("bluebeam", wire_paths=[wire]), ["T1-01"])
+		self.assertEqual(unconnected("bluebeam", psus=[{"id": "PS-01", "runs": ["T1-01"]}]), [])
 
 	def test_dealer_data_rules_report_every_problem_in_dealer_data_texts(self):
 		problems = drawing_checks.dealer_data_problems(
@@ -427,7 +469,11 @@ class LispParity(unittest.TestCase):
 				python = lisp_comparable(
 					drawing_checks.check_package(ilq_schema.with_defaults(written), catalog)
 				)
-				self.assertEqual(full(python), full(self.lisp_issues(model, lisp_catalog)))
+				# What il-package cannot write (a span at a run's end is left out of its segments).
+				lost = set(case.get("lisp_package_loses") or [])
+				expected = [i for i in self.lisp_issues(model, lisp_catalog) if i["code"] not in lost]
+				self.assertEqual(full(python), full(expected))
+				self.assertFalse(lost & {i["code"] for i in python}, "the written package lost them")
 
 
 if __name__ == "__main__":
