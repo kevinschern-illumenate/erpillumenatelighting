@@ -49,6 +49,7 @@ def get_context(context):
 			"boot": {
 				"user": frappe.session.user,
 				"shell": shell_for(conf, frappe.form_dict.get("shell")),
+				"roles": frappe.get_roles(),
 				"brief": bool(cint(conf.get("brief_enabled", 1))),
 				"tv_rotate": cint(conf.get("tv_rotate_seconds")) or 20,
 				"tv_money": bool(cint(conf.get("tv_show_money"))),

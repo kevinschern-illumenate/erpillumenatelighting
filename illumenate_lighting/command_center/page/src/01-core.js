@@ -185,6 +185,14 @@
   }
 
   let CUR_STEP = null, CUR_M = null;
-  const header = (title, desc, right = '') => `<div class="ph-h"><div><h1>${title}</h1>${desc ? `<p>${desc}</p>` : ''}</div>${right}</div>` + (CUR_LINKS ? (() => { const x = qlinks(CUR_LINKS); CUR_LINKS = null; return x; })() : '') + (CUR_STEP ? stepper(CUR_M, CUR_STEP) : '') + (WORK_SEG ? workSeg() : '');
+  const header = (title, desc, right = '') => {
+    if (SHELL) {   // new layout: one compact header row; the description is a tooltip, the ERPNext links a menu
+      const ql = CUR_LINKS ? qlMenu(CUR_LINKS) : ''; CUR_LINKS = null;
+      const info = desc ? `<span class="ph-info" tabindex="0" role="note" title="${esc(textOnly(desc))}" aria-label="${esc(textOnly(desc))}">i</span>` : '';
+      return `<div class="ph-h shell-h"><div><h1>${title}${info}</h1></div><div class="ph-acts">${right}${ql}</div></div>` +
+        (CUR_STEP && S.view === 'pipeline' ? stepper(CUR_M, CUR_STEP) : '') + (WORK_SEG ? workSeg() : '');
+    }
+    return `<div class="ph-h"><div><h1>${title}</h1>${desc ? `<p>${desc}</p>` : ''}</div>${right}</div>` + (CUR_LINKS ? (() => { const x = qlinks(CUR_LINKS); CUR_LINKS = null; return x; })() : '') + (CUR_STEP ? stepper(CUR_M, CUR_STEP) : '') + (WORK_SEG ? workSeg() : '');
+  };
   const noteLink = (t, lbl) => link('note', (D.noteNames || {})[t], lbl || 'Edit in ERPNext');
 

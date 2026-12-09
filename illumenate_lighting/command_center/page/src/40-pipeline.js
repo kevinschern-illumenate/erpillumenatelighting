@@ -53,7 +53,8 @@
   const miniSteps = s => `<div class="msteps">${soSteps(s).map(([n, k]) => `<span class="ms ${k}" title="${n}"></span>`).join('')}</div>`;
   const bigSteps = s => `<div class="steps">${soSteps(s).map(([n, k, d], i) => `<div class="step ${k}"><div class="sc">${k === 'good' ? '✓' : k === 'bad' ? '!' : i + 1}</div><div><div class="sn">${n}</div><div class="sd">${esc(d || (i ? '' : 'Submitted'))}</div></div></div>`).join('<div class="sl"></div>')}</div>`;
 
-  function stepper(m, cur) {
+  // per stage: [value, label, tone]; drives the stepper and the sidebar counts
+  function stageSum(m) {
     const p = pipeData(m), x = PL.data;
     const svcOpen = D.tk.filter(t => (SVC_TYPES.includes(t.type) || !t.type) && t.status === 'Open');
     const dsn = x ? x.schedules.filter(z => schedStage(z) === 'design') : null, dr = x ? x.doc_requests.filter(r => DR_OPEN.includes(r.status) && !r.sales_order) : null;
@@ -71,6 +72,10 @@
       ship: () => [`${p.ready.length}/${D.ship.length}`, `ready · ${m.past.length} past due`, m.past.length ? 'bad' : 'good'],
       service: () => [svcOpen.length + (ar ? ar.length : 0), ar && ar.length ? `${ar.length} account request${ar.length === 1 ? '' : 's'}` : 'tickets our move', svcOpen.some(t => t.age > 2) || (ar || []).some(a => ageBd(a.creation) > 2) ? 'bad' : 'good'],
     };
+    return SUM;
+  }
+  function stepper(m, cur) {
+    const SUM = stageSum(m);
     return `<div class="chev">${STAGES.map(st => { const [v, l, k] = SUM[st.k](); return `<a href="#${st.k}" class="cv ${cur === st.k ? 'on' : ''}"><div class="cvn"><span class="dot ${k}"></span>${esc(st.n)}</div><div class="cvv">${esc(v)}</div><div class="cvl">${esc(l)}</div></a>`; }).join('')}</div>`;
   }
 

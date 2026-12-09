@@ -154,7 +154,7 @@
   const flStale = () => FL.err ? `<div class="callout"><div>Couldn't refresh the warehouse flow (${esc(FL.err)}). Showing what loaded ${FL.at ? 'at ' + new Date(FL.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : 'earlier'}.</div></div>` : '';
   function flRedraw() {
     // the stage stepper's Manufacturing count comes from this data once it is in
-    const ch = $('.chev'); if (ch && PIPE.includes(S.view)) ch.outerHTML = stepper(CUR_M || M(), S.view);
+    if (SHELL && D) shellNav(S.view, CUR_M || M()); const ch = $('.chev'); if (ch && PIPE.includes(S.view)) ch.outerHTML = stepper(CUR_M || M(), S.view);
     const r = $('#flroot'); if (r && S.view === 'mfg') r.innerHTML = FL.body();
     const sh = $('#flship'); if (sh && S.view === 'ship') sh.innerHTML = FL.shipBody();
     FL.bind();

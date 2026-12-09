@@ -64,7 +64,7 @@
       const fb = PU.err ? `<div class="callout"><div>The purchasing board couldn't load (${esc(PU.err)}). Showing the older shortage list.</div></div>` : '<div class="cc-loading"><span class="cc-spin"></span>Loading the purchasing desk…</div>';
       return fb + V.purchOld(CUR_M || M(), true) + `<div class="grid" style="margin-top:20px">${V.purch_low()}</div>`;
     }
-    const tabs = `<div class="seg pu-tabs no-print">${PU_TABS.map(([k, n]) => `<button data-putab="${k}" class="${PU.tab === k ? 'on' : ''}">${n}</button>`).join('')}</div>`;
+    const tabs = `<div class="seg pu-tabs no-print">${PU_TABS.filter(([k]) => !SHELL || ['overview', 'suppliers'].includes(k)).map(([k, n]) => `<button data-putab="${k}" class="${PU.tab === k ? 'on' : ''}">${n}</button>`).join('')}</div>`;
     const money0 = X.money ? '' : '<p class="small">Dollar figures need the Command Center Finance, Purchase Manager or Accounts Manager role.</p>';
     return PU.flow(X) + tabs + money0 + `<div id="pubody">${(PU[PU.tab] || PU.overview)(X)}</div>`;
   };
@@ -360,7 +360,7 @@
     catch (e) { PU.err = e.message; }
     PU.busy = false;
     const v = String(S.view || '');
-    if (v === 'purch') { const r = $('#puroot'); if (r) { r.innerHTML = PU.body(); PU.bind(); } const st = root.querySelector('.chev'); if (st && PU.data) st.outerHTML = stepper(CUR_M || M(), 'purch'); }
+    if (v === 'purch') { const r = $('#puroot'); if (r) { r.innerHTML = PU.body(); PU.bind(); } if (SHELL && D) shellNav(S.view, CUR_M || M()); const st = root.querySelector('.chev'); if (st && PU.data) st.outerHTML = stepper(CUR_M || M(), 'purch'); }
     else if (v.startsWith('so-') && PU.data) render();
     if (PU.data && $('#agpk') && AG.pick && AG.pick.tab === 'suggested') agPickDraw();
   }

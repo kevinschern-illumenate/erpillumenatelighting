@@ -62,7 +62,14 @@
   const pbSo = r => `${link('sales-order', r.so, short(r.so))}<div class="m">${esc(r.customer || '')}</div>`;
   try { const t = localStorage.getItem('cc.mfg.tab.' + USER); if (t && PB_TABS.some(x => x[0] === t)) PB.tab = t; } catch (e) { }
   // Labels and Reel count only show when their flag is on and the user may use them (pbTabOn, labels section below)
+  const PB_REPORTS = ['board', 'inbound', 'report', 'releases', 'prowc', 'paint'];
   const pbTabs = () => { const X = PB.data, mrN = X ? pbMrOpen(X).length : 0, mrLate = X ? pbMrOpen(X).some(r => r.late) : false, lbN = LB.total;
+    const label = (k, n) => `${n}${k === 'mrs' && mrN ? ` <span class="badge ${mrLate ? 'bad' : 'info'}">${mrN}</span>` : ''}${k === 'labels' && lbN ? ` <span class="badge info">${lbN}</span>` : ''}`;
+    if (SHELL) {   // new layout: the working tabs, then the workbook views in one "Reports" menu
+      const vis = PB_TABS.filter(([k]) => pbTabOn(k) || PB.tab === k), main = vis.filter(([k]) => !PB_REPORTS.includes(k)), rep = vis.filter(([k]) => PB_REPORTS.includes(k));
+      const curRep = rep.find(([k]) => k === PB.tab);
+      return `<div class="seg pb-tabs no-print">${main.map(([k, n]) => `<button data-pbt="${k}" class="${PB.tab === k ? 'on' : ''}">${label(k, n)}</button>`).join('')}${rep.length ? `<details class="ql-menu pb-rep"><summary class="${curRep ? 'on' : ''}">${curRep ? 'Report: ' + esc(curRep[1]) : 'Reports'} ▾</summary><div class="ql-pop">${rep.map(([k, n]) => `<button type="button" data-pbt="${k}" class="${PB.tab === k ? 'on' : ''}">${esc(n)}</button>`).join('')}</div></details>` : ''}</div>`;
+    }
     return `<div class="seg pb-tabs no-print">${PB_TABS.filter(([k]) => pbTabOn(k) || PB.tab === k).map(([k, n]) => `${k === 'board' ? '<span class="pb-tabsep" title="The Schedule Wizard workbook\'s views, kept for reporting">Reports</span>' : ''}<button data-pbt="${k}" class="${PB.tab === k ? 'on' : ''}">${n}${k === 'mrs' && mrN ? ` <span class="badge ${mrLate ? 'bad' : 'info'}">${mrN}</span>` : ''}${k === 'labels' && lbN ? ` <span class="badge info">${lbN}</span>` : ''}</button>`).join('')}</div>`; };
   const pbTabBind = () => root.querySelectorAll('[data-pbt]').forEach(b => b.onclick = () => { PB.tab = b.dataset.pbt; try { localStorage.setItem('cc.mfg.tab.' + USER, PB.tab); } catch (e) { } $('#pbroot').innerHTML = PB.body(); PB.bind(); });
   const pbTabsRedraw = () => { const t = $('#pbroot .pb-tabs'); if (t) { t.outerHTML = pbTabs(); pbTabBind(); } };
