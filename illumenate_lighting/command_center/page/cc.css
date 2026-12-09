@@ -1,4 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
 /* ilLumenate Command Center — v2 styles, scoped under #cc */
 .navbar, .web-footer, footer.web-footer, .page-breadcrumbs, .page-header-wrapper { display: none !important; }
 .page-content-wrapper, .page_content, main.container, .container, .page-container { max-width: none !important; padding: 0 !important; margin: 0 !important; }

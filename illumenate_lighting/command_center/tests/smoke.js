@@ -1,5 +1,5 @@
 const { JSDOM } = require('jsdom'); const fs = require('fs');
-const js = fs.readFileSync(require('path').join(__dirname, '../page/cc.js'),'utf8');
+const js = require('./source.cjs')();
 const LIVE = require('path').join(__dirname, 'live_cc_html.fixture.html');
 const html0 = `<body><div id="cc"><div class="cc-top"><span id="ccstamp"></span><span id="ccwho"></span><input id="ccq"><button id="ccrefresh"></button><button id="ccadd"></button><input type="checkbox" id="ccmeeting"></div><div id="ccnav" class="cc-nav"></div><div id="ccmain"></div>
 <div id="ccmodal"><form id="tform"><div id="tOwners"></div><select id="tProj"></select><input id="tTitle"><input id="tDue"><select id="tPri"></select><textarea id="tNotes"></textarea><p id="tMsg"></p><button id="tSave"></button><button id="tCancel" type="button"></button></form></div><div id="ccsheet2" class="cc-modal"></div><div id="cctoast"></div></div></body>`;

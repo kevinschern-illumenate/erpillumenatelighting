@@ -1,14 +1,23 @@
-# ilLumenate Command Center (Frappe Cloud web page + Server Scripts)
+# ilLumenate Command Center
 
-Source for the Command Center at `/command-center`, kept in `illumenate_lighting/command_center/`. The page and gateway live in database records; `illumenate_lighting/command_center_sync.py` copies these files into them on every `bench migrate` (see Deploy).
+Source for the Command Center at `/command-center`, kept in `illumenate_lighting/command_center/`.
 
-| File | Where it goes in ERPNext |
+Since Dec 2026 (v11) the page is an **app route**, not a Web Page record: `templates/pages/command_center.{py,html}` serves it, a guest is sent to `/login?redirect-to=/command-center`, and the JS and CSS ship with the app deploy. The gateway is still a Server Script that `command_center_sync.py` copies on migrate.
+
+| File | What |
 |---|---|
-| `page/cc.js` | Web Page `illumenate-command-center` → JavaScript |
-| `page/cc.css` | Web Page `illumenate-command-center` → CSS (Style) |
+| `page/src/NN-area.js` | The page JS, one file per area (`00-header.js` opens the closure, `99-init.js` closes it). `assets.py` joins them in name order and the page inlines the result, so they still share one scope. Add a new area as a new numbered file |
+| `page/tokens.css` | Design tokens: spacing, type, radius, elevation, density (`#cc.compact`), dark theme (`#cc.dark`), the self-hosted Inter font |
+| `page/cc.css` | Components and views |
+| `page/shell.css` | The new layout (sidebar, top bar, bottom bar), only active under `#cc.shell` |
+| `assets.py` | Joins and caches the parts; refuses text that would close its inline tag |
 | `ss/cc_gateway.py` | Server Script `ilL Command Center Gateway` (API, method `ill_cc_gateway`, Allow Guest **off**) |
+| `../templates/pages/command_center.{py,html}` | The page: login redirect, boot data (`window.CC_BOOT`), inlined CSS + JS |
+| `../illumenate_lighting/doctype/ill_command_center_settings` | ilL-Command-Center-Settings: new layout switch, daily brief, TV dashboards |
 
-Not in this folder: `cc.html` (unchanged, still what is live) and `ss/cc_api.py` (the existing read-only "ilL Command Center API" script, method `ill_command_center`). Keep both as they are on the site.
+The old Web Page `illumenate-command-center` is unpublished by the sync and otherwise kept, so its Version history and `cc.backup-*` files stay readable. `ss/cc_api.py` (the read-only "ilL Command Center API" script, method `ill_command_center`) is still not in this repo.
+
+**Layout switch:** ilL-Command-Center-Settings → *Use the new layout*. `?shell=new` or `?shell=classic` overrides it for one visit.
 
 ## What v5 adds (everything in the v4 plan, Phases 1 to 4)
 
@@ -180,20 +189,14 @@ The Workbench has two areas: **Pipeline** (`#wb/~pipeline`, the stage cards as b
 
 ## Deploy
 
-Deploys are automatic: merge to the default branch and deploy on Frappe Cloud. `illumenate_lighting/command_center_sync.py` copies these files into the Web Page and Server Script after migrate. Don't edit the records in the desk, because the next deploy overwrites them. The previous page JS/CSS is attached to the Web Page as private `cc.backup-<timestamp>` files after each change. Problems appear in Error Log as 'Command Center sync failed: …'. Each deploy's migrate output has one `Command Center sync: …` line per step (roles, permissions, Server Script, Web Page, noindex meta, sitemap exclusion) saying what changed. If a backup is refused (e.g. System Settings → Allowed File Extensions excludes JS/CSS), the page is still updated and the old code stays in the Web Page's Version history.
+Deploys are automatic: merge to the default branch and deploy on Frappe Cloud. The page's JS/CSS are app files, so they go live with the deploy (the page caches the joined text per file version). `command_center_sync.py` runs after migrate and updates the gateway Server Script, creates missing roles and grants, unpublishes the old Web Page and keeps `Disallow: /command-center` in robots.txt. Problems appear in Error Log as 'Command Center sync failed: …', and each migrate prints one `Command Center sync: …` line per step.
 
-**Search engines.** The page is for signed-in staff, so the sync also keeps it out of search results (who can open it is unchanged). Frappe v16's Web Page has no meta tag table or sitemap switch of its own, so two other records are used, and only the Command Center's entries in them are touched:
-
-- **noindex**: a Website Route Meta named after the route (`command-center`, the record the Web Page's *Set Meta Tags* button opens) gets a `robots` = `noindex, nofollow` row, which Frappe renders as `<meta name="robots" content="noindex, nofollow">`. Other rows you add there are kept; a different `robots` value is reset on the next deploy.
-- **sitemap**: Website Settings → Robots Txt gets `Disallow: /command-center` in its `User-agent: *` group (a group is created if there is none; other lines are kept). Frappe's `/sitemap.xml` drops any route that robots.txt disallows for `*`; that's the only per-page opt-out short of unpublishing. If the route is already disallowed, nothing is written.
-
-Check after a deploy: `/sitemap.xml` has no `/command-center`, `/robots.txt` shows the rule, and the page source has the robots meta tag. The sitemap route list is cached for up to 6 hours, but the sync clears it; meta tag lookups are cached per worker for up to 10 minutes.
+The page sends `<meta name="robots" content="noindex, nofollow">` itself and is not in the sitemap (`sitemap = 0`).
 
 ## Known limits
 
 - **The older `#finance` tab and the finance figures on the Sales pipeline page come from the existing `ill_command_center` script, which gives every Viewer the finance data.** The Finance role only gates the gateway-backed pages. Closing that gap means adding the same role check inside `cc_api.py`.
 - Saved views are per browser, not stored in ERPNext.
-- **Logged-out visitors still get the page shell (HTTP 200).** It holds no data (every gateway call is role-gated), and it's now noindex and out of the sitemap, but the route itself is public. A Web Page can't return 404 or redirect to `/login` for guests. That would mean moving the page to an app route (`www/command-center.py` checking `frappe.session.user`), which loses the Web Page record, its backups and Version history. Not done; revisit if the shell itself becomes sensitive.
 - **robots.txt and noindex pull against each other for Google.** A crawler that obeys `Disallow` never fetches the page, so it never sees the noindex tag. A URL it already indexed (it was in the sitemap until now) can linger as a bare link. If `/command-center` shows up in Google, remove it with Search Console → Removals. The robots rule also names the path publicly, but the sitemap already did that.
 - "Decisions" status values (e.g. `To Deliver and Bill`, `Pending`) and field names (`valid_till`, `exp_end_date`) are standard ERPNext; if a count shows missing, that doctype/field differs on the site and the signal is skipped, not an error.
 - `cc_api.py` (the older feed) is still not in this repo. The pipeline lanes no longer depend on it, but the ticket list (`D.tk`), quotes, orders and finance data still come from it. Purchasing now comes from `purchasing_board` (money gated by role); `D.purch` / `D.lowstock` are only the fallback. Once the board is trusted, drop the purchasing money from `cc_api.py`.
@@ -205,4 +208,4 @@ Check after a deploy: `/sitemap.xml` has no `/command-center`, `/robots.txt` sho
 
 - `tests/check_gateway_sandbox.py`: compiles the gateway under RestrictedPython and runs every action against a fake `frappe`, emulating both the v16 and v15 aggregate rules (`pip install RestrictedPython`, then `python illumenate_lighting/command_center/tests/check_gateway_sandbox.py`). Named `check_*` so pytest/unittest never collect it.
 - `tests/portal_unit/test_warehouse_flow.py`: work order lanes, coverage, pick quantities, order steps and the stock hand-out for the flow endpoint.
-- `tests/smoke.js`: loads `cc.js` in jsdom against a mock gateway and walks every page (`npm i jsdom`, then `node illumenate_lighting/command_center/tests/smoke.js`).
+- `tests/smoke.js`: loads the joined page JS (`tests/source.cjs`) in jsdom against a mock gateway and walks every page (`npm i jsdom`, then `node illumenate_lighting/command_center/tests/smoke.js`).
