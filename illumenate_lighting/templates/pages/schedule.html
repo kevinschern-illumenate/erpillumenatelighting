@@ -2080,6 +2080,11 @@ Also handles new schedule creation when is_new is True
 					<input type="file" class="form-control-file" id="importDrawingFile" accept=".json,.ilq,.dxf,.pdf,application/json,application/pdf">
 					<small class="form-text text-muted"><a href="/api/method/illumenate_lighting.illumenate_lighting.system_design.api.download_cad_catalog" id="importDrawingCatalog">{{ _("Download the CAD catalog") }}</a> · <a href="#" id="importDrawingReceipt">{{ _("Download the last receipt") }}</a> · <a href="/assets/illumenate_lighting/cad_toolkit/ilLumenate-DXF-drafting-checklist.pdf" target="_blank" rel="noopener">{{ _("DXF drafting checklist") }}</a></small>
 				</div>
+				<div class="form-group" id="importDrawingSummaryWrap" hidden>
+					<label for="importDrawingSummary">{{ _("Markups Summary (CSV or XML) — optional") }}</label>
+					<input type="file" class="form-control-file" id="importDrawingSummary" accept=".csv,.xml,.txt,text/csv,application/xml,text/xml">
+					<small class="form-text text-muted">{{ _("In Revu: Markups list, Summary, export as CSV or XML with the ID and ilL columns. Its custom column values (Type, Group, Copies, PSU, Zone...) are added to the PDF's markups.") }}</small>
+				</div>
 				<div class="form-group">
 					<label for="importDrawingPlan">{{ _("Plotted plan (PDF, optional)") }}</label>
 					<input type="file" class="form-control-file" id="importDrawingPlan" accept=".pdf,application/pdf">
@@ -2105,6 +2110,11 @@ Also handles new schedule creation when is_new is True
 						</table>
 					</div>
 					<ul id="importDrawingMarkupIssues" class="small mb-2 list-unstyled"></ul>
+				</div>
+				<div id="importDrawingIssues" hidden>
+					<h6>{{ _("Checks") }}</h6>
+					<p class="small text-muted mb-1">{{ _("Accept a warning or check you have reviewed, with the reason. Accepted checks are kept with the import and applied again to the next drawing of this schedule.") }}</p>
+					<ul id="importDrawingIssueRows" class="small mb-2 list-unstyled"></ul>
 				</div>
 				<div id="importDrawingLayers" hidden>
 					<h6>{{ _("Layers and run styles") }}</h6>
@@ -2169,6 +2179,7 @@ Also handles new schedule creation when is_new is True
 				<div id="importDrawingDone" class="alert alert-success mt-2" role="status" hidden>
 					<p id="importDrawingDoneText" class="mb-2"></p>
 					<ul id="importDrawingBlockers" class="mb-2" hidden></ul>
+					<p id="importDrawingOutputs" class="mb-2" hidden><a id="importDrawingSchedulePdf" href="#" rel="noopener">{{ _("Download the drawing schedule (PDF)") }}</a> <a id="importDrawingCheckedPdf" class="ml-3" href="#" rel="noopener" hidden>{{ _("Download the checked PDF") }}</a></p>
 					<button type="button" class="btn btn-primary btn-sm" id="importDrawingQuote">{{ _("Request a quote") }}</button>
 					<button type="button" class="btn btn-outline-secondary btn-sm" id="importDrawingFinish">{{ _("Back to the schedule") }}</button>
 				</div>
@@ -2402,6 +2413,17 @@ Also handles new schedule creation when is_new is True
 		"Uploading the PDF…": _("Uploading the PDF…"),
 		"Read with the Bluebeam kit {0}: {1}": _("Read with the Bluebeam kit {0}: {1}"),
 		"Ignored on page {0}: {1} ({2})": _("Ignored on page {0}: {1} ({2})"),
+		"Markups Summary {0}: {1} of {2} rows matched, {3} not matched.": _("Markups Summary {0}: {1} of {2} rows matched, {3} not matched."),
+		"{0} on {1}: {2}": _("{0} on {1}: {2}"),
+		"Accepted: {0}": _("Accepted: {0}"),
+		"in the drawing": _("in the drawing"),
+		"Accept": _("Accept"),
+		"Save": _("Save"),
+		"Why {0} is acceptable": _("Why {0} is acceptable"),
+		"Reason (at least 3 characters)": _("Reason (at least 3 characters)"),
+		"Give a reason of at least 3 characters.": _("Give a reason of at least 3 characters."),
+		"Upload the Markups Summary as the CSV or XML file Revu exports, under 20 MB.": _("Upload the Markups Summary as the CSV or XML file Revu exports, under 20 MB."),
+		"Could not read the Markups Summary.": _("Could not read the Markups Summary."),
 		"Page {0}": _("Page {0}"),
 		"Note": _("Note"),
 		"Runs": _("Runs"),

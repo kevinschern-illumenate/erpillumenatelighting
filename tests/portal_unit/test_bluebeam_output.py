@@ -261,13 +261,15 @@ class CheckedPdf(OutputHarness):
 		reader = PdfReader(io.BytesIO(content), strict=True)
 		squares = [annot for _page, annot in self.ours(reader) if annot["/Subtype"] == "/Square"]
 		by_subject = {annot["/Subj"]: annot for annot in squares}
-		# Reader: unknown style (error) and jumper (warning); server: a warning on L1-02 (markup RUN2).
+		# Reader: unknown style (error) and a jumper drawn as a polyline (error: jumpers use the Length tool);
+		# server: a warning on L1-02 (markup RUN2).
 		self.assertEqual(
 			sorted(by_subject),
-			["IL Check BB_NOT_SUPPORTED", "IL Check BB_UNKNOWN_STYLE", "IL Check RUN_OVER_MAX"],
+			["IL Check BB_BAD_MARKUP", "IL Check BB_UNKNOWN_STYLE", "IL Check RUN_OVER_MAX"],
 		)
 		self.assertEqual([float(v) for v in by_subject["IL Check BB_UNKNOWN_STYLE"]["/C"]], [0.89, 0.1, 0.1])
-		self.assertEqual([float(v) for v in by_subject["IL Check BB_NOT_SUPPORTED"]["/C"]], [1.0, 0.62, 0.0])
+		self.assertEqual([float(v) for v in by_subject["IL Check BB_BAD_MARKUP"]["/C"]], [0.89, 0.1, 0.1])
+		self.assertEqual([float(v) for v in by_subject["IL Check RUN_OVER_MAX"]["/C"]], [1.0, 0.62, 0.0])
 		self.assertEqual(by_subject["IL Check RUN_OVER_MAX"]["/Contents"], "L1-02 is longer than one run")
 		names = sorted(annot["/NM"] for annot in squares)
 		self.assertEqual(names, [f"ilcheck-{IMPORT}-{n}" for n in (1, 2, 3)])

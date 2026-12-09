@@ -33,15 +33,52 @@ Type or tag follows `` @``):
   wins; on a tie (a PSU inside its cabinet) the PSU, then the control, the cabinet and the run.
 - ``IL Feed`` (Count): its handle is added to ``feed.point_handles`` of the nearest run within the same
   tolerance (the schema's feed point; ``start_feed`` is a feed direction, not a point).
-- ``IL Jumper`` is not read yet (reported). Markups whose Subject does not start with ``IL`` are counted
-  per page and Subject and ignored.
+- ``IL Jumper`` (Length): a jumper whose two ends are within that tolerance of the END of run A and the
+  START of run B (same style and Type) joins B to A: A's last segment gets ``end_type`` ``JUMPER`` and
+  ``jumper_length_in`` (the jumper's measured length, when a scale applies), B's segments follow (the
+  toolkit's ``il-package-segments``), and B's markup name maps to A in ``markup_map``. Jumpers chain
+  (A to B to C); a run end with two jumpers, other styles, or an end near no run is ``BB_BAD_MARKUP``.
+- Markups whose Subject does not start with ``IL`` are counted per page and Subject and ignored.
 
 Rooms, cabinets and runs are found by point in polygon on the same page (a run's anchor is its first
 vertex, a point markup's the centre of its /Rect); where polygons nest, the smallest one wins.
 
-Custom columns: where Revu keeps them in a PDF is undocumented and not yet captured, so nothing here
-decodes them. :func:`column_values` is the one place that will read them; it returns ``{}`` today and
-every value that a column would give falls back to what the Subject says.
+Custom columns (``conventions.json`` ``columns``) come from two places, merged per markup; the Markups
+Summary wins over the PDF where both have a value:
+
+- the PDF: :func:`column_values` decodes Revu's private annotation data. Where Revu keeps it is not
+  documented (a third party names ``/BSIColumnData``), so every non-standard key is inspected
+  (``pdf_markups.private_data``: indirect objects followed, strings and Flate streams decoded, bounded)
+  and name/value pairs are taken from dictionaries keyed by column name, ``[name, value]`` pairs,
+  alternating name/value arrays, dictionaries with Name/Value-like keys, and text holding XML, JSON or
+  ``name=value`` lines (hex, base64 and zlib unwrapped). Only names that are columns count (case,
+  spaces and punctuation ignored); Number columns are coerced. Nothing is executed; anything unexpected
+  gives ``{}``, and ``BB_COLUMNS_UNREAD`` (info, once per file) counts IL markups that had private keys
+  but gave no column, so the spike can tell whether the decoder found Revu's data;
+- the Markups Summary (CSV or XML) exported from Revu and uploaded with the PDF (:func:`read_summary`):
+  columns are found by header (Subject, Page Label / Page Index / Page, Length / Count / Area /
+  Measurement, ID / Parent, Comments / Contents, the ilL columns). A row is joined to a markup by its ID
+  (= ``/NM``), else by page, Subject and a measurement within 1 % (else by page and Subject when only
+  one markup is left), else it is unmatched (``BB_SUMMARY_UNMATCHED``, a count). A grouped Count row
+  with a Parent is a child (it inherits the parent's blank columns); a parent row that is no markup is
+  skipped.
+
+What the Subject fixes wins over a column: its kind (``ilL Kind``), a run's style (``ilL Style``) and
+``@type`` (``ilL Type``), a fixture's type, a PSU's or control's item (``ilL Item``) and an ``@tag``
+(``ilL Label``). A column that disagrees is ``BB_COLUMN_CONFLICT`` (warning); where the Subject leaves
+the value out, the column gives it. The other columns map as ``maps_to`` says: ``ilL Feed`` (End,
+Double-end, Center, Multi-feed) to ``feed.method``; ``ilL Lead (in)`` to the first segment's
+``lead_length_in``; ``ilL Env`` and ``ilL Level`` to the room; ``ilL Label/Mount/Aim/Circuit/Zone/Note``
+to a fixture's placement fields (``ilL Label`` is a PSU's, control's or cabinet's tag without ``@tag``);
+``ilL PSU`` on a run to ``psus[].runs`` of the PSU with that tag (``BB_UNKNOWN_PSU`` otherwise);
+``ilL Cabinet`` to ``runs[].cabinet`` and, on a PSU or control, over the cabinet it sits in
+(``BB_UNKNOWN_CABINET`` otherwise); ``ilL Group`` to ``groups[]`` (one group per name, id ``G-<name>``,
+Type, room, sheet and location from its first run, power: supplies included, grouped); ``ilL Copies``
+to ``runs[].copies`` (a stacked run outside any group gets a group ``G-<run id>`` of its own, as the
+toolkit's ``il-group-stacked-runs`` does after ILSTACK); ``ilL Zone`` on runs to ``zones[]`` (method
+``none``); ``ilL Rating`` to the cabinet's ``location_rating``; ``ilL Catalog`` (``<hash8> kit
+<version>``, read leniently) to ``BB_KIT_OUTDATED``. A value outside a column's choices or not a number
+is ``BB_COLUMN_INVALID`` (warning, ignored). A group over 12 members or 13 copies is ``BB_BAD_MARKUP``.
 
 Identity: ``/NM`` (the markup name Revu keeps) gives each markup a stable handle (the first 16 hex
 digits of its SHA-256) and, through ``options.markup_map`` (``{NM: id}`` stored by the previous import),
@@ -52,29 +89,38 @@ Reader issues (``report["issues"]``, ``{code, severity, ref, text, page, subject
 ``BB_NO_SCALE`` (error: a run or fixture where no measure applies; a wire without one is left out with a
 warning), ``BB_LENGTH_MISMATCH`` (warning: computed length and the length Revu wrote in /Contents differ
 by more than :data:`LENGTH_MISMATCH_PCT` %), ``BB_UNKNOWN_STYLE`` (error), ``BB_BAD_MARKUP`` (error: an
-IL markup that cannot be read, such as a run drawn as an Area or a run without a style),
-``BB_UNKNOWN_TYPE`` (warning: fixture type not in the library), ``BB_UNCONNECTED`` (warning: a wire end
-or feed with nothing near it), ``BB_DUPLICATE_TAG`` (warning), ``BB_NOT_SUPPORTED`` (warning: jumpers
-and unknown IL kinds), ``BB_KIT_OUTDATED`` (warning, only when ``options.kit`` says which kit and catalog
-the markups were made with) and ``BB_IGNORED_MARKUPS`` (info). The package's ``check`` counts the
-reader's errors and warnings; the import turns each error into an error row.
+IL markup that cannot be read, such as a run drawn as an Area, a run without a style or a jumper that
+joins nothing), ``BB_UNKNOWN_TYPE`` (warning: fixture type not in the library), ``BB_UNCONNECTED``
+(warning: a wire end or feed with nothing near it), ``BB_DUPLICATE_TAG`` (warning), ``BB_NOT_SUPPORTED``
+(warning: unknown IL kinds), ``BB_KIT_OUTDATED`` (warning: ``options.kit`` or the ``ilL Catalog``
+column says an older kit or catalog), ``BB_COLUMN_CONFLICT``, ``BB_COLUMN_INVALID``,
+``BB_UNKNOWN_PSU``, ``BB_UNKNOWN_CABINET``, ``BB_SUMMARY_UNMATCHED`` (warnings), ``BB_COLUMNS_UNREAD``,
+``BB_SUMMARY_READ`` and ``BB_IGNORED_MARKUPS`` (info). The package's ``check`` counts the reader's
+errors and warnings; the import turns each error into an error row.
 
 Scale: a page with a measure is ``declared`` (Revu's calibration cannot be told apart from a typed
 scale in the PDF), else ``unverified``; ``drawing.scale_verified`` is false.
 """
 
+import base64
+import binascii
+import codecs
 import copy
+import csv
 import hashlib
+import io
 import itertools
 import json
 import math
 import re
+import xml.etree.ElementTree as ET
 from functools import cache
 from pathlib import Path
 
 from illumenate_lighting.illumenate_lighting.system_design import pdf_markups
 from illumenate_lighting.illumenate_lighting.system_design.ilq_schema import (
 	CAD_ID,
+	MAX_GROUP_MEMBERS,
 	clean_id,
 	unique_id,
 	validate_package,
@@ -155,16 +201,435 @@ def kit_version():
 	return str(conventions()["kit_version"])
 
 
-def column_values(annotation):
-	"""Revu custom column values of one parsed annotation, ``{column name: value}``.
+# --- Custom columns from the PDF ------------------------------------------------------------------
 
-	Extension point. Revu's storage of custom columns in a PDF is undocumented (a third party names
-	``/BSIColumnData``) and not captured yet, so this returns ``{}`` and nothing is guessed. It is filled
-	in once the spike corpus (``docs/BLUEBEAM_SPIKE_REPORT.md`` §4) shows where Revu stores them; the
-	column names are those of ``conventions.json`` (``ilL Type``, ``ilL Style``...). Every caller falls
-	back to what the Subject says when a column is absent.
-	"""
-	return {}
+# The decoder's bounds: decoded text per value, nested JSON/XML/blobs, objects visited, XML elements.
+COLUMN_TEXT_LIMIT = 1000
+MAX_DECODE_TEXT = 1024 * 1024
+MAX_DECODE_DEPTH = 12
+MAX_DECODE_NODES = 20000
+MAX_XML_ELEMENTS = 20000
+# Keys that name a column, and keys that hold its value, in dictionaries and XML (compared as keys).
+NAME_KEYS = (
+	"name",
+	"key",
+	"column",
+	"columnname",
+	"header",
+	"title",
+	"label",
+	"field",
+	"fieldname",
+	"n",
+	"k",
+)
+VALUE_KEYS = ("value", "val", "v", "text", "data", "content", "contents", "columnvalue")
+_ENCODED = re.compile(r"_x([0-9A-Fa-f]{4})_")
+_PDF_ESCAPE = re.compile(r"#([0-9A-Fa-f]{2})")
+_NUMBER = re.compile(r"^\s*([-+]?\d+(?:\.\d+)?|[-+]?\.\d+)\s*(?:\"|in\.?|inches|ft|')?\s*$", re.IGNORECASE)
+_HEX_BLOB = re.compile(r"^[0-9A-Fa-f\s]+$")
+_B64_BLOB = re.compile(r"^[A-Za-z0-9+/\s]+={0,2}\s*$")
+
+
+def column_key(name):
+	"""A column name compared without case, spaces or punctuation (``ilL Lead (in)``, ``ILL_LEAD_IN``,
+	``/ilL#20Lead#20(in)`` and the XML ``ilL_x0020_Lead...`` forms are one key)."""
+	text = _ENCODED.sub(lambda m: chr(int(m.group(1), 16)), str(name or ""))
+	text = _PDF_ESCAPE.sub(lambda m: chr(int(m.group(1), 16)), text)
+	return re.sub(r"[^0-9a-z]", "", text.casefold())
+
+
+@cache
+def _column_index():
+	return {column_key(column["name"]): column for column in conventions()["columns"]}
+
+
+def known_column(name):
+	"""The conventions column ``name`` stands for, or None."""
+	if not isinstance(name, str) or len(name) > 120:
+		return None
+	return _column_index().get(column_key(name))
+
+
+def coerce_column(column, value):
+	"""A column's value as the reader uses it: collapsed text, a float for Number columns when the text
+	is a number (else the text, which the reader reports), None when empty or not a scalar."""
+	if value is None or isinstance(value, (bool, dict, list, tuple)):
+		return None
+	if isinstance(value, (int, float)):
+		if not math.isfinite(float(value)):
+			return None
+		return float(value) if column.get("type") == "Number" else str(value)
+	text = " ".join(str(value).split())[:COLUMN_TEXT_LIMIT]
+	if not text:
+		return None
+	if column.get("type") == "Number":
+		match = _NUMBER.match(text.replace(",", ""))
+		if match:
+			return float(match.group(1))
+	return text
+
+
+def private_keys(annotation):
+	"""The non-standard keys of a parsed annotation (``private``, else the clipped ``extra_keys``)."""
+	private = annotation.get("private")
+	if isinstance(private, dict) and private:
+		return private
+	extra = annotation.get("extra_keys")
+	return extra if isinstance(extra, dict) else {}
+
+
+def column_values(annotation):
+	"""Revu custom column values of one parsed annotation, ``{column name: value}`` (see the module
+	docstring). Every non-standard key is inspected; only conventions columns are kept. Any error or
+	unexpected shape gives ``{}``: every caller then falls back to what the Subject says."""
+	try:
+		decoder = _ColumnDecoder()
+		for key, value in private_keys(annotation).items():
+			if decoder.add(key, value):
+				continue
+			decoder.node(value, 0)
+		return dict(sorted(decoder.found.items()))
+	except Exception:
+		return {}
+
+
+class _ColumnDecoder:
+	"""A bounded walk over JSON-safe private data collecting ``{column: value}`` (the first value wins)."""
+
+	def __init__(self):
+		self.found = {}
+		self.budget = MAX_DECODE_NODES
+
+	def add(self, name, value):
+		column = known_column(name)
+		if column is None:
+			return False
+		value = coerce_column(column, value)
+		if value is None:
+			return False
+		self.found.setdefault(column["name"], value)
+		return True
+
+	def node(self, value, depth):
+		self.budget -= 1
+		if self.budget < 0 or depth > MAX_DECODE_DEPTH:
+			return
+		if isinstance(value, dict):
+			self.mapping(value, depth)
+		elif isinstance(value, list):
+			self.sequence(value, depth)
+		elif isinstance(value, str):
+			self.text(value, depth)
+
+	@staticmethod
+	def scalar(value):
+		return value is not None and not isinstance(value, (bool, dict, list))
+
+	def mapping(self, value, depth):
+		if set(value) == {"hex"} and isinstance(value["hex"], str):
+			try:
+				self.raw(bytes.fromhex(value["hex"]), depth)
+			except ValueError:
+				pass
+			return
+		keys = {column_key(key): item for key, item in value.items() if isinstance(key, str)}
+		name = next((keys[k] for k in NAME_KEYS if isinstance(keys.get(k), str)), None)
+		found = next((keys[k] for k in VALUE_KEYS if k in keys and self.scalar(keys[k])), None)
+		if name is not None and found is not None:
+			self.add(name, found)
+		for key, item in value.items():
+			if self.scalar(item) and self.add(key, item):
+				continue
+			self.node(item, depth + 1)
+
+	def sequence(self, value, depth):
+		items = value[:5000]
+		pairs = [
+			item for item in items if isinstance(item, list) and len(item) == 2 and isinstance(item[0], str)
+		]
+		if pairs and len(pairs) == len(items):
+			for name, item in pairs:
+				if not (self.scalar(item) and self.add(name, item)):
+					self.node(item, depth + 1)
+			return
+		if len(items) >= 2 and len(items) % 2 == 0:
+			names = items[0::2]
+			if all(isinstance(name, str) for name in names) and any(known_column(name) for name in names):
+				for name, item in zip(names, items[1::2], strict=True):
+					if not (self.scalar(item) and self.add(name, item)):
+						self.node(item, depth + 1)
+				return
+		for item in items:
+			self.node(item, depth + 1)
+
+	def raw(self, data, depth):
+		text = pdf_markups.bytes_text(data[:MAX_DECODE_TEXT], MAX_DECODE_TEXT)
+		if isinstance(text, str):
+			self.text(text, depth + 1)
+
+	def text(self, value, depth):
+		text = value.strip()[:MAX_DECODE_TEXT].lstrip("﻿")
+		if not text:
+			return
+		if text.startswith("<"):
+			self.xml(text, depth)
+			return
+		if text[0] in "{[":
+			try:
+				parsed = json.loads(text)
+			except ValueError:
+				parsed = None
+			if parsed is not None:
+				self.node(parsed, depth + 1)
+				return
+		blob = self.blob(text)
+		if blob is not None:
+			self.raw(blob, depth)
+			return
+		self.lines(text)
+
+	@staticmethod
+	def blob(text):
+		"""Hex or base64 that unwraps to text or zlib (at least 16 characters), else None."""
+		compact = re.sub(r"\s+", "", text)
+		if len(compact) < 16:
+			return None
+		candidates = []
+		if _HEX_BLOB.match(text) and len(compact) % 2 == 0:
+			candidates.append(bytes.fromhex(compact))
+		if _B64_BLOB.match(text) and len(compact) % 4 == 0:
+			try:
+				candidates.append(base64.b64decode(compact, validate=True))
+			except (ValueError, binascii.Error):
+				pass
+		for data in candidates:
+			if isinstance(pdf_markups.bytes_text(data, MAX_DECODE_TEXT), str):
+				return data
+		return None
+
+	def lines(self, text):
+		for line in text.splitlines()[:5000]:
+			match = re.match(r"^\s*([^=:\t]{1,120}?)\s*(?:=|:|\t)\s*(.*?)\s*$", line)
+			if match:
+				self.add(match.group(1), match.group(2).strip().strip('"'))
+
+	def xml(self, text, depth):
+		try:
+			root = parse_xml_text(text)
+		except (ValueError, ET.ParseError):
+			return
+		count = 0
+		for element in root.iter():
+			count += 1
+			if count > MAX_XML_ELEMENTS:
+				break
+			tag = _local_tag(element.tag)
+			body = (element.text or "").strip()
+			attributes = {column_key(key): value for key, value in element.attrib.items()}
+			name = next((attributes[k] for k in NAME_KEYS if attributes.get(k)), None)
+			if name is not None:
+				found = next((attributes[k] for k in VALUE_KEYS if k in attributes), None)
+				if found is None and not len(element):
+					found = body
+				self.add(name, found)
+			for key, value in element.attrib.items():
+				self.add(_local_tag(key), value)
+			if not len(element) and body:
+				self.add(tag, body)
+			children = {column_key(_local_tag(child.tag)): (child.text or "").strip() for child in element}
+			child_name = next((children[k] for k in NAME_KEYS if children.get(k)), None)
+			child_value = next((children[k] for k in VALUE_KEYS if k in children), None)
+			if child_name is not None and child_value is not None:
+				self.add(child_name, child_value)
+
+
+def _local_tag(tag):
+	return tag.rsplit("}", 1)[-1] if isinstance(tag, str) else str(tag)
+
+
+def parse_xml_text(text):
+	"""Parse untrusted XML text: a DOCTYPE or ENTITY declaration is refused (no entity expansion), the
+	declaration's encoding is ignored (the text is already decoded). Raises ValueError or ParseError."""
+	if re.search(r"<!\s*(DOCTYPE|ENTITY)", text, re.IGNORECASE):
+		raise ValueError("XML with a DOCTYPE or ENTITY declaration is refused")
+	text = re.sub(r"^\s*<\?xml[^>]*\?>", "", text, count=1)
+	parser = ET.XMLParser()
+	parser.feed(text)
+	return parser.close()
+
+
+# --- The Markups Summary (CSV or XML) -------------------------------------------------------------
+
+MAX_SUMMARY_BYTES = 20 * 1024 * 1024
+MAX_SUMMARY_ROWS = 50000
+SUMMARY_MATCH_PCT = 1.0
+# Header roles, compared as :func:`column_key` (Revu's own column names first).
+SUMMARY_ROLES = {
+	"subject": ("subject",),
+	"page_label": ("pagelabel", "pagename"),
+	"page_index": ("pageindex", "pagenumber", "pageno"),
+	"page": ("page",),
+	"length": ("length",),
+	"measurement": ("measurement", "measurements", "value"),
+	"area": ("area",),
+	"count": ("count",),
+	"unit": ("measurementunit", "measurementunits", "unit", "units"),
+	"id": ("id", "markupid", "uniqueid", "nm", "annotationid"),
+	"parent": ("parent", "parentid", "groupid"),
+	"comments": ("comments", "comment", "contents"),
+}
+
+
+class SummaryError(BluebeamError):
+	"""The Markups Summary file cannot be read (refused, not CSV or XML, or without a Subject column)."""
+
+
+def decode_summary_text(data):
+	"""Bytes to text: a UTF-16 BOM, then UTF-8 (BOM dropped), then cp1252."""
+	if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+		return data.decode("utf-16", errors="replace")
+	if data[:4] == b"<\x00?\x00":
+		return data.decode("utf-16-le", errors="replace")
+	try:
+		return data.decode("utf-8-sig")
+	except UnicodeDecodeError:
+		return data.decode("cp1252", errors="replace")
+
+
+def _summary_csv(text):
+	sample = text[:65536]
+	try:
+		delimiter = csv.Sniffer().sniff(sample, delimiters=",;\t|").delimiter
+	except csv.Error:
+		delimiter = ","
+	rows = []
+	try:
+		for row in csv.reader(io.StringIO(text, newline=""), delimiter=delimiter):
+			rows.append(row)
+			if len(rows) > MAX_SUMMARY_ROWS + 20:
+				break
+	except csv.Error as error:
+		raise SummaryError(
+			_("The Markups Summary CSV cannot be read: {0}").format(str(error)[:200])
+		) from None
+	header_at = next(
+		(index for index, row in enumerate(rows[:20]) if any(column_key(cell) == "subject" for cell in row)),
+		None,
+	)
+	if header_at is None:
+		raise SummaryError(_("The Markups Summary has no Subject column; export it with the Subject column"))
+	header = [" ".join(cell.split()) for cell in rows[header_at]]
+	records = []
+	for row in rows[header_at + 1 : header_at + 1 + MAX_SUMMARY_ROWS]:
+		if not any(cell.strip() for cell in row):
+			continue
+		records.append({header[i]: cell for i, cell in enumerate(row) if i < len(header) and header[i]})
+	return header, records
+
+
+def _summary_xml(text):
+	try:
+		root = parse_xml_text(text)
+	except (ValueError, ET.ParseError) as error:
+		raise SummaryError(
+			_("The Markups Summary XML cannot be read: {0}").format(str(error)[:200])
+		) from None
+	best, count = None, 0
+	for element in root.iter():
+		count += 1
+		if count > MAX_XML_ELEMENTS * 10:
+			raise SummaryError(_("The Markups Summary XML is too large"))
+		children = list(element)
+		if not children:
+			continue
+		tags = {}
+		for child in children:
+			tags[_local_tag(child.tag)] = tags.get(_local_tag(child.tag), 0) + 1
+		tag, number = max(tags.items(), key=lambda item: item[1])
+		if best is None or number > best[2]:
+			best = (element, tag, number)
+	if best is None:
+		raise SummaryError(_("The Markups Summary XML has no markup rows"))
+	parent, tag, _number = best
+	header, records = [], []
+	for record in parent:
+		if _local_tag(record.tag) != tag:
+			continue
+		row = {}
+		for key, value in record.attrib.items():
+			row.setdefault(_ENCODED.sub(lambda m: chr(int(m.group(1), 16)), _local_tag(key)), value)
+		for element in record.iter():
+			if element is record or len(element):
+				continue
+			label = None
+			for attribute in ("Name", "name", "Key", "key", "Header", "header", "Column", "column"):
+				if attribute in element.attrib:
+					label = element.attrib[attribute]
+					break
+			label = label or _ENCODED.sub(lambda m: chr(int(m.group(1), 16)), _local_tag(element.tag))
+			row.setdefault(label.replace("_", " ").strip(), (element.text or "").strip())
+		for key in row:
+			if key not in header:
+				header.append(key)
+		records.append(row)
+		if len(records) >= MAX_SUMMARY_ROWS:
+			break
+	if not any(column_key(key) == "subject" for key in header):
+		raise SummaryError(_("The Markups Summary has no Subject column; export it with the Subject column"))
+	return header, records
+
+
+def read_summary(filename, data):
+	"""A Revu Markups Summary (CSV or XML) as ``{"format", "columns", "roles", "rows"}``; each row is
+	``{role: text}`` for the roles found plus ``columns``: ``{ilL column: value}``. Raises
+	:class:`SummaryError` for a file that is refused (over 20 MB, an XML DOCTYPE or entity) or unreadable."""
+	if not isinstance(data, (bytes, bytearray)) or not data:
+		raise SummaryError(_("The Markups Summary file is empty"))
+	if len(data) > MAX_SUMMARY_BYTES:
+		raise SummaryError(_("The Markups Summary is larger than 20 MB"))
+	data = bytes(data)
+	name = str(filename or "").strip().lower()
+	text = decode_summary_text(data)
+	head = text.lstrip("﻿ \r\n\t")[:1]
+	if name.endswith(".xml") or (not name.endswith(".csv") and head == "<"):
+		kind, (header, records) = "xml", _summary_xml(text)
+	else:
+		kind, (header, records) = "csv", _summary_csv(text)
+	roles = {}
+	for role, names in SUMMARY_ROLES.items():
+		roles[role] = next((cell for key in names for cell in header if column_key(cell) == key), None)
+	columns = {cell: known_column(cell) for cell in header if known_column(cell)}
+	rows = []
+	for record in records:
+		row = {
+			role: str(record.get(cell) or "").strip()[:COLUMN_TEXT_LIMIT]
+			for role, cell in roles.items()
+			if cell
+		}
+		values = {}
+		for cell, column in columns.items():
+			value = coerce_column(column, record.get(cell))
+			if value is not None:
+				values.setdefault(column["name"], value)
+		row["columns"] = values
+		rows.append(row)
+	return {
+		"format": kind,
+		"columns": header,
+		"roles": {role: cell for role, cell in roles.items() if cell},
+		"ilL_columns": sorted(column["name"] for column in columns.values()),
+		"rows": rows,
+	}
+
+
+def summary_id(value):
+	return str(value or "").strip().strip("{}").upper()
+
+
+def summary_number(value):
+	match = re.match(r"^\s*([-+]?\d[\d,]*(?:\.\d+)?|[-+]?\.\d+)\s*$", str(value or ""))
+	return float(match.group(1).replace(",", "")) if match else None
 
 
 def _column(columns, name, limit=140):
@@ -444,17 +909,51 @@ def version_tuple(text):
 	return tuple(int(part) for part in text.split("."))
 
 
+def parse_catalog_label(value):
+	"""``(hash8, version)`` from an ``ilL Catalog`` value (the kit writes ``<hash8> kit <version>``),
+	read leniently: the first hex token of 8 to 64 digits and the first dotted version; None for each
+	part that is not there."""
+	tokens = re.findall(r"[0-9A-Za-z.]+", str(value or ""))
+	hash8 = next((token[:8].lower() for token in tokens if re.fullmatch(r"[0-9A-Fa-f]{8,64}", token)), None)
+	version = next(
+		(token.lstrip("vV") for token in tokens if re.fullmatch(r"[vV]?\d+(\.\d+)+", token)),
+		None,
+	)
+	return hash8, version
+
+
+CHECK_SUBJECT = "IL CHECK"
+CHECK_NAME = "ilcheck-"
+
+
+def is_check_markup(annotation):
+	"""A markup the checked PDF (``portal/bluebeam_output.py``) added: Subject ``IL Check <code>`` or a
+	name starting ``ilcheck-``. Re-uploading a checked PDF skips them silently (no issue, no count)."""
+	subject = " ".join(str(annotation.get("Subj") or "").split()).upper()
+	if subject == CHECK_SUBJECT or subject.startswith(CHECK_SUBJECT + " "):
+		return True
+	return str(annotation.get("NM") or "").strip().lower().startswith(CHECK_NAME)
+
+
+def _same_text(a, b):
+	return " ".join(str(a or "").split()).casefold() == " ".join(str(b or "").split()).casefold()
+
+
 # --- Reading ---------------------------------------------------------------------------------------
 
 
 class Reader:
-	"""Turns a ``pdf_markups.probe`` report into the package; ``issues`` collects what it could not use."""
+	"""Turns a ``pdf_markups.probe`` report into the package; ``issues`` collects what it could not use.
 
-	def __init__(self, parsed, filename, options, catalog):
+	``summary``: the Markups Summary as :func:`read_summary` returns it (with ``file``), or None."""
+
+	def __init__(self, parsed, filename, options, catalog, summary=None):
 		self.parsed = parsed
 		self.filename = str(filename or "markups.pdf")
 		self.options = options or {}
 		self.catalog = catalog or {}
+		self.summary = summary if isinstance(summary, dict) else None
+		self.summary_stats = None
 		self.issues = []
 		self.handles = set()
 		self.used_ids = set()
@@ -469,6 +968,11 @@ class Reader:
 		self.ignored = {}
 		self.markups = []
 		self.counts = {}
+		self.alias = {}
+		self.jumpers = 0
+		self.groups = []
+		self.zones = []
+		self.unread = 0
 
 	# --- issues and ids -----------------------------------------------------------------------
 
@@ -490,13 +994,27 @@ class Reader:
 
 	def display_ref(self, markup):
 		if markup.get("id"):
-			return markup["id"]
+			return self.alias.get(markup["id"], markup["id"])
 		if markup["nm"] and self.previous.get(markup["nm"]):
 			return self.previous[markup["nm"]]
 		return _("Page {0} markup {1}").format(markup["page"], markup["index"] + 1)
 
+	def later(self, markup, code, text):
+		"""A column warning on ``markup``, reported once ids are known (:meth:`report_later`)."""
+		markup.setdefault("later", []).append((code, text))
+
+	def report_later(self):
+		for markup in self.markups:
+			for code, text in markup.get("later") or []:
+				# A run's warnings are messages on its row; the others are the preview's warnings.
+				kept = markup["kind"] == "run" and bool(markup.get("entry"))
+				self.issue(code, "warning", markup, text, ref=self.display_ref(markup), kept=kept)
+
 	def handle(self, markup):
 		base = markup["nm"] if markup["identity"] == "markup_name" else markup["salt"]
+		return self.free_handle(base)
+
+	def free_handle(self, base):
 		number = 0
 		while True:
 			text = base if not number else f"{base}#{number}"
@@ -562,13 +1080,97 @@ class Reader:
 			if not markup.get("id"):
 				self.numbered(markup, pattern)
 
+	# --- columns ------------------------------------------------------------------------------
+
+	def subject_or_column(self, markup, subject_value, name, limit=140, same=_same_text):
+		"""What the Subject says when it says it (a column that disagrees is ``BB_COLUMN_CONFLICT``),
+		else the column's value; ``""`` when neither has one."""
+		value = _column(markup["columns"], name, limit)
+		subject_value = " ".join(str(subject_value or "").split())[:limit]
+		if subject_value:
+			if value and not same(value, subject_value):
+				self.later(
+					markup,
+					"BB_COLUMN_CONFLICT",
+					_("{0}: column {1} says {2} but the Subject says {3}; the Subject wins").format(
+						markup["subject"], name, value, subject_value
+					),
+				)
+			return subject_value
+		return value or ""
+
+	def choice(self, markup, name, columns=None):
+		"""A Choice column's value as the conventions spell it (case and punctuation ignored), or None;
+		a value that is not one of the choices is ``BB_COLUMN_INVALID``."""
+		value = _column(markup["columns"] if columns is None else columns, name)
+		if value is None:
+			return None
+		choices = self.column_choices(name)
+		for choice in choices:
+			if column_key(choice) == column_key(value):
+				return choice
+		self.later(
+			markup,
+			"BB_COLUMN_INVALID",
+			_("{0}: column {1} is {2}, not one of {3}; ignored").format(
+				markup["subject"], name, value, ", ".join(choices)
+			),
+		)
+		return None
+
+	def number_column(self, markup, name, low, high, integer=False, value=None):
+		"""A Number column within ``[low, high]`` (whole when ``integer``), or None (``BB_COLUMN_INVALID``
+		when it has a value that is not such a number)."""
+		value = markup["columns"].get(name) if value is None else value
+		if value is None:
+			return None
+		if isinstance(value, float) and low <= value <= high and (not integer or value.is_integer()):
+			return int(value) if integer else value
+		self.later(
+			markup,
+			"BB_COLUMN_INVALID",
+			_("{0}: column {1} is {2}, not {3} from {4} to {5}; ignored").format(
+				markup["subject"],
+				name,
+				value,
+				_("a whole number") if integer else _("a number"),
+				low,
+				high,
+			),
+		)
+		return None
+
+	def column_choices(self, name):
+		column = next((item for item in conventions()["columns"] if item["name"] == name), {})
+		return tuple(column.get("choices") or ())
+
+	def run_column(self, head, name, limit=140):
+		"""A run's column over the markups a jumper joined to it: the first value wins, and joined
+		markups that disagree are ``BB_COLUMN_CONFLICT``."""
+		values = []
+		for part in head.get("parts") or [head]:
+			value = _column(part["columns"], name, limit)
+			if value and not any(_same_text(value, seen) for seen in values):
+				values.append(value)
+		if len(values) > 1:
+			self.later(
+				head,
+				"BB_COLUMN_CONFLICT",
+				_("Run {0}: the runs a jumper joins say different {1} ({2}); {3} is used").format(
+					head["id"], name, ", ".join(values), values[0]
+				),
+			)
+		return values[0] if values else None
+
 	# --- collecting ---------------------------------------------------------------------------
 
 	def collect(self):
 		names = {}
 		for page in self.parsed.get("pages") or []:
 			for annotation in page.get("annotations") or []:
-				if annotation.get("Subtype") in pdf_markups.NON_MARKUP_SUBTYPES:
+				if annotation.get("Subtype") in pdf_markups.NON_MARKUP_SUBTYPES or is_check_markup(
+					annotation
+				):
 					continue
 				nm = str(annotation.get("NM") or "").strip()
 				if nm:
@@ -576,7 +1178,9 @@ class Reader:
 		seen = set()
 		for page in self.parsed.get("pages") or []:
 			for annotation in page.get("annotations") or []:
-				if annotation.get("Subtype") in pdf_markups.NON_MARKUP_SUBTYPES:
+				if annotation.get("Subtype") in pdf_markups.NON_MARKUP_SUBTYPES or is_check_markup(
+					annotation
+				):
 					continue
 				subject = " ".join(str(annotation.get("Subj") or "").split())
 				parsed = parse_subject(subject)
@@ -590,6 +1194,9 @@ class Reader:
 				if nm and not unique and nm not in seen:
 					unique = True  # The first markup with a repeated name keeps it.
 				seen.add(nm)
+				pdf_columns = column_values(annotation) or {}
+				if private_keys(annotation) and not pdf_columns:
+					self.unread += 1
 				self.markups.append(
 					{
 						"page": page["page"],
@@ -599,7 +1206,8 @@ class Reader:
 						"kind": kind,
 						"value": value,
 						"tag": tag,
-						"columns": column_values(annotation) or {},
+						"pdf_columns": pdf_columns,
+						"columns": dict(pdf_columns),
 						"nm": nm if unique else "",
 						"identity": "markup_name" if unique else "proposed",
 						"salt": f"p{page['page']}:{annotation.get('index', 0)}:{subject}",
@@ -611,6 +1219,148 @@ class Reader:
 
 	def of_kind(self, kind):
 		return [markup for markup in self.markups if markup["kind"] == kind]
+
+	def check_kinds(self):
+		"""``ilL Kind`` must agree with the Subject's kind (the Subject wins)."""
+		for markup in self.markups:
+			if not markup["kind"] or markup["kind"].startswith("?"):
+				continue
+			kind = self.choice(markup, "ilL Kind")
+			if kind and kind.lower() != markup["kind"]:
+				self.later(
+					markup,
+					"BB_COLUMN_CONFLICT",
+					_("{0}: column ilL Kind says {1}; the Subject wins").format(markup["subject"], kind),
+				)
+
+	# --- the Markups Summary ------------------------------------------------------------------
+
+	def summary_page(self, row, labels, zero_based):
+		label = row.get("page_label")
+		if label and label.casefold() in labels:
+			return labels[label.casefold()]
+		index = summary_number(row.get("page_index"))
+		if index is not None and index.is_integer():
+			return int(index) + (1 if zero_based else 0)
+		page = row.get("page") or label
+		if page:
+			if page.casefold() in labels:
+				return labels[page.casefold()]
+			number = summary_number(page)
+			if number is not None and number.is_integer():
+				return int(number)
+		return None
+
+	@staticmethod
+	def _relative(a, b):
+		if a is None or b is None:
+			return None
+		a, b = float(a), float(b)
+		return abs(a - b) / max(abs(b), 1e-9)
+
+	def measure_match(self, row, candidates):
+		"""``(markup, method)``: the candidate whose measurement is within 1 % of the row's, else the only
+		candidate when nothing can be compared; ``(None, None)`` otherwise."""
+		value = row.get("length") or row.get("measurement") or ""
+		inches = pdf_markups.parse_length_text(value) if value else None
+		bare = summary_number(value) if inches is None else None
+		if bare is not None and row.get("unit"):
+			factor = pdf_markups.unit_to_inches(row["unit"])
+			inches = bare * factor if factor else None
+		area = summary_number(row.get("area"))
+		scored, comparable = [], False
+		for markup in candidates:
+			annotation = markup["annotation"]
+			diffs = []
+			if inches is not None:
+				diffs += [
+					self._relative(annotation.get(key), inches)
+					for key in ("computed_length_in", "contents_length_in")
+					if annotation.get(key)
+				]
+			if bare is not None and annotation.get("computed_length") is not None:
+				diffs.append(self._relative(annotation["computed_length"], bare))
+			if area is not None and annotation.get("computed_area"):
+				diffs.append(self._relative(annotation["computed_area"], area))
+			if not diffs:
+				continue
+			comparable = True
+			best = min(diffs)
+			if best * 100 <= SUMMARY_MATCH_PCT:
+				same = (
+					_same_text(annotation.get("Contents"), row.get("comments"))
+					if row.get("comments")
+					else False
+				)
+				scored.append((best, not same, candidates.index(markup), markup))
+		if scored:
+			return min(scored)[3], "measure"
+		if not comparable and len(candidates) == 1:
+			return candidates[0], "subject"
+		return None, None
+
+	def apply_summary(self):
+		"""Join the summary's rows to the markups and merge their columns (the summary wins)."""
+		if not self.summary:
+			return
+		rows = self.summary.get("rows") or []
+		by_nm = {summary_id(markup["nm"]): markup for markup in self.markups if markup["nm"]}
+		labels = {}
+		for number, page in sorted(self.pages.items()):
+			if page.get("label"):
+				labels.setdefault(str(page["label"]).casefold(), number)
+		zero_based = any(summary_number(row.get("page_index")) == 0 for row in rows)
+		by_id = {summary_id(row["id"]): row for row in rows if row.get("id")}
+		parents = {summary_id(row["parent"]) for row in rows if row.get("parent")}
+		stats = {"rows": len(rows), "matched": 0, "by_id": 0, "by_measure": 0, "by_subject": 0}
+		stats.update({"unmatched": 0, "skipped_parents": 0, "other": 0})
+		matched, pending = set(), []
+		for row in rows:
+			parent = by_id.get(summary_id(row.get("parent"))) if row.get("parent") else None
+			values = {**((parent or {}).get("columns") or {}), **(row.get("columns") or {})}
+			rid = summary_id(row.get("id"))
+			markup = by_nm.get(rid) if rid else None
+			if markup is not None and id(markup) not in matched:
+				matched.add(id(markup))
+				markup["summary_columns"] = values
+				stats["by_id"] += 1
+				continue
+			if rid and rid in parents:
+				stats["skipped_parents"] += 1  # a grouped Count's parent row: its children are the markups
+				continue
+			pending.append((row, values))
+		for row, values in pending:
+			subject = " ".join(str(row.get("subject") or "").split())
+			if parse_subject(subject) is None:
+				stats["other"] += 1
+				continue
+			page = self.summary_page(row, labels, zero_based)
+			candidates = [
+				markup
+				for markup in self.markups
+				if id(markup) not in matched
+				and _same_text(markup["subject"], subject)
+				and (page is None or markup["page"] == page)
+			]
+			markup, method = self.measure_match(row, candidates)
+			if markup is None:
+				stats["unmatched"] += 1
+				continue
+			matched.add(id(markup))
+			markup["summary_columns"] = values
+			stats["by_" + method] += 1
+		stats["matched"] = stats["by_id"] + stats["by_measure"] + stats["by_subject"]
+		for markup in self.markups:
+			if markup.get("summary_columns"):
+				markup["columns"] = {**markup["pdf_columns"], **markup["summary_columns"]}
+		self.summary_stats = {
+			"file": str(self.summary.get("file") or "")[:140],
+			"format": self.summary.get("format"),
+			"columns": list(self.summary.get("ilL_columns") or []),
+			**stats,
+		}
+
+	# --- geometry helpers ---------------------------------------------------------------------
 
 	def subtype_ok(self, markup):
 		_kind, _tagged, subtypes = next(value for value in _kinds().values() if value[0] == markup["kind"])
@@ -668,13 +1418,11 @@ class Reader:
 			room_id = clean_id("Z-" + name) or "Z-Room"
 			room = rooms.get(room_id)
 			if room is None:
-				env = _column(markup["columns"], "ilL Env")
-				choices = self.column_choices("ilL Env")
 				room = rooms[room_id] = {
 					"id": room_id,
 					"name": name,
 					"level": _column(markup["columns"], "ilL Level", 60) or "",
-					"env": env if env in choices else ROOM_ENV,
+					"env": self.choice(markup, "ilL Env") or ROOM_ENV,
 					"_pages": set(),
 				}
 			room["_pages"].add(markup["page"])
@@ -685,10 +1433,6 @@ class Reader:
 				{"page": markup["page"], "outline": outline, "area": polygon_area(outline), "room": room}
 			)
 		self.rooms = list(rooms.values())
-
-	def column_choices(self, name):
-		column = next((item for item in conventions()["columns"] if item["name"] == name), {})
-		return tuple(column.get("choices") or ())
 
 	def room_at(self, page, point):
 		if point is None:
@@ -710,18 +1454,22 @@ class Reader:
 			if not outline or len(outline) < 3:
 				self.issue("BB_BAD_MARKUP", "error", markup, _("{0}: no outline").format(markup["subject"]))
 				continue
-			markup["tag_value"] = markup["tag"]
+			markup["tag_value"] = self.subject_or_column(markup, markup["tag"], "ilL Label", 40)
 			markup["outline"] = outline
 			cabinets.append(markup)
 		self.number(cabinets, "CAB-{0}")
 		self.cabinets = []
+		self.cabinet_keys = {}
 		for markup in cabinets:
-			rating = _column(markup["columns"], "ilL Rating")
-			entry = {"id": markup["id"], "location_rating": rating if rating in RATINGS else "Dry"}
+			rating = self.choice(markup, "ilL Rating")
+			entry = {"id": markup["id"], "location_rating": rating or "Dry"}
 			room = self.room_at(markup["page"], pdf_markups.rect_centre(markup["annotation"].get("Rect")))
 			if room:
 				entry["room"] = room["id"]
 			self.cabinets.append(entry)
+			for key in (markup["id"], markup.get("tag_value")):
+				if key:
+					self.cabinet_keys.setdefault(column_key(key), markup["id"])
 			self.cabinet_shapes.append(
 				{
 					"page": markup["page"],
@@ -743,6 +1491,23 @@ class Reader:
 		]
 		return min(inside, key=lambda shape: shape["area"])["id"] if inside else None
 
+	def cabinet_column(self, markup, value=None):
+		"""The cabinet ``ilL Cabinet`` names (its id or tag), or None (``BB_UNKNOWN_CABINET`` when it
+		names no cabinet of the drawing)."""
+		value = _column(markup["columns"], "ilL Cabinet", 60) if value is None else value
+		if not value:
+			return None
+		found = self.cabinet_keys.get(column_key(value))
+		if found is None:
+			self.later(
+				markup,
+				"BB_UNKNOWN_CABINET",
+				_("{0}: column ilL Cabinet names {1}, which is no cabinet in the drawing; ignored").format(
+					markup["subject"], value
+				),
+			)
+		return found
+
 	def point_markups(self, kind):
 		markups = []
 		for markup in self.of_kind(kind):
@@ -751,7 +1516,10 @@ class Reader:
 				self.issue("BB_BAD_MARKUP", "error", markup, _("{0}: no position").format(markup["subject"]))
 				continue
 			markup["centre"] = centre
-			markup["tag_value"] = _column(markup["columns"], "ilL Label", 40) or markup["tag"]
+			if kind in ("psu", "control"):
+				markup["tag_value"] = self.subject_or_column(markup, markup["tag"], "ilL Label", 40)
+			else:
+				markup["tag_value"] = markup["tag"]
 			markups.append(markup)
 		return markups
 
@@ -759,22 +1527,26 @@ class Reader:
 		self.psu_markups = self.point_markups("psu")
 		self.number(self.psu_markups, "PS-{0:02d}")
 		self.psus = []
+		self.psu_keys = {}
 		for markup in self.psu_markups:
 			entry = {"id": markup["id"], "runs": []}
-			item = _column(markup["columns"], "ilL Item") or markup["value"][:140]
+			item = self.subject_or_column(markup, markup["value"], "ilL Item")
 			if item:
 				entry["item_code"] = item
-			cabinet = self.cabinet_at(markup["page"], markup["centre"])
+			cabinet = self.cabinet_column(markup) or self.cabinet_at(markup["page"], markup["centre"])
 			if cabinet:
 				entry["cabinet"] = cabinet
 			self.psus.append(entry)
+			for key in (markup["id"], markup.get("tag_value")):
+				if key:
+					self.psu_keys.setdefault(column_key(key), entry)
 			if markup["nm"]:
 				self.markup_map[markup["nm"]] = markup["id"]
 
 	def read_controls(self):
 		markups = []
 		for markup in self.point_markups("control"):
-			item = _column(markup["columns"], "ilL Item") or markup["value"][:140]
+			item = self.subject_or_column(markup, markup["value"], "ilL Item")
 			if not item:
 				self.issue(
 					"BB_BAD_MARKUP",
@@ -790,7 +1562,7 @@ class Reader:
 		self.controls = []
 		for markup in markups:
 			entry = {"id": markup["id"], "handle": self.handle(markup), "item_code": markup["item"]}
-			cabinet = self.cabinet_at(markup["page"], markup["centre"])
+			cabinet = self.cabinet_column(markup) or self.cabinet_at(markup["page"], markup["centre"])
 			if cabinet:
 				entry["cabinet"] = cabinet
 			room = self.room_at(markup["page"], markup["centre"])
@@ -809,7 +1581,9 @@ class Reader:
 			if not self.subtype_ok(markup):
 				continue
 			annotation = markup["annotation"]
-			token = _column(markup["columns"], "ilL Style") or markup["value"]
+			token = self.subject_or_column(
+				markup, markup["value"], "ilL Style", same=lambda a, b: style_key(a) == style_key(b)
+			)
 			if not token:
 				self.issue(
 					"BB_BAD_MARKUP",
@@ -852,7 +1626,7 @@ class Reader:
 		types = self.options.get("types") if isinstance(self.options.get("types"), dict) else {}
 		types = {style_key(key): " ".join(str(value).split())[:140] for key, value in types.items() if value}
 		for markup in self.run_markups:
-			explicit = _column(markup["columns"], "ilL Type") or (markup["tag"] or "")[:140].strip()
+			explicit = self.subject_or_column(markup, markup["tag"], "ilL Type")
 			markup["fixture_type"] = explicit or types.get(markup["style_key"])
 		reserved = {code.upper() for code in fixture_codes}
 		reserved |= {m["fixture_type"].upper() for m in self.run_markups if m["fixture_type"]}
@@ -880,15 +1654,12 @@ class Reader:
 			radius = annotation.get("computed_min_radius_in")
 			if radius:
 				segment["min_arc_radius_in"] = round(float(radius), 4)
-			lead = _column(markup["columns"], "ilL Lead (in)")
-			try:
-				lead = float(lead) if lead is not None else None
-			except ValueError:
-				lead = None
-			if lead is not None and 0 <= lead <= 10000:
+			lead = self.number_column(markup, "ilL Lead (in)", 0, 10000)
+			if lead is not None:
 				segment["lead_length_in"] = lead
-			feed = (_column(markup["columns"], "ilL Feed") or "End").lower()
+			feed = self.choice(markup, "ilL Feed") or "End"
 			markup["handle"] = self.handle(markup)
+			markup["parts"] = [markup]
 			entry = {
 				"id": markup["id"],
 				"handle": markup["handle"],
@@ -897,7 +1668,7 @@ class Reader:
 				"fixture_type": markup["fixture_type"],
 				"style": copy.deepcopy(markup["style"]),
 				"segments": [segment],
-				"feed": {"method": FEED_METHODS.get(feed, "end"), "point_handles": []},
+				"feed": {"method": FEED_METHODS.get(feed.lower(), "end"), "point_handles": []},
 				"erp": {},
 			}
 			room = self.room_at(markup["page"], pdf_markups.anchor(annotation))
@@ -926,11 +1697,260 @@ class Reader:
 			if markup["nm"]:
 				self.markup_map[markup["nm"]] = markup["id"]
 
+	# --- jumpers ------------------------------------------------------------------------------
+
+	def run_end(self, jumper, point, runs, which):
+		"""The run whose start or end (``which``) is nearest ``point`` within the snap tolerance."""
+		limit = self.tolerance(jumper, point)
+		best = None
+		for markup in runs:
+			points = line_points(markup["annotation"])
+			if not points:
+				continue
+			target = points[-1] if which == "end" else points[0]
+			distance = math.hypot(point[0] - target[0], point[1] - target[1])
+			if distance <= limit and (best is None or distance < best[0]):
+				best = (distance, markup)
+		return best
+
+	def jumper_link(self, jumper, runs):
+		"""``(run A, run B)`` a jumper joins (its ends on A's end and B's start), or an error text."""
+		points = line_points(jumper["annotation"])
+		if len(points) < 2:
+			return _("{0}: no line").format(jumper["subject"])
+		on_page = [markup for markup in runs if markup["page"] == jumper["page"]]
+		found = None
+		for first, second in ((points[0], points[-1]), (points[-1], points[0])):
+			a = self.run_end(jumper, first, on_page, "end")
+			b = self.run_end(jumper, second, on_page, "start")
+			if a and b and a[1] is not b[1] and (found is None or a[0] + b[0] < found[0]):
+				found = (a[0] + b[0], a[1], b[1])
+		if found is None:
+			return _(
+				"{0}: a jumper must start at the end of one run and finish at the start of the next "
+				"(both IL Run markups, within the snap tolerance); left out"
+			).format(jumper["subject"])
+		_distance, a, b = found
+		if json.dumps(a["style"], sort_keys=True) != json.dumps(b["style"], sort_keys=True):
+			return _("{0}: it joins runs of different styles ({1} and {2}); a jumper joins one run").format(
+				jumper["subject"], a["style_token"], b["style_token"]
+			)
+		if a["fixture_type"] != b["fixture_type"]:
+			return _("{0}: it joins runs of different Types ({1} and {2}); a jumper joins one run").format(
+				jumper["subject"], a["fixture_type"], b["fixture_type"]
+			)
+		return a, b
+
+	def join_jumpers(self):
+		"""``IL Jumper`` markups join runs: B's segments follow A's (see the module docstring)."""
+		runs = [markup for markup in self.run_markups if markup.get("entry")]
+		succ, pred = {}, {}
+		for jumper in self.of_kind("jumper"):
+			if not self.subtype_ok(jumper):
+				continue
+			link = self.jumper_link(jumper, runs)
+			if isinstance(link, str):
+				self.issue("BB_BAD_MARKUP", "error", jumper, link)
+				continue
+			a, b = link
+			if id(a) in succ or id(b) in pred:
+				self.issue(
+					"BB_BAD_MARKUP",
+					"error",
+					jumper,
+					_("{0}: run {1} or {2} already has a jumper at that end").format(
+						jumper["subject"], a["id"], b["id"]
+					),
+				)
+				continue
+			length = jumper["annotation"].get("computed_length_in")
+			succ[id(a)] = (b, length, jumper)
+			pred[id(b)] = a
+		joined = set()
+		for head in runs:
+			if id(head) in pred:
+				continue
+			current = head
+			while id(current) in succ:
+				following, length, jumper = succ[id(current)]
+				segments = head["entry"]["segments"]
+				added = copy.deepcopy(following["entry"]["segments"])
+				added[0].pop("lead_length_in", None)
+				added[0].pop("start_feed", None)
+				if len(segments) + len(added) > 50:
+					self.issue(
+						"BB_BAD_MARKUP",
+						"error",
+						jumper,
+						_("{0}: run {1} would have more than 50 segments").format(
+							jumper["subject"], head["id"]
+						),
+					)
+					break
+				segments[-1]["end_type"] = "JUMPER"
+				if isinstance(length, (int, float)) and 0 <= length <= 10000:
+					segments[-1]["jumper_length_in"] = round(float(length), 4)
+				segments.extend(added)
+				following["merged_into"] = head
+				head["parts"].append(following)
+				self.alias[following["id"]] = head["id"]
+				if following["nm"]:
+					self.markup_map[following["nm"]] = head["id"]
+				joined.add(id(following))
+				self.jumpers += 1
+				current = following
+		for markup in runs:
+			if id(markup) in pred and id(markup) not in joined:
+				_following, _length, jumper = succ.get(id(markup)) or (None, None, None)
+				self.issue(
+					"BB_BAD_MARKUP",
+					"error",
+					markup,
+					_("Run {0}: its jumpers join runs in a loop; take one jumper off").format(markup["id"]),
+					ref=markup["id"],
+					kept=True,
+				)
+		self.runs = [markup["entry"] for markup in runs if not markup.get("merged_into")]
+
+	def heads(self):
+		"""The runs of the package (a run a jumper joined to another is part of that one)."""
+		return [
+			markup for markup in self.run_markups if markup.get("entry") and not markup.get("merged_into")
+		]
+
+	# --- PSUs, cabinets, groups and zones by column ----------------------------------------------
+
+	def link_runs(self):
+		"""``ilL PSU`` adds the run to that PSU's runs; ``ilL Cabinet`` sets the run's cabinet."""
+		for head in self.heads():
+			name = self.run_column(head, "ilL PSU", 60)
+			if name:
+				psu = self.psu_keys.get(column_key(name))
+				if psu is None:
+					self.later(
+						head,
+						"BB_UNKNOWN_PSU",
+						_(
+							"Run {0}: column ilL PSU names {1}, which is no PSU in the drawing (IL PSU ... @{1})"
+						).format(head["id"], name),
+					)
+				elif head["id"] not in psu["runs"] and len(psu["runs"]) < 200:
+					psu["runs"].append(head["id"])
+			cabinet = self.run_column(head, "ilL Cabinet", 60)
+			if cabinet:
+				found = self.cabinet_column(head, cabinet)
+				if found:
+					head["entry"]["cabinet"] = found
+
+	def run_copies(self, head):
+		value = self.run_column(head, "ilL Copies")
+		if value is None:
+			return 1
+		number = summary_number(value)
+		if number is not None and number.is_integer() and number > MAX_GROUP_MEMBERS:
+			self.issue(
+				"BB_BAD_MARKUP",
+				"error",
+				head,
+				_("Run {0}: ilL Copies is {1}; a stacked run has at most {2} copies").format(
+					head["id"], value, MAX_GROUP_MEMBERS
+				),
+				ref=head["id"],
+				kept=True,
+			)
+			return 1
+		copies = self.number_column(
+			head, "ilL Copies", 1, MAX_GROUP_MEMBERS, integer=True, value=number or value
+		)
+		return copies or 1
+
+	def new_group(self, name, members, used):
+		first = members[0]["entry"]
+		group_id = unique_id(clean_id("G-" + name) or "G", used)
+		used.add(group_id)
+		types = list(dict.fromkeys(markup["entry"]["fixture_type"] for markup in members))
+		sheets = {markup["entry"].get("sheet") for markup in members}
+		group = {
+			"id": group_id,
+			"handle": self.free_handle("group:" + column_key(name) + ":" + group_id),
+			"fixture_type": types[0],
+			"runs": [markup["id"] for markup in members],
+			"power": {"include_supplies": True, "allocation": "grouped"},
+			"erp": {},
+		}
+		if first.get("room"):
+			group["room"] = first["room"]
+		if len(sheets) == 1 and first.get("sheet"):
+			group["sheet"] = first["sheet"]
+		if first.get("location"):
+			group["location"] = first["location"]
+		return group
+
+	def build_groups(self):
+		"""``ilL Group`` makes ``groups[]`` (runs sharing a name); ``ilL Copies`` stacks a run, and a stacked
+		run outside any group gets a group of its own (``il-group-stacked-runs``)."""
+		named = {}
+		for head in self.heads():
+			head["copies"] = self.run_copies(head)
+			name = self.run_column(head, "ilL Group", 120)
+			if name:
+				named.setdefault(column_key(name) or name, {"name": name, "members": []})["members"].append(
+					head
+				)
+		used = set(self.used_ids)
+		grouped = set()
+		for item in named.values():
+			members = item["members"]
+			total = sum(markup["copies"] for markup in members)
+			if total > MAX_GROUP_MEMBERS:
+				group_id = unique_id(clean_id("G-" + item["name"]) or "G", used)
+				used.add(group_id)
+				self.issue(
+					"BB_BAD_MARKUP",
+					"error",
+					members[0],
+					_(
+						"Group {0} ({1}): {2} runs, copies included; a group holds at most {3}. Split it "
+						"into two ilL Group names"
+					).format(group_id, item["name"], total, MAX_GROUP_MEMBERS),
+					ref=group_id,
+				)
+				for markup in members:
+					markup["copies"] = 1
+					grouped.add(id(markup))
+				continue
+			self.groups.append(self.new_group(item["name"], members, used))
+			grouped.update(id(markup) for markup in members)
+		for head in self.heads():
+			if head["copies"] > 1:
+				head["entry"]["copies"] = head["copies"]
+				if id(head) not in grouped:
+					self.groups.append(self.new_group(head["id"], [head], used))
+
+	def build_zones(self):
+		"""``ilL Zone`` on runs: one ``zones[]`` entry per name (method ``none``; the dealer sets the
+		control and method in the System Designer)."""
+		zones, used = {}, set()
+		for head in self.heads():
+			name = self.run_column(head, "ilL Zone", 120)
+			if not name:
+				continue
+			key = column_key(name) or name
+			zone = zones.get(key)
+			if zone is None:
+				zone_id = unique_id(clean_id("ZN-" + name) or "ZN", used)
+				used.add(zone_id)
+				zone = zones[key] = {"id": zone_id, "name": name, "method": "none", "runs": []}
+			zone["runs"].append(head["id"])
+		self.zones = list(zones.values())
+
+	# --- fixtures -----------------------------------------------------------------------------
+
 	def read_fixtures(self):
 		library = library_types(self.catalog)
 		self.fixture_markups, self.fixture_kinds = [], {}
 		for markup in self.of_kind("fixture"):
-			code = (_column(markup["columns"], "ilL Type") or markup["value"]).strip().upper()
+			code = self.subject_or_column(markup, markup["value"], "ilL Type").strip().upper()
 			markup["code"] = code
 			if not FIXTURE_CODE.match(code):
 				self.issue(
@@ -998,6 +2018,8 @@ class Reader:
 		drawn = sorted({entry["type"] for entry in self.fixtures})
 		self.kinds = [self.fixture_kinds[code] for code in drawn]
 
+	# --- wires and feeds ----------------------------------------------------------------------
+
 	def tolerance(self, markup, point):
 		"""Snap distance in page units at ``point`` (see :data:`SNAP_PAPER_IN`)."""
 		page = self.pages.get(markup["page"]) or {}
@@ -1029,7 +2051,7 @@ class Reader:
 				)
 		for markup in self.run_markups:
 			if markup["page"] == page:
-				found.append((markup["id"], self._line_distance(markup)))
+				found.append((self.alias.get(markup["id"], markup["id"]), self._line_distance(markup)))
 		return found
 
 	@staticmethod
@@ -1121,12 +2143,12 @@ class Reader:
 
 	def read_feeds(self):
 		self.feeds = 0
-		by_id = {markup["id"]: markup for markup in self.run_markups}
+		by_id = {markup["id"]: markup for markup in self.heads()}
 		for markup in self.point_markups("feed"):
 			candidates = [
-				(item["id"], self._line_distance(item))
+				(self.alias.get(item["id"], item["id"]), self._line_distance(item))
 				for item in self.run_markups
-				if item["page"] == markup["page"]
+				if item["page"] == markup["page"] and item.get("entry")
 			]
 			target = self.nearest(markup, markup["centre"], candidates)
 			if target is None:
@@ -1148,14 +2170,7 @@ class Reader:
 
 	def unsupported(self):
 		for markup in self.markups:
-			if markup["kind"] == "jumper":
-				self.issue(
-					"BB_NOT_SUPPORTED",
-					"warning",
-					markup,
-					_("{0}: jumpers are not read from PDFs yet; ignored").format(markup["subject"]),
-				)
-			elif not markup["kind"] or markup["kind"].startswith("?"):
+			if not markup["kind"] or markup["kind"].startswith("?"):
 				self.issue(
 					"BB_NOT_SUPPORTED",
 					"warning",
@@ -1166,21 +2181,37 @@ class Reader:
 				)
 
 	def kit_check(self):
+		"""``BB_KIT_OUTDATED`` once for an older kit and once for another catalog, from ``options.kit``
+		or the ``ilL Catalog`` column (``<hash8> kit <version>``)."""
+		found = {}
+		need = version_tuple(kit_version())
+		catalog_hash = str(self.catalog.get("hash") or "").lower()
 		kit = self.options.get("kit")
-		if not isinstance(kit, dict):
-			return
-		have, need = version_tuple(kit.get("version")), version_tuple(kit_version())
-		if have is not None and need is not None and have < need:
+		if isinstance(kit, dict):
+			have = version_tuple(kit.get("version"))
+			if have is not None and need is not None and have < need:
+				found["kit"] = kit.get("version")
+			hashed = str(kit.get("catalog_hash") or "")
+			if hashed and catalog_hash and hashed.lower() != catalog_hash:
+				found["catalog"] = hashed[:8]
+		labels = {_column(markup["columns"], "ilL Catalog") for markup in self.markups}
+		for label in sorted(label for label in labels if label):
+			hash8, version = parse_catalog_label(label)
+			have = version_tuple(version)
+			if have is not None and need is not None and have < need:
+				found.setdefault("kit", version)
+			if hash8 and catalog_hash and not catalog_hash.startswith(hash8):
+				found.setdefault("catalog", hash8)
+		if "kit" in found:
 			self.issue(
 				"BB_KIT_OUTDATED",
 				"warning",
 				None,
 				_("The markups were made with kit {0}; download kit {1} from the Resources page").format(
-					kit.get("version"), kit_version()
+					found["kit"], kit_version()
 				),
 			)
-		hashed = str(kit.get("catalog_hash") or "")
-		if hashed and self.catalog.get("hash") and hashed != self.catalog["hash"]:
+		if "catalog" in found:
 			self.issue(
 				"BB_KIT_OUTDATED",
 				"warning",
@@ -1243,6 +2274,8 @@ class Reader:
 					"Bluebeam kit (Subjects starting with IL) and upload the PDF again"
 				).format(total)
 			)
+		self.apply_summary()
+		self.check_kinds()
 		self.make_sheets()
 		self.read_rooms()
 		self.read_cabinets()
@@ -1253,12 +2286,55 @@ class Reader:
 		self.assign_types(self.fixture_kinds)
 		self.run_ids()
 		self.build_runs()
+		self.join_jumpers()
+		self.link_runs()
+		self.build_groups()
+		self.build_zones()
 		self.build_fixtures()
 		self.read_wires()
 		self.read_feeds()
 		self.unsupported()
 		self.kit_check()
+		self.report_later()
 		self.carry_held()
+		for issue in self.issues:
+			issue["ref"] = self.alias.get(issue["ref"], issue["ref"])
+		self.notes()
+		return self.package()
+
+	def notes(self):
+		"""The file-level notes: columns not decoded, the summary's matches, markups ignored."""
+		if self.unread:
+			self.issue(
+				"BB_COLUMNS_UNREAD",
+				"info",
+				None,
+				_(
+					"{0} IL markups carry private Revu data the reader could not read custom columns from; "
+					"their Subjects were used (upload the Markups Summary with the PDF to add the columns)"
+				).format(self.unread),
+			)
+		stats = self.summary_stats
+		if stats:
+			self.issue(
+				"BB_SUMMARY_READ",
+				"info",
+				None,
+				_("Markups Summary {0}: {1} of {2} rows matched a markup ({3} by ID)").format(
+					stats["file"] or stats["format"], stats["matched"], stats["rows"], stats["by_id"]
+				),
+			)
+			if stats["unmatched"]:
+				self.issue(
+					"BB_SUMMARY_UNMATCHED",
+					"warning",
+					None,
+					_(
+						"{0} IL rows of the Markups Summary match no markup in the PDF (by ID, or by page, "
+						"Subject and measurement); their columns were not used. Export the summary from "
+						"this PDF with the ID column"
+					).format(stats["unmatched"]),
+				)
 		if self.ignored:
 			total = sum(self.ignored.values())
 			self.issue(
@@ -1267,7 +2343,6 @@ class Reader:
 				None,
 				_("{0} markups without an IL Subject were ignored").format(total),
 			)
-		return self.package()
 
 	def carry_held(self):
 		"""Markups that could not be read keep the id the previous import gave them."""
@@ -1286,8 +2361,6 @@ class Reader:
 			if len(room["_pages"]) == 1:
 				entry["sheet"] = self.sheet_ids[next(iter(room["_pages"]))]
 			rooms.append(entry)
-		errors = sum(1 for issue in self.issues if issue["severity"] == "error")
-		warnings = sum(1 for issue in self.issues if issue["severity"] == "warning")
 		package = {
 			"schema": "ilq/2",
 			"toolkit": {"version": kit_version(), "platform": TOOLKIT_PLATFORM},
@@ -1313,14 +2386,47 @@ class Reader:
 			"psus": self.psus,
 			"wire_paths": self.wires,
 			"controls": self.controls,
-			"check": {"errors": errors, "warnings": warnings},
+			"check": {"errors": 0, "warnings": 0},
 		}
+		# Drawings without groups, zones or fixtures keep the keys out (as the toolkit's package does).
+		if self.groups:
+			package["groups"] = self.groups
+		if self.zones:
+			package["zones"] = self.zones
 		if self.fixtures:
 			package["fixture_types"] = self.kinds
 			package["fixtures"] = self.fixtures
+		return self.seal(package)
+
+	def seal(self, package):
+		"""The check counts and the content hash, after any change to the package or the issues."""
+		package["check"]["errors"] = sum(1 for issue in self.issues if issue["severity"] == "error")
+		package["check"]["warnings"] = sum(1 for issue in self.issues if issue["severity"] == "warning")
+		package["drawing"]["hash"] = ""
 		body = json.dumps(package, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 		package["drawing"]["hash"] = "sha256:" + hashlib.sha256(body.encode("utf-8")).hexdigest()
 		return package
+
+	def repair(self, package, problems):
+		"""A package whose groups, zones or stacked copies the schema refuses: those are left out and
+		each problem is a reader error, so the preview says why instead of refusing the file."""
+		related = [problem for problem in problems if re.match(r"^(groups|zones|runs/\d+/copies)\b", problem)]
+		if not related or len(related) != len(problems):
+			return None
+		package = copy.deepcopy(package)
+		package.pop("groups", None)
+		package.pop("zones", None)
+		for run in package["runs"]:
+			run.pop("copies", None)
+		for problem in related:
+			self.issue(
+				"BB_BAD_MARKUP",
+				"error",
+				None,
+				_("Groups, zones and stacked runs were left out: {0}").format(problem),
+			)
+		self.groups, self.zones = [], []
+		return self.seal(package)
 
 	def report(self, package):
 		pages = []
@@ -1340,30 +2446,40 @@ class Reader:
 		for page in self.counts.values():
 			for kind, count in page.items():
 				counts[kind] = counts.get(kind, 0) + count
-		return {
-			"markups": {
-				"kit_version": kit_version(),
-				"counts": dict(sorted(counts.items())),
-				"read": {
-					"runs": len(package["runs"]),
-					"fixtures": len(package.get("fixtures") or []),
-					"rooms": len(package["rooms"]),
-					"cabinets": len(package["cabinets"]),
-					"psus": len(package["psus"]),
-					"controls": len(package["controls"]),
-					"wire_paths": len(package["wire_paths"]),
-					"feeds": self.feeds,
-				},
-				"pages": pages,
-				"ignored": [
-					{"page": page, "subject": subject, "count": count}
-					for (page, subject), count in sorted(self.ignored.items())
-				],
-				"issues": [
-					{key: issue[key] for key in ("code", "severity", "ref", "text", "page", "subject")}
-					for issue in self.issues
-				],
+		markups = {
+			"kit_version": kit_version(),
+			"counts": dict(sorted(counts.items())),
+			"read": {
+				"runs": len(package["runs"]),
+				"fixtures": len(package.get("fixtures") or []),
+				"rooms": len(package["rooms"]),
+				"cabinets": len(package["cabinets"]),
+				"psus": len(package["psus"]),
+				"controls": len(package["controls"]),
+				"wire_paths": len(package["wire_paths"]),
+				"feeds": self.feeds,
+				"jumpers": self.jumpers,
+				"groups": len(package.get("groups") or []),
+				"zones": len(package.get("zones") or []),
 			},
+			"columns": {
+				"from_pdf": sum(1 for markup in self.markups if markup["pdf_columns"]),
+				"unread": self.unread,
+			},
+			"pages": pages,
+			"ignored": [
+				{"page": page, "subject": subject, "count": count}
+				for (page, subject), count in sorted(self.ignored.items())
+			],
+			"issues": [
+				{key: issue[key] for key in ("code", "severity", "ref", "text", "page", "subject")}
+				for issue in self.issues
+			],
+		}
+		if self.summary_stats:
+			markups["summary"] = dict(self.summary_stats)
+		return {
+			"markups": markups,
 			"issues": self.issues,
 			"layers": self.style_rows(),
 			"markup_map": dict(sorted(self.markup_map.items())),
@@ -1386,7 +2502,7 @@ class Reader:
 				key, {"layer": markup["style_token"], "runs": 0, "fixture_type": None, "markups": 0}
 			)
 			row["markups"] += 1
-			if markup.get("entry"):
+			if markup.get("entry") and not markup.get("merged_into"):
 				row["runs"] += 1
 				row["fixture_type"] = row["fixture_type"] or markup["fixture_type"]
 		result = []
@@ -1408,28 +2524,47 @@ class Reader:
 		return result
 
 
-def package_from_pdf(data, filename, options=None, report=None, catalog=None):
+def summary_input(summary):
+	"""``(file name, bytes)`` or None as :func:`package_from_pdf` takes it, read with :func:`read_summary`."""
+	if summary is None:
+		return None
+	if not isinstance(summary, (tuple, list)) or len(summary) != 2:
+		raise BluebeamError(_("The Markups Summary could not be read"))
+	filename, data = summary
+	parsed = read_summary(filename, data)
+	parsed["file"] = str(filename or "")[:140]
+	return parsed
+
+
+def package_from_pdf(data, filename, options=None, report=None, catalog=None, summary=None):
 	"""Read a marked-up PDF (``data``, bytes) and return its ``ilq/2`` package.
 
 	``options``: ``types`` (``{style: Type}``), ``presets`` (``{style: preset name}``), ``markup_map``
 	(``{NM: id}`` from the previous import) and ``kit`` (``{version, catalog_hash}``, when known).
 	``catalog``: the user's ``cad-catalog/1`` (``cad_catalog.cad_catalog(user)``; loaded when None).
+	``summary``: the Markups Summary exported from Revu, ``(file name, bytes)`` (CSV or XML), or None.
 	``report`` (a dict) receives ``markups`` (the dialog's report), ``issues``, ``layers`` (per style),
-	``markup_map`` and the ignored markups. Raises :class:`BluebeamError` when there is nothing to read.
+	``markup_map`` and the ignored markups. Raises :class:`BluebeamError` when there is nothing to read
+	(:class:`SummaryError` when the summary is refused).
 	"""
 	if not isinstance(data, (bytes, bytearray)) or not data:
 		raise BluebeamError(_("The file is empty"))
 	if len(data) > MAX_PDF_BYTES:
 		raise BluebeamError(_("The PDF is larger than 20 MB"))
+	parsed_summary = summary_input(summary)
 	try:
 		parsed = pdf_markups.probe(bytes(data))
 	except pdf_markups.PdfRefused as error:
 		raise BluebeamError(_("This PDF cannot be read: {0}").format(error)) from None
 	if catalog is None:
 		catalog = _server_catalog()
-	reader = Reader(parsed, filename, options if isinstance(options, dict) else {}, catalog)
+	reader = Reader(parsed, filename, options if isinstance(options, dict) else {}, catalog, parsed_summary)
 	package = reader.read()
 	problems = validate_package(package)
+	if problems:
+		repaired = reader.repair(package, problems)
+		if repaired is not None and not validate_package(repaired):
+			package, problems = repaired, []
 	if problems:
 		raise BluebeamError(
 			_("The markups do not make a valid drawing package: {0}").format("; ".join(problems[:5]))

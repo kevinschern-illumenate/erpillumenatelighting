@@ -1684,10 +1684,17 @@ class BluebeamImport(ImportHarness):
 		catalogs.cad_catalog = cad_catalog
 
 	def _get_all(self, doctype, **kwargs):
-		if doctype == "ilL-CAD-Import" and kwargs.get("fields") == ["markup_map_json"]:
-			stored = [record for record in self.records if record.get("markup_map_json")]
-			return [Record(markup_map_json=stored[-1]["markup_map_json"])] if stored else []
+		if doctype == "ilL-CAD-Import" and kwargs.get("fields") in (["markup_map_json"], ["overrides_json"]):
+			field = kwargs["fields"][0]
+			stored = [record for record in self.imports() if record.get(field)]
+			return [Record({field: stored[-1][field]})] if stored else []
 		return super()._get_all(doctype, **kwargs)
+
+	def imports(self):
+		return [record for record in self.records if record.get("doctype") == "ilL-CAD-Import"]
+
+	def files(self, field):
+		return [record for record in self.records if record.get("doctype") == "File" and record.get("attached_to_field") == field]
 
 	def pdf(self, **kwargs):
 		from test_bluebeam_ingest import clean_pdf
@@ -1720,7 +1727,7 @@ class BluebeamImport(ImportHarness):
 	def test_commit_keeps_the_markup_map_and_an_unchanged_reupload_writes_nothing(self):
 		result = self.commit_pdf()
 		self.assertTrue(result["success"], result)
-		record = self.records[-1]
+		record = self.imports()[-1]
 		self.assertEqual(json.loads(record["markup_map_json"]), {"ROOM1": "Z-Kitchen", "RUN1": "L1-01", "RUN2": "L1-02"})
 		self.assertEqual(record["ignored_count"], 1)
 		self.assertEqual(json.loads(record["ignored_json"]), [{"count": 1, "page": 1, "subject": "Length Measurement"}])
@@ -1733,7 +1740,7 @@ class BluebeamImport(ImportHarness):
 		self.assertTrue(self.commit_pdf(reordered)["success"])
 		self.assertEqual(len(self.saves), saves)
 		self.assertEqual(self.schedule.save.call_count, schedule_saves)
-		self.assertEqual(json.loads(self.records[-1]["markup_map_json"]), json.loads(record["markup_map_json"]))
+		self.assertEqual(json.loads(self.imports()[-1]["markup_map_json"]), json.loads(record["markup_map_json"]))
 
 	def test_a_markup_the_reader_cannot_use_is_an_error_row_and_its_line_stays(self):
 		from test_bluebeam_ingest import build_pdf, mark
@@ -1833,6 +1840,179 @@ class BluebeamImport(ImportHarness):
 			self.min_versions = {"bluebeam": "0.2.0"}
 			self.assertEqual(len(module._toolkit_check(value)), 1)
 			self.assertEqual(module.EXTENSIONS, ("json", "ilq", "dxf", "pdf"))
+
+
+	# --- Bluebeam phase 3: the Markups Summary, overrides and the kept PDF ---------------------------
+
+	def summary(self, rows=None):
+		from test_bluebeam_ingest import summary_csv
+
+		rows = rows or [
+			{"ID": "RUN1", "Subject": "IL Run HD27-DRY @L1", "ilL Group": "Shelf", "ilL Copies": "2"}
+		]
+		return base64.b64encode(summary_csv(rows)).decode()
+
+	def test_a_markups_summary_sent_with_the_pdf_adds_its_columns(self):
+		result = self.preview_pdf(summary_content=self.summary(), summary_filename="markups.csv")
+		self.assertTrue(result["success"], result)
+		group = next(row for row in result["rows"] if row.get("kind") == "group")
+		self.assertEqual((group["id"], group["runs"]), ("G-Shelf", ["L1-01"]))
+		self.assertEqual(result["markups"]["summary"]["by_id"], 1)
+		with self.module() as module:
+			module.preview_drawing_import("S1", "plan.pdf", self.pdf())
+			plain_key = self.frappe.cache().set_value.call_args.args[0]
+		with self.module() as module:
+			module.preview_drawing_import(
+				"S1", "plan.pdf", self.pdf(), summary_content=self.summary(), summary_filename="markups.csv"
+			)
+			self.assertNotEqual(self.frappe.cache().set_value.call_args.args[0], plain_key)
+		with self.module() as module:
+			with self.assertRaisesRegex(ValueError, "Bluebeam PDF only"):
+				module.preview_drawing_import(
+					"S1",
+					"job.ilq.json",
+					encode(package()),
+					summary_content=self.summary(),
+					summary_filename="m.csv",
+				)
+			with self.assertRaisesRegex(ValueError, "CSV or XML"):
+				module.preview_drawing_import(
+					"S1", "plan.pdf", self.pdf(), summary_content=self.summary(), summary_filename="m.exe"
+				)
+			with self.assertRaisesRegex(ValueError, "could not be read"):
+				module.preview_drawing_import(
+					"S1", "plan.pdf", self.pdf(), summary_content="%%%", summary_filename="m.csv"
+				)
+			with self.assertRaisesRegex(ValueError, "DOCTYPE"):
+				module.preview_drawing_import(
+					"S1",
+					"plan.pdf",
+					self.pdf(),
+					summary_content=base64.b64encode(b'<!DOCTYPE a [<!ENTITY b "c">]><a>&b;</a>').decode(),
+					summary_filename="m.xml",
+				)
+
+	def test_a_summary_upload_must_be_the_users_own_private_file(self):
+		from test_bluebeam_ingest import summary_csv
+
+		data = summary_csv([{"ID": "RUN1", "Subject": "IL Run HD27-DRY @L1", "ilL Zone": "Cove"}])
+		file = Record(
+			name="FILE-S",
+			file_name="markups.csv",
+			owner="buyer@example.com",
+			is_private=1,
+			attached_to_doctype=None,
+			attached_to_name=None,
+			file_size=len(data),
+			get_content=lambda: data,
+		)
+
+		def get_doc(*args):
+			if isinstance(args[0], dict):
+				return self.record_doc(args[0])
+			return {"File": file}[args[0]]
+
+		with self.module() as module:
+			self.frappe.get_doc.side_effect = get_doc
+			result = module.preview_drawing_import("S1", "plan.pdf", self.pdf(), summary_file_id="FILE-S")
+			self.assertEqual(result["markups"]["summary"]["file"], "markups.csv")
+			file["attached_to_doctype"], file["attached_to_name"] = "ilL-Project-Fixture-Schedule", "S1"
+			self.assertTrue(
+				module.preview_drawing_import("S1", "plan.pdf", self.pdf(), summary_file_id="FILE-S")[
+					"success"
+				]
+			)
+			file["attached_to_name"] = "S2"
+			with self.assertRaises(PermissionError):
+				module.preview_drawing_import("S1", "plan.pdf", self.pdf(), summary_file_id="FILE-S")
+			file["attached_to_name"], file["owner"] = "S1", "other@example.com"
+			with self.assertRaises(PermissionError):
+				module.preview_drawing_import("S1", "plan.pdf", self.pdf(), summary_file_id="FILE-S")
+			file["owner"], file["is_private"] = "buyer@example.com", 0
+			with self.assertRaises(PermissionError):
+				module.preview_drawing_import("S1", "plan.pdf", self.pdf(), summary_file_id="FILE-S")
+
+	def warned_pdf(self):
+		from test_bluebeam_ingest import mark
+
+		extra = [
+			mark(
+				"/PolyLine", "IL Run HD27-DRY @L2", "RUN3", points=[(100, 300), (172, 300)], contents="9' 0\""
+			)
+		]
+		return self.pdf(extra=extra)
+
+	def test_accepted_warnings_are_kept_on_the_import_and_applied_by_the_next_preview(self):
+		content = self.warned_pdf()
+		first = self.preview_pdf(content)
+		issue = next(item for item in first["issues"] if item["code"] == "BB_LENGTH_MISMATCH")
+		self.assertEqual(
+			{key: issue[key] for key in ("ref", "severity", "source", "accepted", "can_accept")},
+			{"ref": "L2-01", "severity": "warning", "source": "reader", "accepted": None, "can_accept": True},
+		)
+		self.assertEqual((first["overrides"], first["overrides_source"]), ([], "none"))
+		accepted = [{"code": "BB_LENGTH_MISMATCH", "ref": "L2-01", "note": "Field measured"}]
+		options = json.dumps({"overrides": accepted})
+		second = self.preview_pdf(content, options=options)
+		row = next(item for item in second["rows"] if item["id"] == "L2-01")
+		self.assertFalse(any("Revu shows" in text for text in row["messages"]))
+		issue = next(item for item in second["issues"] if item["code"] == "BB_LENGTH_MISMATCH")
+		self.assertEqual(issue["accepted"], "Field measured")
+		self.assertTrue(self.commit_pdf(content, options=options)["success"])
+		record = self.imports()[-1]
+		self.assertEqual(json.loads(record["overrides_json"]), accepted)
+		self.assertEqual(json.loads(record["package_json"])["check"]["overrides"], accepted)
+		later = self.preview_pdf(content)
+		self.assertEqual((later["overrides"], later["overrides_source"]), (accepted, "previous"))
+		row = next(item for item in later["rows"] if item["id"] == "L2-01")
+		self.assertFalse(any("Revu shows" in text for text in row["messages"]))
+		cleared = self.preview_pdf(content, options=json.dumps({"overrides": []}))
+		row = next(item for item in cleared["rows"] if item["id"] == "L2-01")
+		self.assertTrue(any("Revu shows" in text for text in row["messages"]))
+		with self.assertRaisesRegex(ValueError, "at least 3 characters"):
+			self.preview_pdf(
+				content, options=json.dumps({"overrides": [{"code": "X_Y", "ref": "L2-01", "note": "no"}]})
+			)
+
+	def test_overrides_apply_to_autocad_packages_too(self):
+		self.catalog = None  # no server checks: the AutoCAD package's own path
+		accepted = [{"code": "RUN_OVER_MAX", "ref": "L7-01", "note": "Two feeds on site"}]
+		self.assertTrue(self.commit(options=json.dumps({"overrides": accepted}))["success"])
+		stored = json.loads(self.imports()[-1]["package_json"])["check"]["overrides"]
+		self.assertIn(accepted[0], stored)
+		result = self.preview()
+		self.assertEqual((result["overrides"], result["overrides_source"]), (accepted, "previous"))
+		self.assertEqual(result["issues"], [])
+
+	def test_a_committed_pdf_and_its_summary_are_kept_as_private_files(self):
+		from test_bluebeam_ingest import clean_pdf
+
+		result = self.commit_pdf(summary_content=self.summary(), summary_filename="markups.csv")
+		self.assertTrue(result["success"], result)
+		self.assertEqual(result["source_tool"], "bluebeam")
+		record = self.imports()[-1]
+		(source,) = self.files("source_file")
+		(summary,) = self.files("summary_file")
+		self.assertEqual(
+			{
+				key: source[key]
+				for key in ("file_name", "is_private", "attached_to_doctype", "attached_to_name")
+			},
+			{
+				"file_name": "plan.pdf",
+				"is_private": 1,
+				"attached_to_doctype": "ilL-CAD-Import",
+				"attached_to_name": record.name,
+			},
+		)
+		self.assertEqual(source["content"], clean_pdf())
+		self.assertEqual(summary["file_name"], "markups.csv")
+		values = record.db_set.call_args.args[0]
+		self.assertEqual(set(values), {"source_file", "summary_file"})
+		self.records.clear()
+		self.catalog = None
+		self.assertTrue(self.commit(confirm_removals="1")["success"])
+		self.assertEqual(self.files("source_file"), [])
 
 
 if __name__ == "__main__":

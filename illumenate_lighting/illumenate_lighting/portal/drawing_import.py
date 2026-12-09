@@ -147,7 +147,9 @@ FIELD_LABELS = {
 # --- Reading the package -----------------------------------------------------------------------
 
 
-def read_package(filename, content, options=None, report=None, schedule=None, file_id=None):
+def read_package(
+	filename, content, options=None, report=None, schedule=None, file_id=None, summary=None, sources=None
+):
 	"""The checked package and its SHA-256 from an uploaded file (base64 ``content``).
 
 	A ``.ilq.json`` file is the CAD toolkit's package. A ``.dxf`` is a drawing made without the toolkit
@@ -155,7 +157,10 @@ def read_package(filename, content, options=None, report=None, schedule=None, fi
 	preset and schedule Type of each layer. A ``.pdf`` is a plan marked up in Bluebeam Revu:
 	``bluebeam_ingest`` reads its ``IL`` markups (:func:`_pdf_package`). A PDF too large to send inline
 	comes as ``file_id``, the user's own upload through the portal's upload pipeline
-	(:func:`uploaded_drawing`); ``schedule`` is the schedule being imported into.
+	(:func:`uploaded_drawing`); ``schedule`` is the schedule being imported into. ``summary`` is the
+	Revu Markups Summary sent with a PDF, ``(file name, bytes)`` (:func:`read_summary_upload`); it is
+	refused with any other file. ``sources`` (a dict) receives ``pdf`` and ``summary``, ``(file name,
+	bytes)`` of what was read, so the commit can keep them.
 	"""
 	from illumenate_lighting.illumenate_lighting.system_design.ilq_schema import PackageError, parse_package
 
@@ -185,8 +190,14 @@ def read_package(filename, content, options=None, report=None, schedule=None, fi
 			frappe.throw(_("The file could not be read"))
 	if not data:
 		frappe.throw(_("The file is empty"))
+	if summary is not None and extension != "pdf":
+		frappe.throw(_("A Markups Summary goes with a Bluebeam PDF only"))
 	if extension == "pdf":
-		data_package = _pdf_package(data, str(filename), options, report, schedule)
+		data_package = _pdf_package(data, str(filename), options, report, schedule, summary)
+		if isinstance(sources, dict):
+			sources["pdf"] = (str(filename), bytes(data))
+			if summary is not None:
+				sources["summary"] = summary
 	elif extension == "dxf":
 		from illumenate_lighting.illumenate_lighting.portal.dxf_ingest import DxfError, package_from_dxf
 
@@ -214,9 +225,10 @@ PDF_CACHE_SECONDS = 30 * 60
 PDF_OPTION_KEYS = ("types", "presets", "kit")
 
 
-def _pdf_package(data, filename, options, report, schedule_name):
+def _pdf_package(data, filename, options, report, schedule_name, summary=None):
 	"""The package ``bluebeam_ingest`` reads from a marked-up PDF, with the user's CAD catalog and the
-	ids the schedule's previous import gave each markup (``markup_map_json``); cached by SHA-256."""
+	ids the schedule's previous import gave each markup (``markup_map_json``) and the Markups Summary
+	sent with it, if any; cached by the SHA-256 of both files."""
 	from illumenate_lighting.illumenate_lighting.portal.bluebeam_ingest import BluebeamError, package_from_pdf
 
 	chosen = _options(options)
@@ -233,6 +245,8 @@ def _pdf_package(data, filename, options, report, schedule_name):
 					hashlib.sha256(data).hexdigest(),
 					str(filename),
 					json.dumps(wanted, sort_keys=True, default=str),
+					str(summary[0]) if summary else "",
+					hashlib.sha256(summary[1]).hexdigest() if summary else "",
 				)
 			).encode()
 		).hexdigest()
@@ -243,7 +257,9 @@ def _pdf_package(data, filename, options, report, schedule_name):
 	else:
 		found = {}
 		try:
-			package = package_from_pdf(bytes(data), filename, wanted, report=found, catalog=_pdf_catalog())
+			package = package_from_pdf(
+				bytes(data), filename, wanted, report=found, catalog=_pdf_catalog(), summary=summary
+			)
 		except BluebeamError as error:
 			frappe.throw(str(error))
 		frappe.cache().set_value(key, {"package": package, "report": found}, expires_in_sec=PDF_CACHE_SECONDS)
@@ -325,6 +341,175 @@ def uploaded_drawing(file_id, schedule_name):
 	if metadata["sha256"] != artifact.sha256 or metadata["mime_type"] != "application/pdf":
 		frappe.throw(_("Uploaded content changed; upload the file again"))
 	return file.file_name, content
+
+
+SUMMARY_EXTENSIONS = ("csv", "xml", "txt")
+MAX_SUMMARY_BYTES = 20 * 1024 * 1024
+
+
+def read_summary_upload(schedule_name, summary_file_id=None, summary_content=None, summary_filename=None):
+	"""``(file name, bytes)`` of the Revu Markups Summary sent with a PDF, or None.
+
+	Inline as base64 ``summary_content`` with its ``summary_filename``, or ``summary_file_id``: the user's
+	own private File (an upload of theirs, unattached or attached to this schedule or to their portal
+	upload). A ``.csv``, ``.xml`` or ``.txt`` file of at most 20 MB; the reader parses it without
+	executing anything (``bluebeam_ingest.read_summary``)."""
+	if not summary_file_id and not summary_content:
+		return None
+	if summary_file_id:
+		from illumenate_lighting.illumenate_lighting.portal.file_validation import stored_bytes
+		from illumenate_lighting.illumenate_lighting.portal.files import UPLOAD_DOCTYPE
+
+		try:
+			file = frappe.get_doc("File", str(summary_file_id).strip())
+		except frappe.DoesNotExistError:
+			frappe.throw(_("The uploaded Markups Summary was not found; upload it again"))
+		if not file.is_private or file.owner != frappe.session.user:
+			frappe.throw(_("Use a private upload of your own"), frappe.PermissionError)
+		attached = (file.attached_to_doctype or None, file.attached_to_name or None)
+		if attached != (None, None) and attached != (SCHEDULE, schedule_name):
+			if attached[0] != UPLOAD_DOCTYPE:
+				frappe.throw(_("The upload belongs to another request"), frappe.PermissionError)
+			artifact = frappe.get_doc(UPLOAD_DOCTYPE, attached[1])
+			if artifact.requested_by != frappe.session.user:
+				frappe.throw(_("This upload is unavailable"), frappe.PermissionError)
+		name = summary_filename or file.file_name
+		if int(file.file_size or 0) > MAX_SUMMARY_BYTES:
+			frappe.throw(_("The Markups Summary is larger than 20 MB"))
+		data = stored_bytes(file)
+	else:
+		name = summary_filename
+		if not isinstance(summary_content, str) or len(summary_content) > (MAX_SUMMARY_BYTES * 4) // 3 + 4:
+			frappe.throw(_("The Markups Summary is larger than 20 MB"))
+		try:
+			data = base64.b64decode(summary_content, validate=True)
+		except (binascii.Error, ValueError):
+			frappe.throw(_("The Markups Summary could not be read"))
+	name = str(name or "").replace("\\", "/").rsplit("/", 1)[-1].strip()[:140]
+	if _extension(name) not in SUMMARY_EXTENSIONS:
+		frappe.throw(_("Upload the Markups Summary as the CSV or XML file Revu exports"))
+	if not isinstance(data, (bytes, bytearray)) or not data:
+		frappe.throw(_("The Markups Summary is empty"))
+	if len(data) > MAX_SUMMARY_BYTES:
+		frappe.throw(_("The Markups Summary is larger than 20 MB"))
+	return name, bytes(data)
+
+
+# --- Overrides (ILOVERRIDE) ----------------------------------------------------------------------
+
+OVERRIDE_CODE = re.compile(r"^[A-Z][A-Z0-9_]{1,59}$")
+MAX_OVERRIDES = 500
+
+
+def clean_overrides(value):
+	"""``[{code, ref, note}]`` accepted in the preview (``options.overrides``): a check code, the ref it
+	is on, and a reason of at least 3 characters, as ILOVERRIDE records them; one per code and ref."""
+	if value in (None, ""):
+		return []
+	if not isinstance(value, list) or len(value) > MAX_OVERRIDES:
+		frappe.throw(_("Invalid overrides"))
+	result, seen = [], set()
+	for item in value:
+		if not isinstance(item, dict):
+			frappe.throw(_("Invalid overrides"))
+		code = str(item.get("code") or "").strip()
+		ref = " ".join(str(item.get("ref") or "").split())
+		note = " ".join(str(item.get("note") or "").split())
+		if not OVERRIDE_CODE.match(code) or not ref or len(ref) > 60:
+			frappe.throw(_("Invalid override of {0}").format(code[:60] or "?"))
+		if len(note) < 3:
+			frappe.throw(
+				_("Give a reason of at least 3 characters for accepting {0} on {1}").format(code, ref)
+			)
+		if (code, ref) in seen:
+			continue
+		seen.add((code, ref))
+		result.append({"code": code, "ref": ref, "note": note[:1000]})
+	return result
+
+
+def previous_overrides(schedule_name):
+	"""The overrides the schedule's latest committed import kept (``overrides_json``)."""
+	if (
+		not schedule_name
+		or not frappe.db.exists("DocType", DOCTYPE)
+		or not frappe.db.has_column(DOCTYPE, "overrides_json")
+	):
+		return []
+	rows = frappe.get_all(
+		DOCTYPE,
+		filters={"schedule": schedule_name, "status": "Committed"},
+		fields=["overrides_json"],
+		order_by="creation desc",
+		limit=1,
+	)
+	try:
+		value = json.loads((rows[0].get("overrides_json") if rows else None) or "[]")
+	except ValueError:
+		return []
+	try:
+		return clean_overrides(value)
+	except Exception:
+		return []
+
+
+def portal_overrides(options, schedule_name):
+	"""``(overrides, source)``: ``options.overrides`` when the request sends them (the preview's list,
+	even empty), else the latest committed import's (``previous``)."""
+	chosen = _options(options)
+	if "overrides" in chosen:
+		return clean_overrides(chosen.get("overrides")), "options"
+	found = previous_overrides(schedule_name)
+	return found, "previous" if found else "none"
+
+
+def apply_portal_overrides(package, report, overrides):
+	"""Put ``overrides`` into the package's ``check.overrides`` (after the drawing's own, as ILOVERRIDE
+	writes them) so the server checks skip what they cover, and drop the reader warnings they cover."""
+	from illumenate_lighting.illumenate_lighting.system_design import drawing_checks
+
+	check = package.setdefault("check", {"errors": 0, "warnings": 0})
+	own = list(check.get("overrides") or [])
+	keys = {(item.get("code"), item.get("ref")) for item in own}
+	merged = own + [item for item in overrides if (item["code"], item["ref"]) not in keys]
+	check["overrides"] = merged[:MAX_OVERRIDES]
+	if isinstance(report, dict) and report.get("issues"):
+		report["all_issues"] = list(report["issues"])
+		report["issues"] = [
+			issue
+			for issue in report["issues"]
+			if issue.get("severity") != "warning" or not drawing_checks.overridden(issue, check["overrides"])
+		]
+	return package
+
+
+def issue_list(checks, reader, overrides):
+	"""Every check and reader issue of the preview with ``accepted`` (the override's note) and
+	``can_accept``: server checks and reader warnings can be accepted; a markup the reader could not
+	read must be fixed in the drawing."""
+	from illumenate_lighting.illumenate_lighting.system_design import drawing_checks
+
+	notes = {(item.get("code"), item.get("ref")): item.get("note") for item in overrides or []}
+	result = []
+	for source, issues in (("check", checks), ("reader", (reader or {}).get("all_issues") or [])):
+		for issue in issues:
+			if issue.get("severity") not in ("error", "warning"):
+				continue
+			accepted = notes.get((issue.get("code"), issue.get("ref")))
+			if accepted is None and drawing_checks.overridden(issue, overrides):
+				accepted = ""
+			result.append(
+				{
+					"code": issue.get("code"),
+					"ref": issue.get("ref"),
+					"severity": issue.get("severity"),
+					"text": issue.get("text"),
+					"source": source,
+					"accepted": accepted,
+					"can_accept": source == "check" or issue.get("severity") == "warning",
+				}
+			)
+	return result
 
 
 def reader_issues(report):
@@ -2867,26 +3052,29 @@ def _counts(rows, other_rows, removals, type_rows=()):
 	return counts
 
 
-def _plan(doc, package, choices, type_options=None, reader=None):
+def _plan(doc, package, choices, type_options=None, reader=None, checks=None):
 	"""``(rows, other_rows, type_rows, removals, saves, others)`` for ``package`` on ``doc``.
 
 	``reader`` is a Bluebeam PDF's reader report: its issues join the server checks, and each markup it
-	could not use is an error row (whose earlier line is kept, not removed)."""
+	could not use is an error row (whose earlier line is kept, not removed). ``checks`` (a list)
+	receives every server check issue before overrides, for the preview's issue list."""
 	from illumenate_lighting.illumenate_lighting.portal.configurator_access import FLAG
 
 	# The configurators check access again; an editor of this schedule may configure for it.
 	frappe.flags[FLAG] = doc.name
 	planner = Planner(doc, package, _sales_staff(), choices, type_options)
 	rows, other_rows, type_rows, removals, saves, others = planner.plan()
-	saves = apply_checks(package, rows, other_rows, server_issues(package) + reader_issues(reader), saves)
+	issues = server_issues(package, checks)
+	saves = apply_checks(package, rows, other_rows, issues + reader_issues(reader), saves)
 	if reader:
 		rows = rows + reader_rows(reader)
 		removals = held_removals(removals, reader)
 	return rows, other_rows, type_rows, removals, saves, others
 
 
-def server_issues(package):
-	"""The toolkit's gating checks, run on the server for every front end (WP 1.9)."""
+def server_issues(package, collect=None):
+	"""The toolkit's gating checks, run on the server for every front end (WP 1.9), without those an
+	override covers (``check.overrides``). ``collect`` (a list) receives them all, overridden or not."""
 	from illumenate_lighting.illumenate_lighting.system_design import cad_catalog, drawing_checks
 
 	try:
@@ -2905,6 +3093,8 @@ def server_issues(package):
 	issues = [
 		issue for issue in issues if issue["code"] in codes and issue["severity"] in ("error", "warning")
 	]
+	if isinstance(collect, list):
+		collect.extend(issues)
 	return drawing_checks.apply_overrides(issues, (package.get("check") or {}).get("overrides") or [])
 
 
@@ -2972,18 +3162,33 @@ def _type_options(options):
 
 @frappe.whitelist(methods=["POST"])
 @rate_limit(limit=20, seconds=60)
-def preview_drawing_import(schedule, filename, content=None, choices=None, options=None, file_id=None):
+def preview_drawing_import(
+	schedule,
+	filename,
+	content=None,
+	choices=None,
+	options=None,
+	file_id=None,
+	summary_file_id=None,
+	summary_content=None,
+	summary_filename=None,
+):
 	"""Dry run: every run's planned build and status, the lines to remove and the design delta.
 
-	``file_id``: a marked-up PDF uploaded first through the portal pipeline, instead of ``content``."""
+	``file_id``: a marked-up PDF uploaded first through the portal pipeline, instead of ``content``.
+	``summary_file_id`` or ``summary_content`` + ``summary_filename``: the Revu Markups Summary (CSV or
+	XML) sent with a PDF (:func:`read_summary_upload`). ``options.overrides``: the checks accepted in
+	this preview (``[{code, ref, note}]``); without it the latest committed import's overrides apply.
+	The result lists every check and reader issue (``issues``) and the overrides applied."""
 	from illumenate_lighting.illumenate_lighting.portal.configurator_access import strip_prices
 	from illumenate_lighting.illumenate_lighting.system_design import telemetry
 
 	doc = _schedule(schedule)
 	report = {}
 	try:
+		summary = read_summary_upload(doc.name, summary_file_id, summary_content, summary_filename)
 		package, digest = read_package(
-			filename, content, options, report=report, schedule=doc.name, file_id=file_id
+			filename, content, options, report=report, schedule=doc.name, file_id=file_id, summary=summary
 		)
 	except Exception as error:
 		telemetry.record(
@@ -2992,11 +3197,14 @@ def preview_drawing_import(schedule, filename, content=None, choices=None, optio
 			details={"file_type": _extension(filename), "error": str(error)[:200]},
 		)
 		raise
+	overrides, overrides_source = portal_overrides(options, doc.name)
+	package = apply_portal_overrides(package, report, overrides)
 	style_map = _style_map(options)
 	listed = custom_styles(package, style_map)
 	package, mapped = map_custom_styles(package, style_map)
+	checks = []
 	rows, other_rows, type_rows, removals, _saves, _others = _plan(
-		doc, package, _choices(choices), _type_options(options), reader=report
+		doc, package, _choices(choices), _type_options(options), reader=report, checks=checks
 	)
 	note_mapped(rows, mapped)
 	problem = _editable_problem(doc)
@@ -3045,6 +3253,9 @@ def preview_drawing_import(schedule, filename, content=None, choices=None, optio
 			"can_save_global": _can_save_global(),
 			"layers": report.get("layers") or [],
 			"markups": report.get("markups"),
+			"issues": issue_list(checks, report, package["check"]["overrides"]),
+			"overrides": overrides,
+			"overrides_source": overrides_source,
 			"warnings": warnings,
 			"blocking": blocking,
 			"new_version_required": bool(problem),
@@ -3236,6 +3447,47 @@ def read_plan_pdf(plan_pdf):
 	return data
 
 
+def _has_field(fieldname):
+	"""Whether ``ilL-CAD-Import`` has the column yet (a site migrates after the code is deployed)."""
+	try:
+		return bool(frappe.db.has_column(DOCTYPE, fieldname))
+	except Exception:
+		return False
+
+
+def _private_file(record, filename, data, field):
+	file = frappe.get_doc(
+		{
+			"doctype": "File",
+			"file_name": filename,
+			"content": data,
+			"is_private": 1,
+			"attached_to_doctype": DOCTYPE,
+			"attached_to_name": record.name,
+			"attached_to_field": field,
+		}
+	)
+	file.flags.ignore_permissions = True
+	file.insert()
+	return file.file_url
+
+
+def store_source_files(record, sources):
+	"""Keep the uploaded marked-up PDF (``source_file``) and its Markups Summary (``summary_file``) as
+	private Files on the import: the checked PDF and the drawing schedule are made from them later."""
+	values = {}
+	for key, field in (("pdf", "source_file"), ("summary", "summary_file")):
+		item = sources.get(key)
+		if not item or not _has_field(field):
+			continue
+		filename, data = item
+		name = str(filename or "").replace("\\", "/").rsplit("/", 1)[-1].strip() or f"{key}.dat"
+		values[field] = _private_file(record, name[:140], data, field)
+	if values:
+		record.db_set(values, update_modified=False)
+	return values
+
+
 def store_plan_pdf(record, doc, data):
 	"""Keep the plan on the import and, when the schedule has a design, in its documentation (4.6)."""
 	from illumenate_lighting.illumenate_lighting.system_design import deliverables, designs
@@ -3287,12 +3539,18 @@ def commit_drawing_import(
 	plan_pdf=None,
 	options=None,
 	file_id=None,
+	summary_file_id=None,
+	summary_content=None,
+	summary_filename=None,
 ):
 	"""Plan again and apply the drawing to ``schedule`` in one transaction, all or nothing.
 
 	Returns the receipt the toolkit reads back (``ILRECEIPT``), or ``{"success": False, ...}`` with the
 	rows to fix. ``new_version`` imports into a new version when the schedule is locked or quoted.
-	``file_id`` is a marked-up PDF uploaded through the portal pipeline, instead of ``content``.
+	``file_id`` is a marked-up PDF uploaded through the portal pipeline, instead of ``content``; the
+	Markups Summary and ``options.overrides`` are as for the preview. The overrides are kept on the
+	import (``overrides_json``) for the next preview, and a PDF (and its summary) as private Files on it
+	(``source_file``, ``summary_file``).
 	"""
 	from illumenate_lighting.illumenate_lighting.portal.line_add import append_line
 	from illumenate_lighting.illumenate_lighting.portal.schedule_lines import require_fresh
@@ -3300,10 +3558,20 @@ def commit_drawing_import(
 	doc = _schedule(schedule, lock=True)
 	require_fresh(doc, expected_modified)
 	source_schedule = doc.name
-	report = {}
+	report, sources = {}, {}
+	summary = read_summary_upload(doc.name, summary_file_id, summary_content, summary_filename)
 	package, digest = read_package(
-		filename, content, options, report=report, schedule=doc.name, file_id=file_id
+		filename,
+		content,
+		options,
+		report=report,
+		schedule=doc.name,
+		file_id=file_id,
+		summary=summary,
+		sources=sources,
 	)
+	overrides, _source = portal_overrides(options, doc.name)
+	package = apply_portal_overrides(package, report, overrides)
 	plan = read_plan_pdf(plan_pdf)
 	blocking = _toolkit_check(package)
 	if blocking:
@@ -3431,9 +3699,12 @@ def commit_drawing_import(
 		type_rows=type_rows,
 		styles=saved_styles,
 		reader=report,
+		overrides=overrides,
 	)
 	if plan is not None:
 		store_plan_pdf(record, doc, plan)
+	if sources.get("pdf"):
+		store_source_files(record, sources)
 	receipt = json.loads(record.receipt_json)
 	from illumenate_lighting.illumenate_lighting.system_design import telemetry
 
@@ -3468,6 +3739,7 @@ def commit_drawing_import(
 		"modified": str(doc.modified),
 		"receipt": receipt,
 		"import": record.name,
+		"source_tool": package["source"]["tool"],
 	}
 	if saved_styles:
 		result["saved_styles"] = saved_styles
@@ -3632,6 +3904,7 @@ def _store(
 	type_rows=(),
 	styles=(),
 	reader=None,
+	overrides=None,
 ):
 	from frappe.utils import now_datetime
 
@@ -3685,6 +3958,12 @@ def _store(
 					"ignored_json": canonical_json(reader.get("ignored") or []),
 				}
 				if reader and "markup_map" in reader
+				else {}
+			),
+			# Checks accepted in the preview (ILOVERRIDE), applied again by the schedule's next preview.
+			**(
+				{"overrides_json": canonical_json(list(overrides or []))}
+				if _has_field("overrides_json")
 				else {}
 			),
 		}

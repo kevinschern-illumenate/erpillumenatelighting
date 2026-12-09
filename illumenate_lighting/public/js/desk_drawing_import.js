@@ -8,12 +8,17 @@
 // save the type to the dealer's library or upload a missing spec sheet (the portal upload pipeline);
 // those answers travel as options.type_options. A PDF over 5 MB is uploaded first (the portal pipeline,
 // not bound to the schedule) and sent as file_id; its markups report (counts by kind and page, ignored
-// Subjects, reader issues) is shown escaped.
+// Subjects, reader issues) is shown escaped. Bluebeam phase 3: with a PDF staff may add Revu's Markups
+// Summary (CSV or XML, sent inline) for the custom columns; checks and reader warnings can be accepted
+// with a reason (ILOVERRIDE, options.overrides, kept with the import and applied again by the next
+// preview); after the import the drawing schedule PDF and, for a Bluebeam PDF, the checked PDF are offered.
 (function () {
 	var BASE = 'illumenate_lighting.illumenate_lighting.portal.drawing_import.';
 	var UPLOAD = '/api/method/illumenate_lighting.illumenate_lighting.portal.files.upload';
 	var INLINE_BYTES = 5 * 1024 * 1024;
 	var MAX_PDF_BYTES = 20 * 1024 * 1024;
+	var MAX_SUMMARY_BYTES = 20 * 1024 * 1024;
+	var OUTPUT = '/api/method/illumenate_lighting.illumenate_lighting.portal.bluebeam_output.';
 	var SPEC_SHEET = {
 		line: function () { return __('On the line'); },
 		library: function () { return __('From the library'); },
@@ -154,9 +159,45 @@
 			return '<li data-markup-issue="' + esc(issue.code) + '"><span class="indicator-pill ' + (issue.severity === 'error' ? 'red' : issue.severity === 'warning' ? 'orange' : 'blue') + '">' +
 				esc(issue.severity) + '</span> ' + esc((issue.page ? __('Page {0}', [issue.page]) + ': ' : '') + (issue.text || '')) + '</li>';
 		})).join('');
-		return '<h6>' + esc(__('Markups')) + '</h6><p class="text-muted small">' + esc(__('Read with the Bluebeam kit {0}: {1}', [report.kit_version || '', kindCounts(report.counts)])) +
+		var read = report.summary;
+		var summaryLine = read ? ' ' + __('Markups Summary {0}: {1} of {2} rows matched, {3} not matched.', [read.file || '', read.matched || 0, read.rows || 0, read.unmatched || 0]) : '';
+		return '<h6>' + esc(__('Markups')) + '</h6><p class="text-muted small">' + esc(__('Read with the Bluebeam kit {0}: {1}', [report.kit_version || '', kindCounts(report.counts)]) + summaryLine) +
 			'</p><table class="table table-sm table-bordered"><thead><tr><th>' + [__('Page'), __('Scale'), __('ilLumenate markups'), __('Ignored')].map(esc).join('</th><th>') +
 			'</th></tr></thead><tbody>' + rows + '</tbody></table>' + (notes ? '<ul class="small list-unstyled">' + notes + '</ul>' : '');
+	}
+
+	// Checks and reader warnings; Accept asks for a reason and the preview runs again with it.
+	function issues(message) {
+		var rows = (message.issues || []).map(function (issue, index) {
+			if (!issue || !issue.code) return '';
+			var accepted = issue.accepted !== null && issue.accepted !== undefined;
+			var action = accepted
+				? '<span class="text-success" data-issue-accepted>' + esc(__('Accepted: {0}', [issue.accepted || __('in the drawing')])) + '</span>' +
+					(issue.accepted ? ' <button type="button" class="btn btn-link btn-xs" data-override-remove="' + index + '">' + esc(__('Undo')) + '</button>' : '')
+				: issue.can_accept ? '<button type="button" class="btn btn-link btn-xs" data-override-accept="' + index + '">' + esc(__('Accept')) + '</button>' : '';
+			return '<li data-issue-code="' + esc(issue.code) + '" data-issue-ref="' + esc(issue.ref || '') + '"><span class="indicator-pill ' +
+				(issue.severity === 'error' ? 'red' : 'orange') + '">' + esc(issue.severity) + '</span> ' +
+				esc(__('{0} on {1}: {2}', [issue.code, issue.ref || '', issue.text || ''])) + ' ' + action + '</li>';
+		}).join('');
+		if (!rows) return '';
+		return '<h6>' + esc(__('Checks')) + '</h6><ul class="small list-unstyled">' + rows + '</ul>';
+	}
+
+	// The downloads made from an import (portal/bluebeam_output.py), as escaped links.
+	function outputs(message) {
+		if (!message || !message.import) return '';
+		var query = '?cad_import=' + encodeURIComponent(String(message.import));
+		var links = ['<a data-output="schedule" href="' + esc(OUTPUT + 'download_drawing_schedule_pdf' + query) + '">' + esc(__('Download the drawing schedule (PDF)')) + '</a>'];
+		if (message.source_tool === 'bluebeam') {
+			links.push('<a data-output="checked" href="' + esc(OUTPUT + 'download_checked_pdf' + query) + '">' + esc(__('Download the checked PDF')) + '</a>');
+		}
+		return links.join(' · ');
+	}
+
+	// Overrides with ISSUE accepted for NOTE (one per code and ref), or without it when NOTE is null.
+	function withOverride(list, issue, note) {
+		var kept = (list || []).filter(function (item) { return !(item.code === issue.code && item.ref === issue.ref); });
+		return note === null ? kept : kept.concat([{ code: issue.code, ref: issue.ref, note: note }]);
 	}
 
 	function checkbox(attribute, code, label, checked) {
@@ -237,7 +278,7 @@
 			return '<div class="alert alert-warning">' + esc(text) + '</div>';
 		}).join('');
 		var counts = message.counts || {};
-		return warnings + sheets(message) + markups(message) + layers(message) + customStyles(message) + drawingStyles(message) + groups(message) + '<p>' + esc(__('{0} ready, {1} need a choice, {2} with errors; {3} to add, {4} to update, {5} unchanged, {6} to remove.',
+		return warnings + sheets(message) + markups(message) + issues(message) + layers(message) + customStyles(message) + drawingStyles(message) + groups(message) + '<p>' + esc(__('{0} ready, {1} need a choice, {2} with errors; {3} to add, {4} to update, {5} unchanged, {6} to remove.',
 			[counts.ok || 0, counts.needs_choice || 0, counts.error || 0, counts.add || 0, counts.update || 0, counts.unchanged || 0, counts.remove || 0])) +
 			'</p><div class="table-responsive"><table class="table table-sm table-bordered"><thead><tr><th>' +
 			[__('Run'), __('Type'), __('Style'), __('Drawn (in)'), __('Built (in)'), __('Change'), __('Status'), __('Details')].map(esc).join('</th><th>') +
@@ -294,7 +335,20 @@
 
 	// The file as the server reads it: inline base64 content, or a large PDF's upload id.
 	function fileArgs(state) {
-		return state.file_id ? { file_id: state.file_id } : { content: state.content };
+		var args = state.file_id ? { file_id: state.file_id } : { content: state.content };
+		if (state.summary && /\.pdf$/i.test(state.filename || '')) {
+			args.summary_content = state.summary.content;
+			args.summary_filename = state.summary.filename;
+		}
+		return args;
+	}
+
+	// The options a request carries: the dialog's answers and, once staff accepted or took back a check,
+	// the whole override list (until then the server applies the last import's overrides itself).
+	function requestOptions(options, state) {
+		var result = Object.assign({}, options || {});
+		if (state.overrides && state.overridesTouched) result.overrides = state.overrides;
+		return result;
 	}
 
 	function collect($wrapper, uploads) {
@@ -347,7 +401,7 @@
 	}
 
 	function open(frm) {
-		var state = { filename: null, content: null, file_id: null, preview: null, plan: '', uploads: {}, uploading: 0 };
+		var state = { filename: null, content: null, file_id: null, preview: null, plan: '', uploads: {}, uploading: 0, summary: null, overrides: null };
 		function show(previous) {
 			dialog.fields_dict.preview.$wrapper.html(state.preview ? table(state.preview, previous, state.uploads) : '');
 		}
@@ -372,7 +426,7 @@
 						filename: state.filename,
 						expected_modified: frm.doc.modified,
 						choices: JSON.stringify(answers.choices),
-						options: JSON.stringify(answers.options),
+						options: JSON.stringify(requestOptions(answers.options, state)),
 						plan_pdf: state.plan,
 						confirm_removals: values.confirm_removals ? 1 : 0,
 						new_version: values.new_version ? 1 : 0,
@@ -394,6 +448,7 @@
 							frappe.show_alert({ message: __('{0} style(s) saved as presets', [message.saved_styles.length]), indicator: 'blue' });
 						}
 						if ((message.style_warnings || []).length) frappe.msgprint(message.style_warnings.map(esc).join('<br>'));
+						frappe.msgprint({ title: __('Drawing imported ({0})', [message.import]), message: outputs(message) });
 						if (message.schedule && message.schedule !== frm.doc.name) frappe.set_route('Form', frm.doctype, message.schedule);
 						else frm.reload_doc();
 					},
@@ -411,11 +466,12 @@
 					schedule: frm.doc.name,
 					filename: state.filename,
 					choices: JSON.stringify(answers.choices),
-					options: JSON.stringify(answers.options),
+					options: JSON.stringify(requestOptions(answers.options, state)),
 				}, fileArgs(state)),
 				freeze: true,
 				callback: function (r) {
 					state.preview = r.message || null;
+					if (state.preview) state.overrides = (state.preview.overrides || []).slice();
 					show(answers.options.type_options);
 				},
 			});
@@ -440,12 +496,50 @@
 			});
 		});
 
+		dialog.fields_dict.preview.$wrapper.on('click', '[data-override-accept]', function () {
+			var issue = ((state.preview || {}).issues || [])[Number(this.getAttribute('data-override-accept'))];
+			if (!issue) return;
+			frappe.prompt(
+				{ fieldname: 'note', fieldtype: 'Small Text', label: __('Why {0} is acceptable', [issue.code]), reqd: 1 },
+				function (values) {
+					var note = String(values.note || '').replace(/\s+/g, ' ').trim();
+					if (note.length < 3) { frappe.msgprint(esc(__('Give a reason of at least 3 characters.'))); return; }
+					state.overrides = withOverride(state.overrides, issue, note);
+					state.overridesTouched = true;
+					preview();
+				},
+				__('Accept {0}', [issue.code])
+			);
+		});
+		dialog.fields_dict.preview.$wrapper.on('click', '[data-override-remove]', function () {
+			var issue = ((state.preview || {}).issues || [])[Number(this.getAttribute('data-override-remove'))];
+			if (!issue) return;
+			state.overrides = withOverride(state.overrides, issue, null);
+			state.overridesTouched = true;
+			preview();
+		});
+
 		var input = $('<input type="file" accept=".json,.ilq,.dxf,.pdf,application/json,application/pdf" class="form-control">');
+		var summary = $('<input type="file" accept=".csv,.xml,.txt,text/csv,application/xml,text/xml" class="form-control">');
+		var summaryWrap = $('<div class="mt-2" hidden>').append($('<label>').text(__('Markups Summary (CSV or XML) — optional')), summary);
 		var plan = $('<input type="file" accept=".pdf,application/pdf" class="form-control mt-2">');
 		dialog.fields_dict.picker.$wrapper.empty().append(
-			$('<label>').text(__('Drawing package (.ilq.json), ASCII DXF or Bluebeam PDF')), input,
+			$('<label>').text(__('Drawing package (.ilq.json), ASCII DXF or Bluebeam PDF')), input, summaryWrap,
 			$('<label class="mt-2">').text(__('Plotted plan (PDF, optional)')), plan
 		);
+		summary.on('change', function () {
+			var file = this.files && this.files[0];
+			state.summary = null;
+			if (!file) { if (state.content || state.file_id) preview(); return; }
+			if (!/\.(csv|xml|txt)$/i.test(file.name) || file.size > MAX_SUMMARY_BYTES) {
+				frappe.msgprint(esc(__('Upload the Markups Summary as the CSV or XML file Revu exports, under 20 MB.')));
+				return;
+			}
+			readFile(file, function (content) {
+				state.summary = { filename: file.name, content: content };
+				if (state.content || state.file_id) preview();
+			});
+		});
 		input.on('change', function () {
 			var file = this.files && this.files[0];
 			if (!file) return;
@@ -453,6 +547,9 @@
 			state.uploads = {};
 			state.content = null;
 			state.file_id = null;
+			state.overrides = null;
+			state.overridesTouched = false;
+			summaryWrap.prop('hidden', !/\.pdf$/i.test(file.name));
 			if (/\.pdf$/i.test(file.name) && file.size > INLINE_BYTES) {
 				if (file.size > MAX_PDF_BYTES) { frappe.msgprint(esc(__('The PDF is larger than 20 MB.'))); return; }
 				uploadDrawing(file).then(function (id) {
@@ -478,7 +575,16 @@
 		dialog.show();
 	}
 
-	window.DeskDrawingImport = { table: table, collect: collect, markups: markups, fileArgs: fileArgs };
+	window.DeskDrawingImport = {
+		table: table,
+		collect: collect,
+		markups: markups,
+		issues: issues,
+		outputs: outputs,
+		withOverride: withOverride,
+		requestOptions: requestOptions,
+		fileArgs: fileArgs,
+	};
 
 	frappe.ui.form.on('ilL-Project-Fixture-Schedule', {
 		refresh: function (frm) {

@@ -11,11 +11,18 @@
 // Fixture types (other manufacturers' fixtures drawn as blocks) become one specification-only OTHER line
 // each, quantity counted from the drawing; per type the dealer may keep the portal's values, save the type
 // to the company library or upload a missing spec sheet. Those answers travel as options.type_options.
+// Bluebeam phase 3: with a PDF the dealer may add the Markups Summary Revu exports (CSV or XML, sent
+// inline) for the custom columns; every check or reader warning in the preview can be accepted with a
+// reason (ILOVERRIDE), sent as options.overrides and kept with the import, so the next preview of the
+// schedule starts from them; after the import the drawing schedule PDF (and, for a Bluebeam PDF, the
+// checked PDF) can be downloaded.
 var DrawingImport = (function () {
 	var BASE = 'illumenate_lighting.illumenate_lighting.portal.drawing_import.';
 	var PRESETS = 'illumenate_lighting.illumenate_lighting.portal.presets.list_presets';
 	var MAX_BYTES = 5 * 1024 * 1024;
 	var MAX_PDF_BYTES = 20 * 1024 * 1024;
+	var MAX_SUMMARY_BYTES = 20 * 1024 * 1024;
+	var OUTPUT = '/api/method/illumenate_lighting.illumenate_lighting.portal.bluebeam_output.';
 	var STATUS = {
 		ok: { label: function () { return scheduleText("Ready"); }, badge: 'badge-success' },
 		needs_choice: { label: function () { return scheduleText("Needs a choice"); }, badge: 'badge-warning' },
@@ -59,7 +66,9 @@ var DrawingImport = (function () {
 		library: function () { return scheduleText("From the library"); },
 		missing: function () { return scheduleText("Missing"); },
 	};
-	var state = { filename: null, content: null, file_id: null, preview: null };
+	var state = { filename: null, content: null, file_id: null, preview: null, overrides: null };
+	// The Markups Summary sent with a PDF: {filename, content (base64)}.
+	var summary = null;
 	var plan = null;
 	var presets = null;
 	// Spec sheets uploaded for fixture types in this preview: {type code: {file_id, file_name}}.
@@ -94,10 +103,12 @@ var DrawingImport = (function () {
 	}
 
 	function reset() {
-		state = { filename: null, content: null, file_id: null, preview: null };
+		state = { filename: null, content: null, file_id: null, preview: null, overrides: null };
 		uploads = {};
-		$('#importDrawingPreview, #importDrawingRemoveWrap, #importDrawingVersionWrap, #importDrawingWarnings, #importDrawingRefresh, #importDrawingSource, #importDrawingSheets, #importDrawingMarkups, #importDrawingLayers, #importDrawingCustom, #importDrawingStyles, #importDrawingGroups, #importDrawingTypes, #importDrawingDone').prop('hidden', true);
-		$('#importDrawingRows, #importDrawingWarnings, #importDrawingSheetRows, #importDrawingMarkupRows, #importDrawingMarkupIssues, #importDrawingLayerRows, #importDrawingCustomRows, #importDrawingStyleRows, #importDrawingGroupList, #importDrawingTypeRows, #importDrawingBlockers').empty();
+		summary = null;
+		$('#importDrawingSummary').val('');
+		$('#importDrawingPreview, #importDrawingRemoveWrap, #importDrawingVersionWrap, #importDrawingWarnings, #importDrawingRefresh, #importDrawingSource, #importDrawingSheets, #importDrawingMarkups, #importDrawingIssues, #importDrawingLayers, #importDrawingCustom, #importDrawingStyles, #importDrawingGroups, #importDrawingTypes, #importDrawingDone, #importDrawingSummaryWrap, #importDrawingOutputs').prop('hidden', true);
+		$('#importDrawingRows, #importDrawingWarnings, #importDrawingSheetRows, #importDrawingMarkupRows, #importDrawingMarkupIssues, #importDrawingIssueRows, #importDrawingLayerRows, #importDrawingCustomRows, #importDrawingStyleRows, #importDrawingGroupList, #importDrawingTypeRows, #importDrawingBlockers').empty();
 		$('#importDrawingCounts, #importDrawingSource, #importDrawingTypeCounts, #importDrawingMarkupSummary').text('');
 		$('#importDrawingRemove, #importDrawingVersion').prop('checked', false);
 		fail('');
@@ -484,7 +495,10 @@ var DrawingImport = (function () {
 			$(box).prop('hidden', true);
 			return;
 		}
-		$('#importDrawingMarkupSummary').text(format(scheduleText("Read with the Bluebeam kit {0}: {1}"), markups.kit_version || '', kindCounts(markups.counts)));
+		var line = format(scheduleText("Read with the Bluebeam kit {0}: {1}"), markups.kit_version || '', kindCounts(markups.counts));
+		var read = markups.summary;
+		if (read) line += ' ' + format(scheduleText("Markups Summary {0}: {1} of {2} rows matched, {3} not matched."), read.file || '', read.matched || 0, read.rows || 0, read.unmatched || 0);
+		$('#importDrawingMarkupSummary').text(line);
 		(markups.pages || []).forEach(function (page) {
 			var tr = document.createElement('tr');
 			tr.setAttribute('data-markup-page', page.page);
@@ -508,6 +522,100 @@ var DrawingImport = (function () {
 			list.appendChild(li);
 		});
 		$(box).prop('hidden', false);
+	}
+
+	// Checks and reader warnings the dealer may accept with a reason (ILOVERRIDE). The list sent is the
+	// whole set (state.overrides), so taking an acceptance back is sending the list without it.
+	function renderIssues(message) {
+		var box = document.getElementById('importDrawingIssues');
+		var list = document.getElementById('importDrawingIssueRows');
+		if (!box || !list) return;
+		list.textContent = '';
+		var issues = (message.issues || []).filter(function (issue) { return issue && issue.code; });
+		issues.forEach(function (issue, index) {
+			var li = document.createElement('li');
+			li.className = 'mb-1';
+			li.setAttribute('data-issue-code', issue.code);
+			li.setAttribute('data-issue-ref', issue.ref || '');
+			badge(li, SEVERITY[issue.severity] || SEVERITY.warning);
+			li.appendChild(document.createTextNode(' ' + format(scheduleText("{0} on {1}: {2}"), issue.code, issue.ref || '', issue.text || '') + ' '));
+			var accepted = issue.accepted !== null && issue.accepted !== undefined;
+			if (accepted) {
+				var small = document.createElement('small');
+				small.className = 'text-success';
+				small.setAttribute('data-issue-accepted', '');
+				small.textContent = format(scheduleText("Accepted: {0}"), issue.accepted || scheduleText("in the drawing"));
+				li.appendChild(small);
+				if (issue.accepted) li.appendChild(button(scheduleText("Undo"), 'data-override-remove', index));
+			} else if (issue.can_accept) {
+				li.appendChild(button(scheduleText("Accept"), 'data-override-accept', index));
+			}
+			list.appendChild(li);
+		});
+		$(box).prop('hidden', !issues.length);
+	}
+
+	function button(text, attribute, index) {
+		var element = document.createElement('button');
+		element.type = 'button';
+		element.className = 'btn btn-link btn-sm p-0 ml-1';
+		element.setAttribute(attribute, String(index));
+		element.textContent = text;
+		return element;
+	}
+
+	// Accept asks for the reason in the row itself: at least 3 characters, kept with the import.
+	function askReason(index) {
+		var issue = ((state.preview || {}).issues || [])[index];
+		var li = $('#importDrawingIssueRows li').get(index);
+		if (!issue || !li || li.querySelector('[data-override-note]')) return;
+		var form = document.createElement('span');
+		form.className = 'd-inline-flex align-items-center ml-2';
+		var input = document.createElement('input');
+		input.type = 'text';
+		input.maxLength = 1000;
+		input.className = 'form-control form-control-sm';
+		input.setAttribute('data-override-note', String(index));
+		input.setAttribute('aria-label', format(scheduleText("Why {0} is acceptable"), issue.code));
+		input.placeholder = scheduleText("Reason (at least 3 characters)");
+		form.appendChild(input);
+		form.appendChild(button(scheduleText("Save"), 'data-override-save', index));
+		var error = document.createElement('small');
+		error.className = 'text-danger ml-1';
+		error.setAttribute('data-override-error', '');
+		error.hidden = true;
+		form.appendChild(error);
+		li.appendChild(form);
+		input.focus();
+	}
+
+	function saveReason(index) {
+		var issue = ((state.preview || {}).issues || [])[index];
+		var input = document.querySelector('#importDrawingIssueRows [data-override-note="' + index + '"]');
+		if (!issue || !input) return false;
+		var reason = String(input.value || '').replace(/\s+/g, ' ').trim();
+		if (reason.length < 3) {
+			var error = input.parentNode.querySelector('[data-override-error]');
+			error.textContent = scheduleText("Give a reason of at least 3 characters.");
+			error.hidden = false;
+			return false;
+		}
+		state.overrides = (state.overrides || []).filter(function (item) {
+			return !(item.code === issue.code && item.ref === issue.ref);
+		}).concat([{ code: issue.code, ref: issue.ref, note: reason }]);
+		state.overridesTouched = true;
+		preview();
+		return true;
+	}
+
+	function removeOverride(index) {
+		var issue = ((state.preview || {}).issues || [])[index];
+		if (!issue) return;
+		state.overrides = (state.overrides || []).filter(function (item) {
+			return !(item.code === issue.code && item.ref === issue.ref);
+		});
+		state.overridesTouched = true;
+		preview();
 	}
 
 	function note(td, text, className) {
@@ -746,6 +854,7 @@ var DrawingImport = (function () {
 		warnings.forEach(function (text) { $warnings.append($('<div>').text(text)); });
 		renderSheets(message);
 		renderMarkups(message);
+		renderIssues(message);
 		renderGroups(message, previousGroups);
 		renderLayers(message, previousLayers);
 		renderCustom(message, previousLayers);
@@ -780,8 +889,15 @@ var DrawingImport = (function () {
 		var args = { schedule: schedule_name, filename: state.filename, choices: JSON.stringify(choices()) };
 		if (state.file_id) args.file_id = state.file_id;
 		else args.content = state.content;
-		var options = layerOptions();
-		if (options) args.options = JSON.stringify(options);
+		var options = layerOptions() || {};
+		// Once the dealer accepted or took back a check, the whole list travels with every request; until
+		// then the server applies the schedule's last import's overrides itself.
+		if (state.overrides && state.overridesTouched) options.overrides = state.overrides;
+		if (Object.keys(options).length) args.options = JSON.stringify(options);
+		if (summary && /\.pdf$/i.test(state.filename || '')) {
+			args.summary_content = summary.content;
+			args.summary_filename = summary.filename;
+		}
 		return $.extend(args, extra || {});
 	}
 
@@ -800,6 +916,7 @@ var DrawingImport = (function () {
 					return;
 				}
 				state.preview = message;
+				state.overrides = (message.overrides || []).slice();
 				renderRows(message);
 			},
 			error: function () {
@@ -817,6 +934,7 @@ var DrawingImport = (function () {
 			return;
 		}
 		var pdf = /\.pdf$/i.test(file.name);
+		$('#importDrawingSummaryWrap').prop('hidden', !pdf);
 		if (pdf && file.size > MAX_PDF_BYTES) {
 			fail(scheduleText("The PDF is larger than 20 MB."));
 			return;
@@ -861,6 +979,29 @@ var DrawingImport = (function () {
 			if (state !== current) return;
 			$('#importDrawingCounts').text('');
 			fail((error && error.message) || scheduleText("The PDF could not be uploaded."));
+		});
+	}
+
+	// The optional Markups Summary exported from Revu (CSV or XML) goes with a PDF: inline, read again by
+	// the server with the PDF, so the preview is refreshed when one is chosen.
+	function chooseSummary(file) {
+		summary = null;
+		fail('');
+		if (!file) { if (hasFile()) preview(); return Promise.resolve(null); }
+		if (!/\.(csv|xml|txt)$/i.test(file.name || '') || file.size > MAX_SUMMARY_BYTES) {
+			fail(scheduleText("Upload the Markups Summary as the CSV or XML file Revu exports, under 20 MB."));
+			return Promise.resolve(null);
+		}
+		return new Promise(function (resolve) {
+			var reader = new FileReader();
+			reader.onload = function () {
+				var result = String(reader.result || '');
+				summary = { filename: file.name, content: result.slice(result.indexOf(',') + 1) };
+				if (hasFile()) preview();
+				resolve(summary);
+			};
+			reader.onerror = function () { fail(scheduleText("Could not read the Markups Summary.")); resolve(null); };
+			reader.readAsDataURL(file);
 		});
 	}
 
@@ -968,7 +1109,7 @@ var DrawingImport = (function () {
 			else window.location.reload();
 			return;
 		}
-		$('#importDrawingPreview, #importDrawingRemoveWrap, #importDrawingVersionWrap, #importDrawingMarkups, #importDrawingLayers, #importDrawingStyles, #importDrawingGroups, #importDrawingTypes, #importDrawingRefresh').prop('hidden', true);
+		$('#importDrawingPreview, #importDrawingRemoveWrap, #importDrawingVersionWrap, #importDrawingMarkups, #importDrawingIssues, #importDrawingLayers, #importDrawingStyles, #importDrawingGroups, #importDrawingTypes, #importDrawingRefresh, #importDrawingSummaryWrap').prop('hidden', true);
 		$('#importDrawingConfirm').prop('disabled', true);
 		var saved = (message.saved_styles || []).length;
 		$('#importDrawingDoneText').text((target
@@ -978,6 +1119,7 @@ var DrawingImport = (function () {
 		var styleWarnings = message.style_warnings || [];
 		var $styleWarnings = $('#importDrawingWarnings').empty().prop('hidden', !styleWarnings.length);
 		styleWarnings.forEach(function (text) { $styleWarnings.append($('<div>').text(text)); });
+		outputs(message);
 		$('#importDrawingDone').prop('hidden', false);
 		$('#importDrawingFinish').off('click').on('click', function () {
 			if (target) window.location.assign(target);
@@ -1001,9 +1143,28 @@ var DrawingImport = (function () {
 		});
 	}
 
+	// Downloads made from the import (portal/bluebeam_output.py): the drawing schedule PDF always, the
+	// checked PDF (its issues drawn on the dealer's markups) only for a Bluebeam PDF.
+	function outputs(message) {
+		var box = document.getElementById('importDrawingOutputs');
+		if (!box) return;
+		var name = message.import ? String(message.import) : '';
+		var query = '?cad_import=' + encodeURIComponent(name);
+		$('#importDrawingCheckedPdf').attr('href', OUTPUT + 'download_checked_pdf' + query).prop('hidden', message.source_tool !== 'bluebeam');
+		$('#importDrawingSchedulePdf').attr('href', OUTPUT + 'download_drawing_schedule_pdf' + query);
+		$(box).prop('hidden', !name);
+	}
+
 	if (scheduleContext.drawing_import) {
 		$(document).on('change', '#importDrawingFile', function () { choose(this.files && this.files[0]); });
 		$(document).on('change', '#importDrawingPlan', function () { choosePlan(this.files && this.files[0]); });
+		$(document).on('change', '#importDrawingSummary', function () { chooseSummary(this.files && this.files[0]); });
+		$(document).on('click', '#importDrawingIssueRows [data-override-accept]', function () { askReason(Number(this.getAttribute('data-override-accept'))); });
+		$(document).on('click', '#importDrawingIssueRows [data-override-save]', function () { saveReason(Number(this.getAttribute('data-override-save'))); });
+		$(document).on('keydown', '#importDrawingIssueRows [data-override-note]', function (event) {
+			if (event.key === 'Enter') { event.preventDefault(); saveReason(Number(this.getAttribute('data-override-note'))); }
+		});
+		$(document).on('click', '#importDrawingIssueRows [data-override-remove]', function () { removeOverride(Number(this.getAttribute('data-override-remove'))); });
 		$(document).on('click', '#importDrawingRefresh', function () { if (hasFile()) preview(); });
 		$(document).on('change', '#importDrawingRemove, #importDrawingVersion', updateConfirm);
 		$(document).on('click', '#importDrawingConfirm', commit);
@@ -1015,7 +1176,7 @@ var DrawingImport = (function () {
 			uploadSpecSheet(this.getAttribute('data-type-upload'), this.files && this.files[0]);
 		});
 		$(document).on('show.bs.modal', '#importDrawingModal', function () {
-			$('#importDrawingFile, #importDrawingPlan').val('');
+			$('#importDrawingFile, #importDrawingPlan, #importDrawingSummary').val('');
 			plan = null;
 			reset();
 			history();
@@ -1029,6 +1190,9 @@ var DrawingImport = (function () {
 	return {
 		choose: choose,
 		choosePlan: choosePlan,
+		chooseSummary: chooseSummary,
+		renderIssues: renderIssues,
+		overrides: function () { return state.overrides; },
 		renderMarkups: renderMarkups,
 		choices: choices,
 		layerOptions: layerOptions,

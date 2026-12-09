@@ -178,9 +178,13 @@
 				"how": "Marks a span of a run as jumper cable"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "IL Jumper Length markup over the span",
-				"wp": "WP8"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_a_jumper_joins_run_b_to_the_end_of_run_a",
+					"tests/portal_unit/test_bluebeam_ingest.py::test_jumpers_chain_and_wires_and_feeds_on_b_go_to_a",
+					"tests/portal_unit/test_bluebeam_ingest.py::test_other_styles_loose_ends_and_double_jumpers_are_bad_markups"
+				]
 			},
 			"dxf": {
 				"status": "not_applicable",
@@ -271,9 +275,12 @@
 				"how": "Connects runs to a PSU"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "ilL PSU column on each run names the PSU tag",
-				"wp": "WP8"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_room_cabinet_psu_and_control_columns",
+					"tests/portal_unit/test_bluebeam_ingest.py::test_conflicts_unknown_psu_and_the_catalog_column"
+				]
 			},
 			"dxf": {
 				"status": "not_applicable",
@@ -327,9 +334,11 @@
 				"how": "Moves fixtures to another type, or edits a type"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "Edit the markup Subject (IL Fixture <type>) or ilL Type in Revu; the reader reads it on the next upload",
-				"wp": "WP5"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_fixture_placement_and_parent_columns"
+				]
 			},
 			"dxf": {
 				"status": "supported",
@@ -360,9 +369,12 @@
 				"how": "Overrides an ILCHECK issue with a note"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "Overrides of server check issues in the import preview",
-				"wp": "WP8"
+				"tests": [
+					"tests/portal_unit/test_drawing_import.py::test_accepted_warnings_are_kept_on_the_import_and_applied_by_the_next_preview",
+					"tests/portal_unit/test_drawing_import.py::test_overrides_apply_to_autocad_packages_too"
+				]
 			},
 			"dxf": {
 				"status": "not_applicable",
@@ -411,9 +423,12 @@
 				"how": "Groups runs into one multi-run schedule line"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "ilL Group column: the same name on each member run",
-				"wp": "WP8"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_groups_copies_and_a_stack_group",
+					"tests/portal_unit/test_bluebeam_ingest.py::test_a_group_over_twelve_members_is_an_error_without_an_invalid_package"
+				]
 			},
 			"dxf": {
 				"status": "not_applicable",
@@ -428,9 +443,12 @@
 				"how": "Stacks identical copies of a run on one drawn path"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "ilL Copies column on the run",
-				"wp": "WP8"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_groups_copies_and_a_stack_group",
+					"tests/portal_unit/test_bluebeam_ingest.py::test_more_than_twelve_copies_is_an_error_on_the_run"
+				]
 			},
 			"dxf": {
 				"status": "not_applicable",
@@ -465,9 +483,12 @@
 				"how": "Reads the import receipt back into the drawing (line keys, counts)"
 			},
 			"bluebeam": {
-				"status": "server",
+				"status": "supported",
 				"how": "The import's receipt is kept in the portal; a receipt stamped on the PDF is WP9",
-				"wp": "WP9"
+				"tests": [
+					"tests/portal_unit/test_drawing_import.py::test_commit_keeps_the_markup_map_and_an_unchanged_reupload_writes_nothing",
+					"tests/portal_unit/test_bluebeam_output.py::test_one_square_per_issue_on_its_markup"
+				]
 			},
 			"dxf": {
 				"status": "server",
@@ -501,9 +522,11 @@
 				"how": "Zones runs on a control output"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "ilL Zone column on runs and fixtures",
-				"wp": "WP8"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_zones_from_runs"
+				]
 			},
 			"dxf": {
 				"status": "not_applicable",
@@ -535,9 +558,12 @@
 				"how": "Draws the cut list and supply schedule from the receipt"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "Cut list and schedule from the portal, stamped on the PDF",
-				"wp": "WP9"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_output.py::test_schedule_lists_runs_types_counts_and_the_riser",
+					"tests/portal_unit/test_bluebeam_output.py::test_every_source_tool"
+				]
 			},
 			"dxf": {
 				"status": "not_applicable",
@@ -552,9 +578,12 @@
 				"how": "Draws the riser diagram from the System Designer"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "Riser diagram from the System Designer, stamped on the PDF",
-				"wp": "WP9"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_output.py::test_schedule_lists_runs_types_counts_and_the_riser",
+					"tests/portal_unit/test_bluebeam_output.py::test_runs_without_a_psu_and_cabinet_without_psus"
+				]
 			},
 			"dxf": {
 				"status": "not_applicable",
@@ -1848,9 +1877,8 @@
 				"how": "Not written: AutoCAD places PSUs and controls as tags (psus, controls)"
 			},
 			"bluebeam": {
-				"status": "planned",
-				"how": "Counted PSUs and controls without a location",
-				"wp": "WP8"
+				"status": "not_applicable",
+				"how": "Bluebeam fixtures are full fixtures[] with positions, not count-only rows"
 			},
 			"dxf": {
 				"status": "not_applicable",
@@ -1866,9 +1894,11 @@
 				"how": "ILZONE"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "The ilL Zone column",
-				"wp": "WP8"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_zones_from_runs"
+				]
 			},
 			"dxf": {
 				"status": "not_applicable",
@@ -1884,9 +1914,11 @@
 				"how": "ILGROUP"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "The ilL Group column",
-				"wp": "WP8"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_groups_copies_and_a_stack_group"
+				]
 			},
 			"dxf": {
 				"status": "not_applicable",
@@ -2187,9 +2219,12 @@
 				"how": "ILPSU drivers, PSU_OVERLOAD"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "One IL PSU tool per driver",
-				"wp": "WP8"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_kit.py::test_every_catalog_section_yields_tools",
+					"tests/portal_unit/test_bluebeam_ingest.py::test_cabinets_psus_controls_and_wires_by_position"
+				]
 			},
 			"dxf": {
 				"status": "server",
@@ -2205,9 +2240,12 @@
 				"how": "ILCTRL controls, CONTROL_UNKNOWN, DMX"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "One IL Control tool per controller",
-				"wp": "WP8"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_kit.py::test_every_catalog_section_yields_tools",
+					"tests/portal_unit/test_bluebeam_ingest.py::test_cabinets_psus_controls_and_wires_by_position"
+				]
 			},
 			"dxf": {
 				"status": "server",
@@ -2334,9 +2372,11 @@
 				"how": "Kinds are layers and XDATA"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "The reader maps it to the Subject's kind",
-				"wp": "WP5"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_conflicts_unknown_psu_and_the_catalog_column"
+				]
 			},
 			"dxf": {
 				"status": "not_applicable",
@@ -2352,9 +2392,12 @@
 				"how": "Run Type (ILTAPE, ILAMEND) and ILTYPE"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "The reader maps it to runs[].fixture_type / fixtures[].type",
-				"wp": "WP5"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_columns_fill_what_the_subject_leaves_out_and_the_subject_wins_a_conflict",
+					"tests/portal_unit/test_bluebeam_ingest.py::test_conflicts_unknown_psu_and_the_catalog_column"
+				]
 			},
 			"dxf": {
 				"status": "supported",
@@ -2370,9 +2413,11 @@
 				"how": "ILSTYLE, ILRESTYLE"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "The reader maps it to runs[].style (preset CAD code or template code)",
-				"wp": "WP5"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_conflicts_unknown_psu_and_the_catalog_column"
+				]
 			},
 			"dxf": {
 				"status": "supported",
@@ -2388,9 +2433,12 @@
 				"how": "ILFEED method"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "The reader maps it to runs[].feed.method",
-				"wp": "WP5"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_columns_fill_what_the_subject_leaves_out_and_the_subject_wins_a_conflict",
+					"tests/portal_unit/test_bluebeam_ingest.py::test_feed_lead_cabinet_and_types"
+				]
 			},
 			"dxf": {
 				"status": "not_applicable",
@@ -2406,9 +2454,11 @@
 				"how": "ILFEED lead length"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "The reader maps it to runs[].lead_length_in",
-				"wp": "WP5"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_feed_lead_cabinet_and_types"
+				]
 			},
 			"dxf": {
 				"status": "not_applicable",
@@ -2424,9 +2474,11 @@
 				"how": "ILROOM environment"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "The reader maps it to rooms[].env (design.ts EnvChoiceSchema)",
-				"wp": "WP5"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_room_cabinet_psu_and_control_columns"
+				]
 			},
 			"dxf": {
 				"status": "not_applicable",
@@ -2442,9 +2494,11 @@
 				"how": "ILROOM level"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "The reader maps it to rooms[].level",
-				"wp": "WP5"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_room_cabinet_psu_and_control_columns"
+				]
 			},
 			"dxf": {
 				"status": "not_applicable",
@@ -2460,9 +2514,11 @@
 				"how": "Run, PSU and control labels"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "The reader maps it to fixtures[].label, a PSU's or control's tag",
-				"wp": "WP5"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_fixture_placement_and_parent_columns"
+				]
 			},
 			"dxf": {
 				"status": "supported",
@@ -2478,9 +2534,11 @@
 				"how": "ILTYPE placement"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "The reader maps it to fixtures[].mount",
-				"wp": "WP5"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_fixture_placement_and_parent_columns"
+				]
 			},
 			"dxf": {
 				"status": "supported",
@@ -2496,9 +2554,11 @@
 				"how": "ILTYPE placement"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "The reader maps it to fixtures[].aim",
-				"wp": "WP5"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_fixture_placement_and_parent_columns"
+				]
 			},
 			"dxf": {
 				"status": "supported",
@@ -2514,9 +2574,11 @@
 				"how": "ILTYPE placement"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "The reader maps it to fixtures[].circuit",
-				"wp": "WP5"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_fixture_placement_and_parent_columns"
+				]
 			},
 			"dxf": {
 				"status": "supported",
@@ -2532,9 +2594,12 @@
 				"how": "ILZONE; ILTYPE placement"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "The reader maps it to fixtures[].zone, zones[] for runs",
-				"wp": "WP5"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_zones_from_runs",
+					"tests/portal_unit/test_bluebeam_ingest.py::test_fixture_placement_and_parent_columns"
+				]
 			},
 			"dxf": {
 				"status": "supported",
@@ -2550,9 +2615,11 @@
 				"how": "ILTYPE placement"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "The reader maps it to fixtures[].note",
-				"wp": "WP5"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_fixture_placement_and_parent_columns"
+				]
 			},
 			"dxf": {
 				"status": "supported",
@@ -2568,9 +2635,11 @@
 				"how": "Run tag hint (il-hint-text)"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "Set by the kit's run tools; set by the tool from the style's default variant (hint only)",
-				"wp": "WP4"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_kit.py::test_run_hints_come_from_the_catalog_only"
+				]
 			},
 			"dxf": {
 				"status": "not_applicable",
@@ -2586,9 +2655,11 @@
 				"how": "Run tag hint (il-hint-text)"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "Set by the kit's run tools; set by the tool from the style's default variant (hint only)",
-				"wp": "WP4"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_kit.py::test_run_hints_come_from_the_catalog_only"
+				]
 			},
 			"dxf": {
 				"status": "not_applicable",
@@ -2604,9 +2675,11 @@
 				"how": "Run tag hint (il-hint-text)"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "Set by the kit's run tools; live hint only",
-				"wp": "WP4"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_kit.py::test_choice_lists_and_columns"
+				]
 			},
 			"dxf": {
 				"status": "not_applicable",
@@ -2622,9 +2695,11 @@
 				"how": "Run tag hint and TAPE_RUN_TOO_LONG"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "Set by the kit's run tools; live hint only (over 1 means the build splits the run)",
-				"wp": "WP4"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_kit.py::test_choice_lists_and_columns"
+				]
 			},
 			"dxf": {
 				"status": "not_applicable",
@@ -2640,9 +2715,11 @@
 				"how": "ILCATALOG; the package's catalog"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "The reader maps it to catalog.hash and the kit version",
-				"wp": "WP5"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_conflicts_unknown_psu_and_the_catalog_column"
+				]
 			},
 			"dxf": {
 				"status": "not_applicable",
@@ -2658,9 +2735,11 @@
 				"how": "ILCONNECT"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "The reader maps it to the PSU tag a run is connected to (psus[].runs)",
-				"wp": "WP8"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_conflicts_unknown_psu_and_the_catalog_column"
+				]
 			},
 			"dxf": {
 				"status": "not_applicable",
@@ -2676,9 +2755,12 @@
 				"how": "ILCAB"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "The reader maps it to cabinets[] membership",
-				"wp": "WP8"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_feed_lead_cabinet_and_types",
+					"tests/portal_unit/test_bluebeam_ingest.py::test_an_unknown_cabinet_is_warned_and_ignored"
+				]
 			},
 			"dxf": {
 				"status": "supported",
@@ -2694,9 +2776,11 @@
 				"how": "ILGROUP"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "The reader maps it to groups[] (the same name on each member run)",
-				"wp": "WP8"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_groups_copies_and_a_stack_group"
+				]
 			},
 			"dxf": {
 				"status": "not_applicable",
@@ -2712,9 +2796,11 @@
 				"how": "ILSTACK"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "The reader maps it to runs[].copies",
-				"wp": "WP8"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_groups_copies_and_a_stack_group"
+				]
 			},
 			"dxf": {
 				"status": "not_applicable",
@@ -2730,9 +2816,11 @@
 				"how": "ILPSU, ILCTRL"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "The reader maps it to psus[].item_code / controls[].item_code",
-				"wp": "WP8"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_room_cabinet_psu_and_control_columns"
+				]
 			},
 			"dxf": {
 				"status": "not_applicable",
@@ -2748,9 +2836,11 @@
 				"how": "ILCAB location rating"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "The reader maps it to cabinets[].location_rating",
-				"wp": "WP8"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_room_cabinet_psu_and_control_columns"
+				]
 			},
 			"dxf": {
 				"status": "supported",
@@ -2908,9 +2998,11 @@
 				"how": "ILJUMPER"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "IL Jumper (Length)",
-				"wp": "WP8"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_a_jumper_joins_run_b_to_the_end_of_run_a"
+				]
 			},
 			"dxf": {
 				"status": "not_applicable",
@@ -3002,9 +3094,12 @@
 				"how": "CATALOG_STALE / TOOLKIT_OUTDATED"
 			},
 			"bluebeam": {
-				"status": "planned",
+				"status": "supported",
 				"how": "ilL Catalog names an older catalog or kit version",
-				"wp": "WP6"
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_an_old_kit_is_reported_when_the_options_say_which",
+					"tests/portal_unit/test_bluebeam_ingest.py::test_conflicts_unknown_psu_and_the_catalog_column"
+				]
 			},
 			"dxf": {
 				"status": "not_applicable",
@@ -3123,6 +3218,140 @@
 			"dxf": {
 				"status": "not_applicable",
 				"how": "Entities on other layers are ignored"
+			}
+		},
+		{
+			"id": "BB_COLUMN_CONFLICT",
+			"kind": "reader_check",
+			"autocad": {
+				"status": "not_applicable",
+				"how": "AutoCAD has no custom columns or Markups Summary; the toolkit stores the same data in XData"
+			},
+			"bluebeam": {
+				"status": "supported",
+				"how": "A column disagrees with what the Subject fixes (Type, style, kind); the Subject wins",
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_columns_fill_what_the_subject_leaves_out_and_the_subject_wins_a_conflict",
+					"tests/portal_unit/test_bluebeam_ingest.py::test_conflicts_unknown_psu_and_the_catalog_column"
+				]
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "DXF uploads have no markup columns"
+			}
+		},
+		{
+			"id": "BB_COLUMN_INVALID",
+			"kind": "reader_check",
+			"autocad": {
+				"status": "not_applicable",
+				"how": "AutoCAD has no custom columns or Markups Summary; the toolkit stores the same data in XData"
+			},
+			"bluebeam": {
+				"status": "supported",
+				"how": "A column value that cannot be used (a number column with text, an unknown choice)",
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_feed_lead_cabinet_and_types"
+				]
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "DXF uploads have no markup columns"
+			}
+		},
+		{
+			"id": "BB_UNKNOWN_PSU",
+			"kind": "reader_check",
+			"autocad": {
+				"status": "not_applicable",
+				"how": "AutoCAD has no custom columns or Markups Summary; the toolkit stores the same data in XData"
+			},
+			"bluebeam": {
+				"status": "supported",
+				"how": "ilL PSU names no PSU tag in the drawing; the run is left unconnected",
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_conflicts_unknown_psu_and_the_catalog_column"
+				]
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "DXF uploads have no markup columns"
+			}
+		},
+		{
+			"id": "BB_UNKNOWN_CABINET",
+			"kind": "reader_check",
+			"autocad": {
+				"status": "not_applicable",
+				"how": "AutoCAD has no custom columns or Markups Summary; the toolkit stores the same data in XData"
+			},
+			"bluebeam": {
+				"status": "supported",
+				"how": "ilL Cabinet names no cabinet in the drawing; ignored",
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_an_unknown_cabinet_is_warned_and_ignored"
+				]
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "DXF uploads have no markup columns"
+			}
+		},
+		{
+			"id": "BB_SUMMARY_UNMATCHED",
+			"kind": "reader_check",
+			"autocad": {
+				"status": "not_applicable",
+				"how": "AutoCAD has no custom columns or Markups Summary; the toolkit stores the same data in XData"
+			},
+			"bluebeam": {
+				"status": "supported",
+				"how": "Markups Summary rows that match no markup in the PDF",
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_rows_join_by_id_then_by_page_subject_and_length"
+				]
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "DXF uploads have no markup columns"
+			}
+		},
+		{
+			"id": "BB_COLUMNS_UNREAD",
+			"kind": "reader_check",
+			"autocad": {
+				"status": "not_applicable",
+				"how": "AutoCAD has no custom columns or Markups Summary; the toolkit stores the same data in XData"
+			},
+			"bluebeam": {
+				"status": "supported",
+				"how": "Markups carry private data the reader could not turn into columns (counted once per file)",
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_private_data_that_gives_no_column_is_counted_once"
+				]
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "DXF uploads have no markup columns"
+			}
+		},
+		{
+			"id": "BB_SUMMARY_READ",
+			"kind": "reader_check",
+			"autocad": {
+				"status": "not_applicable",
+				"how": "AutoCAD has no custom columns or Markups Summary; the toolkit stores the same data in XData"
+			},
+			"bluebeam": {
+				"status": "supported",
+				"how": "How many Markups Summary rows joined markups, by ID or by page, Subject and length",
+				"tests": [
+					"tests/portal_unit/test_bluebeam_ingest.py::test_rows_join_by_id_then_by_page_subject_and_length"
+				]
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "DXF uploads have no markup columns"
 			}
 		}
 	]

@@ -473,6 +473,137 @@ def _extra(dictionary, standard):
 	return {str(k): clip(to_json(v)) for k, v in dictionary.items() if str(k) not in standard}
 
 
+# --------------------------------------------------------------------------- private keys
+
+# Bounds for :func:`private_data`: decoded bytes per string or stream, objects per annotation, depth.
+PRIVATE_MAX_BYTES = 1024 * 1024
+PRIVATE_MAX_RAW = 256 * 1024
+PRIVATE_MAX_NODES = 5000
+PRIVATE_MAX_DEPTH = 10
+
+
+def inflate(raw, limit=PRIVATE_MAX_BYTES):
+	"""zlib (or raw deflate) data inflated to at most ``limit`` bytes, or None when it is not that."""
+	import zlib
+
+	for wbits in (15, -15, 31):
+		try:
+			inflater = zlib.decompressobj(wbits)
+			out = inflater.decompress(raw, limit)
+		except zlib.error:
+			continue
+		if out and (inflater.eof or inflater.unconsumed_tail):
+			return out
+	return None
+
+
+def bytes_text(raw, limit=PRIVATE_MAX_BYTES):
+	"""Bytes as text when they are text (a BOM, UTF-8, mostly printable Latin-1, or zlib of those);
+	``{"hex": ...}`` (first ``VALUE_LIMIT`` bytes) otherwise."""
+	raw = bytes(raw[:limit])
+	if raw.startswith((b"\xfe\xff", b"\xff\xfe")):
+		return raw.decode("utf-16", errors="replace")
+	if raw.startswith(b"\xef\xbb\xbf"):
+		return raw[3:].decode("utf-8", errors="replace")
+	if len(raw) >= 2 and (raw[0] & 0x0F) == 8 and ((raw[0] << 8) | raw[1]) % 31 == 0:
+		inflated = inflate(raw, limit)
+		if inflated is not None:
+			return bytes_text(inflated, limit)
+	try:
+		return raw.decode("utf-8")
+	except UnicodeDecodeError:
+		pass
+	printable = sum(1 for b in raw[:4096] if b in (9, 10, 13) or 32 <= b < 127 or b >= 160)
+	if raw and printable / min(len(raw), 4096) >= 0.9:
+		return raw.decode("latin-1")
+	return {"hex": raw[:VALUE_LIMIT].hex()}
+
+
+def _stream_bytes(stream):
+	"""A stream's decoded bytes, bounded: Flate is inflated here (capped), no filter is read as is, any
+	other filter only when the raw stream is small. None when it cannot be read within the bounds."""
+	generic = _generic()
+	raw = getattr(stream, "_data", None)
+	if raw is None:
+		return None
+	raw = bytes(raw)
+	filters = resolve(stream.get("/Filter"))
+	if _is_array(filters):
+		filters = [str(resolve(item)) for item in list(filters)]
+	elif filters is not None:
+		filters = [str(filters)]
+	else:
+		filters = []
+	if not filters:
+		return raw[:PRIVATE_MAX_BYTES]
+	if filters == ["/FlateDecode"] and not stream.get("/DecodeParms"):
+		return inflate(raw)
+	if len(raw) > PRIVATE_MAX_RAW:
+		return None
+	try:
+		data = stream.get_data()
+	except Exception:
+		return None
+	return data[:PRIVATE_MAX_BYTES] if isinstance(data, (bytes, generic.ByteStringObject)) else None
+
+
+def private_data(annot, standard=STANDARD_ANNOT_KEYS):
+	"""Every key of ``annot`` outside ``standard`` as JSON-safe data, for decoders of Bluebeam's private
+	data (custom columns). Unlike ``extra_keys`` nothing is clipped to a preview: indirect objects are
+	followed (cycle guard), strings and streams are decoded to text (Flate inflated, at most
+	:data:`PRIVATE_MAX_BYTES` each), and the walk stops after :data:`PRIVATE_MAX_NODES` objects or
+	:data:`PRIVATE_MAX_DEPTH` levels. Nothing is executed or rendered."""
+	generic = _generic()
+	budget = [PRIVATE_MAX_NODES]
+
+	def walk(obj, depth, seen):
+		budget[0] -= 1
+		if budget[0] < 0 or depth > PRIVATE_MAX_DEPTH:
+			return None
+		if isinstance(obj, generic.IndirectObject):
+			key = (obj.idnum, obj.generation)
+			if key in seen:
+				return None
+			try:
+				target = obj.get_object()
+			except Exception:
+				return None
+			return walk(target, depth, seen | {key})
+		if obj is None or isinstance(obj, generic.NullObject):
+			return None
+		if isinstance(obj, (bool, generic.BooleanObject)):
+			return bool(obj)
+		if isinstance(obj, generic.NameObject):
+			return str(obj)
+		if isinstance(obj, generic.ByteStringObject):
+			return bytes_text(bytes(obj))
+		if isinstance(obj, str):
+			return str(obj)[:PRIVATE_MAX_BYTES]
+		if isinstance(obj, int):
+			return int(obj)
+		if isinstance(obj, float):
+			value = float(obj)
+			return value if math.isfinite(value) else None
+		if isinstance(obj, generic.StreamObject):
+			data = _stream_bytes(obj)
+			return {
+				"stream": True,
+				"dict": {
+					str(k): walk(v, depth + 1, seen)
+					for k, v in list(obj.items())[:MAX_DICT_ITEMS]
+					if str(k) not in ("/Length", "/Filter", "/DecodeParms")
+				},
+				"data": bytes_text(data) if data is not None else None,
+			}
+		if isinstance(obj, generic.DictionaryObject):
+			return {str(k): walk(v, depth + 1, seen) for k, v in list(obj.items())[:MAX_DICT_ITEMS]}
+		if _is_array(obj):
+			return [walk(v, depth + 1, seen) for v in list(obj)[:MAX_ARRAY_ITEMS]]
+		return str(obj)[:VALUE_LIMIT]
+
+	return {str(k): walk(v, 0, frozenset()) for k, v in annot.items() if str(k) not in standard}
+
+
 def _pairs(values):
 	if len(values) % 2:
 		raise ValueError(f"odd number of coordinates ({len(values)})")
@@ -875,6 +1006,7 @@ def parse_annotation(index, ref, viewports, page_errors):
 		"has_actions": "/A" in annot or "/AA" in annot,
 		"Measure": parse_measure(annot.get("/Measure"), page_errors, f"{label}./Measure"),
 		"extra_keys": field("extra_keys", lambda: _extra(annot, STANDARD_ANNOT_KEYS)) or {},
+		"private": field("private", lambda: private_data(annot)) or {},
 		"computed_length": None,
 		"computed_unit": None,
 		"computed_length_in": None,

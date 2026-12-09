@@ -1,9 +1,12 @@
 """Bluebeam WP5/WP6/WP8: a Revu-marked-up PDF becomes an ilq/2 package (synthetic PDFs built with pypdf)."""
 
+import base64
+import csv
 import hashlib
 import io
 import sys
 import unittest
+import zlib
 from pathlib import Path
 from unittest.mock import patch
 
@@ -14,6 +17,8 @@ if str(REPO_ROOT) not in sys.path:
 from pypdf import PdfWriter
 from pypdf.generic import (
 	ArrayObject,
+	ByteStringObject,
+	DecodedStreamObject,
 	DictionaryObject,
 	FloatObject,
 	NameObject,
@@ -131,9 +136,14 @@ def mark(subtype, subject, nm=None, *, points=None, rect=None, contents=None, pa
 	return DictionaryObject(values)
 
 
-def build_pdf(pages, labels=None):
-	"""``pages``: ``[(annotations, scaled)]``; a scaled page has one viewport over the whole sheet."""
+def build_pdf(pages, labels=None, private=None):
+	"""``pages``: ``[(annotations, scaled)]``; a scaled page has one viewport over the whole sheet.
+	``private``: ``{annotation index on page 1: {key: function(writer) -> value}}`` for private keys that
+	need the writer (indirect objects, streams)."""
 	writer = PdfWriter()
+	for index, keys in (private or {}).items():
+		for key, make in keys.items():
+			pages[0][0][index][name(key)] = make(writer)
 	for annotations, scaled in pages:
 		page = writer.add_blank_page(1224, 792)
 		if scaled:
@@ -294,8 +304,9 @@ class FullPlan(unittest.TestCase):
 		self.assertEqual([issue["subject"] for issue in unknown], ["IL Run NOPE", "IL Run KIT-1"])
 		self.assertIn("needs a drawing style", unknown[1]["text"])
 		bad = self.codes("BB_BAD_MARKUP")
-		self.assertEqual([issue["subject"] for issue in bad], ["IL Run HD27-DRY"])
+		self.assertEqual([issue["subject"] for issue in bad], ["IL Run HD27-DRY", "IL Jumper"])
 		self.assertIn("drawn with the Area tool; use: Length, Polylength", bad[0]["text"])
+		self.assertIn("start at the end of one run", bad[1]["text"])
 		no_scale = self.codes("BB_NO_SCALE")
 		self.assertEqual({(issue["page"], issue["kind"]) for issue in no_scale}, {(2, "run"), (2, "fixture")})
 		self.assertTrue(all(issue["severity"] == "error" and not issue["kept"] for issue in no_scale))
@@ -303,7 +314,7 @@ class FullPlan(unittest.TestCase):
 		self.assertEqual(len(self.package["runs"]), 3)
 		errors = [issue for issue in self.report["issues"] if issue["severity"] == "error"]
 		self.assertEqual(self.package["check"]["errors"], len(errors))
-		self.assertEqual(self.package["check"]["errors"], 5)
+		self.assertEqual(self.package["check"]["errors"], 6)
 
 	def test_revu_length_that_differs_by_more_than_one_percent_is_a_warning_on_the_run(self):
 		(issue,) = self.codes("BB_LENGTH_MISMATCH")
@@ -344,9 +355,9 @@ class FullPlan(unittest.TestCase):
 		self.assertEqual(loose["severity"], "warning")
 
 	def test_jumpers_and_unknown_kinds_are_reported_and_other_markups_counted(self):
-		self.assertEqual(
-			[issue["subject"] for issue in self.codes("BB_NOT_SUPPORTED")], ["IL Jumper", "IL Foo bar"]
-		)
+		self.assertEqual([issue["subject"] for issue in self.codes("BB_NOT_SUPPORTED")], ["IL Foo bar"])
+		# A jumper is read now: this one joins nothing, so it is a bad markup, not an unsupported one.
+		self.assertIn("IL Jumper", [issue["subject"] for issue in self.codes("BB_BAD_MARKUP")])
 		(ignored,) = self.codes("BB_IGNORED_MARKUPS")
 		self.assertEqual(ignored["severity"], "info")
 		self.assertEqual(
@@ -466,14 +477,24 @@ class Options(unittest.TestCase):
 		_package, report = read(clean_pdf())
 		self.assertFalse([issue for issue in report["issues"] if issue["code"] == "BB_KIT_OUTDATED"])
 
-	def test_custom_columns_override_the_subject_when_the_reader_gets_them(self):
+	def test_columns_fill_what_the_subject_leaves_out_and_the_subject_wins_a_conflict(self):
 		self.assertEqual(bluebeam_ingest.column_values({"extra_keys": {"/BSIColumnData": ["x"]}}), {})
 		with patch.object(
 			bluebeam_ingest, "column_values", return_value={"ilL Type": "L7", "ilL Feed": "Center"}
 		):
-			package, _report = read(clean_pdf())
-		self.assertEqual({run["fixture_type"] for run in package["runs"]}, {"L7"})
+			package, report = read(clean_pdf())
+			free, _report = read(
+				build_pdf([([mark("/Line", "IL Run HD27-DRY", "R1", points=[(0, 0), (72, 0)])], True)])
+			)
+		self.assertEqual({run["fixture_type"] for run in package["runs"]}, {"L1"})
 		self.assertEqual({run["feed"]["method"] for run in package["runs"]}, {"center"})
+		conflicts = [issue for issue in report["issues"] if issue["code"] == "BB_COLUMN_CONFLICT"]
+		self.assertEqual(
+			[(issue["ref"], issue["severity"], issue["kept"]) for issue in conflicts],
+			[("L1-01", "warning", True), ("L1-02", "warning", True)],
+		)
+		self.assertIn("column ilL Type says L7 but the Subject says L1", conflicts[0]["text"])
+		self.assertEqual(free["runs"][0]["fixture_type"], "L7")
 
 
 class Geometry(unittest.TestCase):
@@ -538,5 +559,577 @@ class Refusals(unittest.TestCase):
 			read(build_pdf([(marks, True)]))
 
 
+def columns(**values):
+	"""A parsed annotation whose private key holds ``values`` (as the decoder sees it)."""
+	return {"private": values}
+
+
+class ColumnDecoder(unittest.TestCase):
+	"""``column_values``: Revu's private data in every shape the decoder accepts, and none it should."""
+
+	def decode(self, value, key="/BSIColumnData"):
+		return bluebeam_ingest.column_values(columns(**{key: value}))
+
+	def test_a_dictionary_keyed_by_column_name_with_numbers_coerced(self):
+		self.assertEqual(
+			self.decode({"ilL Type": "L1", "ilL Copies": "3", "ilL Lead (in)": '12"', "Color": "red"}),
+			{"ilL Copies": 3.0, "ilL Lead (in)": 12.0, "ilL Type": "L1"},
+		)
+
+	def test_pairs_alternating_names_and_name_value_dictionaries(self):
+		self.assertEqual(
+			self.decode([["ilL Type", "L1"], ["ilL Zone", "Cove"]]), {"ilL Type": "L1", "ilL Zone": "Cove"}
+		)
+		self.assertEqual(
+			self.decode(["ilL Type", "L1", "ilL Lead (in)", 6]), {"ilL Lead (in)": 6.0, "ilL Type": "L1"}
+		)
+		self.assertEqual(
+			self.decode([{"Name": "ilL Type", "Value": "L1"}, {"key": "ilL Group", "val": "Shelves"}]),
+			{"ilL Group": "Shelves", "ilL Type": "L1"},
+		)
+
+	def test_nested_and_any_private_key_not_only_bsicolumndata(self):
+		self.assertEqual(self.decode({"a": [{"b": {"ilL Group": "G"}}]}, key="/RevuData"), {"ilL Group": "G"})
+
+	def test_names_ignore_case_spaces_and_punctuation(self):
+		self.assertEqual(
+			self.decode({"ILL  TYPE": "L1", "ill_lead_in": "1", "/ilL#20Zone": "Z"}),
+			{"ilL Lead (in)": 1.0, "ilL Type": "L1", "ilL Zone": "Z"},
+		)
+
+	def test_xml_json_and_name_value_text(self):
+		xml = (
+			'<?xml version="1.0" encoding="utf-8"?><Columns><Column Name="ilL Type">L1</Column>'
+			'<Column Name="ilL Feed" Value="Center"/><ilL_x0020_Zone>Z1</ilL_x0020_Zone>'
+			"<Item><Name>ilL Group</Name><Value>Shelves</Value></Item></Columns>"
+		)
+		self.assertEqual(
+			self.decode(xml),
+			{"ilL Feed": "Center", "ilL Group": "Shelves", "ilL Type": "L1", "ilL Zone": "Z1"},
+		)
+		self.assertEqual(self.decode('{"columns": {"ilL Type": "L1"}}'), {"ilL Type": "L1"})
+		self.assertEqual(
+			self.decode("ilL Type=L1\nilL Lead (in): 12\nOther=1"), {"ilL Lead (in)": 12.0, "ilL Type": "L1"}
+		)
+
+	def test_hex_base64_zlib_and_streams_are_unwrapped(self):
+		packed = zlib.compress(b'{"ilL Type": "L4"}')
+		self.assertEqual(self.decode({"hex": packed.hex()}), {"ilL Type": "L4"})
+		self.assertEqual(
+			self.decode(base64.b64encode(zlib.compress(b"<a ilL_Zone='Z9'/>")).decode()), {"ilL Zone": "Z9"}
+		)
+		self.assertEqual(self.decode({"stream": True, "dict": {}, "data": "ilL Type=L5"}), {"ilL Type": "L5"})
+
+	def test_anything_else_gives_nothing(self):
+		self.assertEqual(self.decode({"ilL Bogus": "x", "Color": "red"}), {})
+		self.assertEqual(self.decode('<!DOCTYPE x [<!ENTITY a "ilL Type">]><x Name="&a;">L1</x>'), {})
+		self.assertEqual(self.decode({"hex": "00ff00ff"}), {})
+		self.assertEqual(self.decode(float("nan")), {})
+		self.assertEqual(self.decode(["x"]), {})
+		self.assertEqual(bluebeam_ingest.column_values({"private": "not a dict"}), {})
+		self.assertEqual(bluebeam_ingest.column_values({}), {})
+
+	def test_real_pdf_private_data_through_indirect_objects_and_flate_streams(self):
+		def add_private(writer):
+			stream = DecodedStreamObject()
+			stream.set_data(b'<Columns><Column Name="ilL Type">L8</Column></Columns>')
+			holder = DictionaryObject({name("/Data"): writer._add_object(stream.flate_encode())})
+			return writer._add_object(holder)
+
+		run = mark("/Line", "IL Run HD27-DRY", "R1", points=[(0, 0), (72, 0)])
+		fixture = mark("/Circle", "IL Fixture D1", "F1", rect=(0, 50, 10, 60))
+		fixture[name("/BSIColumnData")] = ByteStringObject(b'{"ilL Mount": "Pendant"}')
+		package, report = read(
+			build_pdf([([run, fixture], True)], private={0: {"/BSIColumnData": add_private}})
+		)
+		self.assertEqual(package["runs"][0]["fixture_type"], "L8")
+		self.assertEqual(package["fixtures"][0]["mount"], "Pendant")
+		self.assertEqual(report["markups"]["columns"], {"from_pdf": 2, "unread": 0})
+		self.assertFalse([issue for issue in report["issues"] if issue["code"] == "BB_COLUMNS_UNREAD"])
+
+	def test_private_data_that_gives_no_column_is_counted_once(self):
+		marks = [
+			mark("/Line", "IL Run HD27-DRY", "R1", points=[(0, 0), (72, 0)]),
+			mark("/Line", "IL Run HD27-DRY", "R2", points=[(0, 100), (72, 100)]),
+			mark("/Line", "Other", "O1", points=[(0, 200), (72, 200)]),
+		]
+		for item in marks:
+			item[name("/BSIColumnData")] = ByteStringObject(bytes(range(200)))
+		_package, report = read(build_pdf([(marks, True)]))
+		(unread,) = [issue for issue in report["issues"] if issue["code"] == "BB_COLUMNS_UNREAD"]
+		self.assertEqual((unread["severity"], unread["ref"]), ("info", "drawing"))
+		self.assertTrue(unread["text"].startswith("2 IL markups"))
+		self.assertEqual(report["markups"]["columns"]["unread"], 2)
+
+
+def column_marks():
+	"""A plan whose custom columns come from the Markups Summary (``column_summary``)."""
+	return [
+		mark("/Polygon", "IL Room Kitchen", "ROOM1", points=KITCHEN),
+		mark("/Square", "IL Cabinet", "CAB1", rect=(700, 50, 800, 150)),
+		mark("/Circle", "IL PSU", "PSU1", rect=(720, 60, 730, 70)),
+		mark("/Circle", "IL PSU PS-60 @PS-08", "PSU2", rect=(900, 600, 910, 610)),
+		mark("/Circle", "IL Control", "CTL1", rect=(740, 60, 750, 70)),
+		mark("/Line", "IL Run HD27-DRY", "RUN1", points=[(100, 100), (172, 100)]),
+		mark("/Line", "IL Run HD27-DRY", "RUN2", points=[(100, 200), (172, 200)]),
+		mark("/Line", "IL Run HD27-DRY @L2", "RUN3", points=[(100, 300), (172, 300)]),
+		mark("/Line", "IL Run HD27-DRY @L3", "RUN4", points=[(100, 400), (172, 400)]),
+		mark("/Circle", "IL Fixture D1", "FIX1", rect=(300, 300, 310, 310)),
+	]
+
+
+SUMMARY_HEADER = [
+	"ID",
+	"Parent",
+	"Subject",
+	"Page Label",
+	"Length",
+	"Comments",
+	"ilL Kind",
+	"ilL Type",
+	"ilL Style",
+	"ilL Feed",
+	"ilL Lead (in)",
+	"ilL Env",
+	"ilL Level",
+	"ilL Label",
+	"ilL Mount",
+	"ilL Aim",
+	"ilL Circuit",
+	"ilL Zone",
+	"ilL Note",
+	"ilL Catalog",
+	"ilL PSU",
+	"ilL Cabinet",
+	"ilL Group",
+	"ilL Copies",
+	"ilL Item",
+	"ilL Rating",
+]
+
+
+def summary_rows():
+	rows = [
+		{"ID": "ROOM1", "Subject": "IL Room Kitchen", "ilL Env": "Wet", "ilL Level": "L2"},
+		{"ID": "{cab1}", "Subject": "IL Cabinet", "ilL Label": "CAB-K", "ilL Rating": "damp"},
+		{"ID": "PSU1", "Subject": "IL PSU", "ilL Label": "PS-07", "ilL Item": "PS-96-24"},
+		{"ID": "PSU2", "Subject": "IL PSU PS-60 @PS-08", "ilL Cabinet": "cab-k"},
+		{"ID": "CTL1", "Subject": "IL Control", "ilL Label": "C-09", "ilL Item": "DMXC-TW"},
+		{
+			"ID": "RUN1",
+			"Subject": "IL Run HD27-DRY",
+			"ilL Type": "L1",
+			"ilL Group": "Shelves",
+			"ilL PSU": "ps-07",
+			"ilL Feed": "Double-end",
+			"ilL Lead (in)": "24",
+			"ilL Zone": "Kitchen cove",
+			"ilL Catalog": "cccccccc kit 0.0.9",
+		},
+		{
+			"ID": "RUN2",
+			"Subject": "IL Run HD27-DRY",
+			"ilL Type": "L1",
+			"ilL Group": "shelves",
+			"ilL Copies": "2",
+			"ilL Cabinet": "CAB-K",
+			"ilL Zone": "kitchen  cove",
+		},
+		{
+			"ID": "RUN3",
+			"Subject": "IL Run HD27-DRY @L2",
+			"ilL Type": "L9",
+			"ilL Style": "led-hd-sw",
+			"ilL Copies": "3",
+			"ilL PSU": "PS-99",
+		},
+		# No ID: joined by page, Subject and length (72 units are 4 ft).
+		{
+			"Subject": "IL Run HD27-DRY @L3",
+			"Page Label": "E-101",
+			"Length": "4' 0\"",
+			"ilL Feed": "sideways",
+			"ilL Lead (in)": "abc",
+		},
+		{"Subject": "IL Run HD27-DRY @L3", "Page Label": "E-101", "Length": "99' 0\""},
+		{"ID": "CLOUD", "Subject": "Cloud"},
+		# A grouped Count: the parent row is no markup; its child inherits the parent's blank columns.
+		{"ID": "P1", "Subject": "IL Fixture D1", "ilL Note": "from the parent", "ilL Mount": "Wall"},
+		{
+			"ID": "FIX1",
+			"Parent": "P1",
+			"Subject": "IL Fixture D1",
+			"ilL Kind": "Run",
+			"ilL Label": "A",
+			"ilL Mount": "Ceiling",
+			"ilL Aim": "Down",
+			"ilL Circuit": "C1",
+			"ilL Zone": "Z1",
+		},
+	]
+	return rows
+
+
+def summary_csv(rows=None, delimiter=","):
+	buffer = io.StringIO()
+	writer = csv.DictWriter(buffer, fieldnames=SUMMARY_HEADER, delimiter=delimiter)
+	writer.writeheader()
+	for row in rows or summary_rows():
+		writer.writerow(row)
+	return buffer.getvalue().encode("utf-8-sig")
+
+
+def summary_xml(rows=None):
+	from xml.sax.saxutils import escape
+
+	def tag(column):
+		return column.replace(" ", "_x0020_").replace("(", "_x0028_").replace(")", "_x0029_")
+
+	body = "".join(
+		"<Markup>"
+		+ "".join(f"<{tag(key)}>{escape(value)}</{tag(key)}>" for key, value in row.items())
+		+ "</Markup>"
+		for row in rows or summary_rows()
+	)
+	return ('<?xml version="1.0" encoding="utf-8"?><Markups>' + body + "</Markups>").encode("utf-8")
+
+
+def read_summary_plan(summary, name="markups.csv"):
+	report = {}
+	package = bluebeam_ingest.package_from_pdf(
+		build_pdf([(column_marks(), True)], labels=["E-101"]),
+		"plan.pdf",
+		{},
+		report,
+		CATALOG,
+		summary=(name, summary),
+	)
+	return package, report
+
+
+class Summary(unittest.TestCase):
+	"""Bluebeam phase 3: every column from the Markups Summary, joined by ID and by page/Subject/length."""
+
+	@classmethod
+	def setUpClass(cls):
+		cls.package, cls.report = read_summary_plan(summary_csv())
+		cls.runs = {run["id"]: run for run in cls.package["runs"]}
+
+	def codes(self, code):
+		return [issue for issue in self.report["issues"] if issue["code"] == code]
+
+	def test_the_package_validates(self):
+		self.assertEqual(ilq_schema.validate_package(self.package), [])
+		ilq_schema.parse_package(self.package)
+
+	def test_rows_join_by_id_then_by_page_subject_and_length(self):
+		stats = self.report["markups"]["summary"]
+		self.assertEqual(
+			{
+				key: stats[key]
+				for key in ("rows", "by_id", "by_measure", "unmatched", "skipped_parents", "other")
+			},
+			{"rows": 13, "by_id": 9, "by_measure": 1, "unmatched": 1, "skipped_parents": 1, "other": 1},
+		)
+		self.assertEqual(stats["file"], "markups.csv")
+		self.assertIn("ilL Group", stats["columns"])
+		(unmatched,) = self.codes("BB_SUMMARY_UNMATCHED")
+		self.assertTrue(unmatched["text"].startswith("1 IL rows"))
+		(read,) = self.codes("BB_SUMMARY_READ")
+		self.assertEqual(read["severity"], "info")
+
+	def test_room_cabinet_psu_and_control_columns(self):
+		self.assertEqual(self.package["rooms"][0]["env"], "wet")
+		self.assertEqual(self.package["rooms"][0]["level"], "L2")
+		self.assertEqual(self.package["cabinets"], [{"id": "CAB-K", "location_rating": "Damp"}])
+		psus = {psu["id"]: psu for psu in self.package["psus"]}
+		self.assertEqual(
+			psus["PS-07"], {"id": "PS-07", "runs": ["L1-01"], "item_code": "PS-96-24", "cabinet": "CAB-K"}
+		)
+		self.assertEqual(psus["PS-08"]["cabinet"], "CAB-K")  # the column, not containment
+		(control,) = self.package["controls"]
+		self.assertEqual(
+			(control["id"], control["item_code"], control["cabinet"]), ("C-09", "DMXC-TW", "CAB-K")
+		)
+
+	def test_feed_lead_cabinet_and_types(self):
+		self.assertEqual(sorted(self.runs), ["L1-01", "L1-02", "L2-01", "L3-01"])
+		self.assertEqual(self.runs["L1-01"]["feed"]["method"], "double-end")
+		self.assertEqual(self.runs["L1-01"]["segments"][0]["lead_length_in"], 24.0)
+		self.assertEqual(self.runs["L1-02"]["cabinet"], "CAB-K")
+		self.assertEqual(self.runs["L3-01"]["feed"]["method"], "end")
+		self.assertNotIn("lead_length_in", self.runs["L3-01"]["segments"][0])
+		invalid = self.codes("BB_COLUMN_INVALID")
+		self.assertEqual([issue["ref"] for issue in invalid], ["L3-01", "L3-01"])
+		self.assertTrue(all(issue["kept"] for issue in invalid))
+
+	def test_groups_copies_and_a_stack_group(self):
+		groups = {group["id"]: group for group in self.package["groups"]}
+		self.assertEqual(sorted(groups), ["G-L2-01", "G-Shelves"])
+		shelves = groups["G-Shelves"]
+		self.assertEqual(
+			{key: shelves[key] for key in ("runs", "fixture_type", "room", "sheet", "location", "power")},
+			{
+				"runs": ["L1-01", "L1-02"],
+				"fixture_type": "L1",
+				"room": "Z-Kitchen",
+				"sheet": "E-101",
+				"location": "Kitchen",
+				"power": {"include_supplies": True, "allocation": "grouped"},
+			},
+		)
+		self.assertRegex(shelves["handle"], r"^[0-9A-F]{16}$")
+		self.assertEqual(self.runs["L1-02"]["copies"], 2)
+		self.assertNotIn("copies", self.runs["L1-01"])
+		self.assertEqual((groups["G-L2-01"]["runs"], self.runs["L2-01"]["copies"]), (["L2-01"], 3))
+
+	def test_zones_from_runs(self):
+		self.assertEqual(
+			self.package["zones"],
+			[{"id": "ZN-Kitchen-cove", "name": "Kitchen cove", "method": "none", "runs": ["L1-01", "L1-02"]}],
+		)
+
+	def test_fixture_placement_and_parent_columns(self):
+		(fixture,) = self.package["fixtures"]
+		self.assertEqual(
+			{key: fixture.get(key) for key in ("label", "mount", "aim", "circuit", "zone", "note")},
+			{
+				"label": "A",
+				"mount": "Ceiling",
+				"aim": "Down",
+				"circuit": "C1",
+				"zone": "Z1",
+				"note": "from the parent",
+			},
+		)
+
+	def test_conflicts_unknown_psu_and_the_catalog_column(self):
+		conflicts = self.codes("BB_COLUMN_CONFLICT")
+		texts = " | ".join(issue["text"] for issue in conflicts)
+		self.assertIn("column ilL Style says led-hd-sw but the Subject says HD27-DRY", texts)
+		self.assertIn("column ilL Type says L9 but the Subject says L2", texts)
+		self.assertIn("column ilL Kind says Run", texts)
+		self.assertEqual(self.runs["L2-01"]["style"]["preset"], "HD 27K Dry")
+		(psu,) = self.codes("BB_UNKNOWN_PSU")
+		self.assertEqual((psu["ref"], psu["kept"]), ("L2-01", True))
+		self.assertEqual(len(self.codes("BB_KIT_OUTDATED")), 2)
+		self.assertEqual(self.package["check"]["errors"], 0)
+
+	def test_xml_and_semicolon_csv_give_the_same_package(self):
+		xml_package, _report = read_summary_plan(summary_xml(), "markups.xml")
+		self.assertEqual(xml_package, self.package)
+		semicolon, _report = read_summary_plan(summary_csv(delimiter=";"))
+		self.assertEqual(semicolon, self.package)
+
+	def test_refused_or_unreadable_summaries(self):
+		with self.assertRaisesRegex(bluebeam_ingest.SummaryError, "DOCTYPE"):
+			read_summary_plan(b'<?xml version="1.0"?><!DOCTYPE a [<!ENTITY b "c">]><a>&b;</a>', "m.xml")
+		with self.assertRaisesRegex(bluebeam_ingest.SummaryError, "Subject column"):
+			read_summary_plan(b"Name,Value\nx,y\n")
+		with self.assertRaisesRegex(bluebeam_ingest.SummaryError, "20 MB"):
+			bluebeam_ingest.read_summary("m.csv", b"x" * (bluebeam_ingest.MAX_SUMMARY_BYTES + 1))
+		cp1252 = summary_csv([{"ID": "ROOM1", "Subject": "IL Room Kitchen", "ilL Level": "Café"}])
+		package, _report = read_summary_plan(cp1252.decode("utf-8-sig").encode("cp1252"))
+		self.assertEqual(package["rooms"][0]["level"], "Café")
+
+	def test_a_page_index_and_area_join_rows_without_an_id(self):
+		rows = [{"Subject": "IL Run HD27-DRY @L3", "Length": "48", "ilL Zone": "Z"}]
+		header = ["Subject", "Page Index", "Length", "Measurement Unit", "ilL Zone"]
+		buffer = io.StringIO()
+		writer = csv.DictWriter(buffer, fieldnames=header)
+		writer.writeheader()
+		writer.writerow({**rows[0], "Page Index": "1", "Measurement Unit": "in"})
+		package, report = read_summary_plan(buffer.getvalue().encode())
+		self.assertEqual(report["markups"]["summary"]["by_measure"], 1)
+		self.assertEqual(package["zones"][0]["runs"], ["L3-01"])
+
+
+def jumper_pdf(*extra, b_subject="IL Run HD27-DRY @L1"):
+	marks = [
+		mark("/Line", "IL Run HD27-DRY @L1", "A", points=[(100, 100), (172, 100)]),
+		mark("/Line", b_subject, "B", points=[(180, 100), (250, 100)]),
+		*extra,
+	]
+	return build_pdf([(marks, True)], labels=["E-101"])
+
+
+class Jumpers(unittest.TestCase):
+	def test_a_jumper_joins_run_b_to_the_end_of_run_a(self):
+		for points in ([(172, 100), (180, 100)], [(180, 100), (172, 100)]):
+			package, report = read(jumper_pdf(mark("/Line", "IL Jumper", "J1", points=points)))
+			(run,) = package["runs"]
+			self.assertEqual(run["id"], "L1-01")
+			self.assertEqual(
+				run["segments"],
+				[
+					{"path_length_in": 48.0, "end_type": "JUMPER", "jumper_length_in": 5.3333},
+					{"path_length_in": 46.6667, "end_type": "ENDCAP"},
+				],
+			)
+			self.assertEqual(report["markup_map"]["B"], "L1-01")
+			self.assertEqual(report["markups"]["read"]["jumpers"], 1)
+			self.assertFalse([issue for issue in report["issues"] if issue["severity"] != "info"])
+			self.assertEqual(ilq_schema.validate_package(package), [])
+
+	def test_the_next_upload_keeps_b_on_a(self):
+		_package, report = read(jumper_pdf(mark("/Line", "IL Jumper", "J1", points=[(172, 100), (180, 100)])))
+		again, _report = read(
+			jumper_pdf(mark("/Line", "IL Jumper", "J1", points=[(172, 100), (180, 100)])),
+			{"markup_map": report["markup_map"]},
+		)
+		self.assertEqual([run["id"] for run in again["runs"]], ["L1-01"])
+
+	def test_jumpers_chain_and_wires_and_feeds_on_b_go_to_a(self):
+		extra = [
+			mark("/Line", "IL Run HD27-DRY @L1", "C", points=[(260, 100), (300, 100)]),
+			mark("/Line", "IL Jumper", "J1", points=[(172, 100), (180, 100)]),
+			mark("/Line", "IL Jumper", "J2", points=[(250, 100), (260, 100)]),
+			mark("/Circle", "IL PSU PS-1", "P1", rect=(400, 300, 410, 310)),
+			mark("/PolyLine", "IL Wire lv", "W1", points=[(405, 305), (300, 100)]),
+			mark("/Circle", "IL Feed", "F1", rect=(296, 96, 304, 104)),
+		]
+		package, report = read(jumper_pdf(*extra))
+		(run,) = package["runs"]
+		self.assertEqual([segment["end_type"] for segment in run["segments"]], ["JUMPER", "JUMPER", "ENDCAP"])
+		self.assertEqual(package["wire_paths"][0]["to"], "L1-01")
+		self.assertEqual(run["feed"]["point_handles"], [handle("F1")])
+		self.assertEqual(report["markup_map"]["C"], "L1-01")
+
+	def test_other_styles_loose_ends_and_double_jumpers_are_bad_markups(self):
+		_package, report = read(
+			jumper_pdf(
+				mark("/Line", "IL Jumper", "J1", points=[(172, 100), (180, 100)]),
+				b_subject="IL Run led-hd-sw @L1",
+			)
+		)
+		(bad,) = [issue for issue in report["issues"] if issue["code"] == "BB_BAD_MARKUP"]
+		self.assertIn("different styles", bad["text"])
+		self.assertEqual(bad["severity"], "error")
+		package, report = read(jumper_pdf(mark("/Line", "IL Jumper", "J1", points=[(500, 700), (520, 700)])))
+		self.assertEqual(len(package["runs"]), 2)
+		self.assertIn("start at the end of one run", report["issues"][0]["text"])
+		package, report = read(
+			jumper_pdf(
+				mark("/Line", "IL Jumper", "J1", points=[(172, 100), (180, 100)]),
+				mark("/Line", "IL Jumper", "J2", points=[(173, 101), (181, 101)]),
+			)
+		)
+		self.assertIn("already has a jumper", report["issues"][0]["text"])
+		self.assertEqual(len(package["runs"]), 1)
+		self.assertFalse([issue for issue in report["issues"] if issue["code"] == "BB_NOT_SUPPORTED"])
+
+
+class GroupLimits(unittest.TestCase):
+	def plan(self, rows):
+		header = ["ID", "Subject", "ilL Group", "ilL Copies"]
+		buffer = io.StringIO()
+		writer = csv.DictWriter(buffer, fieldnames=header)
+		writer.writeheader()
+		for row in rows:
+			writer.writerow(row)
+		marks = [
+			mark("/Line", "IL Run HD27-DRY @L1", "R1", points=[(100, 100), (172, 100)]),
+			mark("/Line", "IL Run HD27-DRY @L1", "R2", points=[(100, 200), (172, 200)]),
+		]
+		report = {}
+		package = bluebeam_ingest.package_from_pdf(
+			build_pdf([(marks, True)]),
+			"plan.pdf",
+			{},
+			report,
+			CATALOG,
+			summary=("m.csv", buffer.getvalue().encode()),
+		)
+		return package, report
+
+	def test_a_group_over_twelve_members_is_an_error_without_an_invalid_package(self):
+		package, report = self.plan(
+			[
+				{"ID": "R1", "Subject": "IL Run HD27-DRY @L1", "ilL Group": "Big", "ilL Copies": "8"},
+				{"ID": "R2", "Subject": "IL Run HD27-DRY @L1", "ilL Group": "Big", "ilL Copies": "5"},
+			]
+		)
+		self.assertNotIn("groups", package)
+		self.assertTrue(all("copies" not in run for run in package["runs"]))
+		(bad,) = [issue for issue in report["issues"] if issue["code"] == "BB_BAD_MARKUP"]
+		self.assertEqual((bad["ref"], bad["severity"], bad["kept"]), ("G-Big", "error", False))
+		self.assertIn("13 runs, copies included", bad["text"])
+		self.assertEqual(ilq_schema.validate_package(package), [])
+
+	def test_more_than_twelve_copies_is_an_error_on_the_run(self):
+		package, report = self.plan([{"ID": "R1", "Subject": "IL Run HD27-DRY @L1", "ilL Copies": "13"}])
+		(bad,) = [issue for issue in report["issues"] if issue["code"] == "BB_BAD_MARKUP"]
+		self.assertEqual((bad["ref"], bad["kept"]), ("L1-01", True))
+		self.assertNotIn("groups", package)
+
+	def test_a_package_the_schema_refuses_for_its_groups_is_repaired_with_errors(self):
+		package, _report = self.plan(
+			[
+				{"ID": "R1", "Subject": "IL Run HD27-DRY @L1", "ilL Group": "Pair"},
+				{"ID": "R2", "Subject": "IL Run HD27-DRY @L1", "ilL Group": "Pair"},
+			]
+		)
+		self.assertEqual(len(package["groups"]), 1)
+		real = bluebeam_ingest.validate_package
+		calls = []
+
+		def fake(value):
+			calls.append(1)
+			return ["groups/0/runs/1: Run is in two groups: L1-02"] if len(calls) == 1 else real(value)
+
+		with patch.object(bluebeam_ingest, "validate_package", side_effect=fake):
+			package, report = self.plan(
+				[
+					{"ID": "R1", "Subject": "IL Run HD27-DRY @L1", "ilL Group": "Pair"},
+					{"ID": "R2", "Subject": "IL Run HD27-DRY @L1", "ilL Group": "Pair"},
+				]
+			)
+		self.assertNotIn("groups", package)
+		self.assertEqual(package["check"]["errors"], 1)
+		self.assertIn("Run is in two groups", report["issues"][-1]["text"])
+
+
+class CheckedPdfMarkups(unittest.TestCase):
+	def test_the_checked_pdfs_own_markups_are_skipped_silently(self):
+		marks = [
+			*clean_marks(),
+			mark("/Square", "IL Check BB_NO_SCALE", "ilcheck-CADI-00001-1", rect=(0, 0, 20, 20)),
+			mark("/Square", "il  check RUN_OVER_MAX", "X-2", rect=(0, 0, 20, 20)),
+			mark("/FreeText", "Note", "ilcheck-CADI-00001-note", rect=(0, 0, 20, 20)),
+		]
+		package, report = read(build_pdf([(marks, True)], labels=["E-101"]))
+		plain, plain_report = read(clean_pdf())
+		self.assertEqual(package, plain)
+		self.assertEqual(report["markup_map"], plain_report["markup_map"])
+		self.assertEqual(report["ignored_count"], plain_report["ignored_count"])
+		self.assertEqual(report["markups"]["counts"], plain_report["markups"]["counts"])
+		self.assertFalse([issue for issue in report["issues"] if issue["code"] == "BB_NOT_SUPPORTED"])
+		self.assertTrue(bluebeam_ingest.is_check_markup({"Subj": "IL Check"}))
+		self.assertFalse(bluebeam_ingest.is_check_markup({"Subj": "IL Checkpoint"}))
+
+
 if __name__ == "__main__":
 	unittest.main()
+
+
+class CabinetColumn(unittest.TestCase):
+	"""ilL Cabinet names a cabinet by its id or tag; a name that matches none is warned and ignored."""
+
+	def setUp(self):
+		self.reader = bluebeam_ingest.Reader({"pages": []}, "plan.pdf", {}, CATALOG)
+		self.reader.cabinet_keys = {bluebeam_ingest.column_key("CAB-1"): "CAB-1"}
+		self.markup = {"columns": {}, "subject": "IL PSU PS-96-24", "kind": "psu", "page": 1, "nm": "PSU1"}
+
+	def test_a_known_cabinet_by_id_or_tag_in_any_case(self):
+		self.assertEqual(self.reader.cabinet_column(self.markup, "cab-1"), "CAB-1")
+		self.assertNotIn("later", self.markup)
+
+	def test_an_unknown_cabinet_is_warned_and_ignored(self):
+		self.assertIsNone(self.reader.cabinet_column(self.markup, "CAB-9"))
+		((code, text),) = self.markup["later"]
+		self.assertEqual(code, "BB_UNKNOWN_CABINET")
+		self.assertIn("CAB-9", text)
+
+	def test_no_value_means_no_cabinet_and_no_warning(self):
+		self.assertIsNone(self.reader.cabinet_column(self.markup, ""))
+		self.assertNotIn("later", self.markup)
