@@ -626,7 +626,7 @@
 ;; ILEXTR: put the selected tape runs in an extrusion kit. Each run keeps the tape its style already has,
 ;; so you choose the kit, finish, lens and mounting once; runs on different tapes get one kit style each.
 ;; Runs keep their id, Type, feed, jumpers, room, PSU and schedule line, as in ILRESTYLE.
-(defun c:ILEXTR (/ catalog runs model grouped eligible skipped template current choices built style tape
+(defun c:ILEXTR (/ catalog runs model grouped eligible skipped template choices built style tape
                    changed same listed hint x id first)
   (il-begin)
   (setq catalog (il-require-catalog))

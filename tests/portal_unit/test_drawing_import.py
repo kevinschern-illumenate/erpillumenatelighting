@@ -1334,6 +1334,16 @@ class DrawnSupply(ImportHarness):
 		self.assertTrue(result["confirm_removals_required"])
 		self.assertIn("PS-01", [row["id"] for row in result["removals"]])
 
+	def test_an_unchanged_reimport_leaves_the_supply_line_alone_and_a_new_type_follows_the_first_run(self):
+		self.commit(self.drawn())
+		self.assertEqual(self.row(self.preview(self.drawn()), "PS-01")["action"], "unchanged")
+		value = self.drawn()
+		for run in value["runs"]:
+			if run["id"] == "L1-01":
+				run["fixture_type"] = "L9"
+		self.assertTrue(self.commit(value)["success"])
+		self.assertEqual(self.supply_lines()[0]["line_id"], "L9")
+
 	def test_a_group_fed_entirely_by_a_drawn_supply_plans_none_of_its_own(self):
 		value = package("group-gather.json")
 		value["groups"][0]["power"] = {"include_supplies": True, "allocation": "grouped"}
@@ -1379,6 +1389,17 @@ class DrawnSupplyHelpers(unittest.TestCase):
 		covered, partial = self.drawn_supply.covered_runs(package, supplies)
 		self.assertEqual(covered, {"R1": "A", "R2": "A"})
 		self.assertEqual(partial, {"G2": ["A"]})
+
+	def test_group_members_of_two_groups_never_share_a_circuit_key(self):
+		rows = [
+			{"id": "G-01", "kind": "group", "members": [{"run": "A", "member_key": "M1", "watts": 10, "circuits": 1}]},
+			{"id": "G-02", "kind": "group", "members": [{"run": "B", "member_key": "M1", "watts": 10, "circuits": 2}]},
+			{"id": "R1", "parts": [{"part": "tape", "watts": 8, "runs_count": 1}, {"part": "kit"}]},
+		]
+		circuits = self.drawn_supply.circuits_by_supply(rows, {"A": "PS", "B": "PS", "R1": "PS"})["PS"]
+		keys = [circuit["run_key"] for circuit in circuits]
+		self.assertEqual(len(keys), len(set(keys)))
+		self.assertEqual(sum(circuit["watts"] for circuit in circuits), 28)
 
 	def test_loads_fit_when_circuits_share_outputs_and_fail_when_they_cannot(self):
 		candidate = {"item_code": "X", "max_wattage": 100.0, "max_wattage_per_output": 40.0, "usable_load_factor": 1.0, "outputs_count": 2}

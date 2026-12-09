@@ -1487,8 +1487,21 @@ class Planner:
 				"accessory_item_name": item.get("item_name") or code,
 				"notes": _("Power supply {0} (drawn) for {1}").format(psu_id, ", ".join(fed)),
 			}
+			if line is not None and all(
+				(line.get(field) or None) == (value or None) for field, value in line_data.items()
+			):
+				row["action"] = "unchanged"
 			planned.append(
-				(row, {"cad_run_id": psu_id, "line": line, "line_data": line_data, "kind": "supply"})
+				(
+					row,
+					{
+						"cad_run_id": psu_id,
+						"line": line,
+						"line_data": line_data,
+						"kind": "supply",
+						"action": row["action"],
+					},
+				)
 			)
 		return planned
 
@@ -3031,10 +3044,14 @@ CONTROL_FIELDS = (
 )
 
 
-def update_control_line(line, line_data):
-	"""Apply a re-imported control to its existing accessory line; True when anything changed."""
+# A drawn supply line also follows its first run's Type, which a control's line (keyed by its id) never does.
+SUPPLY_FIELDS = ("line_id", *CONTROL_FIELDS)
+
+
+def update_control_line(line, line_data, fields=CONTROL_FIELDS):
+	"""Apply a re-imported control (or drawn supply) to its existing accessory line; True when anything changed."""
 	changed = False
-	for field in CONTROL_FIELDS:
+	for field in fields:
 		if field in line_data:
 			changed = _set(line, field, line_data[field]) or changed
 	return changed
@@ -3290,7 +3307,8 @@ def commit_drawing_import(
 		elif line is not None:
 			# Update in place: the line keeps its line_key, so quotes and orders stay linked.
 			if data.get("kind") in ("control", "supply"):
-				changed = update_control_line(line, data["line_data"]) or changed
+				fields = SUPPLY_FIELDS if data["kind"] == "supply" else CONTROL_FIELDS
+				changed = update_control_line(line, data["line_data"], fields) or changed
 			else:
 				changed = update_other_line(line, data["line_data"]) or changed
 		else:

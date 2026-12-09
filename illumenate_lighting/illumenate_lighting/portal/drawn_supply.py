@@ -71,7 +71,7 @@ def circuits_by_supply(rows, covered):
 			for member in row.get("members") or []:
 				add(
 					covered.get(member.get("run")),
-					member.get("member_key") or member.get("run"),
+					f"{row.get('id')}/{member.get('member_key') or member.get('run')}",
 					member.get("watts"),
 					member.get("circuits"),
 				)
