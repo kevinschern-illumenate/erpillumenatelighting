@@ -96,6 +96,8 @@ def drawing_tools():
 		"toolkit": {"url": TOOLKIT_URL + toolkit[0], "version": toolkit[1]} if toolkit else None,
 		"catalog_url": CATALOG_URL,
 		"checklist_url": TOOLKIT_URL + "ilLumenate-DXF-drafting-checklist.pdf",
+		# Plan symbols and real-size fixture blocks (tools/cad_toolkit/symbols/build_symbol_library.py).
+		"symbols_url": TOOLKIT_URL + "ilLumenate-lighting-symbols.dxf",
 		# ILSTYLEOUT files are saved as presets here (portal.style_file), so presets must be on.
 		"style_upload": bool(frappe.session.user != "Guest" and site_flags.presets_enabled()),
 		"readiness": readiness_banner(),
