@@ -90,7 +90,10 @@ again. It asks the kit, finish, lens and mounting once (`il-pick-kit-template`, 
 style) and builds a kit style per distinct tape the selected runs carry (`il-run-kit-tape`, `il-extr-style`),
 reusing an identical kit style or numbering a clashing name. Restyling reuses `il-restyle-run`, so ids, feed,
 jumpers and schedule line keys are kept and build stamps cleared. Grouped runs and non-tape runs are left
-alone. Bundle `ilLumenate-cad-toolkit-0.10.4.zip`.
+alone. The same release makes the import honour a drawn PSU that names an Item: the runs it feeds are built
+without supplies of their own and the PSU is one accessory line (see CAD_MULTI_RUN_GROUPS_PDR.md 5.6, "Drawn
+supplies"); a toolkit change is not needed, the package already carries `psus[].item_code` and `runs`.
+Bundle `ilLumenate-cad-toolkit-0.10.4.zip`.
 
 **0.10.3** (2026-12-07): ILRESTYLE changes the style of runs already drawn. Select runs, then keep the
 current style or choose one exactly as ILSTYLE offers (`il-choose-style`, now shared by both commands).

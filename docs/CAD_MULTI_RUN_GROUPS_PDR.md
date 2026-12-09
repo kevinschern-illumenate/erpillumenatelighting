@@ -294,8 +294,20 @@ rule applies unchanged.
   circuit and land on supply lines. The designer then places them as configurator supplies
   (`placeConfiguratorSupplies`). A PSU drawn with `ILPSU` and connected with `ILCONNECT` is a **location and
   load hint** in v1: it gives the cabinet and measured home run through the site seed, and drives
-  `PSU_OVERLOAD`. Pinning the drawn PSU's model onto the plan would need `power_planner` to accept a forced
-  driver; it is listed as a later phase (9.3), not v1.
+  `PSU_OVERLOAD`. *(Superseded by 0.10.4: a PSU that names an `item_code` is now the schedule's supply for the
+  runs it feeds, see "Drawn supplies" below.)*
+- **Drawn supplies (0.10.4).** A PSU that names an `item_code` and lists the runs it feeds is the schedule's
+  supply for those runs. Each such run is built with `include_power_supply: false` (kit runs: the tape build),
+  and the PSU becomes one ACCESSORY line, quantity 1, `cad_run_id` = the PSU id, taking the Type and Location of
+  the first run it feeds, so eight kit runs on one drawn supply import as one supply line rather than eight.
+  A group is covered only when drawn supplies feed every member (it has one power plan); then it is planned
+  with `include_supplies: false`. A group fed in part keeps its automatic supplies and says so. The drawn supply
+  is checked, never replaced: `drawn_supply.load_warnings` runs `plan_power` with that one driver and warns
+  (the row is `warning`, the import still happens) when the runs exceed its usable watts, its outputs or the
+  catalog has no electrical spec for it. A PSU with no `item_code`, or runs no PSU feeds, keep the automatic
+  supplies. Re-import updates the line in place by PSU id; a PSU removed from the drawing is a removal the
+  dealer confirms, like a run. The receipt lists `supplies: {psu id: line_key}`. Code: `portal/drawn_supply.py`,
+  `Planner.plan_supplies` in `portal/drawing_import.py`.
 - **Default allocation `grouped`.** The stated intent is that the runs "share a power supply". Under `per_run`
   each circuit needs its own output, so four shelves need a supply with four outputs or four supplies. Under
   `grouped` circuits may share an output when the load fits, which ranks fewer, larger supplies first. It is a
@@ -448,7 +460,7 @@ only a person with those installs can do.
 ### 9.3 Later phases
 
 DXF ingest of groups (an `ILM-GROUP-<id>` layer or callout text; `dxf_ingest.py` and the dealer checklist);
-pinning a drawn PSU model onto the plan; merging identical groups into quantity; per-member sites; Bluebeam and
+merging identical groups into quantity; per-member sites; Bluebeam and
 PDF front ends from the Bluebeam spike; a group editor in the Desk import dialog that lets staff change copies
 without redrawing.
 
