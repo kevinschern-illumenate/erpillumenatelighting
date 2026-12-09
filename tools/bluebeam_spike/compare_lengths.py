@@ -30,7 +30,11 @@ import re
 import sys
 from pathlib import Path
 
-from tools.bluebeam_spike.probe_pdf import unit_to_inches
+if __package__ in (None, ""):
+	# ``python3 tools/bluebeam_spike/compare_lengths.py``: make the repository root importable.
+	sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from illumenate_lighting.illumenate_lighting.system_design.pdf_markups import unit_to_inches
 
 DEFAULT_SUBTYPES = ("/PolyLine", "/Line")
 ID_SOURCES = ("extra_keys", "Contents", "Subj", "T")
