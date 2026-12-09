@@ -85,6 +85,13 @@ ILCHECK warning `TOOLKIT_OUTDATED`. The bundle zip is reproducible and committed
 
 **0.8.0** (2026-12-01) combines everything released on `main` (multi-run groups in 0.6.0, linear fixture styles in 0.7.0) with the custom styles, custom max-run override and real-size cabinets built on a branch as 0.6.0 to 0.6.2 (never released). ILSTYLE offers saved preset, new tape or neon style, new linear fixture style and custom style (no template). A group's runs need catalog styles: a custom style in a group is an import error until it is mapped to a preset. Bundle `ilLumenate-cad-toolkit-0.8.0.zip`; set `ill_cad_min_versions` to `{"autocad": "0.8.0"}` once pilots have it. The two notes below describe the branch work under its old numbers.
 
+**0.10.4** (2026-12-09): ILEXTR assigns an extrusion to tape runs already drawn without choosing the tape
+again. It asks the kit, finish, lens and mounting once (`il-pick-kit-template`, shared with ILSTYLE's new kit
+style) and builds a kit style per distinct tape the selected runs carry (`il-run-kit-tape`, `il-extr-style`),
+reusing an identical kit style or numbering a clashing name. Restyling reuses `il-restyle-run`, so ids, feed,
+jumpers and schedule line keys are kept and build stamps cleared. Grouped runs and non-tape runs are left
+alone. Bundle `ilLumenate-cad-toolkit-0.10.4.zip`.
+
 **0.10.3** (2026-12-07): ILRESTYLE changes the style of runs already drawn. Select runs, then keep the
 current style or choose one exactly as ILSTYLE offers (`il-choose-style`, now shared by both commands).
 Each run keeps its id, Type, feed, lead, jumpers, room, PSU and schedule line key, so the next import

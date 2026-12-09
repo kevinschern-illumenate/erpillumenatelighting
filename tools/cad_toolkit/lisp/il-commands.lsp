@@ -260,7 +260,9 @@
 ;; A new extrusion kit style, chosen like the portal's kit configurator: kit template, finish (its
 ;; profile shown), lens (its transmission shown), mounting (no-accessory methods marked), then the tape
 ;; that goes in it and a name. The import saves a kit line and the tape build.
-(defun il-new-kit-style (catalog / templates names choice template choices tape default-name label)
+;; The extrusion kit template the user picks (only kits with a full set of options). Exits with a hint when
+;; the catalog has none, or when cancelled.
+(defun il-pick-kit-template (catalog / templates names choice)
   (setq templates (vl-remove-if-not '(lambda (item) (il-j item "kit")) (il-items (il-j catalog "kit_templates"))))
   (if (null templates)
     (progn
@@ -272,7 +274,11 @@
   )
   (setq names (mapcar '(lambda (item) (strcat (il-str (il-j item "code")) "  " (il-str (il-j item "name")))) templates))
   (if (null (setq choice (il-choose "Extrusion kit template" names 1))) (exit))
-  (setq template (nth (vl-position choice names) templates))
+  (nth (vl-position choice names) templates)
+)
+
+(defun il-new-kit-style (catalog / template choices tape default-name label)
+  (setq template (il-pick-kit-template catalog))
   (setq choices (il-ask-kit-choices template nil))
   (setq tape (il-kit-tape catalog template))
   (setq default-name (il-kit-style-name template choices tape))
@@ -576,6 +582,108 @@
     (princ (strcat "\n" (itoa over) " run" (if (= over 1) " is" "s are")
                    " now over this style's max run (yellow): ILFEED sets a double-end or center feed, or the build splits it.")))
   (if (> changed 0) (princ "\nRun ILCHECK for bends and fit, then ILQUOTE: the next import updates their schedule lines."))
+  (il-end)
+)
+
+;; --- ILEXTR ------------------------------------------------------------------------------------------
+
+;; The tape STYLE carries when it can go in an extrusion kit (a tape style, or the tape of a kit style) as
+;; a fresh tape object (family, template, selections); nil for neon, linear fixtures, custom styles and
+;; no style.
+(defun il-run-kit-tape (style / tape)
+  (setq tape (if style (il-style-tape style)))
+  (if (and tape (member (il-j tape "family") *il-kit-tape-families*))
+    (il-obj (list (cons "family" (il-j tape "family")) (cons "template" (il-j tape "template"))
+                  (cons "selections" (if (il-j tape "selections") (il-j tape "selections") (il-obj nil)))))
+  )
+)
+
+;; Whether kit styles A and B are the same kit: template, choices and tape.
+(defun il-kit-same-p (a b)
+  (and a b (equal (il-j a "template") (il-j b "template"))
+       (equal (il-j a "selections") (il-j b "selections"))
+       (equal (il-j a "tape") (il-j b "tape")))
+)
+
+;; The kit style for TEMPLATE, CHOICES and TAPE: one already BUILT here or in the drawing when it is the
+;; same kit, else a new one named from the kit and tape. A name that another kit already uses gets a
+;; number, so saving it never changes that kit's runs.
+(defun il-extr-style (template choices tape built / candidate base label count taken found)
+  (setq base (il-kit-style-name template choices tape) label base count 1)
+  (while (null found)
+    (setq candidate (il-kit-style template choices tape label) taken nil)
+    (foreach other (append built (il-styles))
+      (if (= (il-j other "id") (il-j candidate "id"))
+        (if (il-kit-same-p other candidate) (setq found other) (setq taken T))
+      )
+    )
+    (if (and (null found) (null taken)) (setq found candidate))
+    (if (null found) (setq count (1+ count) label (strcat base " " (itoa count))))
+  )
+  found
+)
+
+;; ILEXTR: put the selected tape runs in an extrusion kit. Each run keeps the tape its style already has,
+;; so you choose the kit, finish, lens and mounting once; runs on different tapes get one kit style each.
+;; Runs keep their id, Type, feed, jumpers, room, PSU and schedule line, as in ILRESTYLE.
+(defun c:ILEXTR (/ catalog runs model grouped eligible skipped template current choices built style tape
+                   changed same listed hint x id first)
+  (il-begin)
+  (setq catalog (il-require-catalog))
+  (setq runs (il-select-runs "\nSelect the tape runs to put in an extrusion."))
+  (if (null runs) (progn (princ "\nNo runs selected.") (exit)))
+  (setq model (il-model))
+  (foreach ename runs
+    (setq x (il-xget ename))
+    (cond
+      ((il-run-group model (il-get "id" x)) (setq grouped (cons ename grouped)))
+      ((il-run-kit-tape (il-style-by-id (il-get "style" x))) (setq eligible (cons ename eligible)))
+      (T (setq skipped (cons ename skipped)))
+    )
+  )
+  (setq eligible (reverse eligible))
+  (if grouped
+    (princ (strcat "\n" (itoa (length grouped)) " grouped run" (if (cdr grouped) "s were" " was")
+                   " left as they are: an extrusion kit cannot be in a group (ILGROUP Remove them first).")))
+  (if skipped
+    (princ (strcat "\n" (itoa (length skipped)) " run" (if (cdr skipped) "s were" " was")
+                   " left as they are: only LED or COB tape goes in an extrusion (give them a tape style first: ILRESTYLE).")))
+  (if (null eligible) (progn (princ "\nNo tape runs to change.") (exit)))
+  (setq template (il-pick-kit-template catalog))
+  ;; The first run already in this kit gives its finish, lens and mounting as the defaults.
+  (foreach ename eligible
+    (setq style (il-style-by-id (il-get "style" (il-xget ename))))
+    (if (and (null first) (= (il-j style "family") "Extrusion Kit") (= (il-j style "template") (il-j template "code")))
+      (setq first style)
+    )
+  )
+  (setq choices (il-ask-kit-choices template (if first (il-j first "selections"))))
+  (setq changed 0 same 0)
+  (foreach ename eligible
+    (setq x (il-xget ename) id (il-get "id" x))
+    (setq tape (il-run-kit-tape (il-style-by-id (il-get "style" x))))
+    (setq style (il-extr-style template choices tape built))
+    (if (null (member style built)) (setq built (append built (list style))))
+    (if (= (il-get "style" x) (il-j style "id"))
+      (setq same (1+ same))
+      (progn
+        (il-save-style style)
+        (setq hint (il-restyle-run ename style) changed (1+ changed))
+        (princ (strcat "\n" (il-str id) ": " (il-hint-text hint)))
+      )
+    )
+  )
+  (foreach style built
+    (setq listed (il-kit-tape-status template (il-j style "tape")))
+    (if (= listed "not_listed")
+      (princ (strcat "\n" (il-style-label style) ": " (il-str (il-j (il-j style "tape") "template"))
+                     " is not one of the tapes " (il-str (il-j template "code")) " lists."))
+    )
+  )
+  (if (> changed 0) (il-update-all nil))
+  (princ (strcat "\n" (itoa changed) " run" (if (= changed 1) "" "s") " now in " (il-str (il-j template "code"))
+                 (if (> same 0) (strcat "; " (itoa same) " already had it") "") "."))
+  (if (> changed 0) (princ "\nRun ILCHECK for bends, tape fit and watts, then ILQUOTE: the next import updates their schedule lines."))
   (il-end)
 )
 
@@ -2871,6 +2979,7 @@
       "              style (no template)"
       "  ILTAPE      draw runs from the feed end, one after another; ILCONVERT turns lines, arcs and polylines into runs"
       "  ILRESTYLE   change the style of runs already drawn; they keep their id, feed, jumpers and schedule line"
+      "  ILEXTR      put selected tape runs in an extrusion kit: kit, finish, lens, mounting once; each run keeps its tape"
       "  ILJUMPER    jumper at a snapped point on a run (again to remove); Span marks a gap between two snapped points"
       "  ILFEED      snap to the feed end; feed direction, lead length (the template's standard leads) and feed method"
       "  ILSCALE     calibrate an underlay; ILROOM rooms"
