@@ -1229,6 +1229,187 @@ class DrawingImport(ImportHarness):
 			self.assertEqual((rows[0]["status"], rows[0]["messages"]), ("error", ["Too tight"]))
 
 
+class DrawnSupply(ImportHarness):
+	"""A PSU drawn with ILPSU that names an Item is the schedule's supply for the runs it feeds."""
+
+	DRIVER = types.MappingProxyType({"name": "DRV-1", "item": "PSU-100W", "max_wattage": 240, "max_wattage_per_output": 80, "usable_load_factor": 1, "outputs_count": 3, "independent_outputs_count": 3})
+
+	def setUp(self):
+		super().setUp()
+		self.drivers = [dict(self.DRIVER)]
+		self.extras[ROOT + ".api.portal"] = types.SimpleNamespace(
+			orderable_item_problem=lambda code, staff=False: None if code in CONTROL_SPECS or code == "PSU-100W" else "This Item is not active",
+			is_power_supply_group=lambda group: group == "Power Supplies",
+		)
+		controls_value, controls_all = self._get_value, self._get_all
+		self._get_value = lambda doctype, name, field=None, *a, **k: (
+			Record(item_name="PS 100W", item_group="Power Supplies")
+			if doctype == "Item" and name == "PSU-100W"
+			else controls_value(doctype, name, field, *a, **k)
+		)
+		self._get_all = lambda doctype, **k: (
+			[Record(row) for row in self.drivers] if doctype == "ilL-Spec-Driver" else controls_all(doctype, **k)
+		)
+
+	def drawn(self, runs=("L1-01", "L1-02", "L1-03"), item="PSU-100W"):
+		value = package()
+		value["psus"][0].update(item_code=item, runs=list(runs))
+		return value
+
+	def supply_lines(self):
+		return [line for line in self.schedule.lines if line.get("cad_run_id") == "PS-01"]
+
+	def row(self, result, run_id):
+		return next(item for item in [*result["rows"], *result["other_lines"]] if item["id"] == run_id)
+
+	def test_runs_on_a_drawn_supply_are_built_without_supplies_of_their_own(self):
+		result = self.preview(self.drawn())
+		self.assertTrue(result["success"])
+		for run_id in ("L1-01", "L1-02", "L1-03"):
+			self.assertIn("Powered by drawn supply PS-01", self.row(result, run_id)["messages"])
+		fed = [c for c in self.calls if c["template"] == "led-hd-sw" and c["selections"].get("include_power_supply") is False]
+		self.assertEqual(len(fed), 3)
+		other = next(c for c in self.calls if c["selections"].get("cct") and "include_power_supply" not in c["selections"])
+		self.assertIsNotNone(other)
+
+	def test_the_drawn_supply_is_one_accessory_line_not_one_per_run(self):
+		result = self.commit(self.drawn())
+		self.assertTrue(result["success"], result)
+		(line,) = self.supply_lines()
+		self.assertEqual((line["manufacturer_type"], line["accessory_item"], line["qty"]), ("ACCESSORY", "PSU-100W", 1))
+		self.assertEqual((line["line_id"], line["location"]), ("L1", "Kitchen"))
+		self.assertIn("L1-01, L1-02, L1-03", line["notes"])
+		self.assertEqual(result["receipt"]["supplies"], {"PS-01": line["line_key"]})
+		row = self.row(self.preview(self.drawn()), "PS-01")
+		self.assertEqual((row["family"], row["status"], row["summary"]), ("SUPPLY", "ok", "PS 100W"))
+
+	def test_a_kit_run_on_a_drawn_supply_keeps_its_kit_and_loses_only_the_tape_supply(self):
+		self.preview(self.drawn(runs=("L5-02",)))
+		tape = next(c for c in self.calls if c["selections"].get("include_power_supply") is False)
+		self.assertEqual(tape["family"], "LED Tape")
+		result = self.preview(self.drawn(runs=("L5-02",)))
+		kit = next(item for item in result["rows"] if item["id"] == "L5-02")
+		self.assertEqual({entry["part"] for entry in kit["parts"]}, {"tape", "kit"})
+
+	def test_a_supply_too_small_for_its_runs_warns_but_still_imports(self):
+		self.drivers = [{**self.DRIVER, "max_wattage": 30}]
+		result = self.commit(self.drawn())
+		self.assertTrue(result["success"], result)
+		self.assertEqual(len(self.supply_lines()), 1)
+		row = self.row(self.preview(self.drawn()), "PS-01")
+		self.assertEqual(row["status"], "warning")
+		self.assertTrue(any("rated 30.0 W usable" in text for text in row["messages"]))
+
+	def test_a_supply_without_enough_outputs_warns(self):
+		self.drivers = [{**self.DRIVER, "max_wattage_per_output": 5}]
+		row = self.row(self.preview(self.drawn()), "PS-01")
+		self.assertEqual(row["status"], "warning")
+		self.assertTrue(any("outputs" in text for text in row["messages"]))
+
+	def test_a_supply_the_catalog_has_no_spec_for_says_its_load_was_not_checked(self):
+		self.drivers = []
+		row = self.row(self.preview(self.drawn()), "PS-01")
+		self.assertEqual(row["status"], "warning")
+		self.assertTrue(any("no electrical spec" in text for text in row["messages"]))
+
+	def test_a_psu_without_an_item_changes_nothing(self):
+		result = self.preview(self.drawn(item=None))
+		self.assertFalse(any(c["selections"].get("include_power_supply") is False for c in self.calls))
+		self.assertNotIn("PS-01", [item["id"] for item in result["other_lines"]])
+
+	def test_a_psu_whose_item_cannot_be_ordered_is_an_error_row(self):
+		result = self.preview(self.drawn(item="PSU-GONE"))
+		self.assertEqual(self.row(result, "PS-01")["status"], "error")
+		self.assertFalse(self.commit(self.drawn(item="PSU-GONE"))["success"])
+
+	def test_reimport_updates_the_supply_line_in_place_and_removal_is_confirmed(self):
+		self.commit(self.drawn())
+		key = self.supply_lines()[0]["line_key"]
+		value = self.drawn(runs=("L1-01", "L1-02"))
+		self.assertTrue(self.commit(value)["success"])
+		self.assertEqual([line["line_key"] for line in self.supply_lines()], [key])
+		self.assertIn("L1-01, L1-02", self.supply_lines()[0]["notes"])
+		value["psus"][0]["item_code"] = None
+		result = self.commit(value)
+		self.assertTrue(result["confirm_removals_required"])
+		self.assertIn("PS-01", [row["id"] for row in result["removals"]])
+
+	def test_an_unchanged_reimport_leaves_the_supply_line_alone_and_a_new_type_follows_the_first_run(self):
+		self.commit(self.drawn())
+		self.assertEqual(self.row(self.preview(self.drawn()), "PS-01")["action"], "unchanged")
+		value = self.drawn()
+		for run in value["runs"]:
+			if run["id"] == "L1-01":
+				run["fixture_type"] = "L9"
+		self.assertTrue(self.commit(value)["success"])
+		self.assertEqual(self.supply_lines()[0]["line_id"], "L9")
+
+	def test_a_group_fed_entirely_by_a_drawn_supply_plans_none_of_its_own(self):
+		value = package("group-gather.json")
+		value["groups"][0]["power"] = {"include_supplies": True, "allocation": "grouped"}
+		value["psus"] = [{"id": "PS-01", "item_code": "PSU-100W", "runs": ["T1-01", "T1-02", "T1-03"]}]
+		result = self.preview(value)
+		group = next(item for item in result["rows"] if item["id"] == "G-01")
+		self.assertIn("Powered by drawn supply PS-01", group["messages"])
+		self.assertFalse(self.calls[-1]["selections"]["group_request"]["power"]["include_power_supply"])
+		self.assertEqual(self.row(result, "PS-01")["family"], "SUPPLY")
+
+	def test_a_group_fed_only_in_part_keeps_its_automatic_supplies(self):
+		value = package("group-gather.json")
+		value["groups"][0]["power"] = {"include_supplies": True, "allocation": "grouped"}
+		value["psus"] = [{"id": "PS-01", "item_code": "PSU-100W", "runs": ["T1-01", "T1-04"]}]
+		result = self.preview(value)
+		group = next(item for item in result["rows"] if item["id"] == "G-01")
+		request = next(c for c in self.calls if "group_request" in c["selections"])["selections"]["group_request"]
+		self.assertTrue(request["power"]["include_power_supply"])
+		self.assertTrue(any("feeds only some of this group's runs" in text for text in group["messages"]))
+		single = next(item for item in result["rows"] if item["id"] == "T1-04")
+		self.assertIn("Powered by drawn supply PS-01", single["messages"])
+
+
+class DrawnSupplyHelpers(unittest.TestCase):
+	def setUp(self):
+		from illumenate_lighting.illumenate_lighting.portal import drawn_supply
+
+		self.drawn_supply = drawn_supply
+
+	def test_only_psus_with_an_item_and_runs_are_drawn_supplies(self):
+		package = {"psus": [{"id": "A", "item_code": "X", "runs": ["R1"]}, {"id": "B", "runs": ["R2"]}, {"id": "C", "item_code": "Y", "runs": []}]}
+		self.assertEqual(list(self.drawn_supply.drawn_supplies(package)), ["A"])
+
+	def test_a_run_on_two_supplies_takes_the_first(self):
+		supplies = {"A": {"runs": ["R1", "R2"]}, "B": {"runs": ["R2", "R3"]}}
+		covered, partial = self.drawn_supply.covered_runs({}, supplies)
+		self.assertEqual(covered, {"R1": "A", "R2": "A", "R3": "B"})
+		self.assertEqual(partial, {})
+
+	def test_a_group_is_covered_only_when_every_member_is_fed(self):
+		package = {"groups": [{"id": "G1", "runs": ["R1", "R2"]}, {"id": "G2", "runs": ["R3", "R4"]}]}
+		supplies = {"A": {"runs": ["R1", "R2", "R3"]}}
+		covered, partial = self.drawn_supply.covered_runs(package, supplies)
+		self.assertEqual(covered, {"R1": "A", "R2": "A"})
+		self.assertEqual(partial, {"G2": ["A"]})
+
+	def test_group_members_of_two_groups_never_share_a_circuit_key(self):
+		rows = [
+			{"id": "G-01", "kind": "group", "members": [{"run": "A", "member_key": "M1", "watts": 10, "circuits": 1}]},
+			{"id": "G-02", "kind": "group", "members": [{"run": "B", "member_key": "M1", "watts": 10, "circuits": 2}]},
+			{"id": "R1", "parts": [{"part": "tape", "watts": 8, "runs_count": 1}, {"part": "kit"}]},
+		]
+		circuits = self.drawn_supply.circuits_by_supply(rows, {"A": "PS", "B": "PS", "R1": "PS"})["PS"]
+		keys = [circuit["run_key"] for circuit in circuits]
+		self.assertEqual(len(keys), len(set(keys)))
+		self.assertEqual(sum(circuit["watts"] for circuit in circuits), 28)
+
+	def test_loads_fit_when_circuits_share_outputs_and_fail_when_they_cannot(self):
+		candidate = {"item_code": "X", "max_wattage": 100.0, "max_wattage_per_output": 40.0, "usable_load_factor": 1.0, "outputs_count": 2}
+		small = [{"run_key": str(i), "watts": 15.0} for i in range(4)]
+		self.assertEqual(self.drawn_supply.load_warnings("PS", candidate, small), [])
+		self.assertTrue(self.drawn_supply.load_warnings("PS", candidate, [*small, {"run_key": "x", "watts": 50.0}]))
+		self.assertTrue(self.drawn_supply.load_warnings("PS", candidate, [{"run_key": str(i), "watts": 30.0} for i in range(3)]))
+		self.assertEqual(self.drawn_supply.load_warnings("PS", candidate, []), [])
+
+
 class PureHelpers(unittest.TestCase):
 	def setUp(self):
 		self.context = load_service(ROOT + ".portal.drawing_import")

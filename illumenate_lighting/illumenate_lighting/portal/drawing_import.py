@@ -42,6 +42,7 @@ from frappe import _
 from frappe.rate_limiter import rate_limit
 
 from illumenate_lighting.illumenate_lighting.api.build_artifacts import atomic_build
+from illumenate_lighting.illumenate_lighting.portal import drawn_supply
 from illumenate_lighting.illumenate_lighting.system_design.drawing_checks import (
 	OTHER_FIXTURE_FIELDS,
 	dealer_data_problems,
@@ -982,6 +983,9 @@ class Planner:
 		self.controls = {}
 		self.by_cad_id = {}
 		self.by_line_key = {}
+		# Supplies drawn with ILPSU: the runs they feed are built without supplies of their own.
+		self.supplies = drawn_supply.drawn_supplies(package)
+		self.covered, self.partial_groups = drawn_supply.covered_runs(package, self.supplies)
 		for line in schedule.lines:
 			if line.get("cad_run_id"):
 				self.by_cad_id.setdefault(line.cad_run_id, line)
@@ -1071,12 +1075,16 @@ class Planner:
 			"messages": [],
 			"parts": [],
 		}
+		if run["id"] in self.covered:
+			row["messages"].append(_("Powered by drawn supply {0}").format(self.covered[run["id"]]))
 		_selections, dropped = clean_selections(run["style"].get("selections"))
 		if dropped:
 			row["messages"].append(_("Ignored price fields in the style: {0}").format(", ".join(dropped)))
 		saves = []
 		for part, request in requests_for(run):
 			request = self.apply_choices(run, request, kit=part == "kit")
+			if part != "kit" and run["id"] in self.covered:
+				request["selections"] = {**request["selections"], "include_power_supply": False}
 			fill_neon_ip_rating(request)
 			problem = self.template_problem(request["family"], request["template"])
 			line = self.match(run, part)
@@ -1215,6 +1223,10 @@ class Planner:
 		members = group_members(group, runs_by_id)
 		first = members[0][0] if members else {}
 		style = first.get("style") or {}
+		drawn = sorted({self.covered[run_id] for run_id in group.get("runs") or [] if run_id in self.covered})
+		if drawn and all(run_id in self.covered for run_id in group.get("runs") or []):
+			# Every member is fed by a drawn supply: the group plans no supplies of its own.
+			group = {**group, "power": {**(group.get("power") or {}), "include_supplies": False}}
 		power = group.get("power") or {}
 		include = bool(power.get("include_supplies", True))
 		row = {
@@ -1336,8 +1348,16 @@ class Planner:
 		if include:
 			supplies = ", ".join(f"{s['qty']} x {s['item_code']}" for s in row["supplies"])
 			row["messages"].append(_("Shared supplies: {0}").format(supplies or _("none selected")))
+		elif drawn:
+			row["messages"].append(_("Powered by drawn supply {0}").format(", ".join(drawn)))
 		else:
 			row["messages"].append(_("Supplies not included (external power)"))
+		if group["id"] in self.partial_groups:
+			row["messages"].append(
+				_(
+					"Drawn supply {0} feeds only some of this group's runs, so the group's supplies are planned automatically"
+				).format(", ".join(self.partial_groups[group["id"]]))
+			)
 		meta = {"id": group["id"], "fixture_type": group["fixture_type"], "location": group.get("location")}
 		if group.get("notes"):
 			meta["notes"] = group["notes"]
@@ -1770,8 +1790,97 @@ class Planner:
 				)
 		return rows
 
+	def plan_supplies(self, rows):
+		"""``[(row, data)]``: one accessory line per drawn supply that feeds runs, checked against their load.
+
+		The line takes the Fixture Type and Location of the first run it feeds, quantity 1; it is
+		matched by the PSU's id, so a re-import updates it and a PSU removed from the drawing removes it.
+		"""
+		from illumenate_lighting.illumenate_lighting.api.portal import (
+			is_power_supply_group,
+			orderable_item_problem,
+		)
+
+		runs = {run["id"]: run for run in self.package["runs"]}
+		loads = drawn_supply.circuits_by_supply(rows, self.covered)
+		planned = []
+		for psu_id, psu in self.supplies.items():
+			fed = [run_id for run_id in psu["runs"] if self.covered.get(run_id) == psu_id and run_id in runs]
+			if not fed:
+				continue
+			code = psu["item_code"]
+			line = self.by_cad_id.get(psu_id)
+			row = {
+				"id": psu_id,
+				"fixture_type": psu_id,
+				"family": "SUPPLY",
+				"status": "ok",
+				"messages": [],
+				"action": "update" if line is not None else "add",
+				"summary": code,
+			}
+			problem = orderable_item_problem(code, self.is_sales_staff)
+			if problem:
+				row["status"] = "error"
+				row["messages"].append(problem)
+				planned.append((row, None))
+				continue
+			item = frappe.db.get_value("Item", code, ["item_name", "item_group"], as_dict=True) or {}
+			row["summary"] = item.get("item_name") or code
+			row["messages"].append(_("Drawn supply for {0}").format(", ".join(fed)))
+			if not is_power_supply_group(item.get("item_group")):
+				row["status"] = "warning"
+				row["messages"].append(_("{0} is not in a power supply item group").format(code))
+			spec = frappe.get_all(
+				"ilL-Spec-Driver",
+				filters={"item": code},
+				fields=[
+					"item",
+					"max_wattage",
+					"max_wattage_per_output",
+					"usable_load_factor",
+					"outputs_count",
+					"independent_outputs_count",
+				],
+				limit_page_length=1,
+			)
+			warnings = drawn_supply.load_warnings(
+				psu_id, drawn_supply.driver_candidate(spec[0] if spec else None), loads.get(psu_id) or []
+			)
+			if warnings:
+				row["status"] = "warning"
+				row["messages"].extend(warnings)
+			first = runs[fed[0]]
+			line_data = {
+				"line_id": first["fixture_type"],
+				"qty": 1,
+				"location": _location(first),
+				"manufacturer_type": "ACCESSORY",
+				"accessory_item": code,
+				"accessory_item_name": item.get("item_name") or code,
+				"notes": _("Power supply {0} (drawn) for {1}").format(psu_id, ", ".join(fed)),
+			}
+			if line is not None and all(
+				(line.get(field) or None) == (value or None) for field, value in line_data.items()
+			):
+				row["action"] = "unchanged"
+			planned.append(
+				(
+					row,
+					{
+						"cad_run_id": psu_id,
+						"line": line,
+						"line_data": line_data,
+						"kind": "supply",
+						"action": row["action"],
+					},
+				)
+			)
+		return planned
+
 	def plan(self):
 		rows, saves, others = [], [], []
+		supply_rows = []
 		grouped = group_of_run(self.package)
 		runs_by_id = {run["id"]: run for run in self.package["runs"]}
 		for run in self.package["runs"]:
@@ -1790,12 +1899,16 @@ class Planner:
 			row, group_saves = self.plan_group(group, runs_by_id)
 			rows.append(row)
 			saves.extend(group_saves)
+		for row, data in self.plan_supplies(rows):
+			supply_rows.append(row)
+			if data:
+				others.append(data)
 		type_rows = []
 		for row, data in self.plan_types():
 			type_rows.append(row)
 			if data:
 				others.append(data)
-		other_rows = []
+		other_rows = list(supply_rows)
 		for other in self.package.get("other_lines") or []:
 			row, data = self.plan_other(other)
 			other_rows.append(row)
@@ -3342,10 +3455,14 @@ CONTROL_FIELDS = (
 )
 
 
-def update_control_line(line, line_data):
-	"""Apply a re-imported control to its existing accessory line; True when anything changed."""
+# A drawn supply line also follows its first run's Type, which a control's line (keyed by its id) never does.
+SUPPLY_FIELDS = ("line_id", *CONTROL_FIELDS)
+
+
+def update_control_line(line, line_data, fields=CONTROL_FIELDS):
+	"""Apply a re-imported control (or drawn supply) to its existing accessory line; True when anything changed."""
 	changed = False
-	for field in CONTROL_FIELDS:
+	for field in fields:
 		if field in line_data:
 			changed = _set(line, field, line_data[field]) or changed
 	return changed
@@ -3664,8 +3781,9 @@ def commit_drawing_import(
 			changed = changed or wrote
 		elif line is not None:
 			# Update in place: the line keeps its line_key, so quotes and orders stay linked.
-			if data.get("kind") == "control":
-				changed = update_control_line(line, data["line_data"]) or changed
+			if data.get("kind") in ("control", "supply"):
+				fields = SUPPLY_FIELDS if data["kind"] == "supply" else CONTROL_FIELDS
+				changed = update_control_line(line, data["line_data"], fields) or changed
 			else:
 				changed = update_other_line(line, data["line_data"]) or changed
 		else:
@@ -3867,6 +3985,12 @@ def receipt_for(doc, package, rows, removals, line_keys, import_name):
 		"other_lines": {key: line_keys.get(key) for key in line_keys if key.startswith(OTHER_PREFIX)},
 		"controls": {
 			control["id"]: line_keys.get(control["id"]) for control in package.get("controls") or []
+		},
+		# Drawn supplies (ILPSU with an Item): the one accessory line each puts on the schedule.
+		"supplies": {
+			psu_id: line_keys[psu_id]
+			for psu_id in drawn_supply.drawn_supplies(package)
+			if line_keys.get(psu_id)
 		},
 		"fixture_types": {
 			kind["code"]: line_keys.get((OTHER_PREFIX + kind["code"])[:40])

@@ -182,6 +182,14 @@ Golden cases and fixtures live with the System Designer's so Python, TypeScript 
   stamps the line key into the carrier, empties `cleared` and remembers the count (`stamped`). ILOUT draws
   a fixture type schedule (Type, Manufacturer, Model, Description, Count) beside the run schedule, with or
   without a receipt.
+- **Extrusions for drawn runs (0.10.4).** `ILEXTR` puts tape runs already drawn in an extrusion kit in one
+  step: select the runs, pick the kit, then its finish (which sets the profile), lens and mounting once. Each
+  run keeps the tape its style already has (a kit run keeps its kit's tape), so runs on different tapes get
+  one kit style each, named `<KIT> <finish> <lens> + <tape> <CCT> <output>`; the same kit and tape reuse one
+  style, and a name another kit already uses gets a number. Runs keep their id, Type, feed, jumpers, room,
+  PSU and schedule line (`il-restyle-run`, as ILRESTYLE) and move to `E-LITE-EXTR`. Grouped runs and runs
+  that are not LED or COB tape (neon, linear fixtures, custom styles) are left alone and counted. A tape
+  the kit does not list is reported; ILCHECK then reports curve, tape width and watts against the profile.
 - **Bluebeam Revu.** The same drawing can be made in Revu 21 (Core or higher) and uploaded as a PDF: download
   the Bluebeam kit from Resources and follow its README. Markups are recognised by their Subject (`IL Run
   <style>[ @<type>]`, `IL Fixture <type>`, `IL Room <name>`, ...; `tools/bluebeam/conventions.json`), and the
