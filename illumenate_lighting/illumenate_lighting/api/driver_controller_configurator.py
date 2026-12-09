@@ -170,14 +170,7 @@ def _get_configurator_init(kind: str, product_slug: str | None, template_name: s
     steps = []
     options = {}
     variants = _matching_variants(template, [], cfg["axes"], {}, partial=True)
-    for step in cfg["steps"]:
-        values = _allowed_values(template, step["option_type"])
-        if template.variants:
-            # Only values some enabled, active variant still offers.
-            offered = {_normalise_axis_value(v.get(cfg["axes"][step["option_type"]])) for v in variants}
-            values = [v for v in values if _normalise_axis_value(v["value"]) in offered]
-        if not values:
-            continue
+    for step, values in _offered_steps(cfg, template, variants):
         steps.append({
             "step": step["step"],
             "name": step["name"],
@@ -292,6 +285,8 @@ def _validate_configuration(
             "error": _("No {0} matches that combination of options").format(kind.lower()),
             "selections": selections_dict,
         }
+    if len(matches) > 1 and _same_orderable(matches, cfg["spec_field"]) is not None:
+        matches = [_same_orderable(matches, cfg["spec_field"])]
     if len(matches) > 1:
         # Guarded at template save time; surfaced here so bad data is visible.
         return {
@@ -447,9 +442,48 @@ def _coerce_selections(selections: Any) -> dict:
     return decoded
 
 
+def _offered_steps(cfg: dict, template, variants=None) -> list[tuple[dict, list[dict]]]:
+    """The steps a configuration answers, each with the allowed values it can pick from.
+
+    A step is offered when it has allowed options and, on a template with variants, some
+    enabled, active variant carries one of those values. Init, cascading and validation all
+    use this one rule: a step the picker hides must never be required by validation, or the
+    product can never be configured (PS-UNIV, 2026-12-09, whose Input Protocol options stopped
+    matching its variants).
+    """
+    if variants is None:
+        variants = _matching_variants(template, [], cfg["axes"], {}, partial=True)
+    offered_steps = []
+    for step in cfg["steps"]:
+        values = _allowed_values(template, step["option_type"])
+        if template.variants:
+            # Only values some enabled, active variant still offers.
+            fieldname = cfg["axes"][step["option_type"]]
+            offered = {_normalise_axis_value(v.get(fieldname)) for v in variants}
+            values = [v for v in values if _normalise_axis_value(v["value"]) in offered]
+        if values:
+            offered_steps.append((step, values))
+    return offered_steps
+
+
 def _active_steps(cfg: dict, template) -> list[dict]:
-    """Steps the template actually exposes (i.e. that have allowed options)."""
-    return [s for s in cfg["steps"] if _allowed_values(template, s["option_type"])]
+    """Steps the template actually exposes: the same steps the init endpoint shows."""
+    return [step for step, _values in _offered_steps(cfg, template)]
+
+
+def _same_orderable(matches: list, spec_field: str):
+    """The one variant to use when several matches are the same orderable product, else None.
+
+    Rows that share the spec, variant code and MSRP order and price identically, so the
+    selection is not ambiguous: the default row wins, then the first.
+    """
+    keys = {
+        (m.get(spec_field) or "", m.get("variant_code") or "", float(m.get("msrp") or 0))
+        for m in matches
+    }
+    if len(keys) != 1 or not next(iter(keys))[0]:
+        return None
+    return next((m for m in matches if m.get("is_default")), matches[0])
 
 
 def _allowed_values(template, option_type: str) -> list[dict]:

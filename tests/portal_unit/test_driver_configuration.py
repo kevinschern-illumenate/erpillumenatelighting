@@ -417,3 +417,163 @@ class DriverForm(unittest.TestCase):
 				template, [{"name": "form", "option_type": "Form"}], {"Form": "form"}, {"form": "IP66"}, partial=False
 			)
 		self.assertEqual([m.name for m in matches], ["b"])
+
+
+def _axis(value):
+	"""ill_driver_template._normalise_axis_value: numbers compare numerically, blanks as ""."""
+	if value in (None, ""):
+		return ""
+	try:
+		return f"{float(str(value).strip()):g}"
+	except ValueError:
+		return str(value).strip()
+
+
+DRIVER_AXES = {
+	"Wattage": "wattage",
+	"Voltage Output": "voltage_output",
+	"Input Protocol": "input_protocol",
+	"Output Protocol": "output_protocol",
+	"Form": "form",
+}
+
+
+def _option(option_type, value, is_default=0):
+	scalar = option_type == "Wattage"
+	return Record(
+		option_type=option_type,
+		attribute_link=None if scalar else value,
+		option_value=value if scalar else None,
+		option_label=None,
+		option_code="",
+		is_default=is_default,
+		is_active=1,
+		msrp_adder=0,
+	)
+
+
+def _universal_template(shared_spec=True):
+	"""PS-UNIV as it stood live on 2026-12-09: three dimming-input rows per wattage, while the
+	template's Input Protocol option no longer names any value those rows carry."""
+	variants = []
+	for watts in ("30", "60"):
+		for protocol in ("0-10V", "TRIAC", "ELV"):
+			spec = f"PS-UNIV-24V-{watts}W-IP66" + ("" if shared_spec else f"-{protocol}")
+			variants.append(
+				Record(
+					name=f"{watts}-{protocol}",
+					driver_spec=spec,
+					item=None,
+					is_active=1,
+					is_default=0,
+					variant_code="",
+					msrp=50,
+					wattage=float(watts),
+					voltage_output="24VDC",
+					input_protocol=protocol,
+					output_protocol=None,
+					form="IP66 Wet Rated",
+				)
+			)
+	return Record(
+		name="PS-UNIV",
+		template_name="Power Supply - Universal Dimming",
+		sku_series_code="PS-UNIV",
+		base_price_msrp=0,
+		allowed_options=[
+			_option("Wattage", "30"),
+			_option("Wattage", "60"),
+			_option("Voltage Output", "24VDC"),
+			_option("Input Protocol", "Universal"),
+			_option("Form", "IP66 Wet Rated"),
+		],
+		variants=variants,
+	)
+
+
+class DriverStepsAgree(unittest.TestCase):
+	"""The picker, cascading and validation require the same steps (PS-UNIV, 2026-12-09)."""
+
+	def run_service(self, template, call):
+		deps = {
+			ROOT + ".doctype.ill_controller_template.ill_controller_template": types.SimpleNamespace(
+				CONTROLLER_VARIANT_AXES={}
+			),
+			ROOT + ".doctype.ill_driver_template.ill_driver_template": types.SimpleNamespace(
+				DRIVER_VARIANT_AXES=DRIVER_AXES, _normalise_axis_value=_axis
+			),
+		}
+		with load_service(ROOT + ".api.driver_controller_configurator", deps) as (service, frappe):
+			frappe.db.get_all.return_value = []
+			frappe.db.get_value.side_effect = lambda doctype, name, field, *a, **k: (
+				name if (doctype, field) == ("ilL-Spec-Driver", "item") else None
+			)
+			service._resolve_template = MagicMock(return_value=(template, None))
+			service.template_image = MagicMock(return_value=None)
+			service._calculate_pricing = MagicMock(return_value={})
+			service._spec_summary = MagicMock(return_value=[])
+			service._stock = MagicMock(return_value=None)
+			return call(service)
+
+	def test_a_step_no_variant_offers_is_neither_shown_nor_required(self):
+		template = _universal_template()
+		init = self.run_service(template, lambda s: s._get_configurator_init("Driver", None, "PS-UNIV"))
+		active = self.run_service(template, lambda s: s._active_steps(s._KINDS["Driver"], template))
+		shown = [step["name"] for step in init["steps"]]
+		self.assertEqual(shown, ["wattage", "voltage_output", "form"])
+		self.assertEqual([step["name"] for step in active], shown)
+
+	def test_cascading_does_not_return_options_for_a_hidden_step(self):
+		template = _universal_template()
+		result = self.run_service(
+			template,
+			lambda s: s._get_cascading_options("Driver", None, "wattage", '{"wattage": "30"}', "PS-UNIV"),
+		)
+		self.assertTrue(result["success"])
+		self.assertEqual(sorted(result["updated_options"]), ["form", "voltage_output"])
+		self.assertEqual(result["matching_variant_count"], 3)
+
+	def test_every_shown_step_answered_resolves_rows_that_are_one_orderable_supply(self):
+		template = _universal_template()
+		selections = '{"wattage": "60", "voltage_output": "24VDC", "form": "IP66 Wet Rated"}'
+		result = self.run_service(
+			template, lambda s: s._validate_configuration("Driver", None, selections, "PS-UNIV")
+		)
+		self.assertTrue(result["success"], result.get("error"))
+		self.assertEqual(result["part_number"], "PS-UNIV-24V-60W-IP66")
+		self.assertEqual(result["variant"]["item"], "PS-UNIV-24V-60W-IP66")
+		self.assertEqual(result["variant"]["variant_name"], "60-0-10V", "no default row: the first row")
+
+	def test_rows_that_order_differently_are_still_reported_as_ambiguous(self):
+		template = _universal_template(shared_spec=False)
+		selections = '{"wattage": "60", "voltage_output": "24VDC", "form": "IP66 Wet Rated"}'
+		result = self.run_service(
+			template, lambda s: s._validate_configuration("Driver", None, selections, "PS-UNIV")
+		)
+		self.assertFalse(result["success"])
+		self.assertIn("more than one variant", result["error"])
+
+	def test_the_default_row_wins_among_identical_rows(self):
+		template = _universal_template()
+		template.variants[4]["is_default"] = 1  # 60-TRIAC
+		selections = '{"wattage": "60", "voltage_output": "24VDC", "form": "IP66 Wet Rated"}'
+		result = self.run_service(
+			template, lambda s: s._validate_configuration("Driver", None, selections, "PS-UNIV")
+		)
+		self.assertEqual(result["variant"]["variant_name"], "60-TRIAC")
+
+	def test_a_template_whose_options_match_its_variants_still_asks_every_step(self):
+		template = _universal_template()
+		template.allowed_options[3] = _option("Input Protocol", "TRIAC")
+		init = self.run_service(template, lambda s: s._get_configurator_init("Driver", None, "PS-UNIV"))
+		self.assertEqual(
+			[step["name"] for step in init["steps"]], ["wattage", "voltage_output", "input_protocol", "form"]
+		)
+		result = self.run_service(
+			template,
+			lambda s: s._validate_configuration(
+				"Driver", None, '{"wattage": "30", "voltage_output": "24VDC", "form": "IP66 Wet Rated"}', "PS-UNIV"
+			),
+		)
+		self.assertFalse(result["success"])
+		self.assertEqual(result["missing_steps"], ["Dimming Input"])
