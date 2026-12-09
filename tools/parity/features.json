@@ -2091,7 +2091,7 @@
 			},
 			"bluebeam": {
 				"status": "supported",
-				"how": "Run tools' ilL W/ft and ilL Max run (ft) hints",
+				"how": "Run tools' ilL W-ft and ilL Max run (ft) hints",
 				"tests": [
 					"tests/portal_unit/test_bluebeam_kit.py::test_run_hints_come_from_the_catalog_only"
 				]
@@ -2560,9 +2560,9 @@
 			}
 		},
 		{
-			"id": "column:ilL W/ft",
+			"id": "column:ilL W-ft",
 			"kind": "column",
-			"name": "ilL W/ft",
+			"name": "ilL W-ft",
 			"autocad": {
 				"status": "supported",
 				"how": "Run tag hint (il-hint-text)"

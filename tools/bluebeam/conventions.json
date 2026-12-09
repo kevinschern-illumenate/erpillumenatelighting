@@ -230,7 +230,7 @@
 			"phase": 1
 		},
 		{
-			"name": "ilL W/ft",
+			"name": "ilL W-ft",
 			"type": "Number",
 			"maps_to": "set by the tool from the style's default variant (hint only)",
 			"phase": 1
@@ -244,7 +244,7 @@
 		{
 			"name": "ilL Watts",
 			"type": "Formula",
-			"formula": "Measurement * [ilL W/ft]",
+			"formula": "Measurement * [ilL W-ft]",
 			"maps_to": "live hint only",
 			"phase": 1
 		},

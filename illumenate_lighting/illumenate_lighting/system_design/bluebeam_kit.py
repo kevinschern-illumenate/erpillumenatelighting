@@ -90,7 +90,7 @@ CSV_FIELDS = (
 	"ilL Style",
 	"ilL Type",
 	"ilL Item",
-	"ilL W/ft",
+	"ilL W-ft",
 	"ilL Max run (ft)",
 	"ilL Catalog",
 	"Note",
@@ -135,7 +135,7 @@ def _number(value):
 
 
 def run_hints(variant, settings):
-	"""``{ilL W/ft, ilL Max run (ft)}`` from a catalog variant (only what the catalog has).
+	"""``{ilL W-ft, ilL Max run (ft)}`` from a catalog variant (only what the catalog has).
 
 	Max run is the tape configurator's effective split length, as the toolkit's hint computes it
 	(``tools/cad_toolkit/reference/cad_subset.max_run_ft``): the lesser of the catalog's max watts per
@@ -144,7 +144,7 @@ def run_hints(variant, settings):
 	hints = {}
 	watts = _number((variant or {}).get("w_per_ft"))
 	if watts:
-		hints["ilL W/ft"] = watts
+		hints["ilL W-ft"] = watts
 	limits = []
 	max_watts = _number((settings or {}).get("max_watts_per_run"))
 	if watts and max_watts:
@@ -624,7 +624,7 @@ def readme_pdf(kit, tools_doc, conventions, seeds, has_registry=False):
 			if "ilLumenate-master.btx" in seeds
 			else "Tools: make each tool in tools.csv (also listed below). Draw the markup shown (Polylength, "
 			"Count, Area...), set its Subject exactly as listed, its colour, and the column values listed "
-			"(ilL Kind, ilL Style, ilL W/ft, ilL Max run (ft)...), then right-click it and Add to Tool Chest, "
+			"(ilL Kind, ilL Style, ilL W-ft, ilL Max run (ft)...), then right-click it and Add to Tool Chest, "
 			"in one tool set named ilLumenate."
 		),
 		"Fixtures: make one Count tool per fixture Type with Subject IL Fixture <Type> (for example IL Fixture "
@@ -703,7 +703,7 @@ def readme_pdf(kit, tools_doc, conventions, seeds, has_registry=False):
 		for row in rows:
 			columns = row.get("columns") or {}
 			hint = " | ".join(
-				str(columns[key]) for key in ("ilL W/ft", "ilL Max run (ft)") if columns.get(key) is not None
+				str(columns[key]) for key in ("ilL W-ft", "ilL Max run (ft)") if columns.get(key) is not None
 			)
 			subject = row["subject"] + (f" {row['append']}" if row.get("append") else "")
 			flow.row(

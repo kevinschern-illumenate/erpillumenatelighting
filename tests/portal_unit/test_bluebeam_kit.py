@@ -146,17 +146,17 @@ class BluebeamKit(unittest.TestCase):
 	def test_run_hints_come_from_the_catalog_only(self):
 		columns = {subject: tool["columns"] for subject, tool in self.subjects.items()}
 		# The preset's selections pick OFF-1 (4.4 W/ft); 85 W / 4.4 W/ft = 19.3 ft.
-		self.assertEqual(columns["IL Run HD27-DRY"]["ilL W/ft"], 4.4)
+		self.assertEqual(columns["IL Run HD27-DRY"]["ilL W-ft"], 4.4)
 		self.assertEqual(columns["IL Run HD27-DRY"]["ilL Max run (ft)"], 19.3)
 		# Neon: the voltage-drop run (32.8) is longer than 85 W / 3 W/ft, so 28.3.
 		self.assertEqual(
-			(columns["IL Run non-pnc-sw"]["ilL W/ft"], columns["IL Run non-pnc-sw"]["ilL Max run (ft)"]),
+			(columns["IL Run non-pnc-sw"]["ilL W-ft"], columns["IL Run non-pnc-sw"]["ilL Max run (ft)"]),
 			(3, 28.3),
 		)
 		# A kit takes its default tape's default variant; a linear template and a kit with no tape have none.
-		self.assertEqual(columns["IL Run KIT-AZ01"]["ilL W/ft"], 4.4)
+		self.assertEqual(columns["IL Run KIT-AZ01"]["ilL W-ft"], 4.4)
 		for subject in ("IL Run ILL-RA01-SW", "IL Run KIT-NO01"):
-			self.assertNotIn("ilL W/ft", columns[subject])
+			self.assertNotIn("ilL W-ft", columns[subject])
 			self.assertNotIn("ilL Max run (ft)", columns[subject])
 		self.assertEqual(self.module.run_hints({"max_run_vd_ft": 12}, {}), {"ilL Max run (ft)": 12.0})
 		self.assertEqual(self.module.run_hints({}, {"max_watts_per_run": 85}), {})
@@ -260,7 +260,7 @@ class BluebeamKit(unittest.TestCase):
 			"IL Run <style>[ @<type>]",
 			"IL Run HD27-DRY",
 			"IL Fixture <type>",
-			"Measurement * [ilL W/ft]",
+			"Measurement * [ilL W-ft]",
 			"ilL Max run (ft)",
 			"choices/ilL-Kind.csv",
 			"Uncoded",

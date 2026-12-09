@@ -52,16 +52,17 @@ and go on. A surprise is a finding.
    | `ilL Circuit` | Text | |
    | `ilL Zone` | Text | |
    | `ilL Note` | Text | |
-   | `ilL W/ft` | Number | |
+   | `ilL W-ft` | Number | |
    | `ilL Max run (ft)` | Number | |
-   | `ilL Watts` | Formula | `Measurement * [ilL W/ft]` |
+   | `ilL Watts` | Formula | `Measurement * [ilL W-ft]` |
    | `ilL Over max` | Formula | `Measurement / [ilL Max run (ft)]` |
    | `ilL Catalog` | Text | |
 
    These are the phase 1 columns. The phase 2 columns (`ilL PSU`, `ilL Cabinet`,
    `ilL Group`, `ilL Copies`, `ilL Item`, `ilL Rating`) are optional for the spike.
-3. If Revu refuses a name (for example the `/` in `ilL W/ft` or the brackets in
-   `ilL Lead (in)`), or a formula, write the exact message in `NOTES.md`. Use the closest
+3. Revu does not accept `/` in a column name, which is why the watts-per-foot column is
+   `ilL W-ft`. If Revu refuses another name (for example the brackets in `ilL Lead (in)`),
+   or a formula, write the exact message in `NOTES.md`. Use the closest
    name Revu accepts and write that down too.
 4. In the Markups list, right-click a column header. Turn on these columns: **Subject**,
    **Page Label**, **Page Index**, **Measurement**, **Length**, **Area**, **Count**,
@@ -111,7 +112,7 @@ Set the Subject in the **Properties** panel, field **Subject**, right after you 
 
 1. Fill the columns in the Markups list for every markup:
    - runs: `ilL Kind` = Run, `ilL Type` = L1 or L2, `ilL Style` = HD27-DRY or HD27-DAMP,
-     `ilL Feed` = End, `ilL Lead (in)` = 120, `ilL W/ft` = 4.4, `ilL Max run (ft)` = 32;
+     `ilL Feed` = End, `ilL Lead (in)` = 120, `ilL W-ft` = 4.4, `ilL Max run (ft)` = 32;
    - rooms: `ilL Kind` = Room, `ilL Env` = dry-concealed, `ilL Level` = L1;
    - fixtures: `ilL Kind` = Fixture, `ilL Type` = D1, `ilL Mount` = recessed,
      `ilL Circuit` = 1.

@@ -64,7 +64,7 @@ For each plan set:
    as in `conventions.json`. Phase 1: `ilL Kind` (Choice), `ilL Type`, `ilL Style`,
    `ilL Feed` (Choice: End, Double-end, Center, Multi-feed), `ilL Lead (in)` (Number),
    `ilL Env` (Choice), `ilL Level`, `ilL Label`, `ilL Mount`, `ilL Aim`, `ilL Circuit`,
-   `ilL Zone`, `ilL Note`, `ilL W/ft` (Number), `ilL Max run (ft)` (Number), `ilL Watts`
+   `ilL Zone`, `ilL Note`, `ilL W-ft` (Number), `ilL Max run (ft)` (Number), `ilL Watts`
    (Formula), `ilL Over max` (Formula), `ilL Catalog`. `SPIKE_STEPS.md` part C lists the
    types and choices. For `compare_lengths`, put the toolkit run id (e.g. `L1-01`) in
    `ilL Note` or the markup's comment: it matches ids found in custom-column data,
