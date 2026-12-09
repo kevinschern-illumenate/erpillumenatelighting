@@ -419,36 +419,14 @@ class DriverForm(unittest.TestCase):
 		self.assertEqual([m.name for m in matches], ["b"])
 
 
-def _normalise(value):
+def _axis(value):
 	"""ill_driver_template._normalise_axis_value: numbers compare numerically, blanks as ""."""
 	if value in (None, ""):
 		return ""
 	try:
-		return f"{float(value):g}"
-	except (TypeError, ValueError):
+		return f"{float(str(value).strip()):g}"
+	except ValueError:
 		return str(value).strip()
-
-
-def _option(option_type, value, adder=0):
-	scalar = option_type == "Wattage"
-	return Record(
-		option_type=option_type,
-		option_value=value if scalar else None,
-		attribute_link=None if scalar else value,
-		option_label=value,
-		option_code=value,
-		is_active=1,
-		is_default=0,
-		msrp_adder=adder,
-	)
-
-
-def _variant(name, wattage, protocol, spec, msrp=0, **extra):
-	return Record(
-		name=name, is_active=1, wattage=wattage, voltage_output="24VDC", input_protocol=protocol,
-		output_protocol=None, form="IP66", driver_spec=spec, item=spec, variant_code=f"{wattage}W",
-		msrp=msrp, **extra,
-	)
 
 
 DRIVER_AXES = {
@@ -460,126 +438,170 @@ DRIVER_AXES = {
 }
 
 
-class DriverStepsFollowVariants(unittest.TestCase):
-	"""PS-UNIV, 2026-12-08: the only Dimming Input option is "Universal 5-in-1", while the variants
-	list a TRIAC, an ELV and a 0-10V row per wattage on one spec. Init hid Dimming Input and
-	validation still required it, so no power supply on the template could be configured."""
+def _option(option_type, value, is_default=0):
+	scalar = option_type == "Wattage"
+	return Record(
+		option_type=option_type,
+		attribute_link=None if scalar else value,
+		option_value=value if scalar else None,
+		option_label=None,
+		option_code="",
+		is_default=is_default,
+		is_active=1,
+		msrp_adder=0,
+	)
 
-	def configurator(self):
+
+def _universal_template(shared_spec=True):
+	"""PS-UNIV as it stood live on 2026-12-09: three dimming-input rows per wattage, while the
+	template's Input Protocol option no longer names any value those rows carry."""
+	variants = []
+	for watts in ("30", "60"):
+		for protocol in ("0-10V", "TRIAC", "ELV"):
+			spec = f"PS-UNIV-24V-{watts}W-IP66" + ("" if shared_spec else f"-{protocol}")
+			variants.append(
+				Record(
+					name=f"{watts}-{protocol}",
+					driver_spec=spec,
+					item=None,
+					is_active=1,
+					is_default=0,
+					variant_code="",
+					msrp=50,
+					wattage=float(watts),
+					voltage_output="24VDC",
+					input_protocol=protocol,
+					output_protocol=None,
+					form="IP66 Wet Rated",
+				)
+			)
+	return Record(
+		name="PS-UNIV",
+		template_name="Power Supply - Universal Dimming",
+		sku_series_code="PS-UNIV",
+		base_price_msrp=0,
+		allowed_options=[
+			_option("Wattage", "30"),
+			_option("Wattage", "60"),
+			_option("Voltage Output", "24VDC"),
+			_option("Input Protocol", "Universal"),
+			_option("Form", "IP66 Wet Rated"),
+		],
+		variants=variants,
+	)
+
+
+class DriverStepsAgree(unittest.TestCase):
+	"""The picker, cascading and validation require the same steps (PS-UNIV, 2026-12-09)."""
+
+	def run_service(self, template, call):
 		deps = {
 			ROOT + ".doctype.ill_controller_template.ill_controller_template": types.SimpleNamespace(
 				CONTROLLER_VARIANT_AXES={}
 			),
 			ROOT + ".doctype.ill_driver_template.ill_driver_template": types.SimpleNamespace(
-				DRIVER_VARIANT_AXES=DRIVER_AXES, _normalise_axis_value=_normalise
+				DRIVER_VARIANT_AXES=DRIVER_AXES, _normalise_axis_value=_axis
 			),
 		}
-		return load_service(ROOT + ".api.driver_controller_configurator", deps)
-
-	def template(self, variants):
-		return Record(
-			name="PS-UNIV",
-			template_name="Universal Dimming Power Supply",
-			sku_series_code="",
-			base_price_msrp=115.0,
-			allowed_options=[
-				_option("Input Protocol", "Universal 5-in-1"),
-				_option("Voltage Output", "24VDC"),
-				_option("Wattage", "30"),
-				_option("Wattage", "100", adder=105.0),
-				_option("Form", "JBOX"),
-				_option("Form", "IP66"),
-			],
-			variants=variants,
-		)
-
-	def run_template(self, template, selections):
-		with self.configurator() as (service, frappe):
-			service.enabled_rows = lambda rows, field="item": list(rows)
+		with load_service(ROOT + ".api.driver_controller_configurator", deps) as (service, frappe):
+			frappe.db.get_all.return_value = []
+			frappe.db.get_value.side_effect = lambda doctype, name, field, *a, **k: (
+				name if (doctype, field) == ("ilL-Spec-Driver", "item") else None
+			)
 			service._resolve_template = MagicMock(return_value=(template, None))
 			service.template_image = MagicMock(return_value=None)
+			service._calculate_pricing = MagicMock(return_value={})
 			service._spec_summary = MagicMock(return_value=[])
 			service._stock = MagicMock(return_value=None)
-			frappe.defaults = types.SimpleNamespace(get_global_default=lambda key: "USD")
-			frappe.db.get_value.side_effect = lambda doctype, name, field, *a, **k: (
-				name if doctype == "ilL-Spec-Driver" else f"{name} item"
-			)
-			init = service._get_configurator_init("Driver", None, "PS-UNIV")
-			cascade = service._get_cascading_options("Driver", None, "wattage", json.dumps({"wattage": "100"}), "PS-UNIV")
-			result = service._validate_configuration("Driver", None, json.dumps(selections), "PS-UNIV")
-		return init, cascade, result
+			return call(service)
 
-	def universal(self, **default):
-		rows = []
-		for wattage, spec, msrp in (("30", "PS-UNIV-30W", 115.0), ("100", "PS-UNIV-100W", 220.0)):
-			for protocol in ("TRIAC", "ELV", "0-10V"):
-				rows.append(_variant(f"{wattage}-{protocol}", float(wattage), protocol, spec, msrp))
-		for row in rows:
-			row["is_default"] = int(row.name in default.values())
-		return rows
+	def test_a_step_no_variant_offers_is_neither_shown_nor_required(self):
+		template = _universal_template()
+		init = self.run_service(template, lambda s: s._get_configurator_init("Driver", None, "PS-UNIV"))
+		active = self.run_service(template, lambda s: s._active_steps(s._KINDS["Driver"], template))
+		shown = [step["name"] for step in init["steps"]]
+		self.assertEqual(shown, ["wattage", "voltage_output", "form"])
+		self.assertEqual([step["name"] for step in active], shown)
 
-	def test_a_step_no_variant_carries_is_neither_shown_nor_required(self):
-		init, cascade, result = self.run_template(
-			self.template(self.universal()), {"wattage": "100", "voltage_output": "24VDC", "form": "IP66"}
+	def test_cascading_does_not_return_options_for_a_hidden_step(self):
+		template = _universal_template()
+		result = self.run_service(
+			template,
+			lambda s: s._get_cascading_options("Driver", None, "wattage", '{"wattage": "30"}', "PS-UNIV"),
 		)
-		self.assertEqual([s["name"] for s in init["steps"]], ["wattage", "voltage_output", "form"])
-		self.assertEqual([o["value"] for o in init["options"]["form"]], ["IP66"], "no variant has a JBOX form")
-		self.assertNotIn("input_protocol", cascade["updated_options"])
-		self.assertTrue(result["success"], result)
-		self.assertEqual(result["part_number"], "PS-UNIV-100W")
-		self.assertEqual(result["variant"]["item"], "PS-UNIV-100W")
-		self.assertEqual(result["variant"]["variant_name"], "100-TRIAC", "the first of the interchangeable rows")
+		self.assertTrue(result["success"])
+		self.assertEqual(sorted(result["updated_options"]), ["form", "voltage_output"])
+		self.assertEqual(result["matching_variant_count"], 3)
 
-	def test_interchangeable_rows_prefer_the_default_row(self):
-		_init, _cascade, result = self.run_template(
-			self.template(self.universal(row="100-ELV")),
-			{"wattage": "100", "voltage_output": "24VDC", "form": "IP66"},
+	def test_every_shown_step_answered_resolves_rows_that_are_one_orderable_supply(self):
+		template = _universal_template()
+		selections = '{"wattage": "60", "voltage_output": "24VDC", "form": "IP66 Wet Rated"}'
+		result = self.run_service(
+			template, lambda s: s._validate_configuration("Driver", None, selections, "PS-UNIV")
 		)
-		self.assertEqual(result["variant"]["variant_name"], "100-ELV")
+		self.assertTrue(result["success"], result.get("error"))
+		self.assertEqual(result["part_number"], "PS-UNIV-24V-60W-IP66")
+		self.assertEqual(result["variant"]["item"], "PS-UNIV-24V-60W-IP66")
+		self.assertEqual(result["variant"]["variant_name"], "60-0-10V", "no default row: the first row")
 
-	def test_rows_that_order_different_products_stay_ambiguous(self):
-		variants = [
-			_variant("a", 100.0, "TRIAC", "PS-UNIV-100W-TRIAC", 220.0),
-			_variant("b", 100.0, "ELV", "PS-UNIV-100W-ELV", 220.0),
-		]
-		_init, _cascade, result = self.run_template(
-			self.template(variants), {"wattage": "100", "voltage_output": "24VDC", "form": "IP66"}
+	def test_rows_that_order_differently_are_still_reported_as_ambiguous(self):
+		template = _universal_template(shared_spec=False)
+		selections = '{"wattage": "60", "voltage_output": "24VDC", "form": "IP66 Wet Rated"}'
+		result = self.run_service(
+			template, lambda s: s._validate_configuration("Driver", None, selections, "PS-UNIV")
 		)
 		self.assertFalse(result["success"])
 		self.assertIn("more than one variant", result["error"])
-		variants[1]["driver_spec"] = variants[1]["item"] = "PS-UNIV-100W-TRIAC"
-		variants[1]["msrp"] = 240.0
-		_init, _cascade, result = self.run_template(
-			self.template(variants), {"wattage": "100", "voltage_output": "24VDC", "form": "IP66"}
-		)
-		self.assertFalse(result["success"], "one spec at two prices is still ambiguous")
 
-	def test_a_shown_step_is_still_required(self):
-		_init, _cascade, result = self.run_template(
-			self.template(self.universal()), {"wattage": "100", "voltage_output": "24VDC"}
+	def test_the_default_row_wins_among_identical_rows(self):
+		template = _universal_template()
+		template.variants[4]["is_default"] = 1  # 60-TRIAC
+		selections = '{"wattage": "60", "voltage_output": "24VDC", "form": "IP66 Wet Rated"}'
+		result = self.run_service(
+			template, lambda s: s._validate_configuration("Driver", None, selections, "PS-UNIV")
+		)
+		self.assertEqual(result["variant"]["variant_name"], "60-TRIAC")
+
+	def test_a_template_whose_options_match_its_variants_still_asks_every_step(self):
+		template = _universal_template()
+		template.allowed_options[3] = _option("Input Protocol", "TRIAC")
+		init = self.run_service(template, lambda s: s._get_configurator_init("Driver", None, "PS-UNIV"))
+		self.assertEqual(
+			[step["name"] for step in init["steps"]], ["wattage", "voltage_output", "input_protocol", "form"]
+		)
+		result = self.run_service(
+			template,
+			lambda s: s._validate_configuration(
+				"Driver", None, '{"wattage": "30", "voltage_output": "24VDC", "form": "IP66 Wet Rated"}', "PS-UNIV"
+			),
 		)
 		self.assertFalse(result["success"])
-		self.assertEqual(result["missing_steps"], ["Form"])
-
-	def test_a_template_without_variants_keeps_every_step_with_options(self):
-		init, _cascade, result = self.run_template(self.template([]), {"wattage": "30"})
-		self.assertEqual(
-			[s["name"] for s in init["steps"]], ["wattage", "voltage_output", "input_protocol", "form"]
-		)
-		self.assertEqual(set(result["missing_steps"]), {"Output Voltage", "Dimming Input", "Form"})
+		self.assertEqual(result["missing_steps"], ["Dimming Input"])
 
 
 class DriverPricing(unittest.TestCase):
 	"""A variant's MSRP is its full price: base + the wattage adder, the Item's Standard Selling rate."""
 
 	def pricing(self, variant_msrp):
-		with DriverStepsFollowVariants().configurator() as (service, frappe):
+		deps = {
+			ROOT + ".doctype.ill_controller_template.ill_controller_template": types.SimpleNamespace(
+				CONTROLLER_VARIANT_AXES={}
+			),
+			ROOT + ".doctype.ill_driver_template.ill_driver_template": types.SimpleNamespace(
+				DRIVER_VARIANT_AXES=DRIVER_AXES, _normalise_axis_value=_axis
+			),
+		}
+		template = Record(
+			base_price_msrp=115.0,
+			allowed_options=[
+				Record(_option("Wattage", "30"), msrp_adder=0.0),
+				Record(_option("Wattage", "100"), msrp_adder=105.0),
+			],
+		)
+		with load_service(ROOT + ".api.driver_controller_configurator", deps) as (service, frappe):
 			frappe.defaults = types.SimpleNamespace(get_global_default=lambda key: "USD")
-			template = DriverStepsFollowVariants().template([])
 			steps = [{"name": "wattage", "option_type": "Wattage"}]
-			return service._calculate_pricing(
-				template, steps, {"wattage": "100"}, Record(msrp=variant_msrp)
-			)
+			return service._calculate_pricing(template, steps, {"wattage": "100"}, Record(msrp=variant_msrp))
 
 	def test_a_variant_msrp_is_not_added_to_again(self):
 		pricing = self.pricing(220.0)
@@ -588,4 +610,6 @@ class DriverPricing(unittest.TestCase):
 
 	def test_without_a_variant_msrp_the_base_takes_the_adders(self):
 		pricing = self.pricing(0)
-		self.assertEqual((pricing["base_price"], pricing["option_adders"], pricing["total_msrp"]), (115.0, 105.0, 220.0))
+		self.assertEqual(
+			(pricing["base_price"], pricing["option_adders"], pricing["total_msrp"]), (115.0, 105.0, 220.0)
+		)

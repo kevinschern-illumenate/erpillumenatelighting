@@ -10,7 +10,7 @@ from unittest.mock import MagicMock, patch
 
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import ArrayObject, DictionaryObject, FloatObject, NameObject, TextStringObject
-from test_driver_configuration import DRIVER_AXES, _normalise, driver_module
+from test_driver_configuration import DRIVER_AXES, _axis, driver_module
 from test_packets import pdf_bytes
 from test_services import ROOT, Record, load_service
 
@@ -72,7 +72,7 @@ class DriverSubmittal(unittest.TestCase):
 				CONTROLLER_VARIANT_AXES={}
 			),
 			ROOT + ".doctype.ill_driver_template.ill_driver_template": types.SimpleNamespace(
-				DRIVER_VARIANT_AXES=DRIVER_AXES, _normalise_axis_value=_normalise
+				DRIVER_VARIANT_AXES=DRIVER_AXES, _normalise_axis_value=_axis
 			),
 		}
 		with load_service(ROOT + ".api.driver_controller_configurator", deps) as (configurator, _):

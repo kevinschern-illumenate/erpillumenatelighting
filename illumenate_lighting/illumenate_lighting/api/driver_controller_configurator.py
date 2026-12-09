@@ -170,11 +170,7 @@ def _get_configurator_init(kind: str, product_slug: str | None, template_name: s
     steps = []
     options = {}
     variants = _matching_variants(template, [], cfg["axes"], {}, partial=True)
-    for step in cfg["steps"]:
-        # The same rule as _active_steps, so cascading and validation require exactly these steps.
-        values = _step_values(template, step, cfg["axes"], variants)
-        if not values:
-            continue
+    for step, values in _offered_steps(cfg, template, variants):
         steps.append({
             "step": step["step"],
             "name": step["name"],
@@ -282,8 +278,6 @@ def _validate_configuration(
         }
 
     matches = _matching_variants(template, active_steps, cfg["axes"], selections_dict, partial=False)
-    if len(matches) > 1:
-        matches = _interchangeable(matches, cfg["spec_field"])
 
     if not matches:
         return {
@@ -291,6 +285,8 @@ def _validate_configuration(
             "error": _("No {0} matches that combination of options").format(kind.lower()),
             "selections": selections_dict,
         }
+    if len(matches) > 1 and _same_orderable(matches, cfg["spec_field"]) is not None:
+        matches = [_same_orderable(matches, cfg["spec_field"])]
     if len(matches) > 1:
         # Guarded at template save time; surfaced here so bad data is visible.
         return {
@@ -446,45 +442,48 @@ def _coerce_selections(selections: Any) -> dict:
     return decoded
 
 
-def _step_values(template, step: dict, axes: dict[str, str], variants: list) -> list[dict]:
-    """A step's allowed values that some enabled, active variant in *variants* carries.
+def _offered_steps(cfg: dict, template, variants=None) -> list[tuple[dict, list[dict]]]:
+    """The steps a configuration answers, each with the allowed values it can pick from.
 
-    A template with no variant rows at all keeps every allowed value.
+    A step is offered when it has allowed options and, on a template with variants, some
+    enabled, active variant carries one of those values. Init, cascading and validation all
+    use this one rule: a step the picker hides must never be required by validation, or the
+    product can never be configured (PS-UNIV, 2026-12-09, whose Input Protocol options stopped
+    matching its variants).
     """
-    values = _allowed_values(template, step["option_type"])
-    if template.variants:
-        offered = {_normalise_axis_value(v.get(axes[step["option_type"]])) for v in variants}
-        values = [v for v in values if _normalise_axis_value(v["value"]) in offered]
-    return values
+    if variants is None:
+        variants = _matching_variants(template, [], cfg["axes"], {}, partial=True)
+    offered_steps = []
+    for step in cfg["steps"]:
+        values = _allowed_values(template, step["option_type"])
+        if template.variants:
+            # Only values some enabled, active variant still offers.
+            fieldname = cfg["axes"][step["option_type"]]
+            offered = {_normalise_axis_value(v.get(fieldname)) for v in variants}
+            values = [v for v in values if _normalise_axis_value(v["value"]) in offered]
+        if values:
+            offered_steps.append((step, values))
+    return offered_steps
 
 
 def _active_steps(cfg: dict, template) -> list[dict]:
-    """Steps the configurator shows: those with an allowed value some enabled, active variant carries.
+    """Steps the template actually exposes: the same steps the init endpoint shows."""
+    return [step for step, _values in _offered_steps(cfg, template)]
 
-    Init, cascading and validation all use this rule. A step whose allowed values no variant
-    carries is neither shown nor required. Before, validation required it while init hid it, so
-    the configuration could never be completed: PS-UNIV's only Dimming Input option became
-    "Universal 5-in-1" while its variants kept TRIAC, ELV and 0-10V (2026-12-08).
+
+def _same_orderable(matches: list, spec_field: str):
+    """The one variant to use when several matches are the same orderable product, else None.
+
+    Rows that share the spec, variant code and MSRP order and price identically, so the
+    selection is not ambiguous: the default row wins, then the first.
     """
-    variants = _matching_variants(template, [], cfg["axes"], {}, partial=True)
-    return [s for s in cfg["steps"] if _step_values(template, s, cfg["axes"], variants)]
-
-
-def _interchangeable(matches: list, spec_field: str) -> list:
-    """One row when every match orders the same product, else *matches* unchanged.
-
-    Rows that differ only on an axis the configurator does not show cannot be told apart by
-    the buyer. When they share the spec, Item, variant code and MSRP they are the same order,
-    so the default row is used, else the first. PS-UNIV lists a TRIAC, an ELV and a 0-10V row
-    per wattage, all on one spec. Rows that differ in any of those stay ambiguous.
-    """
-    def key(row):
-        return (row.get(spec_field) or "", row.get("item") or "", row.get("variant_code") or "", float(row.get("msrp") or 0))
-
-    first = key(matches[0])
-    if not (first[0] or first[1]) or any(key(row) != first for row in matches[1:]):
-        return matches
-    return [next((row for row in matches if row.get("is_default")), matches[0])]
+    keys = {
+        (m.get(spec_field) or "", m.get("variant_code") or "", float(m.get("msrp") or 0))
+        for m in matches
+    }
+    if len(keys) != 1 or not next(iter(keys))[0]:
+        return None
+    return next((m for m in matches if m.get("is_default")), matches[0])
 
 
 def current_driver_variant_name(variants: list, config: dict) -> str | None:
@@ -495,7 +494,7 @@ def current_driver_variant_name(variants: list, config: dict) -> str | None:
     that are gone, and their submittals reported the variant unavailable. The saved spec and
     selections still identify the product. Use the active row on that spec that matches
     every saved selection, else one of those rows when they all order the same thing (see
-    _interchangeable). Anything else keeps the saved name, so the line still reports the
+    _same_orderable). Anything else keeps the saved name, so the line still reports the
     variant unavailable. Callers still check the spec's Item against the scheduled Item.
     """
     saved = config.get("variant_name")
@@ -513,8 +512,9 @@ def current_driver_variant_name(variants: list, config: dict) -> str | None:
             if field in selections
         )
     ]
-    chosen = _interchangeable(exact or candidates, "driver_spec") if (exact or candidates) else []
-    return chosen[0].name if len(chosen) == 1 else saved
+    pool = exact or candidates
+    chosen = _same_orderable(pool, "driver_spec") if pool else None
+    return chosen.name if chosen else saved
 
 
 def _allowed_values(template, option_type: str) -> list[dict]:
