@@ -1473,7 +1473,7 @@ def _enrich_specifications_from_linked_doctypes(product: dict, doc) -> None:
 
     if product_type == "Fixture Template" and product.get("fixture_template"):
         additional_specs.extend(
-            _enrich_fixture_template_specs(product, existing_labels)
+            _enrich_fixture_template_specs(product, existing_labels, doc)
         )
     elif product_type == "Driver" and product.get("driver_spec"):
         additional_specs.extend(
@@ -1481,7 +1481,7 @@ def _enrich_specifications_from_linked_doctypes(product: dict, doc) -> None:
         )
     elif product_type == "Driver" and product.get("driver_template"):
         additional_specs.extend(
-            _enrich_driver_template_variants(product, existing_labels)
+            _enrich_driver_template_variants(product, existing_labels, doc)
         )
     elif product_type == "Controller" and product.get("controller_spec"):
         additional_specs.extend(
@@ -1489,7 +1489,7 @@ def _enrich_specifications_from_linked_doctypes(product: dict, doc) -> None:
         )
     elif product_type == "Controller" and product.get("controller_template"):
         additional_specs.extend(
-            _enrich_controller_template_variants(product, existing_labels)
+            _enrich_controller_template_variants(product, existing_labels, doc)
         )
     elif product_type in ("LED Tape", "COB Tape", "LED Neon") and product.get("tape_neon_template"):
         additional_specs.extend(
@@ -1497,7 +1497,7 @@ def _enrich_specifications_from_linked_doctypes(product: dict, doc) -> None:
         )
     elif product_type == "LED Sheet" and product.get("led_sheet_template"):
         additional_specs.extend(
-            _enrich_led_sheet_template_specs(product, existing_labels)
+            _enrich_led_sheet_template_specs(product, existing_labels, doc)
         )
     elif product_type == "LED Tape" and product.get("tape_spec"):
         additional_specs.extend(
@@ -1509,8 +1509,13 @@ def _enrich_specifications_from_linked_doctypes(product: dict, doc) -> None:
         )
     elif product_type == "Extrusion Kit" and product.get("kit_template"):
         # A kit linked by template describes itself with the template's default profile.
-        default_profile = frappe.db.get_value(
-            "ilL-Extrusion-Kit-Template", product["kit_template"], "default_profile_spec"
+        kit = _linked_template(doc, "ilL-Extrusion-Kit-Template", product["kit_template"])
+        default_profile = (
+            kit.get("default_profile_spec")
+            if kit is not None
+            else frappe.db.get_value(
+                "ilL-Extrusion-Kit-Template", product["kit_template"], "default_profile_spec"
+            )
         )
         if default_profile:
             additional_specs.extend(
@@ -1553,6 +1558,34 @@ def _enrich_specifications_from_linked_doctypes(product: dict, doc) -> None:
     product["specifications"].extend(additional_specs)
 
 
+def _linked_template(doc, doctype: str, name: str):
+    """The template being calculated, when ``doc`` carries it (``flags.template_doc``).
+
+    A template calculates its own rows in validate(), before it is saved: a new template
+    is not in the database yet, so reading it back would fail. Its in-memory document is
+    also the one with the unsaved values. Returns None when ``doc`` holds no such template.
+    """
+    flags = getattr(doc, "flags", None)
+    template = flags.get("template_doc") if flags else None
+    if template is not None and template.doctype == doctype and template.name == name:
+        return template
+    return None
+
+
+def _load_template(doc, doctype: str, name: str):
+    """The linked template: the in-memory one (see ``_linked_template``), else the saved one.
+
+    Returns None when it does not exist. Checks first, because a failed ``frappe.get_doc``
+    leaves a "not found" message behind even when the error is caught.
+    """
+    template = _linked_template(doc, doctype, name)
+    if template is not None:
+        return template
+    if not name or not frappe.db.exists(doctype, name):
+        return None
+    return frappe.get_doc(doctype, name)
+
+
 def _record_spec_warning(product: dict, message: str) -> None:
     """Append a non-fatal spec-enrichment warning to the product payload.
 
@@ -1571,10 +1604,17 @@ def _log_enrichment_skipped(product: dict, message: str) -> None:
 
 
 
-def _enrich_fixture_template_specs(product: dict, existing_labels: set) -> list:
+def _enrich_fixture_template_specs(product: dict, existing_labels: set, doc=None) -> list:
     """Add missing specs for Fixture Template products from linked doctypes."""
     specs = []
-    template = frappe.get_doc("ilL-Fixture-Template", product["fixture_template"])
+    template = _load_template(doc, "ilL-Fixture-Template", product["fixture_template"])
+    if template is None:
+        _record_spec_warning(
+            product,
+            f"Fixture template '{product.get('fixture_template')}' does not exist "
+            f"for product '{product.get('name')}'.",
+        )
+        return specs
 
     # ── Color Rendering (CRI) ──────────────────────────────────
     if "Color Rendering" not in existing_labels:
@@ -2166,7 +2206,7 @@ _VARIANT_TEMPLATE_ENRICHMENT = {
 }
 
 
-def _enrich_variant_template_specs(kind: str, product: dict, existing_labels: set) -> list:
+def _enrich_variant_template_specs(kind: str, product: dict, existing_labels: set, doc=None) -> list:
     """Add missing specs for a Driver/Controller product linked via a template.
 
     Configurable driver/controller products point at a template holding a list
@@ -2184,16 +2224,30 @@ def _enrich_variant_template_specs(kind: str, product: dict, existing_labels: se
     product.setdefault("_spec_warnings", [])
 
     template_name = product.get(cfg["product_field"])
-    variants = frappe.get_all(
-        cfg["variant_doctype"],
-        filters={
-            "parent": template_name,
-            "parenttype": cfg["template_doctype"],
-            "is_active": 1,
-        },
-        fields=[cfg["spec_field"], "variant_code", "item"],
-        order_by="is_default desc, idx asc",
-    )
+    template = _linked_template(doc, cfg["template_doctype"], template_name)
+    if template is not None:
+        # The template being saved: its variant rows are not in the database yet.
+        rows = [row for row in template.get("variants") or [] if row.get("is_active")]
+        rows.sort(key=lambda row: (-int(row.get("is_default") or 0), int(row.get("idx") or 0)))
+        variants = [
+            {
+                cfg["spec_field"]: row.get(cfg["spec_field"]),
+                "variant_code": row.get("variant_code"),
+                "item": row.get("item"),
+            }
+            for row in rows
+        ]
+    else:
+        variants = frappe.get_all(
+            cfg["variant_doctype"],
+            filters={
+                "parent": template_name,
+                "parenttype": cfg["template_doctype"],
+                "is_active": 1,
+            },
+            fields=[cfg["spec_field"], "variant_code", "item"],
+            order_by="is_default desc, idx asc",
+        )
 
     if not variants:
         msg = (
@@ -2237,18 +2291,18 @@ def _enrich_variant_template_specs(kind: str, product: dict, existing_labels: se
     return specs
 
 
-def _enrich_driver_template_variants(product: dict, existing_labels: set) -> list:
+def _enrich_driver_template_variants(product: dict, existing_labels: set, doc=None) -> list:
     """Add missing specs for Driver products linked via driver_template."""
-    return _enrich_variant_template_specs("Driver", product, existing_labels)
+    return _enrich_variant_template_specs("Driver", product, existing_labels, doc)
 
 
-def _enrich_controller_template_variants(product: dict, existing_labels: set) -> list:
+def _enrich_controller_template_variants(product: dict, existing_labels: set, doc=None) -> list:
     """Add missing specs for Controller products linked via controller_template."""
-    return _enrich_variant_template_specs("Controller", product, existing_labels)
+    return _enrich_variant_template_specs("Controller", product, existing_labels, doc)
 
 
 
-def _enrich_led_sheet_template_specs(product: dict, existing_labels: set) -> list:
+def _enrich_led_sheet_template_specs(product: dict, existing_labels: set, doc=None) -> list:
     """Add missing specs for LED Sheet products linked via led_sheet_template.
 
     Emits a non-fatal warning (via ``_record_spec_warning``) whenever the chain
@@ -2256,9 +2310,8 @@ def _enrich_led_sheet_template_specs(product: dict, existing_labels: set) -> lis
     broken, so an empty specifications section is never produced silently.
     """
     specs = []
-    try:
-        template = frappe.get_doc("ilL-LED-Sheet-Template", product["led_sheet_template"])
-    except frappe.DoesNotExistError:
+    template = _load_template(doc, "ilL-LED-Sheet-Template", product["led_sheet_template"])
+    if template is None:
         _record_spec_warning(
             product,
             f"LED Sheet template '{product.get('led_sheet_template')}' does not exist "
@@ -2351,9 +2404,8 @@ def _photometrics(template) -> dict:
 def _enrich_tape_neon_template_specs(product: dict, existing_labels: set, doc=None) -> list:
     """Add missing specs for LED Tape/Neon products linked via tape_neon_template."""
     specs = []
-    try:
-        template = frappe.get_doc("ilL-Tape-Neon-Template", product["tape_neon_template"])
-    except frappe.DoesNotExistError:
+    template = _load_template(doc, "ilL-Tape-Neon-Template", product["tape_neon_template"])
+    if template is None:
         return specs
 
     # ── Color Rendering (CRI) from allowed_tape_specs ─────────

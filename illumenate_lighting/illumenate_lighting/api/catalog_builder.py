@@ -576,8 +576,21 @@ def _messages():
 
 
 def _error_text(error):
+	"""The row's error: the exception's own message.
+
+	The message log can hold messages from errors that were caught and handled while the
+	record saved (a failed lookup leaves "... not found" behind), so its last entry is used
+	only when the exception has no text of its own, or for a missing mandatory field, whose
+	exception text is a bare field list while the log has the readable message.
+	"""
 	messages = _messages()
-	text = messages[-1] if messages else frappe.utils.strip_html_tags(str(error))
+	own = frappe.utils.strip_html_tags(str(error)).strip()
+	if own and own in messages:
+		text = own
+	elif messages and (not own or isinstance(error, frappe.MandatoryError)):
+		text = messages[-1]
+	else:
+		text = own
 	if not (
 		type(error).__module__.startswith("frappe.")
 		or isinstance(error, (frappe.ValidationError, frappe.PermissionError))
