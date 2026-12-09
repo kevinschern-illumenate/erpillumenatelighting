@@ -10,6 +10,12 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const errs = [];
 const check = (name, cond) => { console.log((cond ? 'PASS ' : 'FAIL ') + name); if (!cond) errs.push(name); };
 
+const MD_DATA = { user: 'kevins@x.com', first_name: 'Kevin', today: '2026-11-17', areas: ['To-dos', 'Purchasing'], built_at: '2026-11-17 09:00:00', cached: false,
+  items: [
+    { id: 'ToDo:TD-1', dt: 'ToDo', name: 'TD-1', title: 'Call Bob <b>', date: '2026-11-10', flag: 'late', area: 'To-dos', url: '/app/todo/TD-1', modified: 'm1', priority: 'High', ref: { dt: 'Sales Order', name: 'ilL-SAL-ORD-1', url: '/app/sales-order/ilL-SAL-ORD-1' } },
+    { id: 'Purchase Order:PO-1', dt: 'Purchase Order', name: 'PO-1', title: 'Send PO-1 to the vendor', party: 'Acme', amount: 1200, why: 'Not sent', area: 'Purchasing', url: '/app/purchase-order/PO-1', modified: 'm2' } ],
+  waiting: [ { id: 'Quotation:Q-1', dt: 'Quotation', name: 'Q-1', title: 'Follow up quote Q-1', waiting_on: 'Dealer', follow_up: '2026-11-20', url: '/app/quotation/Q-1' } ],
+  brief: { late: 1, today: 0, follow_up: 0, open: 2, tickets: 0, shipped: { date: '2026-11-16', count: 2, amount: 20000 } } };
 async function boot(roles, hash = '#pipeline', extra = {}) {
   const dom = new JSDOM(html, { url: 'https://x.test/command-center' + hash, runScripts: 'outside-only', pretendToBeVisual: true });
   const w = dom.window;
@@ -19,6 +25,18 @@ async function boot(roles, hash = '#pipeline', extra = {}) {
   w.document.cookie = 'user_id=kevins%40x.com'; w.frappe = { csrf_token: 'tok' };
   w.CC_BOOT = Object.assign({ user: 'kevins@x.com', shell: 'new', roles, brief: true, tv_rotate: 20 }, extra);
   w.eval(`(function(){const w = window;\n${smoke.slice(from, to).join('\n')}\nwindow.__mock = { D, ST, BOARD, PUB, FLOW };})();`);
+  // My Desk endpoints (command_center.my_desk.*)
+  const base = w.fetch; w.__md = [];
+  w.fetch = async (url, opt) => {
+    if (url.includes('command_center.my_desk.')) {
+      const m = url.split('my_desk.')[1], body = opt && opt.body ? JSON.parse(opt.body) : {}; w.__md.push({ m, body });
+      const ok = x => ({ ok: true, status: 200, json: async () => ({ message: x }) });
+      if (m === 'get') return ok(JSON.parse(JSON.stringify(MD_DATA)));
+      if (m === 'quick_add') return ok({ name: 'TD-9', date: '2026-11-18', ref: ['Sales Order', 'ilL-SAL-ORD-68552'], tag: 'sales' });
+      if (m === 'set_state') return ok({ item_id: body.item_id, state: body.state, until: body.until || null });
+    }
+    return base(url, opt);
+  };
   w.eval(js); await sleep(250);
   return w;
 }
@@ -89,6 +107,32 @@ const $ = (w, s) => w.document.querySelector(s);
   w.dispatchEvent(new w.Event('beforeprint')); check('printing drops the dark theme', !cc.classList.contains('dark'));
   w.dispatchEvent(new w.Event('afterprint')); check('and brings it back', cc.classList.contains('dark'));
   check('the stamp is relative', /updated (just now|\d+ min ago|\d)/.test($(w, '#ccstamp').textContent));
+
+  // ---- phase 4: My Desk ----
+  const wd = await boot(['System Manager'], '');
+  await sleep(200);
+  check('the new layout lands on My Desk', wd.location.hash === '' && $(wd, '#ccside .side-i.on').getAttribute('href') === '#desk');
+  check('My Desk is first in the sidebar and the bottom bar', $(wd, '#ccside .side-i').getAttribute('href') === '#desk' && $(wd, '#ccbottom .side-i').getAttribute('href') === '#desk');
+  const dt = () => $(wd, '#mdroot').textContent.replace(/\s+/g, ' ');
+  check('daily brief: greeting, late count and yesterday shipped', /Kevin/.test(dt()) && /1 late/.test(dt()) && /\$20,000/.test(dt()));
+  check('items grouped by area, titles escaped', /To-dos/.test(dt()) && /Purchasing/.test(dt()) && !$(wd, '#mdroot .md-b1 b') && /Call Bob <b>/.test(dt()));
+  check('waiting on others lists the waiting item', /Waiting on others/.test(dt()) && /On Dealer/.test(dt()));
+  $(wd, '#mdroot [data-mdf="late"]').click(); await sleep(30);
+  check('Late filter shows only late items', wd.document.querySelectorAll('#mdroot .md-items li[data-mdid]').length === 1);
+  $(wd, '#mdroot [data-mdf="all"]').click(); await sleep(30);
+  $(wd, '#mdroot [data-mddone="ToDo:TD-1"]').click(); await sleep(30);
+  check('Done strikes the row and offers Undo', !!$(wd, '#mdroot .md-pend [data-mdundo]'));
+  $(wd, '#mdroot [data-mdundo]').click(); await sleep(30);
+  check('Undo cancels it (nothing sent)', !$(wd, '#mdroot .md-pend') && !wd.__md.some(x => x.m === 'set_state'));
+  $(wd, '#mdroot [data-mdid="Purchase Order:PO-1"] [data-mdsnooze="1"]').click(); await sleep(60);
+  const sn = wd.__md.find(x => x.m === 'set_state');
+  check('Later → Tomorrow snoozes to the next day', sn && sn.body.state === 'snooze' && sn.body.until === '2026-11-18' && !$(wd, '#mdroot [data-mdid="Purchase Order:PO-1"]'));
+  $(wd, '#mdaddt').value = 'Call Acme re SO-68552 tomorrow #sales'; $(wd, '#mdadd').dispatchEvent(new wd.Event('submit', { cancelable: true })); await sleep(80);
+  check('quick add posts the text', wd.__md.some(x => x.m === 'quick_add' && /SO-68552/.test(x.body.text)) && /linked to ilL-SAL-ORD-68552/.test($(wd, '#cctoast').innerHTML));
+  $(wd, '#mdroot [data-mdwait]') && $(wd, '#mdroot [data-mdwait]').click(); await sleep(60);
+  const sf = $(wd, '#sform');
+  if (sf) { sf.querySelector('[name="on"]').value = 'Vendor'; sf.querySelector('[name="until"]').value = '2026-11-21'; sf.dispatchEvent(new wd.Event('submit', { cancelable: true })); await sleep(80); }
+  check('Waiting on someone… saves who and when', wd.__md.some(x => x.m === 'set_state' && x.body.state === 'wait' && x.body.waiting_on === 'Vendor' && x.body.until === '2026-11-21'));
 
   const viewer = await boot(['Command Center Viewer']);
   const names = [...viewer.document.querySelectorAll('#ccside .side-n')].map(x => x.textContent);

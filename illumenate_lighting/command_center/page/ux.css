@@ -55,3 +55,36 @@
 #cc.dark .tip { background: #e6ebf3; color: #101828; }
 #cc.dark .side-i.on { background: rgba(243,156,18,.14); }
 #cc.dark img { opacity: .92; }
+
+/* My Desk (phase 4) */
+#cc .md-brief { margin-bottom: 16px; border-left: 4px solid var(--amber); }
+#cc .md-brief h2 { margin: 2px 0 4px; font-size: var(--fs-xl); letter-spacing: -.3px; }
+#cc .md-brief p { margin: 0; color: var(--ink2); }
+#cc .md-bits { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+#cc .md-b { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px; background: var(--line2); color: var(--ink2); font-size: 12.5px; }
+#cc .md-b b { color: var(--ink); }
+#cc .md-b.bad { background: var(--badb); color: var(--badt); } #cc .md-b.bad b { color: var(--badt); }
+#cc .md-b.warn { background: var(--warnb); color: var(--warnt); } #cc .md-b.warn b { color: var(--warnt); }
+#cc .md-b.info { background: var(--infob); color: var(--infot); }
+#cc .md-b.good { background: var(--goodb); color: var(--goodt); } #cc .md-b.good b { color: var(--goodt); }
+#cc .md-add { display: flex; gap: 8px; margin-bottom: 14px; }
+#cc .md-add input { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: var(--r-md); padding: 9px 12px; font: inherit; background: var(--card); color: var(--ink); }
+#cc .md-add input:focus { outline: 2px solid var(--focus); outline-offset: -1px; }
+#cc .md-filter { margin-bottom: 16px; flex-wrap: wrap; }
+#cc .md-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+#cc .md-group .card-h { padding: 14px 20px 6px; margin: 0; align-items: center; }
+#cc .md-group h3, #cc .md-col h3 { margin: 0; font-size: var(--fs-md); display: flex; align-items: center; gap: 8px; }
+#cc .md-group h3 .ico { color: var(--mute); }
+#cc .md-items { list-style: none; margin: 0; padding: 0 8px 8px; }
+#cc .md-item { display: flex; align-items: flex-start; gap: 12px; padding: var(--row-y) 12px; border-top: 1px solid var(--line2); border-radius: 8px; }
+#cc .md-item:first-child { border-top: 0; }
+#cc .md-b1 { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 500; }
+#cc .md-meta { display: flex; flex-wrap: wrap; gap: 2px 4px; margin-top: 3px; font-size: 12.5px; color: var(--ink2); font-weight: 400; }
+#cc .md-acts { display: flex; gap: 6px; align-items: center; flex: none; }
+#cc .md-acts .cc-btn { padding: 4px 9px; font-size: 12px; }
+#cc .md-done:hover { border-color: var(--good); background: var(--goodb); color: var(--goodt); }
+#cc .md-pend .md-b1 { opacity: .5; text-decoration: line-through; }
+#cc .md-tips h3 { margin: 0 0 8px; }
+#cc .md-tips .small { margin: 10px 0 0; }
+#cc .md-col .card-h { padding: 14px 20px 6px; margin: 0; }
+@media (max-width: 640px) { #cc .md-item { flex-direction: column; gap: 8px; } #cc .md-add { flex-direction: column; } }

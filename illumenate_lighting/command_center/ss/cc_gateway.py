@@ -190,7 +190,7 @@ def main():
     # (ilL-Desk-Settings: Kevin's private desk link, and from Phase 3 its mailbox tokens;
     #  ilL-Desk-Done: the Gmail threads he marked done on it)
     # (ilL-Shipping-Settings: the EasyPost / n8n webhook secret)
-    EXCLUDED = ["ilL-Webflow-Session", "ilL-Webflow-Settings", "ilL-QBO-Settings", "ilL-Desk-Settings",
+    EXCLUDED = ["ilL-Webflow-Session", "ilL-Webflow-Settings", "ilL-QBO-Settings", "ilL-Desk-Settings", "ilL-Desk-Item-State",
                 "ilL-Desk-Done", "ilL-Shipping-Settings"]
     # generated or audit records: listed and opened, never saved or created here
     READ_ONLY = [

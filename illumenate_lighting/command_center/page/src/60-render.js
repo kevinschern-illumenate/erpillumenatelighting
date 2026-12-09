@@ -9,12 +9,12 @@
     if (REDIRECT[S.view]) { S.view = REDIRECT[S.view]; history.replaceState(null, '', '#' + S.view); }
     let v = S.view; const so = v.startsWith('so-') ? decodeURIComponent(v.slice(3)) : null, pid = v.startsWith('p-') ? v.slice(2) : null;
     const dsid = v.startsWith('design/') ? decodeURIComponent(v.slice(7)) : null;
-    const known = PIPE.concat(['inbox', 'finance', 'work', 'tasks', 'rec', 'exec', 'review', 'catalog']);
+    const known = PIPE.concat(['desk', 'inbox', 'finance', 'work', 'tasks', 'rec', 'exec', 'review', 'catalog']);
     if (v === 'catalog' && WHO && !catOK()) { v = S.view = 'pipeline'; history.replaceState(null, '', '#pipeline'); }
     if (!so && !pid && !dsid && !known.includes(v) && !wbIsView() && !agIsView()) { v = S.view = 'pipeline'; }
     if (plIsView() && ((!PL.data && !PL.err) || PL.stale)) { PL.stale = false; plLoad(true); }
     const group = wbIsView() ? 'wb' : agIsView() ? 'agenda' : so || dsid || PIPE.includes(v) ? 'pipeline' : (pid || v === 'work' || v === 'tasks') ? 'work' : v;
-    const TOP = [['pipeline', 'Sales pipeline', null, null], ['exec', 'Executive', null, null], ['inbox', 'Inbox', m.tOpen.length, m.tOld.length > 3 ? 'bad' : m.tOld.length ? 'warn' : 'good'],
+    const TOP = [['desk', 'My Desk', null, null], ['pipeline', 'Sales pipeline', null, null], ['exec', 'Executive', null, null], ['inbox', 'Inbox', m.tOpen.length, m.tOld.length > 3 ? 'bad' : m.tOld.length ? 'warn' : 'good'],
       ['finance', 'Finance', null, D.fin.mtd >= m.goalPace ? 'good' : 'warn'], ['work', 'Projects & tasks', m.overdue.length, m.overdue.length ? 'warn' : 'good'], ['review', 'Review', null, null], ['agenda', 'Agenda', agNavCount(), null], ['wb', 'Workbench', null, null]].concat(catOK() ? [['catalog', 'Catalog', null, CAT.dirty ? 'warn' : null]] : []).concat([['rec', 'Recommendations', null, 'info']]);
     shellNav(v, m);
     $('#ccnav').innerHTML = TOP.map(([k, n, c, s]) => `<a class="cc-tab ${group === k ? 'on' : ''}" href="#${k}">${s ? `<span class="dot ${s}"></span>` : ''}${n}${c ? `<span class="ct">${c}</span>` : ''}</a>`).join('');
@@ -36,7 +36,7 @@
     LAST_VIEW = S.view;
     catShow(v === 'catalog' && catOK()); if (v === 'catalog') { catBind(); if (!WHO) whoami(); }
     bind(); bindProjects(); bindPipe(); bindStages(); if (wbIsView()) WB.mount();
-    if (v === 'exec') EX.mount(); if (v === 'review') RV.mount(); if (v === 'mfg') PB.mount(); if (v === 'ship') { FL.mount(); const fr = $('#flrefresh'); if (fr) fr.onclick = () => { FL.at = 0; flFetch(true); }; } if (v === 'purch') PU.mount(); if (agIsView()) AG.mount();
+    if (v === 'desk') MD.mount(); if (v === 'exec') EX.mount(); if (v === 'review') RV.mount(); if (v === 'mfg') PB.mount(); if (v === 'ship') { FL.mount(); const fr = $('#flrefresh'); if (fr) fr.onclick = () => { FL.at = 0; flFetch(true); }; } if (v === 'purch') PU.mount(); if (agIsView()) AG.mount();
     if (so && !PU.data && !PU.busy && !PU.err) puFetch();
     root.querySelectorAll('[data-go]').forEach(b => b.onclick = () => { location.hash = b.dataset.go; });
     stampTick(); syncTabUrl(); openPending();

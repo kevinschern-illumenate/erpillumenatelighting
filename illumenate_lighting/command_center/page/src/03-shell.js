@@ -67,7 +67,7 @@
     side.innerHTML = `<div class="side-scroll">${sideItems().map(([g, items]) => `<div class="side-g"><div class="side-gh">${esc(g)}</div>${items.map(it => sideLink(it, cur)).join('')}</div>`).join('')}</div>
       <button type="button" class="side-mini-b" id="ccsidemini" aria-label="Collapse the sidebar" title="Collapse the sidebar">${icon('collapse')}<span class="side-n">Collapse</span></button>`;
     $('#ccsidemini').onclick = () => { const on = !root.classList.contains('side-mini'); root.classList.toggle('side-mini', on); try { localStorage.setItem('cc.side.mini.' + USER, on ? '1' : ''); } catch (e) { } };
-    const bottom = [['pipeline', 'Pipeline', 'pipeline'], ['inbox', 'Inbox', 'inbox'], ['mfg', 'Mfg', 'mfg'], ['work', 'Tasks', 'work']].concat(SIDE_EXTRA.filter(x => x[3]).map(x => x[2]));
+    const bottom = SIDE_EXTRA.filter(x => x[3]).map(x => x[2]).concat([['pipeline', 'Pipeline', 'pipeline'], ['inbox', 'Inbox', 'inbox'], ['mfg', 'Mfg', 'mfg'], ['work', 'Tasks', 'work']]);
     $('#ccbottom').innerHTML = bottom.slice(0, 4).map(it => sideLink(it, cur)).join('') +
       `<button type="button" class="side-i" id="ccsideopen" aria-label="All pages">${icon('more')}<span class="side-n">More</span></button>`;
     $('#ccsideopen').onclick = () => root.classList.toggle('side-open');

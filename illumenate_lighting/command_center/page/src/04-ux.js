@@ -22,14 +22,14 @@
 
   // URL state: #purch?tab=pos, #mfg?tab=board, and ?open=<Doctype>:<name> opens a record sheet.
   function routeFromHash() {
-    const raw = (location.hash || '#pipeline').slice(1), qi = raw.indexOf('?');
+    const raw = (location.hash || (SHELL ? '#desk' : '#pipeline')).slice(1), qi = raw.indexOf('?');
     const view = qi < 0 ? raw : raw.slice(0, qi), q = new URLSearchParams(qi < 0 ? '' : raw.slice(qi + 1));
     const tab = q.get('tab');
     if (tab && view === 'purch' && PU_TABS.some(x => x[0] === tab)) PU.tab = tab;
     if (tab && view === 'mfg' && PB_TABS.some(x => x[0] === tab)) PB.tab = tab;
     const open = q.get('open'), i = open ? open.indexOf(':') : -1;
     PENDING_OPEN = i > 0 ? [open.slice(0, i), open.slice(i + 1)] : null;
-    return view || 'pipeline';
+    return view || (SHELL ? 'desk' : 'pipeline');
   }
   let PENDING_OPEN = null;
   function openPending() {
