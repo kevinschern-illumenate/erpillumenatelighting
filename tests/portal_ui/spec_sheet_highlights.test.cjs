@@ -345,7 +345,7 @@ test("Accessories Dimensions titles take the Mounting step", () => {
 });
 
 test("other product types get none of the fixture tags", () => {
-  const doc = render({ ...PRODUCT, product_type: "LED Neon" });
+  const doc = render({ ...PRODUCT, product_type: "LED Sheet" });
   assert.equal(
     doc.querySelectorAll(
       "#output-options [data-highlight], #delivered-lumens [data-highlight], img.cert-icon[data-highlight], #acc-dimensions [data-highlight]"
@@ -483,4 +483,39 @@ test("tape without an Output Options table: Watts per Foot values take the outpu
   const doc = render({ ...TAPE, output_options: { columns: [], rows: [] } });
   assert.equal(tagOf(specValue(doc, "Watts per Foot", "1.7")), "3:200");
   assert.equal(tagOf(specValue(doc, "Watts per Foot", "0.8")), "3:100");
+});
+
+// LED Neon as tape (owner, 2026-12-09; data: non-dgl-tw), with its Mounting Method and Finish steps.
+const NEON = {
+  ...TAPE,
+  product_name: "Glacier: Douglas [TB] Tunable White",
+  product_slug: "non-dgl-tw",
+  product_type: "LED Neon",
+  tape_neon_template: "non-dgl-tw",
+  environment_ratings: { Damp: "54" },
+  specifications: [
+    { spec_label: "Light Color (CCT)", spec_value: "1800K-4000K", display_order: 50 },
+    { spec_label: "Mounting Options", spec_value: "3M Adhesive Backing", display_order: 80 },
+    { spec_label: "Finish Options", spec_value: "Black, White", display_order: 90 },
+  ],
+  configurator_options: [
+    { option_step: 1, option_type: "IP Rating", option_label: "IP Rating", allowed_values_json: values([["54", "IP54"]]) },
+    { option_step: 2, option_type: "CCT", option_label: "CCT", allowed_values_json: values([["1840K", "1800K-4000K"]]) },
+    { option_step: 3, option_type: "Output Level", option_label: "Output", allowed_values_json: values([["100", "100 lm/ft"]]) },
+    { option_step: 4, option_type: "Mounting Method", option_label: "Mounting", allowed_values_json: values([["3M", "3M Adhesive Backing"]]) },
+    { option_step: 5, option_type: "Finish", option_label: "Finish", allowed_values_json: values([["WH", "White"], ["BK", "Black"]]) },
+  ],
+  output_options: { columns: ["100"], rows: [{ label: "Watts per Foot", values: ["2.7W"] }] },
+};
+
+test("LED Neon: CCT, Mounting and Finish rows, the output table and the Damp badge take their step", () => {
+  const doc = render(NEON);
+  assert.equal(tagOf(specValue(doc, "Light Color (CCT)", "1800K-4000K")), "2:1840K");
+  assert.equal(tagOf(specValue(doc, "Mounting Options", "3M Adhesive Backing")), "4:3M");
+  assert.equal(tagOf(specValue(doc, "Finish Options", "Black")), "5:BK");
+  assert.equal(tagOf(specValue(doc, "Finish Options", "White")), "5:WH");
+  const row = doc.querySelector("#output-options .table-data-wrapper .table-item-wrapper");
+  assert.deepEqual(Array.from(row.children).slice(1).map(tagOf), ["3:100"]);
+  const damp = Array.from(doc.querySelectorAll("img.cert-icon")).find((el) => el.getAttribute("src").endsWith("DampRated.svg"));
+  assert.equal(tagOf(damp), "1:54");
 });
