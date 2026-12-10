@@ -86,6 +86,13 @@ const TAPE_RULES = [
 ];
 HIGHLIGHT_RULES['LED Tape'] = TAPE_RULES;
 HIGHLIGHT_RULES['COB Tape'] = TAPE_RULES;
+// LED Neon as tape (owner, 2026-12-09), with its Mounting Method and Finish steps.
+HIGHLIGHT_RULES['LED Neon'] = [
+    { spec: 'Light Color (CCT)', step_type: 'CCT' },
+    { spec: 'Mounting Options', step_type: 'Mounting Method' },
+    { spec: 'Finish Options', step_type: 'Finish' },
+    ...TAPE_RULES.filter(rule => rule.byIndex),
+];
 const parseValues = opt => {
     if (Array.isArray(opt.allowed_values)) return opt.allowed_values;
     try { const v = JSON.parse(opt.allowed_values_json || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; }
@@ -128,10 +135,10 @@ const optionTokens = type => {
     });
     return tokens;
 };
-// Tape highlight tokens (owner, 2026-12-02): the Output step for the Output Options table, and
+// Tape (and LED Neon) highlight tokens (owner, 2026-12-02): the Output step for the Output Options table, and
 // the Dry/Damp/Wet Rated badges by the IP Rating step: an environment rating's code is the IP
 // code (environment_ratings, from the template's allowed tape specs).
-if (['LED Tape', 'COB Tape'].includes(erpData.product_type)) {
+if (['LED Tape', 'COB Tape', 'LED Neon'].includes(erpData.product_type)) {
     const ipStep = (erpData.configurator_options || []).find(o => o.option_type === 'IP Rating');
     const ipCodes = optionTokens('IP Rating').byCode;
     const rating = {};
