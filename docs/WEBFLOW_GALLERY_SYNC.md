@@ -117,7 +117,7 @@ then create a second Webflow item. Attachments from the gallery form default to 
 | `videos` | Small Text | `videos` | One or more links (YouTube, Vimeo, Loom, .mp4) |
 | `custom_items` | Table: `item_name`, `detail`, optional `image` | `custom-items` | Projection builds rich text, one paragraph per item, image directly under its paragraph. A set image follows the same public-file and image-type rules as gallery images |
 | `target_brands` | Table: `ilL-Child-Webflow-Brand-Target` | n/a | Which brands receive this gallery |
-| `sync_targets` | Table: `ilL-Child-Webflow-Sync-State` | n/a | Written only by the import (section 9a): the existing Webflow item ID per brand, status `Pending`; nothing updates it afterwards. The publication record (`ilL-Gallery-Publication`, section 5.2) is the real holder of the remote item ID and sync state; it takes the imported ID when it is first created |
+| `sync_targets` | Table: `ilL-Child-Webflow-Sync-State` | n/a | Per brand: the Webflow item ID, the last sync result (`Synced`, `Error` or `Pending`), when it last synced and the error. The import (section 9a) creates rows as `Pending`; the publication service then writes them whenever n8n reports a result or a job lease expires. The publication record (`ilL-Gallery-Publication`, section 5.2) remains the holder of publication state; the row mirrors it. A form save never changes these rows |
 
 The projection (ERP fields to Webflow payload) lives in one place, so changing how Webflow stores the
 people and company fields (section 11) only changes the mapping, not the doctype.

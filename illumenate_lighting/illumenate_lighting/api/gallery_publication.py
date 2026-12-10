@@ -82,6 +82,31 @@ def _locked(gallery, brand):
 	return doc, state, config
 
 
+def _record_sync(job, state):
+	"""Mirror a job's outcome onto the gallery's sync_targets row for its brand.
+
+	The row is written directly: saving the gallery would mark its publication unreviewed.
+	"""
+	status = {"COMPLETE": "Synced", "FAILED": "Error"}.get(job.state, "Pending")
+	values = {"sync_status": status, "sync_error_message": job.last_error if status == "Error" else None}
+	if state.remote_item_id:
+		values["webflow_item_id"] = state.remote_item_id
+	if status == "Synced":
+		values["last_synced_at"] = now_datetime()
+	row = {
+		"parent": state.gallery,
+		"parenttype": GALLERY,
+		"parentfield": "sync_targets",
+		"brand": state.brand,
+	}
+	name = frappe.db.get_value(SYNC_STATE, row, "name")
+	if name:
+		frappe.db.set_value(SYNC_STATE, name, values)
+		return
+	idx = frappe.db.count(SYNC_STATE, {"parent": state.gallery, "parenttype": GALLERY}) + 1
+	frappe.get_doc({"doctype": SYNC_STATE, "idx": idx, **row, **values}).db_insert()
+
+
 def _targeted(gallery, brand):
 	"""Target brand rows when there are any, else the default brand only."""
 	rows = gallery.get("target_brands") or []
@@ -301,6 +326,7 @@ def claim(brand, limit=1):
 				job.last_error = state.last_error = "Publication failed (readiness: the gallery is not ready)"
 				_save(job)
 				_save(state)
+				_record_sync(job, state)
 				_notify_if_final(job)
 			continue
 		busy = frappe.db.exists(
@@ -383,6 +409,7 @@ def acknowledge(
 			state.live_hash, state.staged_hash, state.state = None, None, "RETIRED"
 	_save(job)
 	_save(state)
+	_record_sync(job, state)
 	_notify_if_final(job)
 	return {"job": job.name, "state": job.state, "publication": _receipt(state)}
 
@@ -484,6 +511,7 @@ def expire_leases(now=None):
 		_fail(job, state, "timeout")
 		_save(job)
 		_save(state)
+		_record_sync(job, state)
 		_notify_if_final(job)
 		expired.append(job.name)
 	return expired
@@ -501,7 +529,8 @@ def nudge(brand):
 		from illumenate_lighting.illumenate_lighting.utils import log_error_once
 
 		log_error_once(
-			"gallery-webhook-unconfigured", "Webflow galleries: n8n webhook is not configured",
+			"gallery-webhook-unconfigured",
+			"Webflow galleries: n8n webhook is not configured",
 			f"Set {WEBHOOK_KEY} in site config; queued gallery jobs wait until n8n is told.",
 		)
 		return
@@ -529,7 +558,9 @@ def send_nudge(brand):
 		response.raise_for_status()
 	except requests.RequestException as error:
 		# The job stays queued; approving again or a due retry sends the nudge again.
-		frappe.log_error(f"Could not tell n8n about gallery work for {brand}: {error!s}", "Webflow gallery sync")
+		frappe.log_error(
+			f"Could not tell n8n about gallery work for {brand}: {error!s}", "Webflow gallery sync"
+		)
 
 
 def retry_brands(now=None):

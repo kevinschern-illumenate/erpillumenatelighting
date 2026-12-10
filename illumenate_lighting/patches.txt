@@ -130,3 +130,4 @@ illumenate_lighting.patches.seed_availability_warehouses
 illumenate_lighting.patches.add_availability_fields
 illumenate_lighting.patches.add_helpdesk_saved_replies #2026-12-08 more, friendlier saved replies
 illumenate_lighting.patches.catalog_builder_permissions #2026-12-08 rerun for ilL-Attribute-Driver-Form
+illumenate_lighting.patches.backfill_gallery_sync_targets
