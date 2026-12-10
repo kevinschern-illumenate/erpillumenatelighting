@@ -43,8 +43,9 @@ def _rect(*values):
 	return ArrayObject([FloatObject(v) for v in values])
 
 
-def generated_sheet(pages=2, steps=None, subject=None, text_steps=()):
-	"""A two-page sheet: footer fields on every page, the builder on page 1."""
+def generated_sheet(pages=2, steps=None, subject=None, text_steps=(), display_only=(), metadata=None):
+	"""A two-page sheet: footer fields on every page, the builder on page 1. ``display_only``
+	steps have only a ``display_step_N`` box (a free Length)."""
 	steps = steps or {"0": ["KIT-RA01"], "1": ["WH", "WL", "WX"], "2": ["MC", "MG"]}
 	writer = PdfWriter()
 	for _ in range(pages):
@@ -147,8 +148,13 @@ def generated_sheet(pages=2, steps=None, subject=None, text_steps=()):
 			),
 		}
 	)
+	for step in display_only:
+		x = 40 + int(step) * 100
+		text_field(f"display_step_{step}", (x, 295, x + 60, 307))
 	if subject is not None:
 		writer.add_metadata({"/Subject": json.dumps(subject)})
+	if metadata:
+		writer.add_metadata(metadata)
 	output = io.BytesIO()
 	writer.write(output)
 	return output.getvalue()
@@ -187,7 +193,8 @@ class Inspect(unittest.TestCase):
 
 
 class Fill(unittest.TestCase):
-	def fill(self, sheet=None, **kwargs):
+	@staticmethod
+	def fill(sheet=None, **kwargs):
 		kwargs.setdefault(
 			"text",
 			{"project_name": "Seattle Library", "fixture_type": "L2", "project_location": "Reading Room"},
@@ -276,6 +283,92 @@ class Fill(unittest.TestCase):
 	def test_title_names_the_line(self):
 		result = self.fill(title="L2 · KIT-RA01-WL-MG")
 		self.assertEqual(PdfReader(io.BytesIO(result["pdf"])).metadata.title, "L2 · KIT-RA01-WL-MG")
+
+
+def box(code, y=600, page=0):
+	return {"code": code, "pageIndex": page, "x": 27, "y": y, "width": 50, "height": 9}
+
+
+class CompoundTags(unittest.TestCase):
+	def test_an_alternative_needs_every_tag_it_joins(self):
+		tokens = {"4:100", "3:wh", "1:20"}
+		self.assertEqual(spec_sheet_fill.highlight_match("4:100+3:WH", tokens), "4:100+3:wh")
+		self.assertIsNone(spec_sheet_fill.highlight_match("4:100+3:BK", tokens))
+		self.assertEqual(spec_sheet_fill.highlight_match("4:100+3:BK 1:20", tokens), "1:20")
+		self.assertIsNone(spec_sheet_fill.highlight_match("", tokens))
+
+	def test_a_plus_inside_a_code_does_not_split_the_tag(self):
+		tokens = {"2:rgb+1840k", "4:100"}
+		self.assertEqual(spec_sheet_fill.highlight_match("2:RGB+1840K", tokens), "2:rgb+1840k")
+		self.assertEqual(spec_sheet_fill.highlight_match("4:100+2:RGB+1840K", tokens), "4:100+2:rgb+1840k")
+		self.assertIsNone(spec_sheet_fill.highlight_match("2:RGB", tokens))
+
+	def test_a_blank_selection_is_the_tag_with_nothing_after_the_colon(self):
+		self.assertEqual(spec_sheet_fill.highlight_match("10:", {"10:"}), "10:")
+		self.assertIsNone(spec_sheet_fill.highlight_match("10:", {"10:2"}))
+
+	def test_the_fill_draws_compound_boxes_and_reports_each_tag(self):
+		subject = [
+			box("1:wl+2:mg", 600),
+			box("1:wl+2:mc", 580),
+			box("1:WH+2:MG 1:WL", 560),
+			box("2:MG", 540),
+		]
+		result = Fill.fill(generated_sheet(subject=subject))
+		self.assertEqual(result["highlights"], 3)
+		self.assertEqual(result["highlight_tags"], {"1:wl": 1, "1:wl+2:mg": 1, "2:mg": 1})
+		data = content(result["pdf"])
+		self.assertIn(b"25.000 598.500 54.000 12.000 re f", data)
+		self.assertNotIn(b"578.500", data)
+		self.assertIn(b"558.500", data)
+
+
+class BlankAndFreeSteps(unittest.TestCase):
+	def test_a_blank_selection_picks_the_none_option_and_leaves_its_box_empty(self):
+		for label in ("None (Endcap)", "Endcap", "blank"):
+			with self.subTest(label=label):
+				sheet = generated_sheet(steps={"0": ["X"], "1": [label, "2", "5"]}, subject=[box("1:")])
+				result = spec_sheet_fill.fill(sheet, steps={"1": ""})
+				self.assertEqual(result["selected"], {"1": ""})
+				self.assertEqual(result["unmatched"], {})
+				self.assertEqual(content(result["pdf"]).count(b" Do Q"), 2)
+				self.assertEqual(result["highlights"], 1)
+				self.assertNotIn(label, page_text(result["pdf"])[0])
+
+	def test_a_blank_selection_the_sheet_does_not_offer_is_reported(self):
+		sheet = generated_sheet(steps={"0": ["X"], "1": ["2", "5"]})
+		result = spec_sheet_fill.fill(sheet, steps={"1": ""})
+		self.assertEqual(result["unmatched"], {"1": ""})
+
+	def test_a_length_with_only_its_box_is_filled_not_reported_missing(self):
+		sheet = generated_sheet(steps={"0": ["ILL-SH01-SW"], "1": ["20", "67"]}, display_only=("7",))
+		result = spec_sheet_fill.fill(sheet, steps={"1": "20", "7": "36.0", "9": "2"})
+		self.assertEqual(result["selected"], {"1": "20", "7": "36.0"})
+		self.assertEqual(result["missing_steps"], ["9"])
+		self.assertIn("36.0", page_text(result["pdf"])[0])
+
+	def test_option_index_matches_codes_case_insensitively_and_blank_by_label(self):
+		options = ["Endcap", "2", "WH"]
+		self.assertEqual(spec_sheet_fill.option_index(options, "wh"), 2)
+		self.assertEqual(spec_sheet_fill.option_index(options, ""), 0)
+		self.assertEqual(spec_sheet_fill.option_index(["None (Endcap)"], None), 0)
+		self.assertIsNone(spec_sheet_fill.option_index(options, "5"))
+		self.assertIsNone(spec_sheet_fill.option_index(["2"], ""))
+
+
+class SheetVersion(unittest.TestCase):
+	def test_a_marker_is_read_else_the_version_is_inferred(self):
+		cases = (
+			({"/Keywords": "spec sheet, ill-sheet:2026.12 linear"}, "2026.12"),
+			({"/IllSheetVersion": "3"}, "3"),
+			(None, "inferred:steps"),
+		)
+		for metadata, expected in cases:
+			with self.subTest(metadata=metadata):
+				sheet = generated_sheet(subject=[box("1:WH")], metadata=metadata)
+				self.assertEqual(spec_sheet_fill.inspect(sheet)["sheet_version"], expected)
+				self.assertEqual(Fill.fill(sheet)["sheet_version"], expected)
+		self.assertEqual(spec_sheet_fill.inspect(generated_sheet())["sheet_version"], "inferred:none")
 
 
 if __name__ == "__main__":

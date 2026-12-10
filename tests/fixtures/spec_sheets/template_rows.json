@@ -1,0 +1,611 @@
+{
+ "ILL-SH01-SW": {
+  "rows": [
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"20\",\n  \"is_default\": 0,\n  \"label\": \"Dry\",\n  \"value\": \"Dry\"\n },\n {\n  \"code\": \"54\",\n  \"is_default\": 0,\n  \"label\": \"Damp\",\n  \"value\": \"Damp\"\n },\n {\n  \"code\": \"67\",\n  \"is_default\": 0,\n  \"label\": \"Wet\",\n  \"value\": \"Wet\"\n }\n]",
+    "depends_on_step": 0,
+    "is_required": 1,
+    "option_label": "Dry/Wet",
+    "option_step": 1,
+    "option_type": "Environment Rating"
+   },
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"27K\",\n  \"kelvin\": 2700,\n  \"label\": \"2700K\",\n  \"value\": \"2700K\"\n },\n {\n  \"code\": \"30K\",\n  \"kelvin\": 3000,\n  \"label\": \"3000K\",\n  \"value\": \"3000K\"\n },\n {\n  \"code\": \"35K\",\n  \"kelvin\": 3500,\n  \"label\": \"3500K\",\n  \"value\": \"3500K\"\n },\n {\n  \"code\": \"40K\",\n  \"kelvin\": 4000,\n  \"label\": \"4000K\",\n  \"value\": \"4000K\"\n }\n]",
+    "depends_on_step": 1,
+    "is_required": 1,
+    "option_label": "CCT",
+    "option_step": 2,
+    "option_type": "CCT"
+   },
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"WH\",\n  \"is_default\": 1,\n  \"label\": \"White\",\n  \"value\": \"White\"\n },\n {\n  \"code\": \"FR\",\n  \"is_default\": 0,\n  \"label\": \"Frosted\",\n  \"value\": \"Frosted\"\n },\n {\n  \"code\": \"CL\",\n  \"is_default\": 0,\n  \"label\": \"Clear\",\n  \"value\": \"Clear\"\n },\n {\n  \"code\": \"BK\",\n  \"is_default\": 0,\n  \"label\": \"Black\",\n  \"value\": \"Black\"\n }\n]",
+    "depends_on_step": 0,
+    "is_required": 1,
+    "option_label": "Lens",
+    "option_step": 3,
+    "option_type": "Lens Appearance"
+   },
+   {
+    "allowed_values_json": "{\n \"lensMap\": {\n  \"BK\": [\n   {\n    \"code\": \"50\",\n    \"delivered_lm_ft\": 50,\n    \"label\": \"50 lm/ft\",\n    \"tape_output_lm_ft\": 200,\n    \"value\": \"200 lm/ft\"\n   },\n   {\n    \"code\": \"100\",\n    \"delivered_lm_ft\": 100,\n    \"label\": \"100 lm/ft\",\n    \"tape_output_lm_ft\": 300,\n    \"value\": \"300 lm/ft\"\n   },\n   {\n    \"code\": \"200\",\n    \"delivered_lm_ft\": 200,\n    \"label\": \"200 lm/ft\",\n    \"tape_output_lm_ft\": 500,\n    \"value\": \"500 lm/ft\"\n   },\n   {\n    \"code\": \"250\",\n    \"delivered_lm_ft\": 250,\n    \"label\": \"250 lm/ft\",\n    \"tape_output_lm_ft\": 750,\n    \"value\": \"750 lm/ft\"\n   },\n   {\n    \"code\": \"300\",\n    \"delivered_lm_ft\": 300,\n    \"label\": \"300 lm/ft\",\n    \"tape_output_lm_ft\": 1000,\n    \"value\": \"1000 lm/ft\"\n   },\n   {\n    \"code\": \"400\",\n    \"delivered_lm_ft\": 400,\n    \"label\": \"400 lm/ft\",\n    \"tape_output_lm_ft\": 1250,\n    \"value\": \"1250 lm/ft\"\n   },\n   {\n    \"code\": \"500\",\n    \"delivered_lm_ft\": 500,\n    \"label\": \"500 lm/ft\",\n    \"tape_output_lm_ft\": 1500,\n    \"value\": \"1500 lm/ft\"\n   }\n  ],\n  \"CL\": [\n   {\n    \"code\": \"100\",\n    \"delivered_lm_ft\": 100,\n    \"label\": \"100 lm/ft\",\n    \"tape_output_lm_ft\": 100,\n    \"value\": \"100 lm/ft\"\n   },\n   {\n    \"code\": \"200\",\n    \"delivered_lm_ft\": 200,\n    \"label\": \"200 lm/ft\",\n    \"tape_output_lm_ft\": 200,\n    \"value\": \"200 lm/ft\"\n   },\n   {\n    \"code\": \"300\",\n    \"delivered_lm_ft\": 300,\n    \"label\": \"300 lm/ft\",\n    \"tape_output_lm_ft\": 300,\n    \"value\": \"300 lm/ft\"\n   },\n   {\n    \"code\": \"400\",\n    \"delivered_lm_ft\": 400,\n    \"label\": \"400 lm/ft\",\n    \"tape_output_lm_ft\": 400,\n    \"value\": \"400 lm/ft\"\n   },\n   {\n    \"code\": \"500\",\n    \"delivered_lm_ft\": 500,\n    \"label\": \"500 lm/ft\",\n    \"tape_output_lm_ft\": 500,\n    \"value\": \"500 lm/ft\"\n   },\n   {\n    \"code\": \"750\",\n    \"delivered_lm_ft\": 750,\n    \"label\": \"750 lm/ft\",\n    \"tape_output_lm_ft\": 750,\n    \"value\": \"750 lm/ft\"\n   },\n   {\n    \"code\": \"1000\",\n    \"delivered_lm_ft\": 1000,\n    \"label\": \"1000 lm/ft\",\n    \"tape_output_lm_ft\": 1000,\n    \"value\": \"1000 lm/ft\"\n   },\n   {\n    \"code\": \"1250\",\n    \"delivered_lm_ft\": 1250,\n    \"label\": \"1250 lm/ft\",\n    \"tape_output_lm_ft\": 1250,\n    \"value\": \"1250 lm/ft\"\n   },\n   {\n    \"code\": \"1500\",\n    \"delivered_lm_ft\": 1500,\n    \"label\": \"1500 lm/ft\",\n    \"tape_output_lm_ft\": 1500,\n    \"value\": \"1500 lm/ft\"\n   }\n  ],\n  \"FR\": [\n   {\n    \"code\": \"100\",\n    \"delivered_lm_ft\": 100,\n    \"label\": \"100 lm/ft\",\n    \"tape_output_lm_ft\": 100,\n    \"value\": \"100 lm/ft\"\n   },\n   {\n    \"code\": \"200\",\n    \"delivered_lm_ft\": 200,\n    \"label\": \"200 lm/ft\",\n    \"tape_output_lm_ft\": 200,\n    \"value\": \"200 lm/ft\"\n   },\n   {\n    \"code\": \"300\",\n    \"delivered_lm_ft\": 300,\n    \"label\": \"300 lm/ft\",\n    \"tape_output_lm_ft\": 300,\n    \"value\": \"300 lm/ft\"\n   },\n   {\n    \"code\": \"400\",\n    \"delivered_lm_ft\": 400,\n    \"label\": \"400 lm/ft\",\n    \"tape_output_lm_ft\": 400,\n    \"value\": \"400 lm/ft\"\n   },\n   {\n    \"code\": \"500\",\n    \"delivered_lm_ft\": 500,\n    \"label\": \"500 lm/ft\",\n    \"tape_output_lm_ft\": 500,\n    \"value\": \"500 lm/ft\"\n   },\n   {\n    \"code\": \"750\",\n    \"delivered_lm_ft\": 750,\n    \"label\": \"750 lm/ft\",\n    \"tape_output_lm_ft\": 750,\n    \"value\": \"750 lm/ft\"\n   },\n   {\n    \"code\": \"1000\",\n    \"delivered_lm_ft\": 1000,\n    \"label\": \"1000 lm/ft\",\n    \"tape_output_lm_ft\": 1000,\n    \"value\": \"1000 lm/ft\"\n   },\n   {\n    \"code\": \"1250\",\n    \"delivered_lm_ft\": 1250,\n    \"label\": \"1250 lm/ft\",\n    \"tape_output_lm_ft\": 1250,\n    \"value\": \"1250 lm/ft\"\n   },\n   {\n    \"code\": \"1500\",\n    \"delivered_lm_ft\": 1500,\n    \"label\": \"1500 lm/ft\",\n    \"tape_output_lm_ft\": 1500,\n    \"value\": \"1500 lm/ft\"\n   }\n  ],\n  \"WH\": [\n   {\n    \"code\": \"50\",\n    \"delivered_lm_ft\": 50,\n    \"label\": \"50 lm/ft\",\n    \"tape_output_lm_ft\": 100,\n    \"value\": \"100 lm/ft\"\n   },\n   {\n    \"code\": \"100\",\n    \"delivered_lm_ft\": 100,\n    \"label\": \"100 lm/ft\",\n    \"tape_output_lm_ft\": 200,\n    \"value\": \"200 lm/ft\"\n   },\n   {\n    \"code\": \"200\",\n    \"delivered_lm_ft\": 200,\n    \"label\": \"200 lm/ft\",\n    \"tape_output_lm_ft\": 400,\n    \"value\": \"400 lm/ft\"\n   },\n   {\n    \"code\": \"300\",\n    \"delivered_lm_ft\": 300,\n    \"label\": \"300 lm/ft\",\n    \"tape_output_lm_ft\": 500,\n    \"value\": \"500 lm/ft\"\n   },\n   {\n    \"code\": \"400\",\n    \"delivered_lm_ft\": 400,\n    \"label\": \"400 lm/ft\",\n    \"tape_output_lm_ft\": 750,\n    \"value\": \"750 lm/ft\"\n   },\n   {\n    \"code\": \"550\",\n    \"delivered_lm_ft\": 550,\n    \"label\": \"550 lm/ft\",\n    \"tape_output_lm_ft\": 1000,\n    \"value\": \"1000 lm/ft\"\n   },\n   {\n    \"code\": \"750\",\n    \"delivered_lm_ft\": 750,\n    \"label\": \"750 lm/ft\",\n    \"tape_output_lm_ft\": 1250,\n    \"value\": \"1250 lm/ft\"\n   }\n  ]\n }\n}",
+    "depends_on_step": 3,
+    "is_required": 1,
+    "option_label": "Output",
+    "option_step": 4,
+    "option_type": "Output Level"
+   },
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"MC\",\n  \"is_default\": 1,\n  \"label\": \"Mounting Clip\",\n  \"value\": \"Mounting Clip\"\n },\n {\n  \"code\": \"PV\",\n  \"is_default\": 0,\n  \"label\": \"Pivot Clip\",\n  \"value\": \"Pivot Clip\"\n }\n]",
+    "depends_on_step": 0,
+    "is_required": 1,
+    "option_label": "Mounting",
+    "option_step": 5,
+    "option_type": "Mounting Method"
+   },
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"SV\",\n  \"is_default\": 1,\n  \"label\": \"Anodized Silver\",\n  \"value\": \"Anodized Silver\"\n },\n {\n  \"code\": \"BK\",\n  \"is_default\": 0,\n  \"label\": \"Black\",\n  \"value\": \"Black\"\n },\n {\n  \"code\": \"WH\",\n  \"is_default\": 0,\n  \"label\": \"White\",\n  \"value\": \"White\"\n }\n]",
+    "depends_on_step": 0,
+    "is_required": 1,
+    "option_label": "Finish",
+    "option_step": 6,
+    "option_type": "Finish"
+   },
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"default_inches\": 78.7,\n  \"increment_inches\": 0.5,\n  \"label\": \"Length\",\n  \"max_inches\": 98.4,\n  \"min_inches\": 12,\n  \"value\": \"__length_metadata__\"\n }\n]",
+    "depends_on_step": 0,
+    "is_required": 1,
+    "option_label": "Length",
+    "option_step": 7,
+    "option_type": "Length"
+   },
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"B\",\n  \"label\": \"Back\",\n  \"value\": \"Back\"\n },\n {\n  \"code\": \"E\",\n  \"label\": \"End\",\n  \"value\": \"End\"\n },\n {\n  \"code\": \"C\",\n  \"label\": \"Endcap\",\n  \"value\": \"Endcap\"\n },\n {\n  \"code\": \"L\",\n  \"label\": \"Left\",\n  \"value\": \"Left\"\n },\n {\n  \"code\": \"R\",\n  \"label\": \"Right\",\n  \"value\": \"Right\"\n },\n {\n  \"code\": \"S\",\n  \"label\": \"Side\",\n  \"value\": \"Side\"\n }\n]",
+    "depends_on_step": 0,
+    "is_required": 1,
+    "option_label": "Start Feed Direction",
+    "option_step": 8,
+    "option_type": "Feed Direction"
+   },
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
+    "depends_on_step": 8,
+    "is_required": 1,
+    "option_label": "Start Feed Length",
+    "option_step": 9,
+    "option_type": "Feed Direction"
+   },
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"B\",\n  \"label\": \"Back\",\n  \"value\": \"Back\"\n },\n {\n  \"code\": \"E\",\n  \"label\": \"End\",\n  \"value\": \"End\"\n },\n {\n  \"code\": \"C\",\n  \"label\": \"Endcap\",\n  \"value\": \"Endcap\"\n },\n {\n  \"code\": \"L\",\n  \"label\": \"Left\",\n  \"value\": \"Left\"\n },\n {\n  \"code\": \"R\",\n  \"label\": \"Right\",\n  \"value\": \"Right\"\n },\n {\n  \"code\": \"S\",\n  \"label\": \"Side\",\n  \"value\": \"Side\"\n },\n {\n  \"code\": \"CAP\",\n  \"label\": \"Endcap\",\n  \"value\": \"Endcap\"\n }\n]",
+    "depends_on_step": 0,
+    "is_required": 1,
+    "option_label": "End Feed Direction",
+    "option_step": 10,
+    "option_type": "Feed Direction"
+   },
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"2\",\n  \"label\": \"2 ft\",\n  \"value\": \"2\"\n },\n {\n  \"code\": \"4\",\n  \"label\": \"4 ft\",\n  \"value\": \"4\"\n },\n {\n  \"code\": \"6\",\n  \"label\": \"6 ft\",\n  \"value\": \"6\"\n },\n {\n  \"code\": \"8\",\n  \"label\": \"8 ft\",\n  \"value\": \"8\"\n },\n {\n  \"code\": \"10\",\n  \"label\": \"10 ft\",\n  \"value\": \"10\"\n },\n {\n  \"code\": \"15\",\n  \"label\": \"15 ft\",\n  \"value\": \"15\"\n },\n {\n  \"code\": \"20\",\n  \"label\": \"20 ft\",\n  \"value\": \"20\"\n },\n {\n  \"code\": \"25\",\n  \"label\": \"25 ft\",\n  \"value\": \"25\"\n },\n {\n  \"code\": \"30\",\n  \"label\": \"30 ft\",\n  \"value\": \"30\"\n }\n]",
+    "depends_on_step": 10,
+    "is_required": 1,
+    "option_label": "End Feed Length",
+    "option_step": 11,
+    "option_type": "Feed Direction"
+   },
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"50\",\n  \"label\": \"50 lm/ft\",\n  \"numeric_value\": 50,\n  \"value\": \"50 lm/ft\"\n },\n {\n  \"code\": \"100\",\n  \"label\": \"100 lm/ft\",\n  \"numeric_value\": 100,\n  \"value\": \"100 lm/ft\"\n },\n {\n  \"code\": \"200\",\n  \"label\": \"200 lm/ft\",\n  \"numeric_value\": 200,\n  \"value\": \"200 lm/ft\"\n },\n {\n  \"code\": \"250\",\n  \"label\": \"250 lm/ft\",\n  \"numeric_value\": 250,\n  \"value\": \"250 lm/ft\"\n },\n {\n  \"code\": \"250\",\n  \"label\": \"250 lm/ft\",\n  \"numeric_value\": 250,\n  \"value\": \"250 lm / sqft\"\n },\n {\n  \"code\": \"300\",\n  \"label\": \"300 lm/ft\",\n  \"numeric_value\": 300,\n  \"value\": \"300 lm/ft\"\n },\n {\n  \"code\": \"400\",\n  \"label\": \"400 lm/ft\",\n  \"numeric_value\": 400,\n  \"value\": \"400 lm/ft\"\n },\n {\n  \"code\": \"500\",\n  \"label\": \"500 lm/ft\",\n  \"numeric_value\": 500,\n  \"value\": \"500 lm/ft\"\n },\n {\n  \"code\": \"500\",\n  \"label\": \"500 lm/ft\",\n  \"numeric_value\": 500,\n  \"value\": \"500 lm / sqft\"\n },\n {\n  \"code\": \"550\",\n  \"label\": \"550 lm/ft\",\n  \"numeric_value\": 550,\n  \"value\": \"550 lm / sqft\"\n },\n {\n  \"code\": \"750\",\n  \"label\": \"750 lm/ft\",\n  \"numeric_value\": 750,\n  \"value\": \"750 lm/ft\"\n },\n {\n  \"code\": \"1000\",\n  \"label\": \"1000 lm/ft\",\n  \"numeric_value\": 1000,\n  \"value\": \"1000 lm/ft\"\n },\n {\n  \"code\": \"1100\",\n  \"label\": \"1100 lm/ft\",\n  \"numeric_value\": 1100,\n  \"value\": \"1100 lm / sqft\"\n },\n {\n  \"code\": \"1250\",\n  \"label\": \"1250 lm/ft\",\n  \"numeric_value\": 1250,\n  \"value\": \"1250 lm/ft\"\n },\n {\n  \"code\": \"1500\",\n  \"label\": \"1500 lm/ft\",\n  \"numeric_value\": 1500,\n  \"value\": \"1500 lm/ft\"\n }\n]",
+    "depends_on_step": 4,
+    "is_required": 0,
+    "option_label": "Fixture Output Level Lookup",
+    "option_step": 98,
+    "option_type": "Fixture Output Level"
+   },
+   {
+    "allowed_values_json": "[\n {\n  \"endcap_color\": \"WH\",\n  \"endcap_color_code\": \"WH\",\n  \"endcap_color_label\": \"White\",\n  \"finish\": \"White\",\n  \"is_default\": 0\n },\n {\n  \"endcap_color\": \"BK\",\n  \"endcap_color_code\": \"BK\",\n  \"endcap_color_label\": \"Black\",\n  \"finish\": \"Black\",\n  \"is_default\": 0\n },\n {\n  \"endcap_color\": \"GR\",\n  \"endcap_color_code\": \"GR\",\n  \"endcap_color_label\": \"Grey\",\n  \"finish\": \"Anodized Silver\",\n  \"is_default\": 0\n }\n]",
+    "depends_on_step": 6,
+    "is_required": 0,
+    "option_label": "Finish\u2192Endcap Color Mapping",
+    "option_step": 99,
+    "option_type": "Endcap Color"
+   }
+  ],
+  "spec_sheet": "/files/ilLumenate Lighting_St. Helens [SF] Static White_Spec Sheet_4D9880.pdf",
+  "template_doctype": "ilL-Fixture-Template"
+ },
+ "KIT-RA01": {
+  "rows": [
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"WH\",\n  \"is_default\": 0,\n  \"label\": \"White\"\n },\n {\n  \"code\": \"WL\",\n  \"is_default\": 0,\n  \"label\": \"White Lens / Linear Louver\"\n },\n {\n  \"code\": \"WX\",\n  \"is_default\": 0,\n  \"label\": \"White Lens / Hex Louver\"\n }\n]",
+    "depends_on_step": 0,
+    "is_required": 1,
+    "option_label": "Lens",
+    "option_step": 1,
+    "option_type": "Lens Appearance"
+   },
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"MC\",\n  \"is_default\": 0,\n  \"label\": \"Mounting Clip\"\n },\n {\n  \"code\": \"MG\",\n  \"is_default\": 0,\n  \"label\": \"Magnet Mount\"\n },\n {\n  \"code\": \"SP\",\n  \"is_default\": 0,\n  \"label\": \"Suspension Cable\"\n }\n]",
+    "depends_on_step": 0,
+    "is_required": 1,
+    "option_label": "Mounting",
+    "option_step": 2,
+    "option_type": "Mounting Method"
+   },
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"BK\",\n  \"is_default\": 0,\n  \"label\": \"Black\"\n }\n]",
+    "depends_on_step": 0,
+    "is_required": 1,
+    "option_label": "Finish",
+    "option_step": 3,
+    "option_type": "Finish"
+   },
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"2M\",\n  \"is_default\": 1,\n  \"label\": \"2M (6.56ft)\"\n }\n]",
+    "depends_on_step": 0,
+    "is_required": 1,
+    "option_label": "Length",
+    "option_step": 4,
+    "option_type": "Length"
+   }
+  ],
+  "spec_sheet": "/files/ilLumenate Lighting_Rainier [SF] Extrusion Kit_Spec Sheet_DABD35.pdf",
+  "template_doctype": "ilL-Extrusion-Kit-Template"
+ },
+ "PS-UNIV": {
+  "rows": [
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"30W\",\n  \"is_default\": false,\n  \"label\": \"30W\",\n  \"value\": \"30\"\n },\n {\n  \"code\": \"60W\",\n  \"is_default\": false,\n  \"label\": \"60W\",\n  \"value\": \"60\"\n },\n {\n  \"code\": \"100W\",\n  \"is_default\": false,\n  \"label\": \"100W\",\n  \"value\": \"100\"\n },\n {\n  \"code\": \"200W\",\n  \"is_default\": false,\n  \"label\": \"200W\",\n  \"value\": \"200\"\n },\n {\n  \"code\": \"300W\",\n  \"is_default\": false,\n  \"label\": \"300W\",\n  \"value\": \"300\"\n }\n]",
+    "depends_on_step": 0,
+    "is_required": 1,
+    "option_label": "Wattage",
+    "option_step": 1,
+    "option_type": "Wattage"
+   },
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"24V\",\n  \"is_default\": false,\n  \"label\": \"24VDC\",\n  \"value\": \"24VDC\"\n }\n]",
+    "depends_on_step": 0,
+    "is_required": 1,
+    "option_label": "Output Voltage",
+    "option_step": 2,
+    "option_type": "Voltage Output"
+   },
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"010\",\n  \"is_default\": false,\n  \"label\": \"0-10V\",\n  \"value\": \"0-10V\"\n },\n {\n  \"code\": \"ELV\",\n  \"is_default\": false,\n  \"label\": \"ELV\",\n  \"value\": \"ELV\"\n },\n {\n  \"code\": \"TRC\",\n  \"is_default\": false,\n  \"label\": \"TRIAC\",\n  \"value\": \"TRIAC\"\n }\n]",
+    "depends_on_step": 0,
+    "is_required": 1,
+    "option_label": "Dimming Input",
+    "option_step": 3,
+    "option_type": "Input Protocol"
+   },
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"PWM\",\n  \"is_default\": false,\n  \"label\": \"PWM\",\n  \"value\": \"PWM\"\n }\n]",
+    "depends_on_step": 0,
+    "is_required": 1,
+    "option_label": "Output Protocol",
+    "option_step": 4,
+    "option_type": "Output Protocol"
+   }
+  ],
+  "spec_sheet": "/files/ilLumenate Lighting_Power Supply - Universal Dimming_Spec Sheetf5fbf9.pdf",
+  "template_doctype": "ilL-Driver-Template"
+ },
+ "_note": "Real part_no_configurator rows read from staging on 2026-12-09 (GET only). Regenerate by re-reading the templates; keep only these keys.",
+ "cob-sd-sw": {
+  "rows": [
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"20\",\n  \"is_default\": 0,\n  \"label\": \"Dry\",\n  \"value\": \"Dry\"\n },\n {\n  \"code\": \"54\",\n  \"is_default\": 0,\n  \"label\": \"Damp\",\n  \"value\": \"Damp\"\n },\n {\n  \"code\": \"67\",\n  \"is_default\": 0,\n  \"label\": \"Wet\",\n  \"value\": \"Wet\"\n }\n]",
+    "depends_on_step": 0,
+    "is_required": 1,
+    "option_label": "Environment",
+    "option_step": 1,
+    "option_type": "Environment Rating"
+   },
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"27K\",\n  \"is_default\": 0,\n  \"label\": \"2700K\",\n  \"value\": \"2700K\"\n },\n {\n  \"code\": \"30K\",\n  \"is_default\": 0,\n  \"label\": \"3000K\",\n  \"value\": \"3000K\"\n },\n {\n  \"code\": \"35K\",\n  \"is_default\": 0,\n  \"label\": \"3500K\",\n  \"value\": \"3500K\"\n },\n {\n  \"code\": \"40K\",\n  \"is_default\": 0,\n  \"label\": \"4000K\",\n  \"value\": \"4000K\"\n }\n]",
+    "depends_on_step": 0,
+    "is_required": 1,
+    "option_label": "CCT",
+    "option_step": 2,
+    "option_type": "CCT"
+   },
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"300\",\n  \"is_default\": 0,\n  \"label\": \"300 lm/ft\",\n  \"value\": \"300 lm/ft\"\n },\n {\n  \"code\": \"400\",\n  \"is_default\": 0,\n  \"label\": \"400 lm/ft\",\n  \"value\": \"400 lm/ft\"\n }\n]",
+    "depends_on_step": 0,
+    "is_required": 1,
+    "option_label": "Output",
+    "option_step": 3,
+    "option_type": "Output Level"
+   },
+   {
+    "allowed_values_json": "[]",
+    "depends_on_step": 0,
+    "is_required": 1,
+    "option_label": "Mounting",
+    "option_step": 4,
+    "option_type": "Mounting Method"
+   },
+   {
+    "allowed_values_json": "[]",
+    "depends_on_step": 0,
+    "is_required": 1,
+    "option_label": "Finish",
+    "option_step": 5,
+    "option_type": "Finish"
+   },
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"default_inches\": 48,\n  \"increment_inches\": 0.5,\n  \"label\": \"Length\",\n  \"max_inches\": 120,\n  \"min_inches\": 12,\n  \"value\": \"__length_metadata__\"\n }\n]",
+    "depends_on_step": 0,
+    "is_required": 0,
+    "option_label": "Length",
+    "option_step": 6,
+    "option_type": "Length"
+   },
+   {
+    "allowed_values_json": "[]",
+    "depends_on_step": 0,
+    "is_required": 0,
+    "option_label": "Start Feed Direction",
+    "option_step": 7,
+    "option_type": "Feed Direction"
+   },
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"is_default\": 0,\n  \"label\": \"Endcap\",\n  \"value\": \"Endcap\"\n },\n {\n  \"code\": \"2\",\n  \"is_default\": 0,\n  \"label\": \"2ft\",\n  \"value\": \"2ft\"\n },\n {\n  \"code\": \"5\",\n  \"is_default\": 0,\n  \"label\": \"5ft\",\n  \"value\": \"5ft\"\n },\n {\n  \"code\": \"10\",\n  \"is_default\": 0,\n  \"label\": \"10ft\",\n  \"value\": \"10ft\"\n },\n {\n  \"code\": \"15\",\n  \"is_default\": 0,\n  \"label\": \"15ft\",\n  \"value\": \"15ft\"\n },\n {\n  \"code\": \"20\",\n  \"is_default\": 0,\n  \"label\": \"20ft\",\n  \"value\": \"20ft\"\n },\n {\n  \"code\": \"25\",\n  \"is_default\": 0,\n  \"label\": \"25ft\",\n  \"value\": \"25ft\"\n },\n {\n  \"code\": \"30\",\n  \"is_default\": 0,\n  \"label\": \"30ft\",\n  \"value\": \"30ft\"\n }\n]",
+    "depends_on_step": 0,
+    "is_required": 0,
+    "option_label": "Start Feed Length",
+    "option_step": 8,
+    "option_type": "Feed Direction"
+   },
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"C\",\n  \"is_default\": 0,\n  \"label\": \"Endcap\",\n  \"value\": \"Endcap\"\n }\n]",
+    "depends_on_step": 0,
+    "is_required": 0,
+    "option_label": "End Feed Direction",
+    "option_step": 9,
+    "option_type": "Feed Direction"
+   },
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"is_default\": 0,\n  \"label\": \"Endcap\",\n  \"value\": \"Endcap\"\n },\n {\n  \"code\": \"2\",\n  \"is_default\": 0,\n  \"label\": \"2ft\",\n  \"value\": \"2ft\"\n },\n {\n  \"code\": \"5\",\n  \"is_default\": 0,\n  \"label\": \"5ft\",\n  \"value\": \"5ft\"\n },\n {\n  \"code\": \"10\",\n  \"is_default\": 0,\n  \"label\": \"10ft\",\n  \"value\": \"10ft\"\n },\n {\n  \"code\": \"15\",\n  \"is_default\": 0,\n  \"label\": \"15ft\",\n  \"value\": \"15ft\"\n },\n {\n  \"code\": \"20\",\n  \"is_default\": 0,\n  \"label\": \"20ft\",\n  \"value\": \"20ft\"\n },\n {\n  \"code\": \"25\",\n  \"is_default\": 0,\n  \"label\": \"25ft\",\n  \"value\": \"25ft\"\n },\n {\n  \"code\": \"30\",\n  \"is_default\": 0,\n  \"label\": \"30ft\",\n  \"value\": \"30ft\"\n }\n]",
+    "depends_on_step": 0,
+    "is_required": 0,
+    "option_label": "End Feed Length",
+    "option_step": 10,
+    "option_type": "Feed Direction"
+   },
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"3M\",\n  \"is_default\": 0,\n  \"label\": \"3M Adhesive Backing\",\n  \"value\": \"3M Adhesive Backing\"\n }\n]",
+    "depends_on_step": 0,
+    "is_required": 0,
+    "option_label": "PCB Mounting",
+    "option_step": 99,
+    "option_type": "PCB Mounting"
+   },
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"WH\",\n  \"is_default\": 0,\n  \"label\": \"White\",\n  \"value\": \"White\"\n }\n]",
+    "depends_on_step": 0,
+    "is_required": 0,
+    "option_label": "PCB Finish",
+    "option_step": 99,
+    "option_type": "PCB Finish"
+   }
+  ],
+  "spec_sheet": "/files/ilLumenate Lighting_Standard Static White COB Tape_Spec Sheet.pdf",
+  "template_doctype": "ilL-Tape-Neon-Template"
+ },
+ "led-hd-sw": {
+  "rows": [
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"20\",\n  \"is_default\": 0,\n  \"label\": \"Dry (IP 20)\",\n  \"value\": \"Dry (IP 20)\"\n },\n {\n  \"code\": \"54\",\n  \"is_default\": 0,\n  \"label\": \"Damp (IP54)\",\n  \"value\": \"Damp (IP54)\"\n },\n {\n  \"code\": \"67\",\n  \"is_default\": 0,\n  \"label\": \"Wet (IP67)\",\n  \"value\": \"Wet (IP67)\"\n }\n]",
+    "depends_on_step": 0,
+    "is_required": 1,
+    "option_label": "Environment",
+    "option_step": 1,
+    "option_type": "Environment Rating"
+   },
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"27K\",\n  \"is_default\": 0,\n  \"label\": \"2700K\",\n  \"value\": \"2700K\"\n },\n {\n  \"code\": \"30K\",\n  \"is_default\": 0,\n  \"label\": \"3000K\",\n  \"value\": \"3000K\"\n },\n {\n  \"code\": \"35K\",\n  \"is_default\": 0,\n  \"label\": \"3500K\",\n  \"value\": \"3500K\"\n },\n {\n  \"code\": \"40K\",\n  \"is_default\": 0,\n  \"label\": \"4000K\",\n  \"value\": \"4000K\"\n }\n]",
+    "depends_on_step": 1,
+    "is_required": 1,
+    "option_label": "CCT",
+    "option_step": 2,
+    "option_type": "CCT"
+   },
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"100\",\n  \"is_default\": 0,\n  \"label\": \"100 lm/ft\",\n  \"value\": \"100 lm/ft\"\n },\n {\n  \"code\": \"200\",\n  \"is_default\": 0,\n  \"label\": \"200 lm/ft\",\n  \"value\": \"200 lm/ft\"\n },\n {\n  \"code\": \"300\",\n  \"is_default\": 0,\n  \"label\": \"300 lm/ft\",\n  \"value\": \"300 lm/ft\"\n },\n {\n  \"code\": \"400\",\n  \"is_default\": 0,\n  \"label\": \"400 lm/ft\",\n  \"value\": \"400 lm/ft\"\n },\n {\n  \"code\": \"500\",\n  \"is_default\": 0,\n  \"label\": \"500 lm/ft\",\n  \"value\": \"500 lm/ft\"\n },\n {\n  \"code\": \"750\",\n  \"is_default\": 0,\n  \"label\": \"750 lm/ft\",\n  \"value\": \"750 lm/ft\"\n },\n {\n  \"code\": \"1000\",\n  \"is_default\": 0,\n  \"label\": \"1000 lm/ft\",\n  \"value\": \"1000 lm/ft\"\n },\n {\n  \"code\": \"1250\",\n  \"is_default\": 0,\n  \"label\": \"1250 lm/ft\",\n  \"value\": \"1250 lm/ft\"\n },\n {\n  \"code\": \"1500\",\n  \"is_default\": 0,\n  \"label\": \"1500 lm/ft\",\n  \"value\": \"1500 lm/ft\"\n }\n]",
+    "depends_on_step": 2,
+    "is_required": 1,
+    "option_label": "Output",
+    "option_step": 3,
+    "option_type": "Output Level"
+   },
+   {
+    "allowed_values_json": "[]",
+    "depends_on_step": 0,
+    "is_required": 1,
+    "option_label": "Mounting",
+    "option_step": 4,
+    "option_type": "Mounting Method"
+   },
+   {
+    "allowed_values_json": "[]",
+    "depends_on_step": 0,
+    "is_required": 1,
+    "option_label": "Finish",
+    "option_step": 5,
+    "option_type": "Finish"
+   },
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"default_inches\": 48,\n  \"increment_inches\": 0.5,\n  \"label\": \"Length\",\n  \"max_inches\": 120,\n  \"min_inches\": 12,\n  \"value\": \"__length_metadata__\"\n }\n]",
+    "depends_on_step": 0,
+    "is_required": 1,
+    "option_label": "Length",
+    "option_step": 6,
+    "option_type": "Length"
+   },
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"E\",\n  \"is_default\": 0,\n  \"label\": \"End\",\n  \"value\": \"End\"\n }\n]",
+    "depends_on_step": 0,
+    "is_required": 0,
+    "option_label": "Start Feed Direction",
+    "option_step": 7,
+    "option_type": "Feed Direction"
+   },
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"is_default\": 0,\n  \"label\": \"Endcap\",\n  \"value\": \"Endcap\"\n },\n {\n  \"code\": \"2\",\n  \"is_default\": 0,\n  \"label\": \"2ft\",\n  \"value\": \"2ft\"\n },\n {\n  \"code\": \"5\",\n  \"is_default\": 0,\n  \"label\": \"5ft\",\n  \"value\": \"5ft\"\n },\n {\n  \"code\": \"10\",\n  \"is_default\": 0,\n  \"label\": \"10ft\",\n  \"value\": \"10ft\"\n },\n {\n  \"code\": \"15\",\n  \"is_default\": 0,\n  \"label\": \"15ft\",\n  \"value\": \"15ft\"\n },\n {\n  \"code\": \"20\",\n  \"is_default\": 0,\n  \"label\": \"20ft\",\n  \"value\": \"20ft\"\n },\n {\n  \"code\": \"25\",\n  \"is_default\": 0,\n  \"label\": \"25ft\",\n  \"value\": \"25ft\"\n },\n {\n  \"code\": \"30\",\n  \"is_default\": 0,\n  \"label\": \"30ft\",\n  \"value\": \"30ft\"\n }\n]",
+    "depends_on_step": 0,
+    "is_required": 0,
+    "option_label": "Start Feed Length",
+    "option_step": 8,
+    "option_type": "Feed Direction"
+   },
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"E\",\n  \"is_default\": 0,\n  \"label\": \"End\",\n  \"value\": \"End\"\n },\n {\n  \"code\": \"C\",\n  \"is_default\": 0,\n  \"label\": \"Endcap\",\n  \"value\": \"Endcap\"\n }\n]",
+    "depends_on_step": 0,
+    "is_required": 0,
+    "option_label": "End Feed Direction",
+    "option_step": 9,
+    "option_type": "Feed Direction"
+   },
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"is_default\": 0,\n  \"label\": \"Endcap\",\n  \"value\": \"Endcap\"\n },\n {\n  \"code\": \"2\",\n  \"is_default\": 0,\n  \"label\": \"2ft\",\n  \"value\": \"2ft\"\n },\n {\n  \"code\": \"5\",\n  \"is_default\": 0,\n  \"label\": \"5ft\",\n  \"value\": \"5ft\"\n },\n {\n  \"code\": \"10\",\n  \"is_default\": 0,\n  \"label\": \"10ft\",\n  \"value\": \"10ft\"\n },\n {\n  \"code\": \"15\",\n  \"is_default\": 0,\n  \"label\": \"15ft\",\n  \"value\": \"15ft\"\n },\n {\n  \"code\": \"20\",\n  \"is_default\": 0,\n  \"label\": \"20ft\",\n  \"value\": \"20ft\"\n },\n {\n  \"code\": \"25\",\n  \"is_default\": 0,\n  \"label\": \"25ft\",\n  \"value\": \"25ft\"\n },\n {\n  \"code\": \"30\",\n  \"is_default\": 0,\n  \"label\": \"30ft\",\n  \"value\": \"30ft\"\n }\n]",
+    "depends_on_step": 0,
+    "is_required": 0,
+    "option_label": "End Feed Length",
+    "option_step": 10,
+    "option_type": "Feed Direction"
+   },
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"3M\",\n  \"is_default\": 0,\n  \"label\": \"3M Adhesive Backing\",\n  \"value\": \"3M Adhesive Backing\"\n }\n]",
+    "depends_on_step": 0,
+    "is_required": 0,
+    "option_label": "PCB Mounting",
+    "option_step": 99,
+    "option_type": "PCB Mounting"
+   },
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"WH\",\n  \"is_default\": 0,\n  \"label\": \"White\",\n  \"value\": \"White\"\n }\n]",
+    "depends_on_step": 0,
+    "is_required": 0,
+    "option_label": "PCB Finish",
+    "option_step": 99,
+    "option_type": "PCB Finish"
+   }
+  ],
+  "spec_sheet": "/files/ilLumenate Lighting_High Density Static White LED Tape_Spec Sheet_D071AE.pdf",
+  "template_doctype": "ilL-Tape-Neon-Template"
+ },
+ "led-sd-fs": {
+  "rows": [
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"20\",\n  \"is_default\": 0,\n  \"label\": \"Dry\",\n  \"value\": \"Dry\"\n },\n {\n  \"code\": \"54\",\n  \"is_default\": 0,\n  \"label\": \"Damp\",\n  \"value\": \"Damp\"\n },\n {\n  \"code\": \"67\",\n  \"is_default\": 0,\n  \"label\": \"Wet\",\n  \"value\": \"Wet\"\n }\n]",
+    "depends_on_step": 0,
+    "is_required": 1,
+    "option_label": "Environment",
+    "option_step": 1,
+    "option_type": "Environment Rating"
+   },
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"RGB+1840K\",\n  \"is_default\": 0,\n  \"label\": \"RGB+1800K+4000K\",\n  \"value\": \"RGB+1800K+4000K\"\n }\n]",
+    "depends_on_step": 1,
+    "is_required": 1,
+    "option_label": "CCT",
+    "option_step": 2,
+    "option_type": "CCT"
+   },
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"100\",\n  \"is_default\": 0,\n  \"label\": \"100 lm/ft\",\n  \"value\": \"100 lm/ft\"\n },\n {\n  \"code\": \"200\",\n  \"is_default\": 0,\n  \"label\": \"200 lm/ft\",\n  \"value\": \"200 lm/ft\"\n }\n]",
+    "depends_on_step": 2,
+    "is_required": 1,
+    "option_label": "Output",
+    "option_step": 3,
+    "option_type": "Output Level"
+   },
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"3M\",\n  \"is_default\": 0,\n  \"label\": \"3M Adhesive Backing\",\n  \"value\": \"3M Adhesive Backing\"\n }\n]",
+    "depends_on_step": 0,
+    "is_required": 1,
+    "option_label": "Mounting",
+    "option_step": 4,
+    "option_type": "PCB Mounting"
+   },
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"WH\",\n  \"is_default\": 0,\n  \"label\": \"White\",\n  \"value\": \"White\"\n }\n]",
+    "depends_on_step": 0,
+    "is_required": 1,
+    "option_label": "Finish",
+    "option_step": 5,
+    "option_type": "PCB Finish"
+   },
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"default_inches\": 48,\n  \"increment_inches\": 0.5,\n  \"label\": \"Length\",\n  \"max_inches\": 120,\n  \"min_inches\": 12,\n  \"value\": \"__length_metadata__\"\n }\n]",
+    "depends_on_step": 0,
+    "is_required": 1,
+    "option_label": "Length",
+    "option_step": 6,
+    "option_type": "Length"
+   },
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"E\",\n  \"is_default\": 0,\n  \"label\": \"End\",\n  \"value\": \"End\"\n }\n]",
+    "depends_on_step": 0,
+    "is_required": 0,
+    "option_label": "Start Feed Direction",
+    "option_step": 7,
+    "option_type": "Feed Direction"
+   },
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"is_default\": 0,\n  \"label\": \"Endcap\",\n  \"value\": \"Endcap\"\n },\n {\n  \"code\": \"2\",\n  \"is_default\": 0,\n  \"label\": \"2ft\",\n  \"value\": \"2ft\"\n },\n {\n  \"code\": \"5\",\n  \"is_default\": 0,\n  \"label\": \"5ft\",\n  \"value\": \"5ft\"\n },\n {\n  \"code\": \"10\",\n  \"is_default\": 0,\n  \"label\": \"10ft\",\n  \"value\": \"10ft\"\n },\n {\n  \"code\": \"15\",\n  \"is_default\": 0,\n  \"label\": \"15ft\",\n  \"value\": \"15ft\"\n },\n {\n  \"code\": \"20\",\n  \"is_default\": 0,\n  \"label\": \"20ft\",\n  \"value\": \"20ft\"\n },\n {\n  \"code\": \"25\",\n  \"is_default\": 0,\n  \"label\": \"25ft\",\n  \"value\": \"25ft\"\n },\n {\n  \"code\": \"30\",\n  \"is_default\": 0,\n  \"label\": \"30ft\",\n  \"value\": \"30ft\"\n }\n]",
+    "depends_on_step": 0,
+    "is_required": 0,
+    "option_label": "Start Feed Length",
+    "option_step": 8,
+    "option_type": "Feed Direction"
+   },
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"E\",\n  \"is_default\": 0,\n  \"label\": \"End\",\n  \"value\": \"End\"\n },\n {\n  \"code\": \"C\",\n  \"is_default\": 0,\n  \"label\": \"Endcap\",\n  \"value\": \"Endcap\"\n }\n]",
+    "depends_on_step": 0,
+    "is_required": 0,
+    "option_label": "End Feed Direction",
+    "option_step": 9,
+    "option_type": "Feed Direction"
+   },
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"is_default\": 0,\n  \"label\": \"Endcap\",\n  \"value\": \"Endcap\"\n },\n {\n  \"code\": \"2\",\n  \"is_default\": 0,\n  \"label\": \"2ft\",\n  \"value\": \"2ft\"\n },\n {\n  \"code\": \"5\",\n  \"is_default\": 0,\n  \"label\": \"5ft\",\n  \"value\": \"5ft\"\n },\n {\n  \"code\": \"10\",\n  \"is_default\": 0,\n  \"label\": \"10ft\",\n  \"value\": \"10ft\"\n },\n {\n  \"code\": \"15\",\n  \"is_default\": 0,\n  \"label\": \"15ft\",\n  \"value\": \"15ft\"\n },\n {\n  \"code\": \"20\",\n  \"is_default\": 0,\n  \"label\": \"20ft\",\n  \"value\": \"20ft\"\n },\n {\n  \"code\": \"25\",\n  \"is_default\": 0,\n  \"label\": \"25ft\",\n  \"value\": \"25ft\"\n },\n {\n  \"code\": \"30\",\n  \"is_default\": 0,\n  \"label\": \"30ft\",\n  \"value\": \"30ft\"\n }\n]",
+    "depends_on_step": 0,
+    "is_required": 0,
+    "option_label": "End Feed Length",
+    "option_step": 10,
+    "option_type": "Feed Direction"
+   }
+  ],
+  "spec_sheet": "/files/ilLumenate Lighting_Full Spectrum LED Tape_Spec Sheet17ab99.pdf",
+  "template_doctype": "ilL-Tape-Neon-Template"
+ },
+ "led-snf-sw": {
+  "rows": [
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"27K\",\n  \"is_default\": 0,\n  \"label\": \"2700K\",\n  \"value\": \"2700K\"\n },\n {\n  \"code\": \"30K\",\n  \"is_default\": 0,\n  \"label\": \"3000K\",\n  \"value\": \"3000K\"\n },\n {\n  \"code\": \"35K\",\n  \"is_default\": 0,\n  \"label\": \"3500K\",\n  \"value\": \"3500K\"\n },\n {\n  \"code\": \"40K\",\n  \"is_default\": 0,\n  \"label\": \"4000K\",\n  \"value\": \"4000K\"\n }\n]",
+    "depends_on_step": 0,
+    "is_required": 1,
+    "option_label": "CCT",
+    "option_step": 1,
+    "option_type": "CCT"
+   },
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"5W\",\n  \"is_default\": 0,\n  \"label\": \"250 lm / sqft\",\n  \"value\": \"250 lm / sqft\"\n },\n {\n  \"code\": \"10W\",\n  \"is_default\": 0,\n  \"label\": \"500 lm / sqft\",\n  \"value\": \"500 lm / sqft\"\n }\n]",
+    "depends_on_step": 1,
+    "is_required": 1,
+    "option_label": "Output",
+    "option_step": 2,
+    "option_type": "Output Level"
+   },
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"67\",\n  \"is_default\": 0,\n  \"label\": \"Wet\",\n  \"value\": \"Wet\"\n }\n]",
+    "depends_on_step": 0,
+    "is_required": 1,
+    "option_label": "Environment",
+    "option_step": 3,
+    "option_type": "Environment Rating"
+   },
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"3M\",\n  \"is_default\": 0,\n  \"label\": \"3M Adhesive Backing\",\n  \"value\": \"3M Adhesive Backing\"\n }\n]",
+    "depends_on_step": 0,
+    "is_required": 1,
+    "option_label": "Mounting",
+    "option_step": 4,
+    "option_type": "Mounting"
+   },
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"WH\",\n  \"is_default\": 0,\n  \"label\": \"White\",\n  \"value\": \"White\"\n }\n]",
+    "depends_on_step": 0,
+    "is_required": 1,
+    "option_label": "Finish",
+    "option_step": 5,
+    "option_type": "Finish"
+   },
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"label\": \"Coverage\",\n  \"value\": \"__coverage_metadata__\"\n }\n]",
+    "depends_on_step": 0,
+    "is_required": 1,
+    "option_label": "Coverage",
+    "option_step": 6,
+    "option_type": "Coverage"
+   }
+  ],
+  "spec_sheet": "/files/ilLumenate Lighting_Snowfield Static White_Spec Sheet.pdf",
+  "template_doctype": "ilL-LED-Sheet-Template"
+ },
+ "non-cow-sw": {
+  "rows": [
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"67\",\n  \"is_default\": 0,\n  \"label\": \"IP67\",\n  \"value\": \"IP67\"\n }\n]",
+    "depends_on_step": 0,
+    "is_required": 0,
+    "option_label": "IP Rating",
+    "option_step": 1,
+    "option_type": "IP Rating"
+   },
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"27K\",\n  \"is_default\": 0,\n  \"label\": \"2700K\",\n  \"value\": \"2700K\"\n },\n {\n  \"code\": \"30K\",\n  \"is_default\": 0,\n  \"label\": \"3000K\",\n  \"value\": \"3000K\"\n },\n {\n  \"code\": \"35K\",\n  \"is_default\": 0,\n  \"label\": \"3500K\",\n  \"value\": \"3500K\"\n },\n {\n  \"code\": \"40K\",\n  \"is_default\": 0,\n  \"label\": \"4000K\",\n  \"value\": \"4000K\"\n }\n]",
+    "depends_on_step": 0,
+    "is_required": 0,
+    "option_label": "CCT",
+    "option_step": 2,
+    "option_type": "CCT"
+   },
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"150\",\n  \"is_default\": 0,\n  \"label\": \"150 lm/ft\",\n  \"value\": \"150 lm/ft\"\n }\n]",
+    "depends_on_step": 0,
+    "is_required": 0,
+    "option_label": "Output Level",
+    "option_step": 3,
+    "option_type": "Output Level"
+   },
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"WH\",\n  \"is_default\": 0,\n  \"label\": \"White\",\n  \"value\": \"White\"\n }\n]",
+    "depends_on_step": 0,
+    "is_required": 0,
+    "option_label": "Finish",
+    "option_step": 4,
+    "option_type": "Finish"
+   },
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"default_inches\": 48,\n  \"increment_inches\": 0.5,\n  \"label\": \"Length\",\n  \"max_inches\": 120,\n  \"min_inches\": 12,\n  \"value\": \"__length_metadata__\"\n }\n]",
+    "depends_on_step": 0,
+    "is_required": 0,
+    "option_label": "Length",
+    "option_step": 5,
+    "option_type": "Length"
+   },
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"B\",\n  \"is_default\": 0,\n  \"label\": \"Back\",\n  \"value\": \"Back\"\n },\n {\n  \"code\": \"E\",\n  \"is_default\": 0,\n  \"label\": \"End\",\n  \"value\": \"End\"\n },\n {\n  \"code\": \"L\",\n  \"is_default\": 0,\n  \"label\": \"Left\",\n  \"value\": \"Left\"\n },\n {\n  \"code\": \"R\",\n  \"is_default\": 0,\n  \"label\": \"Right\",\n  \"value\": \"Right\"\n }\n]",
+    "depends_on_step": 0,
+    "is_required": 0,
+    "option_label": "Start Feed Direction",
+    "option_step": 6,
+    "option_type": "Feed Direction"
+   },
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"is_default\": 0,\n  \"label\": \"Endcap\",\n  \"value\": \"Endcap\"\n },\n {\n  \"code\": \"2\",\n  \"is_default\": 0,\n  \"label\": \"2ft\",\n  \"value\": \"2ft\"\n },\n {\n  \"code\": \"5\",\n  \"is_default\": 0,\n  \"label\": \"5ft\",\n  \"value\": \"5ft\"\n },\n {\n  \"code\": \"10\",\n  \"is_default\": 0,\n  \"label\": \"10ft\",\n  \"value\": \"10ft\"\n },\n {\n  \"code\": \"15\",\n  \"is_default\": 0,\n  \"label\": \"15ft\",\n  \"value\": \"15ft\"\n },\n {\n  \"code\": \"20\",\n  \"is_default\": 0,\n  \"label\": \"20ft\",\n  \"value\": \"20ft\"\n },\n {\n  \"code\": \"25\",\n  \"is_default\": 0,\n  \"label\": \"25ft\",\n  \"value\": \"25ft\"\n },\n {\n  \"code\": \"30\",\n  \"is_default\": 0,\n  \"label\": \"30ft\",\n  \"value\": \"30ft\"\n }\n]",
+    "depends_on_step": 0,
+    "is_required": 0,
+    "option_label": "Start Feed Length",
+    "option_step": 7,
+    "option_type": "Feed Direction"
+   },
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"B\",\n  \"is_default\": 0,\n  \"label\": \"Back\",\n  \"value\": \"Back\"\n },\n {\n  \"code\": \"E\",\n  \"is_default\": 0,\n  \"label\": \"End\",\n  \"value\": \"End\"\n },\n {\n  \"code\": \"L\",\n  \"is_default\": 0,\n  \"label\": \"Left\",\n  \"value\": \"Left\"\n },\n {\n  \"code\": \"R\",\n  \"is_default\": 0,\n  \"label\": \"Right\",\n  \"value\": \"Right\"\n },\n {\n  \"code\": \"C\",\n  \"is_default\": 0,\n  \"label\": \"Endcap\",\n  \"value\": \"Endcap\"\n }\n]",
+    "depends_on_step": 0,
+    "is_required": 0,
+    "option_label": "End Feed Direction",
+    "option_step": 8,
+    "option_type": "Feed Direction"
+   },
+   {
+    "allowed_values_json": "[\n {\n  \"code\": \"\",\n  \"is_default\": 0,\n  \"label\": \"Endcap\",\n  \"value\": \"Endcap\"\n },\n {\n  \"code\": \"2\",\n  \"is_default\": 0,\n  \"label\": \"2ft\",\n  \"value\": \"2ft\"\n },\n {\n  \"code\": \"5\",\n  \"is_default\": 0,\n  \"label\": \"5ft\",\n  \"value\": \"5ft\"\n },\n {\n  \"code\": \"10\",\n  \"is_default\": 0,\n  \"label\": \"10ft\",\n  \"value\": \"10ft\"\n },\n {\n  \"code\": \"15\",\n  \"is_default\": 0,\n  \"label\": \"15ft\",\n  \"value\": \"15ft\"\n },\n {\n  \"code\": \"20\",\n  \"is_default\": 0,\n  \"label\": \"20ft\",\n  \"value\": \"20ft\"\n },\n {\n  \"code\": \"25\",\n  \"is_default\": 0,\n  \"label\": \"25ft\",\n  \"value\": \"25ft\"\n },\n {\n  \"code\": \"30\",\n  \"is_default\": 0,\n  \"label\": \"30ft\",\n  \"value\": \"30ft\"\n }\n]",
+    "depends_on_step": 0,
+    "is_required": 0,
+    "option_label": "End Feed Length",
+    "option_step": 9,
+    "option_type": "Feed Direction"
+   }
+  ],
+  "spec_sheet": "/files/ilLumenate Lighting_Cowlitz [DB] Static White LED Neon_Spec Sheet_9F987D.pdf",
+  "template_doctype": "ilL-Tape-Neon-Template"
+ }
+}

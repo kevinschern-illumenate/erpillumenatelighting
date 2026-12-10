@@ -372,6 +372,7 @@ Source modules: 08 (Vendor bills, payments and landed cost), 09 (Invoicing, rece
   - **Product overview image** at its natural size, and a **Wiring Diagram** section in the Spec Gallery, one item per gallery row (LS-38).
   - **SVG files** can now be uploaded to image fields.
   - The footer star is drawn as an image, so it prints in every PDF.
+  - **New (10 Dec): spec submittal packets use these generated sheets**, filled with each line's configuration (radios, code boxes, length, feeds, highlights). A sheet made before a template's options changed is listed as stale by Submittal Readiness (`readiness`) and can be regenerated in bulk; field names on the sheet are a contract (`docs/SPEC_SHEET_FORM_CONTRACT.md`), so tell Kevin before renaming one.
 - **Templates and Webflow:** the template sidebar links to its Webflow Product, which shows the Product Name under its ID (LS-39). The **Fixture Readiness** report lists what a template still needs (LS-40).
 - Publishing: readiness panel, Sync to Webflow, Publication History (SS-11-10, SS-11-48, SS-11-46).
   - **New: a Webflow Draft product now publishes with Hidden From Public on**, so it can be checked on the site before going live.

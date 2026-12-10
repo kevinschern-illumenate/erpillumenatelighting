@@ -2,7 +2,8 @@
 // For license information, please see license.txt
 
 // Spec submittal readiness: templates missing a spec submittal template, spec sheet or field mappings,
-// and a dry run that fills a sample build's submittal in memory and grades every mapping.
+// and a dry run that fills a sample build's submittal in memory and grades every mapping. Below it,
+// the generated spec sheets packets now fill: ready, stale or not, and a bulk regenerate.
 frappe.pages["submittal-readiness"].on_page_load = function (wrapper) {
 	const page = frappe.ui.make_app_page({
 		parent: wrapper,
@@ -318,6 +319,151 @@ frappe.pages["submittal-readiness"].on_page_load = function (wrapper) {
 		}
 		dialog.fields_dict.body.$wrapper.empty().append(body);
 		dialog.show();
+	}
+
+	// --- Generated spec sheets: what packets fill (api/spec_sheet_steps.readiness) ---
+	const SHEETS = "illumenate_lighting.illumenate_lighting.api.spec_sheet_steps.";
+	const sheetSection = document.createElement("div");
+	sheetSection.className = "mt-4";
+	const sheetTitle = document.createElement("h5");
+	sheetTitle.textContent = __("Generated spec sheets (spec submittal packets)");
+	const sheetIntro = document.createElement("p");
+	sheetIntro.className = "text-muted";
+	sheetIntro.textContent = __(
+		"Packets fill each template's generated spec sheet with the line's configuration. A stale sheet was made before the template's options changed; regenerate it so every option can be selected and highlighted.",
+	);
+	const sheetStatus = document.createElement("p");
+	sheetStatus.setAttribute("role", "status");
+	const sheetActions = document.createElement("div");
+	sheetActions.className = "mb-2";
+	const checkButton = document.createElement("button");
+	checkButton.className = "btn btn-xs btn-default";
+	checkButton.textContent = __("Check generated sheets");
+	checkButton.addEventListener("click", loadSheets);
+	sheetActions.append(checkButton);
+	const regenerateButton = document.createElement("button");
+	regenerateButton.className = "btn btn-xs btn-default ml-2";
+	regenerateButton.textContent = __("Regenerate stale sheets");
+	regenerateButton.addEventListener("click", regenerateStale);
+	if (frappe.user.has_role("System Manager")) sheetActions.append(regenerateButton);
+	const sheetTable = document.createElement("div");
+	sheetTable.className = "table-responsive";
+	sheetSection.append(sheetTitle, sheetIntro, sheetActions, sheetStatus, sheetTable);
+	container.append(sheetSection);
+	let sheetVersion = 0;
+
+	async function loadSheets() {
+		const request = ++sheetVersion;
+		checkButton.disabled = true;
+		sheetStatus.textContent = __("Reading every active template's spec sheet…");
+		try {
+			const r = await frappe.call({ method: SHEETS + "readiness", type: "GET" });
+			if (request !== sheetVersion) return;
+			const data = r.message;
+			sheetStatus.textContent = __(
+				"{0} of {1} templates are ready for packets; {2} have a stale sheet.",
+				[data.ready, data.total, data.stale]
+			);
+			renderSheets(data.templates);
+		} catch (error) {
+			if (request === sheetVersion) {
+				sheetTable.replaceChildren();
+				sheetStatus.textContent = __("Generated sheet readiness is unavailable. Check your role or retry.");
+			}
+		} finally {
+			checkButton.disabled = false;
+		}
+	}
+
+	function renderSheets(templates) {
+		sheetTable.replaceChildren();
+		const grid = document.createElement("table");
+		grid.className = "table table-bordered table-sm";
+		const head = document.createElement("tr");
+		[__("Type"), __("Template"), __("Packets"), __("Sheet"), __("Stale steps"), __("Reasons")].forEach(
+			(text) => {
+				const th = document.createElement("th");
+				th.textContent = text;
+				head.append(th);
+			}
+		);
+		const thead = document.createElement("thead");
+		thead.append(head);
+		grid.append(thead);
+		const tbody = document.createElement("tbody");
+		const order = (entry) => (entry.ready ? (entry.stale ? 1 : 2) : 0);
+		[...templates]
+			.sort((a, b) => order(a) - order(b) || a.template.localeCompare(b.template))
+			.forEach((entry) => {
+				const tr = document.createElement("tr");
+				const cell = (text) => {
+					const td = document.createElement("td");
+					td.textContent = text;
+					tr.append(td);
+					return td;
+				};
+				cell(entry.template_doctype.replace(/^ilL-|-Template$/g, ""));
+				const link = document.createElement("a");
+				link.href = deskUrl(entry.template_doctype, entry.template);
+				link.textContent = entry.template;
+				const record = document.createElement("td");
+				record.append(link);
+				tr.append(record);
+				const state = document.createElement("td");
+				state.append(
+					entry.ready
+						? pill(entry.stale ? __("stale") : __("ready"), entry.stale ? "orange" : "green")
+						: pill(__("older submittal"), "red")
+				);
+				tr.append(state);
+				cell(
+					entry.has_form
+						? [entry.sheet_version, __("{0} steps", [entry.step_fields])].filter(Boolean).join(" · ")
+						: "—"
+				);
+				cell(
+					Object.entries(entry.stale_steps || {})
+						.map(([step, diff]) =>
+							[
+								__("step {0}", [step]),
+								diff.missing.length ? __("missing {0}", [diff.missing.join(", ")]) : "",
+								diff.extra.length ? __("dropped {0}", [diff.extra.join(", ")]) : "",
+							]
+								.filter(Boolean)
+								.join(" ")
+						)
+						.join("; ") || (entry.highlight_style === "rows" ? __("older highlight tags") : "—")
+				);
+				cell((entry.reasons || []).join("; ") || "—");
+				tbody.append(tr);
+			});
+		grid.append(tbody);
+		sheetTable.append(grid);
+	}
+
+	async function regenerateStale() {
+		regenerateButton.disabled = true;
+		try {
+			const plan = (await frappe.call({ method: SHEETS + "regenerate_stale", args: { apply: 0 } })).message;
+			if (!plan.to_generate) {
+				frappe.msgprint(__("No stale sheets to regenerate."));
+				return;
+			}
+			frappe.confirm(
+				__("Regenerate {0} spec sheets now? Each runs the Generate Spec workflow, one at a time.", [
+					plan.to_generate,
+				]),
+				async () => {
+					await frappe.call({ method: SHEETS + "regenerate_stale", args: { apply: 1 } });
+					frappe.show_alert({
+						message: __("Regeneration queued; check again when it finishes."),
+						indicator: "green",
+					});
+				}
+			);
+		} finally {
+			regenerateButton.disabled = false;
+		}
 	}
 
 	load();
