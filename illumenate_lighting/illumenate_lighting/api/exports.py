@@ -39,6 +39,12 @@ def _save_file_ignore_permissions(fname, content, dt, dn, is_private=1):
 	if frappe.flags.get("ill_submittal_dry_run") is not None:
 		# Readiness dry runs fill the PDF in memory and keep nothing.
 		return frappe._dict(name=None, file_url=None)
+	if str(fname or "").lower().endswith(".pdf"):
+		# Frappe refuses PDFs that carry JavaScript (generated spec sheets and pinned
+		# literature can); a stored copy is static, so drop the scripts instead.
+		from illumenate_lighting.illumenate_lighting.api.pdf_scripts import strip_javascript
+
+		content = strip_javascript(content)
 	if frappe.flags.get("ill_product_download"):
 		from illumenate_lighting.illumenate_lighting.portal.product_downloads import save_generated
 
