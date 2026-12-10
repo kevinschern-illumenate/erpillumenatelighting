@@ -63,7 +63,21 @@ def _script(writer, code="app.alert(1)"):
 def _scripted_pdf():
 	writer = PdfWriter()
 	page = writer.add_blank_page(200, 200)
-	writer.add_js("app.runtimeHighlight = false;")
+	# Document JavaScript as the generator writes it (pypdf 7 dropped add_js).
+	writer._root_object[NameObject("/Names")] = DictionaryObject(
+		{
+			NameObject("/JavaScript"): DictionaryObject(
+				{
+					NameObject("/Names"): ArrayObject(
+						[
+							TextStringObject("ill_no_field_highlight"),
+							_script(writer, "app.runtimeHighlight = false;"),
+						]
+					)
+				}
+			)
+		}
+	)
 	writer._root_object[NameObject("/OpenAction")] = _script(writer)
 	page[NameObject("/AA")] = DictionaryObject({NameObject("/O"): _script(writer)})
 	link = DictionaryObject(
