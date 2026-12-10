@@ -30,10 +30,17 @@ def get_columns():
 		},
 		{"label": _("Template Name"), "fieldname": "template_name", "fieldtype": "Data", "width": 200},
 		{"label": _("Active"), "fieldname": "is_active", "fieldtype": "Check", "width": 70},
+		{"label": _("Product Status"), "fieldname": "product_status", "fieldtype": "Data", "width": 120},
 		{"label": _("Ready"), "fieldname": "ready", "fieldtype": "Check", "width": 70},
 		{"label": _("Missing"), "fieldname": "missing", "fieldtype": "Data", "width": 400},
 		{"label": _("Warnings"), "fieldname": "warnings", "fieldtype": "Data", "width": 260},
 		{"label": _("Spec Sheet Page"), "fieldname": "page_url", "fieldtype": "Data", "width": 260},
+		{
+			"label": _("Spec Sheet Public URL"),
+			"fieldname": "spec_sheet_public_url",
+			"fieldtype": "Data",
+			"width": 300,
+		},
 	]
 
 
@@ -47,7 +54,10 @@ def get_data(filters):
 	for doctype in doctypes:
 		conditions = {} if filters.include_inactive else {"is_active": 1}
 		for row in frappe.get_all(
-			doctype, filters=conditions, fields=["name", "template_name", "is_active"], order_by="name asc"
+			doctype,
+			filters=conditions,
+			fields=["name", "template_name", "is_active", "product_status", "spec_sheet_public_url"],
+			order_by="name asc",
 		):
 			result = check(frappe.get_doc(doctype, row.name))
 			if filters.not_ready_only and not result["missing"]:
@@ -58,10 +68,12 @@ def get_data(filters):
 					"template": row.name,
 					"template_name": row.template_name,
 					"is_active": row.is_active,
+					"product_status": row.product_status,
 					"ready": 0 if result["missing"] else 1,
 					"missing": "; ".join(result["missing"]),
 					"warnings": "; ".join(result["warnings"]),
 					"page_url": result["page_url"],
+					"spec_sheet_public_url": row.spec_sheet_public_url,
 				}
 			)
 	return data

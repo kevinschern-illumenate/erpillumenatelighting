@@ -199,7 +199,17 @@ class Report(unittest.TestCase):
 		with load_service(ROOT + ".report.spec_sheet_readiness.spec_sheet_readiness") as (module, frappe):
 			frappe._dict = Record
 			frappe.get_all.side_effect = lambda doctype, **kwargs: (
-				[Record(name="KIT-A", template_name="Kit A", is_active=1)] if doctype == KIT else []
+				[
+					Record(
+						name="KIT-A",
+						template_name="Kit A",
+						is_active=1,
+						product_status="Active + Live",
+						spec_sheet_public_url="https://app.illumenate.lighting/spec-sheets/kit-a.pdf",
+					)
+				]
+				if doctype == KIT
+				else []
 			)
 			frappe.get_doc.side_effect = lambda doctype, name: Template(doctype, name=name)
 			fake_check = types.ModuleType("spec_sheet_check")
@@ -219,6 +229,10 @@ class Report(unittest.TestCase):
 		self.assertEqual((row["template_type"], row["template"], row["ready"]), (KIT, "KIT-A", 0))
 		self.assertEqual(row["missing"], "Sublabel; Hero Image")
 		self.assertIn("Badge Image", row["warnings"])
+		self.assertEqual(row["product_status"], "Active + Live")
+		self.assertEqual(
+			row["spec_sheet_public_url"], "https://app.illumenate.lighting/spec-sheets/kit-a.pdf"
+		)
 		self.assertEqual(get_all.call_count, 6, "every template type is read")
 		self.assertEqual(get_all.call_args.kwargs["filters"], {"is_active": 1})
 

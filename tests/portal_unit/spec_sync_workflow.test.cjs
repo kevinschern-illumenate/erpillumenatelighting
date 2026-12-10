@@ -186,9 +186,6 @@ function test_driver_record_pivots_the_wattage_table() {
         cell("Output", "Max Output Current", "30W", "1.25A"),
         cell("Output", "Max Output Current", "60W", "2.5A"),
         cell("Output", "Max Output Current", "96W", "4A"),
-        cell("Output", "Minimum Load", "30W", "10%"),
-        cell("Output", "Minimum Load", "60W", "10%"),
-        cell("Output", "Minimum Load", "96W", "10%"),
       ],
       safety_certifications: "UL Listed, Class 2",
       operating_temperature: "-4°F (-20°C) to 122°F (50°C)",
@@ -198,15 +195,11 @@ function test_driver_record_pivots_the_wattage_table() {
   assert.deepEqual(record.wattage_table, {
     columns: ["30W", "60W", "96W"],
     sections: {
-      specifications: [
-        { label: "Dimensions", values: ["4 x 2 x 1 in", "5 x 2 x 1 in", "6 x 2 x 1 in"], span: false },
-      ],
-      input: [{ label: "Input Voltage", values: ["120-277V", "120-277V", "—"], span: false }],
+      specifications: [{ label: "Dimensions", values: ["4 x 2 x 1 in", "5 x 2 x 1 in", "6 x 2 x 1 in"] }],
+      input: [{ label: "Input Voltage", values: ["120-277V", "120-277V", "—"] }],
       output: [
-        { label: "Output Voltage", values: ["24V", "24V", "24V\n12V (12)"], span: false },
-        { label: "Max Output Current", values: ["1.25A", "2.5A", "4A"], span: false },
-        // The same value at every wattage prints once (owner, 2026-12-08).
-        { label: "Minimum Load", values: ["10%", "10%", "10%"], span: true },
+        { label: "Output Voltage", values: ["24V", "24V", "24V\n12V (12)"] },
+        { label: "Max Output Current", values: ["1.25A", "2.5A", "4A"] },
       ],
       dimming: [],
     },
@@ -274,8 +267,8 @@ const driverRecord = (extra) => ({
         { label: "Dimensions", values: ["4 x 2", "5 x 2", "6 x 2"] },
         { label: "Weight", values: ["1 lb", "2 lb", "—"] },
       ],
-      input: [{ label: "Input Voltage", values: ["120-277V", "120-277V", "120-277V"], span: true }],
-      output: [{ label: "Output Voltage", values: ["24V", "24V", "24V"], span: true }],
+      input: [{ label: "Input Voltage", values: ["120-277V", "120-277V", "120-277V"] }],
+      output: [{ label: "Output Voltage", values: ["24V", "24V", "24V"] }],
       dimming: [],
     },
   },
@@ -309,14 +302,12 @@ function test_driver_sheet_fills_one_column_per_wattage() {
   );
   const input = sectionOf(html, "input");
   assert.deepEqual(textsOf(input, 'id="spec-data-title"'), ["Input Voltage"]);
-  // A row with one value at every wattage: one cell across the row.
-  assert.deepEqual(textsOf(input, 'class="spec-body power span-all"'), ["120-277V"]);
-  assert.deepEqual(textsOf(input, 'class="spec-body power"'), []);
+  assert.deepEqual(textsOf(input, 'class="spec-body power"'), ["120-277V", "120-277V", "120-277V"]);
   assert.deepEqual(
     [...input.matchAll(/class="(spec-data-item[^"]*)"/g)].map((match) => match[1]),
     ["spec-data-item last-row"]
   );
-  assert.deepEqual(textsOf(sectionOf(html, "output"), 'class="spec-body power span-all"'), ["24V"]);
+  assert.deepEqual(textsOf(sectionOf(html, "output"), 'class="spec-body power"'), ["24V", "24V", "24V"]);
   // The filled sections only: an empty section is hidden, not emptied.
   for (const id of ["wattage-section", "input", "output"]) {
     const section = sectionOf(html, id);
