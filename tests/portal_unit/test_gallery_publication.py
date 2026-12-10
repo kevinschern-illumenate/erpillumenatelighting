@@ -54,6 +54,9 @@ class Doc(Record):
 	def as_dict(self):
 		return dict(self)
 
+	def db_insert(self):
+		self.rows[(self.parent, self.brand)] = self
+
 
 def ready_gallery(**overrides):
 	gallery = {
@@ -98,6 +101,8 @@ class GalleryPublicationCase(unittest.TestCase):
 		self.gallery = ready_gallery()
 		self.item_ids = {"rainier-sf": ITEM_A}
 		self.jobs = {}
+		self.sync_rows = {}
+		Doc.rows = self.sync_rows
 		self.conf = {"n8n_gallery_webhook_url": "https://n8n.example/webhook/gallery"}
 		self.state = Doc(name="P1", gallery="G1", brand="staging2", state="NEEDS_REVIEW")
 		self.notify = types.ModuleType(ROOT + ".webflow_notify")
@@ -118,6 +123,9 @@ class GalleryPublicationCase(unittest.TestCase):
 
 	def get_value(self, doctype, filters=None, field=None, *args, **kwargs):
 		if doctype == "ilL-Child-Webflow-Sync-State":
+			if field == "name":
+				key = (filters["parent"], filters["brand"])
+				return key if key in self.sync_rows else None
 			# Spec 6a: the sync row's item ID counts whatever its sync status (saves set it Pending).
 			if filters.get("brand") == "staging2" and "sync_status" not in filters:
 				return self.item_ids.get(filters["parent"])
@@ -129,6 +137,10 @@ class GalleryPublicationCase(unittest.TestCase):
 		if doctype == JOB and isinstance(filters, dict):
 			return next((name for name, job in self.jobs.items() if matches(job, filters)), None)
 		return None
+
+	def set_value(self, doctype, name, values, *args, **kwargs):
+		if doctype == "ilL-Child-Webflow-Sync-State":
+			self.sync_rows[name].update(values)
 
 	def count(self, doctype, filters=None):
 		return sum(1 for job in self.jobs.values() if matches(job, filters or {})) if doctype == JOB else 0
@@ -153,6 +165,7 @@ class GalleryPublicationCase(unittest.TestCase):
 			frappe.db.get_value.side_effect = self.get_value
 			frappe.db.sql.side_effect = self.sql
 			frappe.db.count.side_effect = self.count
+			frappe.db.set_value.side_effect = self.set_value
 			frappe.db.exists.return_value = None
 			frappe.enqueue = MagicMock()
 			frappe.log_error = MagicMock()
@@ -189,6 +202,72 @@ class GalleryPublicationCase(unittest.TestCase):
 		return revision
 
 	# Tests --------------------------------------------------------------------------------
+
+	def fail(self, module, revision, **kwargs):
+		job = module.request("G1", "staging2", "STAGE", revision)["job"]
+		claimed = module.claim("staging2")["jobs"][0]
+		module.acknowledge(
+			job, claimed["token"], revision, claimed["payload_hash"], outcome="error", **kwargs
+		)
+		return job
+
+	def test_successful_sync_writes_the_sync_target_row(self):
+		with self.service() as (module, _frappe):
+			self.stage(module)
+		row = self.sync_rows[("G1", "staging2")]
+		self.assertEqual(
+			(row.parentfield, row.parenttype, row.sync_status, row.webflow_item_id, row.last_synced_at),
+			("sync_targets", GALLERY, "Synced", ITEM_G, NOW),
+		)
+		self.assertIsNone(row.sync_error_message)
+
+	def test_save_keeps_the_stored_sync_targets(self):
+		stored = [Record(brand="staging2", sync_status="Synced")]
+		document = types.ModuleType("frappe.model.document")
+		document.Document = object
+		model = types.ModuleType("frappe.model")
+		model.document = document
+		with load_service(CONTROLLER, {"frappe.model": model, "frappe.model.document": document}) as (
+			module,
+			_frappe,
+		):
+			doc = module.ilLWebflowGallery.__new__(module.ilLWebflowGallery)
+			doc.sync_targets = []  # an open form that predates the sync
+			doc.get_doc_before_save = lambda: Record(sync_targets=stored)
+			doc.before_save()
+			self.assertEqual(doc.sync_targets, stored)
+
+	def test_backfill_fills_rows_from_publications(self):
+		publications = [
+			Doc(gallery="G1", brand="staging2", state="LIVE", remote_item_id=ITEM_G, last_error=None),
+			Doc(gallery="G2", brand="staging2", state="NEEDS_REVIEW", remote_item_id=ITEM_A, last_error=None),
+		]
+		with self.service() as (module, frappe):
+			frappe._dict = Doc
+			frappe.get_all.side_effect = lambda *a, **k: publications
+			with load_service(
+				ROOT.split(".")[0] + ".patches.backfill_gallery_sync_targets", {module.__name__: module}
+			) as (
+				patch_module,
+				_,
+			):
+				patch_module.frappe = frappe
+				patch_module.publication = module
+				patch_module.execute()
+		self.assertEqual(
+			{key[0]: (row.sync_status, row.webflow_item_id) for key, row in self.sync_rows.items()},
+			{"G1": ("Synced", ITEM_G), "G2": ("Pending", ITEM_A)},
+		)
+
+	def test_failed_sync_records_the_error_and_keeps_the_item_id(self):
+		with self.service() as (module, _frappe):
+			self.publish(module)
+			self.gallery["about"] = "Changed."
+			self.fail(module, self.current_hash(module), error_code="validation")
+		row = self.sync_rows[("G1", "staging2")]
+		self.assertEqual((row.sync_status, row.webflow_item_id, row.last_synced_at), ("Error", ITEM_G, NOW))
+		self.assertIn("validation", row.sync_error_message)
+		self.assertEqual(len(self.sync_rows), 1)
 
 	def test_request_requires_current_hash(self):
 		with self.service() as (module, _frappe):
@@ -447,10 +526,14 @@ class GalleryPublicationCase(unittest.TestCase):
 				if doctype == "ilL-Attribute-Series":
 					return ["Rainier"]
 				wanted = {k: v for k, v in kwargs["filters"].items() if k != "next_attempt_on"}
-				return [n for n, job in self.jobs.items() if matches(job, wanted) and job.get("next_attempt_on")]
+				return [
+					n for n, job in self.jobs.items() if matches(job, wanted) and job.get("next_attempt_on")
+				]
 
 			frappe.get_all.side_effect = waiting
-			frappe.get_doc.side_effect = lambda value, name=None: Doc(value) if isinstance(value, dict) else self.jobs[name]
+			frappe.get_doc.side_effect = lambda value, name=None: (
+				Doc(value) if isinstance(value, dict) else self.jobs[name]
+			)
 			fresh = self.queue(module)
 			self.assertNotEqual(fresh, stale)
 			self.assertEqual(self.jobs[stale].state, "SUPERSEDED")
@@ -653,8 +736,12 @@ class GalleryPublicationCase(unittest.TestCase):
 					job = self.queue(module)
 					claimed = module.claim("staging2")["jobs"][0]
 					module.acknowledge(
-						job, claimed["token"], claimed["revision_hash"], claimed["payload_hash"],
-						outcome="error", error_code=code,
+						job,
+						claimed["token"],
+						claimed["revision_hash"],
+						claimed["payload_hash"],
+						outcome="error",
+						error_code=code,
 					)
 					self.assertEqual(self.jobs[job].last_error, f"Publication failed ({code}: {reason})")
 					self.assertNotIn("product", self.state.last_error)
@@ -732,8 +819,12 @@ class ProductItemIdCase(unittest.TestCase):
 			self.calls.append((doctype, filters, field))
 			if doctype == "ilL-Product-Publication":
 				return next(
-					(item for (product, code), item in self.publications.items()
-					if filters == {"scope_key": fingerprint([product, code])} and field == "remote_item_id"),
+					(
+						item
+						for (product, code), item in self.publications.items()
+						if filters == {"scope_key": fingerprint([product, code])}
+						and field == "remote_item_id"
+					),
 					None,
 				)
 			if doctype == "ilL-Child-Webflow-Sync-State":
