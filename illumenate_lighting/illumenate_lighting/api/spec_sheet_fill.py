@@ -24,6 +24,8 @@ import io
 import json
 import re
 
+from illumenate_lighting.illumenate_lighting.api import pdf_scripts
+
 TEXT_FIELDS = (
 	"project_name",
 	"fixture_type",
@@ -431,7 +433,8 @@ def fill(source, *, text=None, steps=None, display=None, title=None):
 		writer.add_metadata({"/Title": TextStringObject(title)})
 	output = io.BytesIO()
 	writer.write(output)
-	pdf = output.getvalue()
+	# The generator's document JavaScript would make Frappe refuse to store the filled sheet.
+	pdf = pdf_scripts.strip_javascript(output.getvalue())
 	if len(PdfReader(io.BytesIO(pdf)).pages) != pages_before:
 		raise ValueError("Filling the spec sheet changed its page count")
 	result["pdf"] = pdf
