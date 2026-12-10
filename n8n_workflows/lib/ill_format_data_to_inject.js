@@ -1172,10 +1172,11 @@ const mappingScript = `<script>
           //   Extrusion Kits, where it may follow Dimensions (owner, 2026-11-25);
           // - a kit's Components start their own page (fixtures' flow on);
           // - a section split over two pages keeps its title (.spec-h2, and the builder's
-          //   example line) with the content that follows it.
+          //   example line) with the content that follows it, and a table its column headers
+          //   (.table-title-wrapper; owner, 2026-12-10).
           const visible = el => el.style.display !== 'none';
           const pageHasContent = () => Array.from(currentMain.children).some(visible);
-          const isHeading = el => el.classList.contains('spec-h2') || !!el.querySelector('#part-no-ex') || el.id === 'part-no-ex';
+          const isHeading = el => el.classList.contains('spec-h2') || el.classList.contains('table-title-wrapper') || !!el.querySelector('#part-no-ex') || el.id === 'part-no-ex';
           const kit = data.product_type === 'Extrusion Kit';
           sections.forEach(section => {
               const ownPage = visible(section) && ((section.id === 'part-no-builder' && !kit)
