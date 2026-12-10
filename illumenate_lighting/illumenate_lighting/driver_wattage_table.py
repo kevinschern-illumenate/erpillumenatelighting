@@ -184,7 +184,8 @@ def rows_for(template):
 def web_rows(rows):
 	"""Pure: [(label, value)] for the web listing, one per label: the value once when every
 	column has it, else a "column: value" line per column. The Dimming (protocol) rows become
-	one Dimming row, a "protocol: range" line each."""
+	one Dimming row, a "protocol: range" line each, or "protocol (column): range" per column when
+	the columns differ (owner, 2026-12-10)."""
 	labels = {}  # label -> [(column, value)]
 	for row in rows:
 		labels.setdefault(row["spec_label"], []).append((row["column_label"], row["value"]))
@@ -200,7 +201,11 @@ def web_rows(rows):
 		if label.startswith(DIMMING_PREFIX) and label.endswith(")"):
 			if not dimming:
 				result.append(("Dimming", dimming))
-			dimming.append(f"{label[len(DIMMING_PREFIX) : -1]}: {merged(cells)}")
+			protocol = label[len(DIMMING_PREFIX) : -1]
+			if len({value for _c, value in cells}) == 1:
+				dimming.append(f"{protocol}: {cells[0][1]}")
+			else:
+				dimming.extend(f"{protocol} ({column}): {value}" for column, value in cells)
 		else:
 			result.append((label, merged(cells)))
 	return [(label, "\n".join(value) if value is dimming else value) for label, value in result]

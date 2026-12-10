@@ -316,6 +316,31 @@ class WattageTable(unittest.TestCase):
 		self.assertEqual(web[-1], ("0-10V Current Draw", "0.2mA"))
 		self.assertEqual(len(web), 13)
 
+	def test_web_dimming_names_the_column_after_the_protocol(self):
+		module = self.module()
+		rows = [
+			{"section": "Dimming", "spec_label": "Dimming (0-10V)", "column_label": column, "value": value}
+			for column, value in (("30W", "0.1% - 100% LOG"), ("60W", "0.1% - 100% LOG"), ("96W", "—"))
+		] + [
+			{
+				"section": "Dimming",
+				"spec_label": "Dimming (TRIAC)",
+				"column_label": column,
+				"value": "1% - 100%",
+			}
+			for column in ("30W", "60W", "96W")
+		]
+		self.assertEqual(
+			module.web_rows(rows),
+			[
+				(
+					"Dimming",
+					"0-10V (30W): 0.1% - 100% LOG\n0-10V (60W): 0.1% - 100% LOG\n0-10V (96W): —\n"
+					"TRIAC: 1% - 100%",
+				)
+			],
+		)
+
 
 class WattageSpecsField(unittest.TestCase):
 	def test_child_table_and_template_field(self):
