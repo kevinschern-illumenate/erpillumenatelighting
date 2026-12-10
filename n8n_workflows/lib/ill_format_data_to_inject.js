@@ -147,6 +147,18 @@ if (['LED Tape', 'COB Tape', 'LED Neon'].includes(erpData.product_type)) {
     });
     erpData.tape_tokens = { output: optionTokens('Output Level'), rating };
 }
+// Power supplies (owner, 2026-12-10): each wattage column of the Specifications, Input, Output and
+// Dimming tables takes its Wattage option's tag, matched by the number ("30W" column, 30 option).
+if (erpData.product_type === 'Driver') {
+    const step = (erpData.configurator_options || []).find(o => o.option_type === 'Wattage');
+    const watts = {};
+    if (step) parseValues(step).forEach(v => {
+        const code = String(v.code || v.value || '').trim();
+        const number = [v.value, v.label, v.code].map(x => String(x || '').match(/\d+(?:\.\d+)?/)).find(Boolean);
+        if (code && number) watts[String(parseFloat(number[0]))] = step.option_step + ':' + code;
+    });
+    erpData.driver_tokens = { wattage: watts };
+}
 if (erpData.product_type === 'Fixture Template') {
     erpData.fixture_tokens = {
         rating: optionTokens('Environment Rating'),
@@ -302,13 +314,20 @@ const mappingScript = `<script>
       // one column). In each of #wattage-section (the specifications rows), #input, #output and
       // #dimming the first #spec-data-item is the row pattern: #spec-data-title takes the label and
       // the first #wattage-specs is cloned once per column, every column filled even when the
-      // values match (owner, 2026-12-10). The last row gets last-row; a section without rows is
-      // hidden. Ids repeat across these sections, so every lookup stays in its section.
+      // values match (owner, 2026-12-10). A cell's text goes in a span tagged with its column's
+      // Wattage option (driver_tokens), so the picked wattage's column is highlighted; #safety is
+      // not tagged. The last row gets last-row; a section without rows is hidden. Ids repeat
+      // across these sections, so every lookup stays in its section.
       // #safety: Certifications and Operating Temperature; an empty one hides its row, both
       // empty hide the section.
       if (data.product_type === 'Driver') {
           const wattage = data.wattage_table || {};
           const wattageColumns = wattage.columns || [];
+          const wattTokens = (data.driver_tokens || {}).wattage || {};
+          const columnToken = column => {
+              const number = String(column || '').match(/\\d+(?:\\.\\d+)?/);
+              return number ? wattTokens[String(parseFloat(number[0]))] : null;
+          };
           const wattageSection = document.getElementById('wattage-section');
           const wattageHeaders = wattageSection ? Array.from(wattageSection.querySelectorAll('#wattage')) : [];
           if (wattageHeaders.length) {
@@ -347,10 +366,20 @@ const mappingScript = `<script>
                       const cellPattern = cells[0];
                       const cellParent = cellPattern.parentNode;
                       cells.forEach(el => el.remove());
-                      (row.values || []).forEach(value => {
+                      (row.values || []).forEach((value, c) => {
                           const cell = cellPattern.cloneNode(true);
                           cell.removeAttribute('id');
-                          cell.innerText = value;
+                          const token = columnToken(wattageColumns[c]);
+                          if (token) {
+                              const span = document.createElement('span');
+                              span.style.display = 'inline-block';
+                              span.innerText = value;
+                              cell.textContent = '';
+                              cell.appendChild(span);
+                              tag(span, token);
+                          } else {
+                              cell.innerText = value;
+                          }
                           cellParent.appendChild(cell);
                       });
                   }

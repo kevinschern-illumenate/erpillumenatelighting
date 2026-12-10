@@ -326,6 +326,38 @@ function test_driver_sheet_fills_one_column_per_wattage() {
   assert.ok(!safety.includes("display: none"), "both safety rows shown");
 }
 
+// The picked wattage's column is highlighted (owner, 2026-12-10): every cell of a wattage column
+// in Specifications, Input, Output and Dimming takes its Wattage option's tag; Safety takes none.
+function test_driver_sheet_tags_each_wattage_column() {
+  const html = renderPage(
+    POWER_SUPPLY_PAGE,
+    driverRecord({
+      configurator_options: [
+        {
+          option_step: 1,
+          option_type: "Wattage",
+          option_label: "Wattage",
+          allowed_values_json: JSON.stringify([
+            { value: "30", label: "30W", code: "30" },
+            { value: "60", label: "60W", code: "60" },
+            { value: "96", label: "96W", code: "96" },
+          ]),
+        },
+      ],
+    })
+  );
+  if (!html) return;
+  const tagsOf = (section) => [...section.matchAll(/data-highlight="([^"]*)"[^>]*>([^<]*)</g)].map((m) => [m[1], m[2]]);
+  assert.deepEqual(tagsOf(sectionOf(html, "wattage-section")), [
+    ["1:30", "4 x 2"], ["1:60", "5 x 2"], ["1:96", "6 x 2"],
+    ["1:30", "1 lb"], ["1:60", "2 lb"], ["1:96", "—"],
+  ]);
+  assert.deepEqual(tagsOf(sectionOf(html, "input")), [["1:30", "120-277V"], ["1:60", "120-277V"], ["1:96", "120-277V"]]);
+  assert.deepEqual(tagsOf(sectionOf(html, "output")).map((t) => t[0]), ["1:30", "1:60", "1:96"]);
+  assert.ok(!sectionOf(html, "safety").includes("data-highlight"), "safety not tagged");
+  assert.ok(!sectionOf(html, "wattage-section").match(/class="spec-h2 wattage"[^>]*data-highlight/), "headers not tagged");
+}
+
 function test_driver_sheet_with_one_column_has_no_headers() {
   const html = renderPage(
     POWER_SUPPLY_PAGE,
@@ -688,6 +720,7 @@ const tests = [
   test_series_fields_do_not_change_other_product_types,
   test_driver_record_pivots_the_wattage_table,
   test_driver_sheet_fills_one_column_per_wattage,
+  test_driver_sheet_tags_each_wattage_column,
   test_driver_sheet_with_one_column_has_no_headers,
   test_driver_safety_rows_hide_when_empty,
   test_driver_series_block_uses_the_template_series,

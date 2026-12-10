@@ -3,6 +3,8 @@
 
 """Pure validation rules for ilL-Webflow-Gallery (no Frappe needed)."""
 
+import re
+
 from illumenate_lighting.illumenate_lighting.api.gallery_schema import SLUG_RE
 
 
@@ -29,3 +31,11 @@ def validate_gallery(doc: dict, *, slug_locked: bool, slug_taken: bool) -> list[
 			errors.append(f"Credit type {credit_type} appears more than once.")
 		seen.add(credit_type)
 	return errors
+
+
+def https_website(value: str | None) -> str:
+	"""A Customer-style website ("acme.com", "http://acme.com") as https, or "" when it is not one."""
+	host = re.sub(r"^https?://", "", (value or "").strip(), flags=re.IGNORECASE)
+	if not re.fullmatch(r"[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+(:\d+)?([/?#]\S*)?", host):
+		return ""
+	return "https://" + host
