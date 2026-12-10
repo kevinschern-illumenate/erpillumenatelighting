@@ -301,10 +301,9 @@ const mappingScript = `<script>
       // the header pattern, cloned once per column (no headers with
       // one column). In each of #wattage-section (the specifications rows), #input, #output and
       // #dimming the first #spec-data-item is the row pattern: #spec-data-title takes the label and
-      // the first #wattage-specs is cloned once per column; a row with the same value at every
-      // wattage (row.span) gets one cell, class span-all, as the #safety rows. The last row gets
-      // last-row; a section without rows is hidden. Ids repeat across these sections, so every
-      // lookup stays in its section.
+      // the first #wattage-specs is cloned once per column, every column filled even when the
+      // values match (owner, 2026-12-10). The last row gets last-row; a section without rows is
+      // hidden. Ids repeat across these sections, so every lookup stays in its section.
       // #safety: Certifications and Operating Temperature; an empty one hides its row, both
       // empty hide the section.
       if (data.product_type === 'Driver') {
@@ -348,10 +347,9 @@ const mappingScript = `<script>
                       const cellPattern = cells[0];
                       const cellParent = cellPattern.parentNode;
                       cells.forEach(el => el.remove());
-                      (row.span ? (row.values || []).slice(0, 1) : row.values || []).forEach(value => {
+                      (row.values || []).forEach(value => {
                           const cell = cellPattern.cloneNode(true);
                           cell.removeAttribute('id');
-                          if (row.span) cell.classList.add('span-all');
                           cell.innerText = value;
                           cellParent.appendChild(cell);
                       });

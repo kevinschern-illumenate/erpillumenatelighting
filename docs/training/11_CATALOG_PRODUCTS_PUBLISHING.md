@@ -167,7 +167,7 @@ The capability behind the Catalog Builder is `catalog` (ilL Catalog Publisher or
 
 **SS-11-20** · Template Actions menu opened
 **URL:** `/app/ill-fixture-template/ILL-SH01-SW` · **Role:** ilL Catalog Publisher · **State:** saved template with a linked Webflow Product
-**Highlight:** Apply Calculations, Engineering preflight, Duplicate as new product, Unlink Webflow Product
+**Highlight:** Apply Spec Calculations, Engineering preflight, Duplicate as new product, Unlink Webflow Product
 
 **SS-11-21** · Template Product Data tab: Spec Data, Specifications & Certifications, Configurator sections
 **URL:** `/app/ill-fixture-template/ILL-SH01-SW` (Product Data tab) · **Role:** ilL Catalog Publisher
@@ -417,7 +417,7 @@ The wizard only uses existing records and APIs. It creates a **Webflow Product**
 - On success: "Spec sheet generated." The PDF is attached to **Spec Sheet**, older spec files are unattached (they stay in File Manager), and the stable link points at the new file. With the sync variant, the linked Webflow Product then syncs; a sync failure shows "Spec sheet generated, Webflow not synced".
 - **Must be filled before generating** ("Fill these in before generating the spec sheet:"): Target Brand (one enabled row); Display Name or Template Name; Sublabel; Hero Image; Dimensions Image; Specifications (at least one row with a value); Product Category (or Webflow Category); Part No. Configurator (at least one step, each step complete); for fixtures a Default Profile Spec with dimensions and Operating Temperature Min and Max; for kits Kit Components.
 - **Stable link:** `https://<site>/spec-sheets/<brand>_<template>.pdf`, for example `/spec-sheets/illumenate-lighting_kit-ra01.pdf`. It is a redirect (302, not cached) to the file in the template's Spec Sheet field, so the link never changes. `/spec-sheets/kit-ra01.pdf` (no brand) works too. A wrong brand part gives 404.
-- **Other template actions:** **Populate Part Number Builder** (fixture templates), Actions → **Apply Calculations** (recalculates specifications, configurator, component and badge images, and saves the Webflow Product). **Export Spec Sheet CSV** is on the Webflow Product's Actions menu (fixture templates and tape / neon).
+- **Other template actions:** **Populate Part Number Builder** (fixture templates), Actions → **Apply Spec Calculations** (recalculates specifications, configurator, component and badge images, and saves the Webflow Product). **Export Spec Sheet CSV** is on the Webflow Product's Actions menu (fixture templates and tape / neon).
 - Photometry and colorimetry specs are copied onto the template for spec sheets and submittals.
 - **Prices:** MSRP is the Standard Selling Item Price (Catalog Publisher can edit Item Price). The template also carries Base Price (MSRP) and Price per Foot (MSRP). Tiers are customer-group pricing rules (Module 03).
 
