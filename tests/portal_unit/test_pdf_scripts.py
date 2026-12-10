@@ -134,6 +134,37 @@ class TestPdfScripts(unittest.TestCase):
 		link = root["/Pages"]["/Kids"][0]["/Annots"][0].get_object()
 		self.assertEqual(link["/A"]["/URI"], "https://example.com")
 
+	def test_outline_cycles_do_not_hide_scripts(self):
+		# Real sheets carry bookmarks: /Next and /Prev point at each other. The first version
+		# followed resolved objects, looped on that cycle and silently stripped nothing.
+		writer = PdfWriter()
+		writer.add_blank_page(100, 100)
+		for index in range(200):
+			writer.add_outline_item(f"Item {index}", 0)
+		root = writer._root_object
+		names = DictionaryObject(
+			{
+				NameObject("/JavaScript"): DictionaryObject(
+					{NameObject("/Names"): ArrayObject([TextStringObject("x"), _script(writer)])}
+				)
+			}
+		)
+		# The outline is walked before the document JavaScript.
+		ordered = DictionaryObject()
+		for key in list(root.keys()):
+			ordered[NameObject(key)] = dict.__getitem__(root, key)
+		ordered[NameObject("/Names")] = names
+		root.clear()
+		root.update(ordered)
+		output = io.BytesIO()
+		writer.write(output)
+		source = output.getvalue()
+		self.assertTrue(_frappe_would_refuse(source))
+		self.assertTrue(pdf_scripts.contains_javascript(source))
+		stripped = pdf_scripts.strip_javascript(source)
+		self.assertFalse(_frappe_would_refuse(stripped))
+		self.assertEqual(len(PdfReader(io.BytesIO(stripped)).outline), 200)
+
 	def test_clean_and_non_pdf_content_is_returned_unchanged(self):
 		writer = PdfWriter()
 		writer.add_blank_page(100, 100)

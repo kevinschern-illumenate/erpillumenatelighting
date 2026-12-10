@@ -38,76 +38,64 @@ def _is_script(obj):
 	return isinstance(value, DictionaryObject) and ("/JS" in value or value.get("/S") == "/JavaScript")
 
 
-def _walk(obj, seen, strip):
-	"""Return True when a script is reachable from ``obj``; with ``strip``, remove each one."""
+def _find(starts, strip):
+	"""True when a script is reachable from ``starts``; with ``strip``, remove each one.
+
+	Iterative, and on the raw (unresolved) entries: pypdf's ``dict[key]`` resolves an indirect
+	reference, which would hide it from ``seen`` and loop forever on cycles such as an
+	outline's ``/Next`` and ``/Prev`` (the first fix did that on real sheets).
+	"""
 	from pypdf.generic import ArrayObject, DictionaryObject, NameObject
 
-	key = _key(obj)
-	if key is not None:
-		if key in seen:
-			return False
-		seen.add(key)
-	value = _resolve(obj)
+	seen = set()
+	stack = list(starts)
 	found = False
-	if isinstance(value, DictionaryObject):
-		if "/JS" in value:
-			# The object itself is a script action (reached as the root or a page).
-			if not strip:
-				return True
-			del value[NameObject("/JS")]
-			found = True
-		for name in list(value.keys()):
-			if name in _SKIP:
+	tidy = []
+	while stack:
+		obj = stack.pop()
+		key = _key(obj)
+		if key is not None:
+			if key in seen:
 				continue
-			child = value[name]
-			if name == "/JavaScript" or _is_script(child):
+			seen.add(key)
+		value = _resolve(obj)
+		if isinstance(value, DictionaryObject):
+			if "/JS" in value:
+				# The object itself is a script action (reached as the root or a page).
 				if not strip:
 					return True
-				del value[NameObject(name)]
+				del value[NameObject("/JS")]
 				found = True
-				continue
-			if _walk(child, seen, strip):
+			for name, child in list(dict.items(value)):
+				if name in _SKIP:
+					continue
+				if name == "/JavaScript" or _is_script(child):
+					if not strip:
+						return True
+					del value[NameObject(name)]
+					found = True
+					continue
+				if name in ("/Names", "/AA"):
+					tidy.append((value, name))
+				stack.append(child)
+		elif isinstance(value, ArrayObject):
+			kept = [child for child in list.__iter__(value) if not _is_script(child)]
+			if len(kept) != len(value):
 				if not strip:
 					return True
+				value[:] = kept
 				found = True
-		if strip and "/Names" in value:
-			names = _resolve(value["/Names"])
-			if isinstance(names, DictionaryObject) and not len(names):
-				del value[NameObject("/Names")]
-		if strip and "/AA" in value:
-			actions = _resolve(value["/AA"])
-			if isinstance(actions, DictionaryObject) and not len(actions):
-				del value[NameObject("/AA")]
-	elif isinstance(value, ArrayObject):
-		index = 0
-		while index < len(value):
-			child = value[index]
-			if _is_script(child):
-				if not strip:
-					return True
-				del value[index]
-				found = True
-				continue
-			if _walk(child, seen, strip):
-				if not strip:
-					return True
-				found = True
-			index += 1
+			stack.extend(kept)
+	for parent, name in tidy:
+		# A /Names or /AA left empty once its scripts are gone.
+		child = _resolve(dict.get(parent, name)) if name in parent else None
+		if isinstance(child, DictionaryObject) and not len(child):
+			del parent[NameObject(name)]
 	return found
 
 
 def _scan(root, pages, strip):
-	seen = set()
-	found = _walk(root, seen, strip)
-	if found and not strip:
-		return True
-	for page in pages:
-		# Frappe checks each page with its own seen set; a page is reached from the catalog too.
-		if _walk(page, set() if not strip else seen, strip):
-			if not strip:
-				return True
-			found = True
-	return found
+	return _find([root, *pages], strip)
 
 
 def is_pdf(content):
@@ -117,12 +105,13 @@ def is_pdf(content):
 def contains_javascript(content):
 	"""True when Frappe would refuse ``content`` for its JavaScript."""
 	from pypdf import PdfReader
+	from pypdf.errors import FileNotDecryptedError, PdfReadError
 
 	try:
 		reader = PdfReader(io.BytesIO(content))
 		return _scan(reader.trailer.get("/Root", {}), reader.pages, strip=False)
-	except Exception:
-		# Unreadable or encrypted: Frappe treats these as script-free too.
+	except (FileNotDecryptedError, PdfReadError):
+		# Encrypted or unreadable: Frappe treats these as script-free too.
 		return False
 
 
