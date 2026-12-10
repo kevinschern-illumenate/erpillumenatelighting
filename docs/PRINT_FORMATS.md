@@ -118,7 +118,8 @@ The rep agency (sales partner) stays off customer-facing documents.
 The dealer portal's schedule PDF exports (`api/exports.generate_schedule_pdf`) print with
 **ilL Fixture Schedule** and, for the priced export, **ilL Fixture Schedule - MSRP**
 (`exports.print_schedule_pdf`). Spec submittal packets open with the ilL Fixture Schedule
-pages when site config `generated_spec_submittals` is on. The older HTML layout
+pages, then one filled generated spec sheet per line (on unless site config
+`generated_spec_submittals` is `0`; see `docs/GENERATED_SPEC_SUBMITTALS_PDR_2026_12.md`). The older HTML layout
 (`exports._generate_pdf_content`) is only the fallback when a print format fails.
 
 ## Pricing modes

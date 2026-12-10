@@ -366,6 +366,9 @@ class DriverSubmittal(unittest.TestCase):
 			self.configure(pdf, frappe)
 			pdf._get_file_doc_by_url = source_file
 			frappe.get_traceback = MagicMock(return_value="traceback")
+			# These tests cover the older submittal path: generated spec sheets are on by default,
+			# so turn them off with the kill switch (the generated test turns them back on).
+			frappe.conf["generated_spec_submittals"] = 0
 			with load_service(
 				ROOT + ".portal.packets",
 				{
@@ -425,6 +428,45 @@ class DriverSubmittal(unittest.TestCase):
 						self.assertIn("Submittal Contents", pages[-1])
 			exports.print_schedule_pdf.assert_called_with(self.schedule, priced=False)
 			self.assertNotIn("<html>Schedule</html>", pages)
+
+	def test_a_line_on_the_older_submittal_keeps_a_generated_packet_for_staff_review(self):
+		steps = types.ModuleType("spec_sheet_steps")
+		steps.resolve = MagicMock(
+			return_value={
+				"template_doctype": "ilL-Driver-Template",
+				"template": "DRV",
+				"build": None,
+				"sheet_url": None,
+				"part_number": "SPEC-100",
+				"steps": {},
+				"sources": {},
+				"text": {},
+				"warnings": [],
+			}
+		)
+		job_values = {}
+
+		def set_value(doctype, name, field, value=None, **kwargs):
+			if doctype == "ilL-Export-Job":
+				job_values.update(field if isinstance(field, dict) else {field: value})
+
+		with self.packet_service() as (packets, _pages):
+			exports = sys.modules[ROOT + ".api.exports"]
+			exports.print_schedule_pdf = MagicMock(return_value=pdf_bytes(text="PRINT-SCHEDULE"))
+			packets.frappe.conf["generated_spec_submittals"] = 1
+			packets.frappe.db.set_value = MagicMock(side_effect=set_value)
+			with patch.dict(sys.modules, {ROOT + ".api.spec_sheet_steps": steps}):
+				result = packets.generate("S", "SPEC_SUBMITTAL", include_cover=False, job_name="JOB")
+		self.assertTrue(result["success"], result)
+		# The supply still reaches the packet on its older submittal, but staff must review it.
+		self.assertEqual(result["status"], "INCOMPLETE")
+		self.assertEqual([entry["status"] for entry in result["manifest"]], ["included"])
+		self.assertEqual(result["manifest"][0]["provenance"]["generated_tier"], 3)
+		log = job_values["issue_log"]
+		self.assertTrue(log.startswith("Spec sheets: older submittal: 1"), log)
+		self.assertIn("1 of 1 lines are not on a filled generated spec sheet (older submittal: 1)", log)
+		self.assertIn("DRV has no spec sheet; run Generate Spec on the template", log)
+		self.assertEqual(job_values["issue_count"], 1)
 
 	def test_standard_submittal_always_exports_and_logs_omissions_for_staff(self):
 		missing = Record(

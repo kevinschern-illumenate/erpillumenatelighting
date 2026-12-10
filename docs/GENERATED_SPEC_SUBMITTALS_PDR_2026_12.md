@@ -1,6 +1,6 @@
 # Fixture Schedule Spec Submittals on Reigine's Generated Spec Sheets: PDR and Implementation Plan
 
-2026-12-10 · branch `claude/cool-goodall-aj9u3y` · read at HEAD `0ea18eb` · status: **proposed, nothing built by this document**
+2026-12-10 · branch `claude/cool-goodall-aj9u3y` · read at HEAD `0ea18eb` · status: **WP0 to WP4 and WP7 built (see 0. As implemented); WP5 deferred (D5); WP6 waits for a release of soak**
 
 Audience: the engineer (or chat) who implements this, and Kevin for the decisions in section 9. Paths are
 repo-relative. `api/`, `portal/` and `doctype/` mean `illumenate_lighting/illumenate_lighting/api/` and so
@@ -18,6 +18,64 @@ on. "Reigine's generator" is `github.com/reigine-illuminate/erpnext-pdf-generato
 sheet contract in section 4 is inferred from this repo's code, its tests and the plan docs, not from
 the generator's source. No live site, no real generated PDF, no staging was touched. Every claim marked
 **(verify)** needs one of those.
+
+---
+
+## 0. As implemented (2026-12-10)
+
+Built on the recommended decisions: D1 (on by default, `generated_spec_submittals = 0` is the kill
+switch), D2 (the build wins), D3 (packets flatten), D4 (206 Lighting stays on the old path), D5 (Webflow
+download and public LED sheet not moved), D7 (fall back to the unfilled generated sheet), D8 (the
+optional `configured_part_number` and `quantity` fields are filled once the generator adds them).
+
+**The sheet contract was checked on real sheets.** Generator-made sheets for ILL-SH01-SW, led-hd-sw,
+non-cow-sw and KIT-RA01 were read from staging (GET only) and the real `part_no_configurator` rows of
+nine templates. The "(verify)" items in sections 3 and 4 are settled in
+`docs/SPEC_SHEET_FORM_CONTRACT.md`. What the code assumed and was wrong about:
+
+- **A free Length has no `step_N` radio**, only `display_step_N`; the old fill reported it "missing" and
+  never wrote the length.
+- **A fixture's Output Level options are a `{"lensMap": {...}}` object**, not a list; the old resolver read
+  no codes for that step, so the fixture output was never selected.
+- **Rows with no options are left off the sheet** (`led-hd-sw` steps 4 and 5, `cob-sd-sw` step 7).
+- **Single-option steps come preselected with their box filled**; flattening dropped those boxes' text.
+- **A blank feed length is the radio option `Endcap`** (`None (Endcap)` on sheets from 2026-12-07).
+- **A CCT code can contain `+`** (`RGB+1840K`), so a compound tag splits only on `+<step>:`. The page
+  script's `highlightMatch` splits on every `+`, so the website popup misses CCT highlights for such
+  codes. It is not changed here (`webflow_scripts/` is out of scope); the server does it right and a test
+  pins the difference (`test_spec_sheet_contract.PageScriptParity`).
+
+| WP | Built | Where |
+|---|---|---|
+| WP0 | Real sheets reduced to their form (`tools/spec_sheets/strip_generated_sheet.py`) and real template rows as fixtures; the contract doc; a contract test that also fills each real sheet end to end and compares every St. Helens highlight with the page script under node | `tests/fixtures/spec_sheets/`, `docs/SPEC_SHEET_FORM_CONTRACT.md`, `tests/portal_unit/test_spec_sheet_contract.py`, `tools/spec_sheets/tests/test_strip_generated_sheet.py` |
+| WP1 | `selections()`: the build's choices first (fixture, tape/neon, LED sheet `sku_*` codes and option names; kit, power supply and controller selections), each reserving its own part number token; the part number for the rest, length (`36.0`, `120`, LED sheet `48X48`) and feeds (end feed last; a tape's bare leader `10`; a blank length when the feed has none); disagreements warned; per-step `sources` | `api/spec_sheet_steps.py`; `test_spec_sheet_steps.py` (`Selections`, `ResolveFamilies`) |
+| WP2 | Compound tags, blank options, display-only steps, pre-filled boxes kept, `sheet_version` (a `/Keywords` `ill-sheet:<v>` token or `/IllSheetVersion`, else `inferred:<style>`), `highlight_tags` per tag | `api/spec_sheet_fill.py`; `test_spec_sheet_fill.py` |
+| WP3 | Default on; tiers 1 filled, 2 unfilled generated sheet, 3 older submittal; tier kept in provenance for pinned retries; provenance adds `sources`, `config_hash`, `sheet_version`, `highlight_tags`, `part_number`; the Issue Log opens with the count per tier | `portal/packets.py`; `test_packets.GeneratedGather`, `test_driver_submittal` |
+| WP4 | `readiness` lists Active, Active + Live and Internal Only templates (it missed Active + Live), with `stale_steps`, `sheet_version` and `reasons`; `regenerate_stale` (System Manager, dry run first) queues the bulk Generate Spec job; `preflight(schedule)` for staff; a "Generated spec sheets" section on the Spec Submittal Readiness page | `api/spec_sheet_steps.py`, `page/submittal_readiness/submittal_readiness.js`; `test_spec_sheet_steps.Readiness`, `Preflight` |
+| WP7 | This section; the redesign plan 4.21; `docs/PRINT_FORMATS.md`; training module 03 and the Day 4 session | docs |
+
+**Choices made while building (review these):**
+
+1. **Tier 2 also makes the packet INCOMPLETE.** Section 5.3 said tier 3 only; the acceptance table in
+   section 8 expects a stale-sheet fallback to be INCOMPLETE. Both tiers mean the dealer's selections are
+   missing from that line, so both keep the packet in the staff queue.
+2. **A jointed fixture keeps its length.** The `J(...)` part number writes the overall ordered length, which
+   is what the Length box means; only its feeds are skipped (they are per segment).
+3. **Groups read the group part number**, not each member's: `api/group_part_number.py` builds it from the
+   runs' shared prefix, so every option step is there. Length and feeds are per run and left blank.
+4. **Tokens no step took are warned only when a step is unresolved** (a tape's `12MM` width is not a step).
+5. **A leader length the sheet does not offer is warned, not selected** (a St. Helens part number's `E1`:
+   the sheet offers 2 ft and up).
+6. **`readiness` is readable by the page's readers** (catalog, engineering, design review), not only System
+   Managers; `regenerate_stale` stays System Manager only, like the bulk job it queues.
+
+**Found on staging, to act on:** the St. Helens sheet (`_4D9880`, 2026-11-24) lacks Output `550`, which
+the template now offers on the white lens; `readiness` reports it stale. Regenerate it, then any other
+template `readiness` lists as stale (the tape and neon sheets also predate their highlight rules).
+
+**Not done:** WP5 (D5), WP6 (after a release with the flag on), the generator asks in section 6 (sent to
+Reigine as `docs/SPEC_SHEET_FORM_CONTRACT.md`), and a staging packet run (section 8 acceptance), which
+needs the branch deployed.
 
 ---
 

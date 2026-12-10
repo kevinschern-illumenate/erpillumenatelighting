@@ -461,9 +461,10 @@ if __name__ == "__main__":
 
 
 class GeneratedGather(unittest.TestCase):
-	"""generated_spec_submittals: each line gets its template's generated spec sheet, filled."""
+	"""generated_spec_submittals: each line gets its template's generated spec sheet, filled, or
+	falls back by tier (1 filled, 2 unfilled generated sheet, 3 older submittal)."""
 
-	def gather(self, *rows, resolved=None, inspect=None, fill=None, generated=True):
+	def gather(self, *rows, resolved=None, inspect=None, fill=None, generated=True, pinned=None):
 		saved = []
 		stubs = {
 			ROOT + ".api.spec_submittal": types.ModuleType("spec_submittal"),
@@ -475,40 +476,55 @@ class GeneratedGather(unittest.TestCase):
 		}
 		submittal = stubs[ROOT + ".api.spec_submittal"]
 		submittal.generate_filled_submittal = MagicMock(
-			return_value={"success": True, "file_url": "/private/files/old.pdf"}
+			return_value={
+				"success": True,
+				"file_url": "/private/files/old.pdf",
+				"provenance": {"template": "ILL-SH03-SW", "mapping": "M1"},
+			}
 		)
 		submittal.generate_filled_neon_submittal = MagicMock()
 		submittal.generate_filled_sheet_submittal = MagicMock()
 		submittal.generate_filled_kit_submittal = MagicMock()
 		submittal._get_file_doc_by_url = lambda url: types.SimpleNamespace(get_content=lambda: b"%PDF-sheet")
-		stubs[ROOT + ".api.spec_sheet_steps"].resolve = MagicMock(
+		resolve = stubs[ROOT + ".api.spec_sheet_steps"].resolve = MagicMock(
 			return_value=resolved
 			if resolved is not None
 			else {
 				"template_doctype": "ilL-Fixture-Template",
 				"template": "ILL-SH03-SW",
 				"build": {"doctype": "ilL-Configured-Fixture", "name": "CF1"},
+				"config_hash": "abc123",
 				"sheet_url": "/files/sh03.pdf",
 				"part_number": "ILL-SH03-SW-20-30K",
 				"steps": {"1": "20", "2": "30K"},
+				"sources": {"1": "build", "2": "part_number"},
 				"text": {"project_name": "P", "fixture_type": "L1", "project_location": "Lobby"},
-				"warnings": ["CCT: the part number says 30K, the build says 27K"],
+				"warnings": ["CCT: the part number ILL-SH03-SW-20-30K says 30K, the build says 27K"],
 			}
 		)
+		if isinstance(resolved, Exception):
+			resolve.side_effect = resolved
 		stubs[ROOT + ".api.spec_sheet_fill"].inspect = MagicMock(
-			return_value=inspect or {"has_form": True, "steps": {"1": ["20"], "2": ["30K"]}}
+			return_value=inspect
+			or {"has_form": True, "steps": {"1": ["20"], "2": ["30K"]}, "sheet_version": "inferred:steps"}
 		)
-		stubs[ROOT + ".api.spec_sheet_fill"].fill = MagicMock(
-			return_value=fill
+		fill_stub = stubs[ROOT + ".api.spec_sheet_fill"].fill = MagicMock(
+			return_value=None
+			if isinstance(fill, Exception)
+			else fill
 			or {
 				"pdf": b"%PDF-filled",
 				"selected": {"1": "20", "2": "30K"},
 				"unmatched": {},
 				"missing_steps": [],
 				"highlights": 2,
+				"highlight_tags": {"1:20": 1, "2:30k": 1},
 				"highlight_style": "steps",
+				"sheet_version": "inferred:steps",
 			}
 		)
+		if isinstance(fill, Exception):
+			fill_stub.side_effect = fill
 
 		def save(name, content, doctype, docname):
 			saved.append((name, content, doctype, docname))
@@ -519,13 +535,22 @@ class GeneratedGather(unittest.TestCase):
 		stubs[ROOT + ".portal.line_documents"].active = lambda schedule, line: []
 		self.stubs = stubs
 		with load_service(ROOT + ".portal.packets", stubs) as (module, frappe):
-			frappe.db.get_value.side_effect = lambda doctype, name, field, **kw: (
-				"T1" if field == "fixture_template" else "/files/t1.pdf"
-			)
 			warnings = []
-			lines = module.gather(
-				Record(name="S1", lines=list(rows)), warnings, job_name="JOB-1", generated=generated
+			frappe.db.get_value.side_effect = lambda doctype, name, field, **kw: (
+				"T1"
+				if field == "fixture_template"
+				else "/private/files/pinned.pdf"
+				if doctype == "File"
+				else "/files/t1.pdf"
 			)
+			lines = module.gather(
+				Record(name="S1", lines=list(rows)),
+				warnings,
+				pinned,
+				job_name="JOB-1",
+				generated=generated,
+			)
+			self.module = module
 			return lines, warnings, saved
 
 	@staticmethod
@@ -545,9 +570,18 @@ class GeneratedGather(unittest.TestCase):
 		self.assertTrue(entry["has_submittal"])
 		self.assertEqual(entry["spec_document_url"], "/private/files/L1 ILL-SH03-SW-20-30K.pdf")
 		self.assertEqual(saved[0][1:], (b"%PDF-filled", "ilL-Export-Job", "JOB-1"))
-		self.assertEqual(entry["provenance"]["template"], "ILL-SH03-SW")
-		self.assertEqual(entry["provenance"]["steps"], {"1": "20", "2": "30K"})
-		self.assertIn("Line L1: CCT: the part number says 30K", entry["warnings"][0])
+		self.assertEqual(entry["generated_tier"], 1)
+		provenance = entry["provenance"]
+		self.assertEqual(provenance["template"], "ILL-SH03-SW")
+		self.assertEqual(provenance["steps"], {"1": "20", "2": "30K"})
+		self.assertEqual(provenance["sources"], {"1": "build", "2": "part_number"})
+		self.assertEqual(provenance["highlight_tags"], {"1:20": 1, "2:30k": 1})
+		self.assertEqual(
+			(provenance["generated_tier"], provenance["config_hash"], provenance["sheet_version"]),
+			(1, "abc123", "inferred:steps"),
+		)
+		self.assertEqual(provenance["part_number"], "ILL-SH03-SW-20-30K")
+		self.assertIn("Line L1: CCT: the part number ILL-SH03-SW-20-30K says 30K", entry["warnings"][0])
 		self.assertIn(entry["warnings"][0], warnings)
 		fill = self.stubs[ROOT + ".api.spec_sheet_fill"].fill
 		self.assertEqual(fill.call_args.kwargs["text"]["fixture_type"], "L1")
@@ -565,19 +599,110 @@ class GeneratedGather(unittest.TestCase):
 		self.assertIn("used the older submittal", lines[0]["warnings"][0])
 		self.assertIn("has no form fields", lines[0]["warnings"][0])
 		self.assertIn(lines[0]["warnings"][0], warnings)
+		# Tier 3, kept in the provenance so a retry still counts it.
+		self.assertEqual(lines[0]["generated_tier"], 3)
+		self.assertEqual(
+			lines[0]["provenance"], {"template": "ILL-SH03-SW", "mapping": "M1", "generated_tier": 3}
+		)
+
+	def test_a_sheet_that_cannot_be_filled_is_used_unfilled_with_a_note(self):
+		lines, warnings, saved = self.gather(self.fixture_row(), fill=ValueError("bad widget"))
+		entry = lines[0]
+		self.assertEqual(saved, [])
+		self.assertEqual(
+			(entry["source_kind"], entry["spec_document_url"], entry["generated_tier"]),
+			("template_spec_sheet", "/files/sh03.pdf", 2),
+		)
+		self.assertFalse(entry["filled_required"])
+		self.assertEqual(entry["provenance"]["generated_tier"], 2)
+		self.assertIn("used the unfilled ILL-SH03-SW spec sheet", entry["warnings"][0])
+		self.assertIn("bad widget", entry["warnings"][0])
+		self.assertIn(entry["warnings"][0], warnings)
+		self.stubs[ROOT + ".api.spec_submittal"].generate_filled_submittal.assert_not_called()
+		manifest, _parts, errors = assemble_manifest(lines, lambda _: (pdf_bytes(), "sheet.pdf"))
+		self.assertEqual((errors, manifest[0]["status"]), ([], "included"))
+
+	def test_a_template_without_a_spec_sheet_takes_the_older_submittal_with_a_note(self):
+		resolved = {
+			"template_doctype": "ilL-Fixture-Template",
+			"template": "ILL-SH03-SW",
+			"build": None,
+			"sheet_url": None,
+			"part_number": "P",
+			"steps": {},
+			"text": {},
+			"warnings": [],
+		}
+		lines, _warnings, _saved = self.gather(self.fixture_row(), resolved=resolved)
+		self.assertEqual((lines[0]["source_kind"], lines[0]["generated_tier"]), ("filled_submittal", 3))
+		self.assertIn("ILL-SH03-SW has no spec sheet; run Generate Spec", lines[0]["warnings"][0])
+
+	def test_selections_that_cannot_be_read_take_the_older_submittal_with_a_note(self):
+		lines, _warnings, _saved = self.gather(self.fixture_row(), resolved=RuntimeError("bad rows"))
+		self.assertEqual((lines[0]["source_kind"], lines[0]["generated_tier"]), ("filled_submittal", 3))
+		self.assertIn("its selections could not be read: bad rows", lines[0]["warnings"][0])
+
+	def test_lines_the_generated_path_does_not_cover_have_no_tier_and_no_note(self):
+		# resolve() is None for 206 Lighting templates and other non-ilLumenate sources.
+		lines, warnings, _saved = self.gather(self.fixture_row(), resolved=False)
+		self.assertEqual(lines[0]["source_kind"], "filled_submittal")
+		self.assertNotIn("generated_tier", lines[0])
+		self.assertEqual(warnings, [])
+
+	def test_a_retry_reuses_the_pinned_sheet_and_its_tier(self):
+		pinned = {
+			"K1": {
+				"source_file": "FILE-1",
+				"source_kind": "generated_sheet",
+				"sha256": "abc",
+				"provenance": {"template": "ILL-SH03-SW", "generated_tier": 1},
+				"warnings": [],
+			}
+		}
+		lines, _warnings, saved = self.gather(self.fixture_row(), pinned=pinned)
+		self.assertEqual(saved, [])
+		self.stubs[ROOT + ".api.spec_sheet_steps"].resolve.assert_not_called()
+		self.assertEqual(
+			(lines[0]["spec_document_url"], lines[0]["expected_sha256"], lines[0]["generated_tier"]),
+			("/private/files/pinned.pdf", "abc", 1),
+		)
+		self.assertTrue(lines[0]["has_submittal"])
+
+	def test_tiers_are_counted_and_summarized_for_the_issue_log(self):
+		self.gather(self.fixture_row())
+		module = self.module
+		counts = module.tier_counts(
+			[
+				{"generated_tier": 1},
+				{"generated_tier": 1},
+				{"generated_tier": 3},
+				{"generated_tier": None},
+				{},
+			]
+		)
+		self.assertEqual(counts, {1: 2, 3: 1})
+		self.assertEqual(module.tier_summary(counts), "filled generated spec sheet: 2 · older submittal: 1")
+		log, count = module._issue_log(
+			[], [], ["1 of 3 lines are not on a filled generated spec sheet"], "x: 1"
+		)
+		self.assertTrue(log.startswith("Spec sheets: x: 1\n\nErrors (1):"))
+		self.assertEqual(count, 1)
+		self.assertEqual(module._issue_log([], [], [], "")[0], "")
 
 	def test_codes_missing_from_the_sheet_are_noted_for_staff(self):
 		fill = {
 			"pdf": b"%PDF",
 			"selected": {"1": "20"},
-			"unmatched": {"2": "35K"},
+			"unmatched": {"10": "", "2": "35K"},
 			"missing_steps": ["9"],
 			"highlights": 0,
+			"highlight_tags": {},
 			"highlight_style": "rows",
+			"sheet_version": "inferred:rows",
 		}
 		lines, _warnings, _saved = self.gather(self.fixture_row(), fill=fill)
 		notes = " ".join(lines[0]["warnings"])
-		self.assertIn("codes not on the spec sheet: step 2 35K", notes)
+		self.assertIn("codes not on the spec sheet: step 2 35K, step 10 (blank)", notes)
 		self.assertIn("steps not on the spec sheet: 9", notes)
 		self.assertIn("predates highlight tags", notes)
 
@@ -598,9 +723,12 @@ class GeneratedGather(unittest.TestCase):
 		self.assertEqual(saved, [])
 		self.stubs[ROOT + ".api.spec_sheet_steps"].resolve.assert_not_called()
 
-	def test_the_flag_reads_site_config(self):
+	def test_generated_sheets_are_on_unless_the_kill_switch_is_set(self):
 		with load_service(ROOT + ".portal.packets", {}) as (module, frappe):
-			self.assertFalse(module.generated_enabled())
+			self.assertTrue(module.generated_enabled())
+			for off in (0, "0", "false", False):
+				frappe.conf["generated_spec_submittals"] = off
+				self.assertFalse(module.generated_enabled(), off)
 			frappe.conf["generated_spec_submittals"] = 1
 			self.assertTrue(module.generated_enabled())
 

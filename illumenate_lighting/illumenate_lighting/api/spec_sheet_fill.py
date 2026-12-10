@@ -2,13 +2,18 @@
 
 The generated spec sheets (n8n plus the PDF generator; plan 4.20) carry form fields:
 
-- ``project_name``, ``fixture_type``, ``project_location`` (and, once the generator adds it,
-  ``line_summary``): one text field each with a widget on every page;
+- ``project_name``, ``fixture_type``, ``project_location`` (and, once the generator adds them,
+  ``line_summary``, ``configured_part_number``, ``quantity``): one text field each with a widget
+  on every page;
 - ``step_N``: a radio group per Part Number Builder step. Its ``/Opt`` lists the option codes
-  in order, and the widget states are their indexes (``/0``, ``/1``, ...), not the codes;
-- ``display_step_N``: the code box above each step (the fixture Length is a free text box);
+  in order, and the widget states are their indexes (``/0``, ``/1``, ...), not the codes. A
+  blank code is listed under its label (``None (Endcap)``, or ``Endcap`` on older sheets);
+- ``display_step_N``: the code box above each step. A free Length has only this box;
 - the PDF Subject: a JSON list of highlight boxes ``{code, pageIndex, x, y, width, height,
-  isRow}``, where ``code`` holds space-separated ``<step>:<code>`` tags.
+  isRow}``, where ``code`` holds space-separated alternatives, each one ``<step>:<code>`` tag
+  or several joined by ``+`` (all of them must be selected).
+
+The full contract is ``docs/SPEC_SHEET_FORM_CONTRACT.md``.
 
 ``fill`` does on the server what ``webflow_scripts/configured-spec-sheet.html`` does in the
 visitor's browser, then flattens the sheet so copies merged into one packet cannot share
@@ -17,12 +22,25 @@ field values. It needs only pypdf and has no Frappe lookups.
 
 import io
 import json
+import re
 
-TEXT_FIELDS = ("project_name", "fixture_type", "project_location", "line_summary")
+TEXT_FIELDS = (
+	"project_name",
+	"fixture_type",
+	"project_location",
+	"line_summary",
+	"configured_part_number",
+	"quantity",
+)
 STEP_PREFIX = "step_"
 DISPLAY_PREFIX = "display_step_"
 HIGHLIGHT_RGB = (1, 0.92, 0.25)
 HIGHLIGHT_OPACITY = 0.3
+# A blank selection's radio is named by its label (as the page script's optionFor).
+BLANK_OPTIONS = ("", "none (endcap)", "endcap", "blank")
+# "+" joins two tags only before "<step>:", so a code with a "+" (RGB+1840K) stays one tag.
+_TAG_JOIN = re.compile(r"\+(?=[0-9a-z]+:)", re.IGNORECASE)
+_VERSION_KEYWORD = re.compile(r"(?:^|[\s,;])ill-sheet:(\S+?)(?=$|[\s,;])")
 
 
 def _writer(source):
@@ -84,6 +102,47 @@ def _highlight_style(boxes):
 	return "steps" if tagged else "rows"
 
 
+def sheet_version(writer_or_reader, boxes=None):
+	"""The sheet's contract version: a ``/Keywords`` token ``ill-sheet:<version>`` or a
+	``/IllSheetVersion`` entry when the generator sets one, else ``inferred:<highlight style>``."""
+	try:
+		metadata = writer_or_reader.metadata or {}
+	except (AttributeError, TypeError, ValueError):
+		metadata = {}
+	explicit = str(metadata.get("/IllSheetVersion") or "").strip()
+	if explicit:
+		return explicit
+	found = _VERSION_KEYWORD.search(str(metadata.get("/Keywords") or ""))
+	if found:
+		return found.group(1)
+	if boxes is None:
+		boxes = _subject_boxes(writer_or_reader)
+	return f"inferred:{_highlight_style(boxes)}"
+
+
+def highlight_match(code, tokens):
+	"""The first alternative of a box's ``code`` whose every tag is in ``tokens``, or None.
+
+	``tokens``: lower-cased ``<step>:<code>`` tags. Ported from the page script's
+	``highlightMatch``, except that a ``+`` inside a code (``2:RGB+1840K``) does not split it.
+	"""
+	for alternative in str(code or "").lower().split():
+		if all(tag in tokens for tag in _TAG_JOIN.split(alternative)):
+			return alternative
+	return None
+
+
+def option_index(options, code):
+	"""The index of ``code`` among a radio's options (case-insensitive); a blank code picks the
+	blank option (``None (Endcap)``, ``Endcap``). None when the sheet does not offer it."""
+	code = str(code or "").strip().lower()
+	for index, option in enumerate(options):
+		text = str(option).strip().lower()
+		if (code and text == code) or (not code and text in BLANK_OPTIONS):
+			return index
+	return None
+
+
 def inspect(source):
 	"""What a sheet offers the fill: its text fields, its steps and their codes, its highlight style."""
 	from pypdf import PdfReader
@@ -96,6 +155,7 @@ def inspect(source):
 		"steps": {},
 		"display_steps": [],
 		"highlight_style": _highlight_style(_subject_boxes(reader)),
+		"sheet_version": sheet_version(reader),
 	}
 	form = reader.trailer["/Root"].get("/AcroForm")
 	if not form:
@@ -195,14 +255,16 @@ def _stamp_appearance(writer, page, widget, state, counter):
 
 
 def _draw_highlights(writer, boxes, tokens):
+	"""Draw every box whose code matches ``tokens``: ``(boxes drawn, {matched alternative: count})``."""
 	from pypdf.generic import DictionaryObject, FloatObject, NameObject
 
 	drawn = 0
+	tags = {}
 	pages = list(writer.pages)
 	by_page = {}
 	for box in boxes:
-		tags = {tag.lower() for tag in str(box.get("code") or "").split()}
-		if not tags & tokens:
+		matched = highlight_match(box.get("code"), tokens)
+		if matched is None:
 			continue
 		try:
 			index = int(box.get("pageIndex") or 0)
@@ -211,6 +273,7 @@ def _draw_highlights(writer, boxes, tokens):
 		except (KeyError, TypeError, ValueError):
 			continue
 		page = pages[index] if 0 <= index < len(pages) else pages[0]
+		tags[matched] = tags.get(matched, 0) + 1
 		pad_x, pad_y = (0, 0.5) if box.get("isRow") else (2, 1.5)
 		by_page.setdefault(id(page), (page, []))[1].append(
 			(x - pad_x, y - pad_y, width + pad_x * 2, height + pad_y * 2)
@@ -230,7 +293,7 @@ def _draw_highlights(writer, boxes, tokens):
 		ops.append("Q\n")
 		_append_content(writer, page, "\n".join(ops).encode())
 		drawn += len(rects)
-	return drawn
+	return drawn, dict(sorted(tags.items()))
 
 
 def _remove_widgets(writer):
@@ -256,17 +319,20 @@ def fill(source, *, text=None, steps=None, display=None, title=None):
 	"""Fill and flatten one generated spec sheet.
 
 	``text``: values for the footer fields (and ``line_summary``); a field the sheet lacks is skipped.
-	``steps``: ``{"1": "WL", "7": "216.0", ...}``, a step's code (or a free value for a text step).
+	``steps``: ``{"1": "WL", "7": "216.0", "10": "", ...}``: a step's code, ``""`` for its blank
+	option, or the free value of a step that has only a ``display_step_N`` box (a Length).
 	``display``: values for ``display_step_N`` boxes; by default each step's value upper-cased.
 
-	Returns ``{pdf, has_form, selected, unmatched, missing_steps, highlights, highlight_style}``.
+	Returns ``{pdf, has_form, selected, unmatched, missing_steps, highlights, highlight_tags,
+	highlight_style, sheet_version}``. ``selected`` holds each step's code as the sheet has it
+	(``""`` for a blank option); ``highlight_tags`` counts the boxes drawn per matched tag.
 	A sheet without form fields comes back unchanged with ``has_form`` False.
 	"""
 	from pypdf import PdfReader
 	from pypdf.generic import NameObject, TextStringObject
 
 	text = {key: value for key, value in (text or {}).items() if value not in (None, "")}
-	steps = {str(key): str(value) for key, value in (steps or {}).items() if value not in (None, "")}
+	steps = {str(key): str(value).strip() for key, value in (steps or {}).items() if value is not None}
 	pages_before = len(PdfReader(io.BytesIO(source)).pages)
 	writer = _writer(source)
 	fields = _fields(writer)
@@ -278,7 +344,9 @@ def fill(source, *, text=None, steps=None, display=None, title=None):
 		"unmatched": {},
 		"missing_steps": [],
 		"highlights": 0,
+		"highlight_tags": {},
 		"highlight_style": _highlight_style(boxes),
+		"sheet_version": sheet_version(writer, boxes),
 	}
 	if not fields:
 		return result
@@ -292,15 +360,22 @@ def fill(source, *, text=None, steps=None, display=None, title=None):
 	stamps = 0
 	for step, code in steps.items():
 		field = fields.get(STEP_PREFIX + step)
+		box = DISPLAY_PREFIX + step
 		if field is None:
-			result["missing_steps"].append(step)
+			# A free Length has no radio, only its box (the page script fills the box alone too).
+			if box in fields and code:
+				values[box] = str(shown.get(step, code)).upper()
+				result["selected"][step] = code
+			elif code:
+				result["missing_steps"].append(step)
 			continue
 		if _field_type(field) == "/Tx":
-			values[STEP_PREFIX + step] = code
+			if code:
+				values[STEP_PREFIX + step] = code
 			result["selected"][step] = code
 		else:
 			options = _options(field)
-			index = next((i for i, option in enumerate(options) if option.lower() == code.lower()), None)
+			index = option_index(options, code)
 			if index is None:
 				result["unmatched"][step] = code
 				continue
@@ -309,9 +384,9 @@ def fill(source, *, text=None, steps=None, display=None, title=None):
 			for widget in _widgets(field):
 				states = (widget.get("/AP") or {}).get("/N") or {}
 				widget[NameObject("/AS")] = state if state in states else NameObject("/Off")
-			result["selected"][step] = options[index]
-		if DISPLAY_PREFIX + step in fields:
-			values[DISPLAY_PREFIX + step] = str(shown.get(step, result["selected"][step])).upper()
+			result["selected"][step] = options[index] if code else ""
+		if box in fields and code:
+			values[box] = str(shown.get(step, result["selected"][step])).upper()
 
 	# Draw every selected radio (including the series step the generator preselects).
 	for name, field in fields.items():
@@ -328,13 +403,24 @@ def fill(source, *, text=None, steps=None, display=None, title=None):
 				stamps += 1
 				_stamp_appearance(writer, page, widget, state, stamps)
 
+	# Keep what the generator already wrote (a preselected step's display box): flattening
+	# removes every widget, so a value not drawn here would disappear.
+	for name, field in fields.items():
+		if name in values or _field_type(field) != "/Tx":
+			continue
+		current = field.get("/V")
+		if current not in (None, ""):
+			values[name] = str(current)
+
 	if values:
 		for page in writer.pages:
 			if page.get("/Annots"):
 				writer.update_page_form_field_values(page, values, auto_regenerate=False, flatten=True)
 
-	tokens = {f"{step}:{code}".lower() for step, code in result["selected"].items()}
-	result["highlights"] = _draw_highlights(writer, boxes, tokens) if tokens else 0
+	# As the page script: every requested selection is a tag, a blank one as "<step>:".
+	tokens = {f"{step}:{code}".lower() for step, code in steps.items()}
+	if tokens and boxes:
+		result["highlights"], result["highlight_tags"] = _draw_highlights(writer, boxes, tokens)
 
 	_remove_widgets(writer)
 	for page in writer.pages:

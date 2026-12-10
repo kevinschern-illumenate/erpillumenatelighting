@@ -148,14 +148,51 @@ def _template_spec_sheet(build):
 
 
 def generated_enabled():
-	"""Packets fill each template's generated spec sheet (site config ``generated_spec_submittals``)."""
-	return parse_bool(frappe.conf.get("generated_spec_submittals"), default=False)
+	"""Packets fill each template's generated spec sheet. On unless site config
+	``generated_spec_submittals`` is ``0`` (the kill switch, decision D1 of
+	``docs/GENERATED_SPEC_SUBMITTALS_PDR_2026_12.md``)."""
+	return parse_bool(frappe.conf.get("generated_spec_submittals"), default=True)
+
+
+# How a line's spec sheet was made when generated spec sheets are on (Issue Log and provenance).
+TIER_FILLED, TIER_UNFILLED, TIER_OLDER = 1, 2, 3
+TIER_NAMES = {
+	TIER_FILLED: "filled generated spec sheet",
+	TIER_UNFILLED: "unfilled generated spec sheet",
+	TIER_OLDER: "older submittal",
+}
+
+
+def _older_path(entry, warnings, label, reason):
+	"""Tier 3: leave the line to the older submittal, with the reason for staff."""
+	note = f"Line {label}: used the older submittal because the generated spec sheet could not be used ({reason})"
+	warnings.append(note)
+	entry["fallback_warning"] = note
+	entry["generated_tier"] = TIER_OLDER
+	return False
+
+
+def _step_key(step):
+	return int(step) if str(step).isdigit() else 0
+
+
+def _unmatched_text(unmatched):
+	return ", ".join(
+		f"step {step} {code or '(blank)'}"
+		for step, code in sorted(unmatched.items(), key=lambda item: _step_key(item[0]))
+	)
 
 
 def _generated_sheet(schedule, line, entry, warnings, job_name):
-	"""Fill the line's generated spec sheet into ``entry``. False leaves the line to the old path.
+	"""Put the line's generated spec sheet into ``entry``. True when the line is settled.
 
-	Every reason the generated sheet could not be used is noted for staff (the Issue Log).
+	1. The template's generated sheet, filled with the line (``source_kind`` ``generated_sheet``).
+	2. If it cannot be filled, the same sheet unfilled (``template_spec_sheet``), with a note.
+	3. If the template has no generated sheet to use, False: the older submittal path takes
+	   the line, with a note. Lines that are not ilLumenate templates (other makers, approved
+	   literature, 206 Lighting) also return False, with no note.
+
+	Every reason is noted for staff (the Issue Log). The tier is ``entry["generated_tier"]``.
 	"""
 	from illumenate_lighting.illumenate_lighting.api import exports, spec_sheet_fill, spec_sheet_steps
 	from illumenate_lighting.illumenate_lighting.api import spec_submittal as pdf
@@ -163,46 +200,79 @@ def _generated_sheet(schedule, line, entry, warnings, job_name):
 	label = line.line_id or f"Row {line.idx}"
 	try:
 		resolved = spec_sheet_steps.resolve(schedule, line)
-		if not resolved:
-			return False
+	except Exception as error:
+		return _older_path(entry, warnings, label, f"its selections could not be read: {error}")
+	if not resolved:
+		return False
+	template = resolved["template"]
+	if not resolved["sheet_url"]:
+		return _older_path(
+			entry, warnings, label, f"{template} has no spec sheet; run Generate Spec on the template"
+		)
+	try:
 		file = pdf._get_file_doc_by_url(resolved["sheet_url"])
 		if not file:
-			raise ValueError(f"{resolved['template']}'s spec sheet file is missing")
+			raise ValueError("the file is missing")
 		source = file.get_content()
 		sheet = spec_sheet_fill.inspect(source)
-		if not sheet["has_form"] or not sheet["steps"]:
-			raise ValueError(
-				f"{resolved['template']}'s spec sheet has no form fields; run Generate Spec on the template"
-			)
+	except Exception as error:
+		return _older_path(entry, warnings, label, f"{template}'s spec sheet could not be read: {error}")
+	if not sheet["has_form"] or not sheet["steps"]:
+		return _older_path(
+			entry,
+			warnings,
+			label,
+			f"{template}'s spec sheet has no form fields; run Generate Spec on the template",
+		)
+	build = resolved["build"] or {"doctype": resolved["template_doctype"], "name": template}
+	provenance = {
+		"template_type": resolved["template_doctype"],
+		"template": template,
+		"source_url": resolved["sheet_url"],
+		"source_sha256": hashlib.sha256(source).hexdigest(),
+		"sheet_version": sheet.get("sheet_version"),
+		"config_hash": resolved.get("config_hash"),
+		"part_number": resolved["part_number"],
+	}
+	try:
 		filled = spec_sheet_fill.fill(
 			source,
 			text=resolved["text"],
 			steps=resolved["steps"],
-			title=" \u00b7 ".join(
+			title=" · ".join(
 				value for value in (resolved["text"].get("fixture_type"), resolved["part_number"]) if value
 			),
 		)
 	except Exception as error:
-		note = f"Line {label}: used the older submittal because the generated spec sheet could not be filled ({error})"
+		note = (
+			f"Line {label}: used the unfilled {template} spec sheet because it could not be filled ({error})"
+		)
 		warnings.append(note)
-		entry["fallback_warning"] = note
-		return False
+		entry.update(
+			spec_document_url=resolved["sheet_url"],
+			has_submittal=True,
+			source_kind="template_spec_sheet",
+			filled_required=False,
+			build=build,
+			generated_tier=TIER_UNFILLED,
+			provenance={**provenance, "generated_tier": TIER_UNFILLED},
+			warnings=[note],
+		)
+		entry.pop("render_error", None)
+		return True
 	notes = list(resolved["warnings"])
 	if filled["unmatched"]:
 		notes.append(
 			"codes not on the spec sheet: "
-			+ ", ".join(f"step {step} {code}" for step, code in sorted(filled["unmatched"].items()))
+			+ _unmatched_text(filled["unmatched"])
 			+ "; regenerate the template's spec sheet"
 		)
 	if filled["missing_steps"]:
 		notes.append(
-			"steps not on the spec sheet: "
-			+ ", ".join(sorted(filled["missing_steps"], key=lambda step: int(step) if step.isdigit() else 0))
+			"steps not on the spec sheet: " + ", ".join(sorted(filled["missing_steps"], key=_step_key))
 		)
 	if filled["highlight_style"] == "rows":
-		notes.append(
-			f"{resolved['template']}'s spec sheet predates highlight tags; regenerate it to highlight"
-		)
+		notes.append(f"{template}'s spec sheet predates highlight tags; regenerate it to highlight")
 	name = " ".join(value for value in (line.line_id, resolved["part_number"]) if value) or f"Line {line.idx}"
 	saved = exports._save_file_ignore_permissions(
 		f"{name.replace('/', '-')}.pdf", filled["pdf"], "ilL-Export-Job", job_name
@@ -213,20 +283,38 @@ def _generated_sheet(schedule, line, entry, warnings, job_name):
 		spec_document_url=saved.file_url,
 		has_submittal=True,
 		source_kind="generated_sheet",
-		build=resolved["build"] or {"doctype": resolved["template_doctype"], "name": resolved["template"]},
+		build=build,
+		generated_tier=TIER_FILLED,
 		provenance={
-			"template_type": resolved["template_doctype"],
-			"template": resolved["template"],
-			"source_url": resolved["sheet_url"],
-			"source_sha256": hashlib.sha256(source).hexdigest(),
+			**provenance,
+			"generated_tier": TIER_FILLED,
 			"steps": filled["selected"],
+			"sources": resolved.get("sources") or {},
 			"unmatched": filled["unmatched"],
 			"highlights": filled["highlights"],
+			"highlight_tags": filled["highlight_tags"],
 		},
 		warnings=line_warnings,
 	)
 	entry.pop("render_error", None)
 	return True
+
+
+def tier_counts(lines):
+	"""``{tier: number of lines}`` for the lines a generated packet placed."""
+	counts = {}
+	for entry in lines:
+		tier = entry.get("generated_tier")
+		if tier:
+			counts[tier] = counts.get(tier, 0) + 1
+	return counts
+
+
+def tier_summary(counts):
+	"""One line for the Issue Log: how many lines got each kind of spec sheet."""
+	return " · ".join(
+		f"{TIER_NAMES[tier]}: {counts[tier]}" for tier in sorted(TIER_NAMES) if counts.get(tier)
+	)
 
 
 def gather(schedule, warnings, pinned=None, *, job_name=None, generated=False):
@@ -268,13 +356,18 @@ def gather(schedule, warnings, pinned=None, *, job_name=None, generated=False):
 				has_submittal=prior.get("source_kind")
 				in ("filled_submittal", "template_spec_sheet", "generated_sheet"),
 				warnings=prior.get("warnings"),
+				generated_tier=(
+					prior["provenance"].get("generated_tier")
+					if isinstance(prior.get("provenance"), dict)
+					else None
+				),
 			)
 		elif (
 			generated
 			and line.manufacturer_type in ("ILLUMENATE", "ACCESSORY")
 			and _generated_sheet(schedule, line, entry, warnings, job_name)
 		):
-			# The template's generated spec sheet, filled with this line (generated_spec_submittals).
+			# The template's generated spec sheet, filled with this line, or unfilled (tiers 1 and 2).
 			pass
 		elif line.manufacturer_type == "ILLUMENATE":
 			entry["render_error"] = "The line has no configured build; configure it before exporting"
@@ -366,6 +459,9 @@ def gather(schedule, warnings, pinned=None, *, job_name=None, generated=False):
 		fallback = entry.pop("fallback_warning", None)
 		if fallback:
 			entry["warnings"] = [fallback, *(entry.get("warnings") or [])]
+		if entry.get("generated_tier") == TIER_OLDER and isinstance(entry.get("provenance"), dict):
+			# Kept in the manifest, so a retry that reuses these bytes still counts the line.
+			entry["provenance"] = {**entry["provenance"], "generated_tier": TIER_OLDER}
 		lines.append(entry)
 		for document in attachments:
 			url = frappe.db.get_value("File", document.file, "file_url")
@@ -388,6 +484,7 @@ def gather(schedule, warnings, pinned=None, *, job_name=None, generated=False):
 					"filled_required": False,
 					"required": True,
 					"warnings": None,
+					"generated_tier": None,
 				}
 			)
 	for entry in lines:
@@ -446,10 +543,11 @@ def full_literature(schedule, lines, pinned, warnings):
 	return lines
 
 
-def _issue_log(manifest, errors, notes=()):
-	"""Everything that went wrong or was worked around, for staff in Desk only."""
+def _issue_log(manifest, errors, notes=(), summary=None):
+	"""Everything that went wrong or was worked around, for staff in Desk only. ``summary``
+	(how many lines got each kind of spec sheet) opens the log; it is not an issue."""
 	warnings = [warning for entry in manifest for warning in entry.get("warnings") or []]
-	sections = []
+	sections = [f"Spec sheets: {summary}"] if summary else []
 	for title, items in (("Errors", [*errors, *notes]), ("Warnings", warnings)):
 		items = [item for item in dict.fromkeys(items) if "[DEBUG]" not in item]
 		if items:
@@ -505,6 +603,15 @@ def generate(schedule_name, export_type="SPEC_SUBMITTAL", include_cover=True, *,
 		lock_running(job_name)
 		frappe.db.commit()
 		lines = gather(schedule, warnings, pinned, job_name=job_name, generated=generated)
+		counts = tier_counts(lines) if generated else {}
+		unshown = counts.get(TIER_UNFILLED, 0) + counts.get(TIER_OLDER, 0)
+		if unshown:
+			# The dealer's selections are missing from these lines' sheets: keep the packet for review.
+			notes.append(
+				f"{unshown} of {sum(counts.values())} lines are not on a filled generated spec sheet"
+				f" ({tier_summary({tier: counts.get(tier, 0) for tier in (TIER_UNFILLED, TIER_OLDER)})});"
+				" see each line's warnings"
+			)
 		checkpoint(job_name, 60, "Validating and pinning source documents")
 		if export_type == "SPEC_SUBMITTAL_FULL" and not generated:
 			lines = full_literature(schedule, lines, pinned, warnings)
@@ -619,7 +726,7 @@ def generate(schedule_name, export_type="SPEC_SUBMITTAL", include_cover=True, *,
 			raise ValueError("Merged packet page count does not match its manifest")
 		# INCOMPLETE keeps the job in staff queues; the customer's copy reads like any other packet.
 		result_status = "INCOMPLETE" if errors or notes else "COMPLETE"
-		issue_log, issue_count = _issue_log(manifest, errors, notes)
+		issue_log, issue_count = _issue_log(manifest, errors, notes, tier_summary(counts))
 		file = exports._save_file_ignore_permissions(
 			f"Spec_Submittal_{job_name}.pdf", merged, "ilL-Export-Job", job_name
 		)
