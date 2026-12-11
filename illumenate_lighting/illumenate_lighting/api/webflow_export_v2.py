@@ -1604,6 +1604,11 @@ def _log_enrichment_skipped(product: dict, message: str) -> None:
 
 
 
+def tape_compatibility_text(mm) -> str:
+    """A fixture's Tape Compatibility value, e.g. ≤ 0.51" (12.9mm) (owner, 2026-12-10)."""
+    return f'≤ {float(mm) / 25.4:.2f}" ({float(mm):g}mm)'
+
+
 def _enrich_fixture_template_specs(product: dict, existing_labels: set, doc=None) -> list:
     """Add missing specs for Fixture Template products from linked doctypes."""
     specs = []
@@ -1731,6 +1736,22 @@ def _enrich_fixture_template_specs(product: dict, existing_labels: set, doc=None
                     "attribute_options_json": None,
                     "attribute_options": [],
                 })
+
+    # ── Tape Compatibility (owner, 2026-12-10): the widest tape the fixture fits ──
+    tape_mm = getattr(template, "tape_compatibility_size_mm", None)
+    if "Tape Compatibility" not in existing_labels and tape_mm:
+        specs.append({
+            "spec_group": "Physical",
+            "spec_label": "Tape Compatibility",
+            "spec_value": tape_compatibility_text(tape_mm),
+            "spec_unit": "",
+            "is_calculated": 1,
+            "display_order": 96,
+            "show_on_card": 0,
+            "attribute_doctype": "",
+            "attribute_options_json": None,
+            "attribute_options": [],
+        })
 
     # ── Dimming ────────────────────────────────────────────────
     if "Dimming" not in existing_labels:
