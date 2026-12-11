@@ -9,7 +9,10 @@ machine (plan 3.10):
 - max run, percent of max run and the equal split: ``tape_neon_configurator._compute_run_split``;
 - PSU load sum: watts per run against the supply's usable watts (rated x ``usable_load_factor``);
 - path length of a polyline with bulges, and its smallest arc radius (the bend check);
-- kits covering a run: whole profile sticks, as ``drawing_import.kit_quantity`` counts them.
+- kits covering a run: whole profile sticks, as ``drawing_import.kit_quantity`` counts them;
+- a linear fixture's lit tape: each piece less its endcaps (and the first its leader), whole cut
+  increments, as ``configurator_engine._compute_manufacturable_outputs`` cuts it; watts and the max run
+  then come from the lit tape, as for tape.
 """
 
 import itertools
@@ -18,6 +21,9 @@ import math
 MM_PER_IN = 25.4
 MM_PER_FT = 304.8
 MAX_WATTS_PER_RUN = 85.0  # tape_neon_configurator.MAX_WATTS_PER_RUN
+# configurator_engine defaults: an unmapped endcap style (per side) and a template with no leader allowance.
+DEFAULT_ENDCAP_MM = 5.0
+DEFAULT_LEADER_MM = 15.0
 
 
 def round_half_even(value, digits=0):
@@ -117,3 +123,27 @@ def kit_quantity(length_in, stock_in):
 	if not stock_in or stock_in <= 0:
 		return None
 	return max(1, math.ceil(length_in / stock_in - 1e-6))
+
+
+def linear_lit(lengths_in, endcap_in=None, leader_in=None, cut_mm=None, free_cut=False):
+	"""A linear run's lit tape and built length from its drawn pieces (inches).
+
+	Each piece loses two endcaps and the first also the leader (``L_internal``); its tape is whole cut
+	increments of what is left, none when nothing is (``L_tape_cut``); it builds as that tape plus the
+	allowances. ``endcap_in``/``leader_in`` default to the configurator's 5 mm and 15 mm.
+	"""
+	endcap = DEFAULT_ENDCAP_MM / MM_PER_IN if endcap_in is None else endcap_in
+	leader = DEFAULT_LEADER_MM / MM_PER_IN if leader_in is None else leader_in
+	lit = build = 0.0
+	for index, length in enumerate(lengths_in):
+		allowance = 2 * endcap + (leader if index == 0 else 0.0)
+		internal_mm = (length - allowance) * MM_PER_IN
+		if internal_mm <= 0:
+			tape_mm = 0.0
+		elif free_cut or not cut_mm or cut_mm <= 0:
+			tape_mm = internal_mm
+		else:
+			tape_mm = whole_increments(internal_mm, cut_mm) * cut_mm
+		lit += tape_mm / MM_PER_IN
+		build += tape_mm / MM_PER_IN + allowance
+	return {"lit_in": round(lit, 4), "build_in": round(build, 4)}

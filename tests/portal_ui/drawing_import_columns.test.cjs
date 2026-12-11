@@ -293,3 +293,10 @@ test('the Desk import sends a budget quote as an option and shows its note', () 
   assert.match(plain.text(), /Budget quote: power and control problems are warnings\./);
   assert.match(DESK, /fieldname: 'budget',/);
 });
+
+test('the Desk import leads a run row with its build watts', () => {
+  const w = desk();
+  const rows = [{ id: 'L1-01', fixture_type: 'L1', status: 'ok', action: 'add', watts: 34.65, messages: ['Builds 94.49 in'] }];
+  const $w = w.$('#w').html(w.DeskDrawingImport.table({ ...PREVIEW, rows, other_lines: [], removals: [] }, {}, {}));
+  assert.match($w.text(), /34\.65 W · Builds 94\.49 in/);
+});

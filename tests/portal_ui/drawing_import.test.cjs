@@ -375,3 +375,17 @@ test('a budget import is marked in the history', () => {
   assert.match(rows.eq(0).text(), /CADI-00002 \(budget\)/);
   assert.doesNotMatch(rows.eq(1).text(), /\(budget\)/);
 });
+
+test('a run row leads its details with the build watts; a group keeps its own note', async () => {
+  const { w, $, requests } = page();
+  respond(await chosen(w, requests), {
+    ...PREVIEW,
+    rows: [
+      { ...PREVIEW.rows[0], watts: 34.65, messages: ['Builds 94.49 in'] },
+      { id: 'G-01', kind: 'group', fixture_type: 'L1', status: 'ok', action: 'add', watts: 50, messages: ['2 runs on one group line, 2 circuits, 50 W'], members: [] },
+    ],
+  });
+  const cells = $('#importDrawingRows tr').map((i, tr) => w.$(tr).children().last().text()).get();
+  assert.equal(cells[0], '34.65 W · Builds 94.49 in');
+  assert.equal(cells.find(text => /group line/.test(text)), '2 runs on one group line, 2 circuits, 50 W');
+});

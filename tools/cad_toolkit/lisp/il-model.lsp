@@ -41,24 +41,36 @@
 )
 
 ;; What the run tag and the live readout show: drawn and snapped length, watts, % of max run, splits.
-(defun il-run-hint (run style catalog / geometry variant snapped cut free split watts)
+;; A linear fixture builds to its lit tape plus endcaps and leader (il-linear-lit); its watts, max run
+;; and splits come from the lit tape, as the configurator works them out.
+(defun il-run-hint (run style catalog / geometry variant snapped lit cut free split watts linear)
   (setq geometry (il-run-geometry run) variant (if style (il-style-variant catalog style)))
   (setq snapped 0.0)
   (if variant
     (progn
       (setq cut (il-j variant "cut_mm") free (il-true-p (il-j variant "free_cut")))
-      (foreach segment (il-get "segments" geometry)
-        (setq snapped (+ snapped (il-get "mfg_in" (il-cut-snap (il-get "length_in" segment) cut free))))
+      (if (il-true-p (il-j variant "linear"))
+        (setq linear (il-linear-lit (mapcar '(lambda (segment) (il-get "length_in" segment)) (il-get "segments" geometry))
+                                    (il-j variant "endcap_in") (il-j variant "leader_in") cut free)
+              snapped (il-get "build_in" linear)
+              lit (il-get "lit_in" linear))
+        (progn
+          (foreach segment (il-get "segments" geometry)
+            (setq snapped (+ snapped (il-get "mfg_in" (il-cut-snap (il-get "length_in" segment) cut free))))
+          )
+          (setq lit snapped)
+        )
       )
-      (setq split (il-run-split snapped (il-j variant "w_per_ft") cut free (il-j variant "max_run_vd_ft")
+      (setq split (il-run-split lit (il-j variant "w_per_ft") cut free (il-j variant "max_run_vd_ft")
                                 (il-j variant "max_run_override_ft")))
-      (setq watts (if (il-j variant "w_per_ft") (il-run-watts snapped (il-j variant "w_per_ft"))))
+      (setq watts (if (il-j variant "w_per_ft") (il-run-watts lit (il-j variant "w_per_ft"))))
     )
     (setq snapped (il-get "length_in" geometry))
   )
   (list
     (cons "length_in" (il-get "length_in" geometry))
     (cons "snapped_in" (il-round-py snapped 2))
+    (cons "lit_in" (if linear (il-round-py lit 2)))
     (cons "segments" (length (il-get "segments" geometry)))
     (cons "min_arc_radius_in" (il-get "min_arc_radius_in" geometry))
     (cons "watts" watts)

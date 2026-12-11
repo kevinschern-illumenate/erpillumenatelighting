@@ -628,18 +628,87 @@ class LinearLoader(unittest.TestCase):
 					return [Record(row) for row in linear["feed_types"]]
 				if doctype == "ilL-Attribute-Feed-Direction":
 					return [Record(direction_name=name) for name in linear["feed_directions"]]
+				if doctype == "ilL-Spec-LED Tape":
+					return [
+						Record(row)
+						for name, row in linear["tape_specs"].items()
+						if name in filters["name"][1]
+					]
+				if doctype == "ilL-Rel-Endcap-Map":
+					self.assertEqual(filters["is_active"], 1)
+					return [
+						Record(fixture_template="ILL-RA01-SW", endcap_style="EC-FEED"),
+						Record(fixture_template="ILL-RA01-SW", endcap_style="EC-SOLID"),
+						Record(fixture_template="ILL-RA01-SW", endcap_style="EC-UNKNOWN"),
+					]
+				if doctype == "ilL-Attribute-Endcap Style":
+					return [
+						Record(name="EC-FEED", allowance_mm_per_side=6),
+						Record(name="EC-SOLID", allowance_mm_per_side=4),
+					]
 				raise AssertionError(doctype)
 
 			frappe.get_all.side_effect = get_all
 			frappe.db.has_column.return_value = True
 			frappe.db.exists.return_value = True
 			loaded = module.load_linear(["ILL-RA01-SW"])
+			self.assertEqual(loaded["endcap_allowance_mm"], {"ILL-RA01-SW": 4.0})  # the smallest mapped
+			self.assertEqual(set(loaded["tape_specs"]), {"T-RA-24", "T-RA-24-WET", "T-RA-TW"})
 			self.assertNotIn("OFF-L2", loaded["offerings"])  # its tape Item is disabled
 			self.assertEqual(loaded["led_packages"]["TW-2835"]["ccts"], ["2700K", "3000K"])
 			options = module.linear_options("ILL-RA01-SW", loaded)
 		combos = {(c["led_package"], c["environment"], c["cct"], c["lens"]): c["outputs"] for c in options["combos"]}
 		self.assertEqual(combos[("SW-2835", "Dry", "2700K", "Frosted")], [250])  # 600 lm/ft tape is disabled
 		self.assertEqual(combos[("TW-2835", "Wet", "2700K", "White")], [200])
+
+	def test_each_output_carries_the_tape_the_configurator_picks(self):
+		with load_service(MODULE) as (module, _frappe):
+			linear = records()["linear"]
+			options = module.linear_options("ILL-RA01-SW", linear)
+			tapes = {
+				(c["environment"], c["cct"], c["lens"]): c["tapes"]
+				for c in options["combos"]
+				if c["led_package"] == "SW-2835"
+			}
+			# Dry 2700K Frosted: 300 lm/ft tape (OFF-L1) and 600 lm/ft (OFF-L2), each its own output.
+			self.assertEqual(
+				tapes[("Dry", "2700K", "Frosted")],
+				[
+					{"output": 250, "w_per_ft": 4.4, "cut_mm": 50.0, "max_run_vd_ft": 32.8},
+					{"output": 500, "w_per_ft": 4.4, "cut_mm": 50.0, "max_run_vd_ft": 32.8},
+				],
+			)
+			# The offering's W/ft override wins over its spec (OFF-L3).
+			self.assertEqual({tape["w_per_ft"] for tape in tapes[("Wet", "3000K", "Frosted")]}, {3.2})
+			# Two tapes rounding to one output: the closest delivered output wins, as the configurator picks.
+			# 290 lm/ft behind Frosted (0.9) delivers 261, nearer 250 than OFF-L1's 270.
+			linear["offerings"]["OFF-L4"] = {
+				**linear["offerings"]["OFF-L1"],
+				"name": "OFF-L4",
+				"output_level": "290 lm/ft",
+				"watts_per_ft_override": 5.0,
+			}
+			linear["output_levels"]["290 lm/ft"] = {"name": "290 lm/ft", "value": 290, "is_fixture_level": 0}
+			linear["tape_rows"]["ILL-RA01-SW"].append(
+				{"tape_offering": "OFF-L4", "environment_rating": "Dry", "lens_appearance": None}
+			)
+			picked = next(
+				c
+				for c in module.linear_options("ILL-RA01-SW", linear)["combos"]
+				if (c["led_package"], c["environment"], c["cct"], c["lens"])
+				== ("SW-2835", "Dry", "2700K", "Frosted")
+			)
+			self.assertEqual(picked["outputs"], [250, 500])
+			self.assertEqual(picked["tapes"][0]["w_per_ft"], 5.0)
+			# Without the spec there is nothing to hint, and the combination is still offered.
+			linear["tape_specs"] = {}
+			bare = module.linear_options("ILL-RA01-SW", linear)["combos"][0]
+			self.assertNotIn("tapes", bare)
+
+	def test_a_template_carries_its_endcap_allowance(self):
+		with load_service(MODULE) as (module, _frappe):
+			payload = module.build_payload(records())
+		self.assertEqual(payload["fixture_templates"][0]["endcap_allowance_in"], round(4 / 25.4, 4))
 
 
 if __name__ == "__main__":

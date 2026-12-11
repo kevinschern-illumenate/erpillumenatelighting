@@ -89,14 +89,40 @@
 ;; The variant a style draws with (nil for linear fixtures, whose tape the configurator picks). A
 ;; custom style's is made from its own numbers (il-custom-variant). Every hint and check asks here.
 (defun il-style-variant (catalog style / tape template)
-  (if (il-custom-p style)
-    (il-custom-variant style)
-    (progn
+  (cond
+    ((il-custom-p style) (il-custom-variant style))
+    ((= (il-j style "family") "Linear Fixture") (il-linear-variant catalog style))
+    (T
       (setq tape (il-style-tape style))
       (if (and tape (il-tape-family-p (il-j tape "family")))
         (if (setq template (il-cat-template catalog (il-j tape "family") (il-j tape "template")))
           (il-cat-variant template (il-j tape "selections"))
         )
+      )
+    )
+  )
+)
+
+;; The tape behind a linear style, as the configurator picks it: its combination's tape for the style's
+;; delivered output (w_per_ft, cut_mm, max_run_vd_ft), marked "linear" with the template's endcap and
+;; leader allowances for the lit length. nil when the catalog does not carry it.
+(defun il-linear-variant (catalog style / template selections combo output found)
+  (setq template (il-cat-template catalog "Linear Fixture" (il-j style "template"))
+        selections (il-j style "selections"))
+  (if (and template (il-j template "linear"))
+    (progn
+      (setq combo (car (il-linear-combos (il-j template "linear") (il-j selections "led_package_code")
+                                         (il-j selections "environment_rating_code") (il-j selections "cct_code")
+                                         (il-j selections "lens_appearance_code")))
+            output (il-number (il-j selections "delivered_output_value")))
+      (foreach tape (il-items (il-j combo "tapes"))
+        (if (and (null found) output (equal (float (il-j tape "output")) (float output) 0.001))
+          (setq found tape)
+        )
+      )
+      (if found
+        (il-jset (il-jset (il-jset found "linear" (il-bool T)) "endcap_in" (il-j template "endcap_allowance_in"))
+                 "leader_in" (il-j template "leader_allowance_in"))
       )
     )
   )

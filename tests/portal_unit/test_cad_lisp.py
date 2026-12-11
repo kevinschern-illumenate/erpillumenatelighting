@@ -140,6 +140,21 @@ class GoldenMath(unittest.TestCase):
 			with self.subTest(case):
 				self.assertEqual(self.lisp.call("il-kit-quantity", case["length_in"], case["stock_in"]), case["expected"])
 
+	def test_linear_lit(self):
+		for case in CASES["linear_lit"]:
+			with self.subTest(case):
+				result = plain(
+					self.lisp.call(
+						"il-linear-lit",
+						lst([float(value) for value in case["lengths_in"]]),
+						case["endcap_in"],
+						case["leader_in"],
+						case["cut_mm"],
+						mini_lisp.T if case["free_cut"] else None,
+					)
+				)
+				self.assertEqual(result, case["expected"])
+
 	def test_number_text(self):
 		self.assertEqual(self.lisp.call("il-num->str", 12.5, 4), "12.5")
 		self.assertEqual(self.lisp.call("il-num->str", 12.0, 2), "12")
@@ -1793,6 +1808,48 @@ class Model(unittest.TestCase):
 		)
 		self.assertEqual(lens["label"], "White (56% transmission)")
 
+	def linear_style(self, output=350):
+		template, _linear = self.linear()
+		choices = to_alist({"package": "SW-2835", "environment": "Dry", "cct": "2700K", "lens": "White", "output": output})
+		return template, self.lisp.call("il-linear-style", template, choices, "Shelf light")
+
+	def test_a_linear_run_shows_the_watts_of_its_lit_tape(self):
+		template, style = self.linear_style()
+		hint = plain(self.lisp.call("il-run-hint", run("F1-01", [[0, 0, 0], [96, 0, 0]], "custom:Shelf light"), style, self.catalog))
+		# 600 lm/ft tape behind White (56 %) delivers 350: T-RA-24, 4.4 W/ft, 50 mm cuts.
+		endcap = to_python_json(template)["endcap_allowance_in"]
+		leader = to_python_json(template)["leader_allowance_in"]
+		lit = cad_subset.linear_lit([96.0], endcap, leader, 50)
+		split = cad_subset.run_split(lit["lit_in"], 4.4, 50, False, 32.8)
+		self.assertEqual(hint["lit_in"], round(lit["lit_in"], 2))
+		self.assertEqual(hint["snapped_in"], round(lit["build_in"], 2))
+		self.assertEqual(hint["watts"], cad_subset.run_watts(lit["lit_in"], 4.4))
+		self.assertEqual((hint["max_run_ft"], hint["pct_of_max"], hint["runs_count"]), (split["max_run_ft"], split["pct_of_max"], split["runs_count"]))
+		self.assertIn(" W  ", self.lisp.call("il-hint-text", self.lisp.call("il-run-hint", run("F1-01", [[0, 0, 0], [96, 0, 0]], "custom:Shelf light"), style, self.catalog)))
+
+	def test_a_long_linear_run_splits_and_a_preset_output_as_text_still_matches(self):
+		_template, style = self.linear_style(output="350")
+		hint = plain(self.lisp.call("il-run-hint", run("F1-01", [[0, 0, 0], [480, 0, 0]], "custom:Shelf light"), style, self.catalog))
+		self.assertGreater(hint["runs_count"], 1)
+		self.assertIsNotNone(hint["watts"])
+
+	def test_a_linear_style_the_catalog_cannot_place_has_no_watts(self):
+		_template, style = self.linear_style(output=999)
+		hint = plain(self.lisp.call("il-run-hint", run("F1-01", [[0, 0, 0], [96, 0, 0]], "custom:Shelf light"), style, self.catalog))
+		self.assertIsNone(hint["watts"])
+		self.assertEqual(hint["snapped_in"], 96.0)
+
+	def test_a_linear_run_counts_toward_its_drawn_supply(self):
+		_template, style = self.linear_style()
+		values = alist(self.model)
+		values["styles"] = lst([*values["styles"], style])
+		values["runs"] = lst([run("F1-01", [[0, 0, 0], [480, 0, 0]], "custom:Shelf light", fixture_type="F1")])
+		values["psus"] = lst([to_alist({"id": "PS-01", "item_code": "PS-96-24", "runs": lst(["F1-01"])})])
+		hint = plain(self.lisp.call("il-run-hint", values["runs"][0], style, self.catalog))
+		self.assertGreater(hint["watts"], 96)
+		issues = [plain(item) for item in self.lisp.call("il-check", to_alist(values), self.catalog, "2026-11-25") or []]
+		self.assertIn(("PSU_OVERLOAD", "PS-01"), {(issue["code"], issue["ref"]) for issue in issues})
+
 	def test_a_linear_style_imports_with_the_portal_configurator_keys(self):
 		template, _linear = self.linear()
 		choices = to_alist(
@@ -3367,7 +3424,10 @@ class AccoreconsoleRunner(unittest.TestCase):
 			self.assertEqual(failed, 0, report.read_text())
 			self.assertEqual(
 				passed,
-				sum(len(CASES[group]) for group in ("cut_snap", "run_split", "psu_load", "path_length", "kit_quantity")),
+				sum(
+					len(CASES[group])
+					for group in ("cut_snap", "run_split", "psu_load", "path_length", "kit_quantity", "linear_lit")
+				),
 			)
 
 	def test_runner_reports_a_wrong_case(self):

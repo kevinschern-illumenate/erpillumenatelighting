@@ -1237,6 +1237,8 @@ class Planner:
 			return row, []
 		build = next((entry for entry in row["parts"] if entry["part"] != "kit"), {})
 		row["server_length_in"] = build.get("server_length_in")
+		# The configurator's watts for the build (tape, neon or linear), shown with the run.
+		row["watts"] = build.get("watts")
 		row["action"] = (
 			"add"
 			if all(entry["action"] == "add" for entry in row["parts"])

@@ -291,6 +291,21 @@ fixture style" now walks a linear template's options as the portal's linear conf
 Bundle `public/cad_toolkit/ilLumenate-cad-toolkit-0.7.0.zip`. Download the catalog again after deploying:
 older catalogs have no `linear` data, so the new option says there is nothing to configure.
 
+## Linear fixture watts, toolkit 0.12.0 (2026-12-11)
+
+Linear styles showed no watts in AutoCAD: the hints read only tape variants. They now estimate them from
+the tape the configurator would build.
+
+| Part | Built | Where |
+| --- | --- | --- |
+| Catalog | `combos[].tapes`: per delivered output, the offering `auto_select_tape_for_configuration` picks (closest delivered output when several round to it), with W/ft and cut (offering override, else spec), free cut and voltage-drop run. `fixture_templates[].endcap_allowance_in`: the smallest allowance of the template's mapped endcap styles (5 mm when unmapped, as the engine defaults) | `cad_catalog.linear_tape`, `linear_options`, `load_linear`, `endcap_allowances` |
+| AutoCAD | `il-style-variant` finds a linear style's tape (`il-linear-variant`); `il-run-hint` builds the lit tape with `il-linear-lit` (each piece less two endcaps, the first also the leader; whole cut increments). Readout, run tag, % of max, splits, TAPE_RUN_TOO_LONG and PSU_OVERLOAD now include linear runs | `il-catalog.lsp`, `il-math.lsp`, `il-model.lsp` |
+| Parity | `cad_subset.linear_lit` with golden cases (`linear_lit` in `lisp-subset.json`, also run by accoreconsole), checked against the real `_compute_manufacturable_outputs` | `tests/portal_unit/test_cad_subset.py`, `test_cad_lisp.py` |
+| Bluebeam | Linear preset and template tools carry ilL W-ft and max run (`linear_variant`; a template's tool uses its default environment and lens, lowest output). Revu's ilL Watts formula multiplies the drawn length, so it reads a little high for linear | `bluebeam_kit.py` |
+| Import | Each run row carries the configurator's `watts` for its build, shown first in the portal and Desk preview details | `drawing_import.py`, the import JS |
+
+Bundle `public/cad_toolkit/ilLumenate-cad-toolkit-0.12.0.zip`. Download the catalog again after deploying.
+
 ## Other-manufacturer fixture types, toolkit 0.9.0 (2026-12-01)
 
 PDR: "AutoCAD Lighting Design: Other-Manufacturer Fixtures". Designers draw any symbol, make it a fixture

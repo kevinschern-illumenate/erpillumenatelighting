@@ -1235,6 +1235,21 @@ class DrawingImport(ImportHarness):
 			self.assertEqual((rows[0]["status"], rows[0]["messages"]), ("error", ["Too tight"]))
 
 
+class RunWatts(ImportHarness):
+	"""Each run row carries the configurator's watts for its build, tape and linear alike."""
+
+	def test_rows_carry_the_build_watts(self):
+		result = self.preview()
+		rows = [row for row in result["rows"] if row["status"] == "ok" and row.get("kind") != "group"]
+		self.assertTrue(rows)
+		for row in rows:
+			build = next(entry for entry in row["parts"] if entry["part"] != "kit")
+			self.assertEqual(row["watts"], build["watts"], row["id"])
+		families = {row["family"]: row["watts"] for row in rows}
+		self.assertEqual(families.get("Linear Fixture"), 20.0)
+		self.assertGreater(families["LED Tape"], 0)
+
+
 class BudgetImport(ImportHarness):
 	"""A budget import quotes a drawing whose power and controls are not designed yet: it never stops on them."""
 

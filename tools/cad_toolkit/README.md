@@ -85,6 +85,16 @@ Golden cases and fixtures live with the System Designer's so Python, TypeScript 
   defaults go on its segments, so the import builds it as a fixture configured in the portal (the tape
   is picked from the output). Pure helpers: `il-linear-combos`, `il-linear-choices`,
   `il-linear-outputs`, `il-linear-style` in `il-catalog.lsp`.
+- **Linear fixture watts (0.12.0).** A linear run shows watts, % of max run and splits like tape, and counts
+  in its drawn PSU's load (PSU_OVERLOAD). Each catalog combination carries, per delivered output, the tape
+  the configurator picks for it (`combos[].tapes`: W/ft and cut increment with the offering's overrides,
+  voltage-drop run), and each template its smallest mapped endcap allowance (`endcap_allowance_in`).
+  `il-linear-variant` finds the style's tape; `il-linear-lit` works out the lit tape as
+  `_compute_manufacturable_outputs` does: each drawn piece less two endcaps (the first also the leader),
+  whole cut increments of the rest. Watts and the max run come from the lit tape; the readout's length is
+  the build (tape plus allowances). An estimate: the import still takes the configurator's figures. A
+  catalog downloaded before this has no `tapes`, so its linear runs show no watts until it is downloaded
+  again. The Bluebeam kit's linear tools carry the same W/ft and max run (`bluebeam_kit.linear_variant`).
 - **Minimum toolkit version.** A catalog's optional `settings.min_toolkit_version` (dotted integers,
   `il-version<`) newer than `*il-version*` prints a warning on ILCATALOG and the first catalog load (and in
   ILVERSION) to download the current toolkit from the portal Resources page; ILCHECK adds the warning

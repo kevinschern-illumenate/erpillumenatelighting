@@ -57,6 +57,12 @@ class GoldenCases(unittest.TestCase):
 						cad_subset.kit_quantity(length_in, round(2000 / 25.4, 4)), module.kit_quantity(length_in, 2000)
 					)
 
+	def test_linear_lit(self):
+		for case in CASES["linear_lit"]:
+			args = [case[key] for key in ("lengths_in", "endcap_in", "leader_in", "cut_mm", "free_cut")]
+			with self.subTest(case):
+				self.assertEqual(cad_subset.linear_lit(*args), case["expected"])
+
 	def test_quarter_arc_is_a_quarter_circle(self):
 		result = cad_subset.path_length([[0, 0, math.tan(math.pi / 8)], [10, 10, 0]])
 		self.assertAlmostEqual(result["length_in"], math.pi * 10 / 2, places=3)
@@ -105,6 +111,69 @@ class ServerParity(unittest.TestCase):
 				self.assertEqual(server["runs_count"], expected["runs_count"])
 				self.assertEqual(server["max_run_ft_effective"], expected["max_run_ft"])
 				self.assertEqual([run["run_len_in"] for run in server["runs"]], expected["runs_in"])
+
+
+class LinearParity(unittest.TestCase):
+	"""A one-piece linear run: the reference's lit tape and built length against the length math of
+	``configurator_engine._compute_manufacturable_outputs``, and its watts against the engine's."""
+
+	def compute(self, length_in, endcap_mm, leader_mm, cut_mm, w_per_ft):
+		import types
+
+		fulfillment = types.SimpleNamespace(
+			split_enabled=lambda: False, classify=lambda lengths, stock: "ASSEMBLED"
+		)
+		extras = {ROOT + ".api.fixture_fulfillment": fulfillment}
+		with load_service(ROOT + ".api.configurator_engine", extras) as (engine, frappe):
+			spec = types.SimpleNamespace(
+				cut_increment_mm=cut_mm, watts_per_foot=w_per_ft, voltage_drop_max_run_length_ft=None
+			)
+			endcap = types.SimpleNamespace(allowance_mm_per_side=endcap_mm)
+			frappe.get_doc.side_effect = lambda doctype, name=None: (
+				spec if doctype == "ilL-Spec-LED Tape" else endcap
+			)
+			frappe.db.exists.return_value = True
+			frappe.db.get_value.return_value = None
+			frappe.get_all.return_value = []
+			template = types.SimpleNamespace(
+				leader_allowance_mm_per_fixture=leader_mm,
+				default_profile_stock_len_mm=2000,
+				default_profile_family=None,
+				assembled_max_len_mm=2590,
+			)
+			offering = types.SimpleNamespace(
+				tape_spec="T", cut_increment_mm_override=None, watts_per_ft_override=None
+			)
+			return engine._compute_manufacturable_outputs(
+				"TPL",
+				"OFF",
+				round(length_in * 25.4),
+				"EC",
+				"EC",
+				"FEED",
+				"Frosted",
+				"Black",
+				template_doc=template,
+				tape_offering_doc=offering,
+				max_watts_per_run=10_000,
+			)
+
+	def test_lit_tape_and_build_length_match_the_engine(self):
+		for length_in, endcap_mm, leader_mm, cut_mm, w_per_ft in (
+			(96, 4, 150, 50, 4.4),
+			(60, 5, 15, 100, 6.0),
+			(120, 3.5, 25, 25, 2.2),
+		):
+			with self.subTest(length_in=length_in, cut_mm=cut_mm):
+				server = self.compute(length_in, endcap_mm, leader_mm, cut_mm, w_per_ft)
+				ours = cad_subset.linear_lit([length_in], endcap_mm / 25.4, leader_mm / 25.4, cut_mm)
+				self.assertAlmostEqual(ours["lit_in"], server["tape_cut_length_mm"] / 25.4, places=3)
+				self.assertAlmostEqual(
+					ours["build_in"], server["manufacturable_overall_length_mm"] / 25.4, delta=0.04
+				)
+				self.assertAlmostEqual(
+					cad_subset.run_watts(ours["lit_in"], w_per_ft), server["total_watts"], delta=0.02
+				)
 
 
 if __name__ == "__main__":

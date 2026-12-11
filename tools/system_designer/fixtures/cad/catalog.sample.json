@@ -97,6 +97,7 @@
  "fixture_templates": [
   {
    "code": "ILL-RA01-SW",
+   "endcap_allowance_in": 0.1575,
    "family": "Linear Fixture",
    "feed_lengths": [
     {
@@ -125,6 +126,20 @@
       "outputs": [
        250,
        500
+      ],
+      "tapes": [
+       {
+        "cut_mm": 50,
+        "max_run_vd_ft": 32.8,
+        "output": 250,
+        "w_per_ft": 4.4
+       },
+       {
+        "cut_mm": 50,
+        "max_run_vd_ft": 32.8,
+        "output": 500,
+        "w_per_ft": 4.4
+       }
       ]
      },
      {
@@ -135,6 +150,20 @@
       "outputs": [
        150,
        350
+      ],
+      "tapes": [
+       {
+        "cut_mm": 50,
+        "max_run_vd_ft": 32.8,
+        "output": 150,
+        "w_per_ft": 4.4
+       },
+       {
+        "cut_mm": 50,
+        "max_run_vd_ft": 32.8,
+        "output": 350,
+        "w_per_ft": 4.4
+       }
       ]
      },
      {
@@ -144,6 +173,14 @@
       "lens": "Frosted",
       "outputs": [
        250
+      ],
+      "tapes": [
+       {
+        "cut_mm": 50,
+        "max_run_vd_ft": 32.8,
+        "output": 250,
+        "w_per_ft": 3.2
+       }
       ]
      },
      {
@@ -153,6 +190,14 @@
       "lens": "White",
       "outputs": [
        150
+      ],
+      "tapes": [
+       {
+        "cut_mm": 50,
+        "max_run_vd_ft": 32.8,
+        "output": 150,
+        "w_per_ft": 3.2
+       }
       ]
      },
      {
@@ -162,6 +207,14 @@
       "lens": "Frosted",
       "outputs": [
        350
+      ],
+      "tapes": [
+       {
+        "cut_mm": 100,
+        "max_run_vd_ft": 16.4,
+        "output": 350,
+        "w_per_ft": 6
+       }
       ]
      },
      {
@@ -171,6 +224,14 @@
       "lens": "White",
       "outputs": [
        200
+      ],
+      "tapes": [
+       {
+        "cut_mm": 100,
+        "max_run_vd_ft": 16.4,
+        "output": 200,
+        "w_per_ft": 6
+       }
       ]
      },
      {
@@ -180,6 +241,14 @@
       "lens": "Frosted",
       "outputs": [
        350
+      ],
+      "tapes": [
+       {
+        "cut_mm": 100,
+        "max_run_vd_ft": 16.4,
+        "output": 350,
+        "w_per_ft": 6
+       }
       ]
      },
      {
@@ -189,6 +258,14 @@
       "lens": "White",
       "outputs": [
        200
+      ],
+      "tapes": [
+       {
+        "cut_mm": 100,
+        "max_run_vd_ft": 16.4,
+        "output": 200,
+        "w_per_ft": 6
+       }
       ]
      },
      {
@@ -198,6 +275,14 @@
       "lens": "Frosted",
       "outputs": [
        350
+      ],
+      "tapes": [
+       {
+        "cut_mm": 100,
+        "max_run_vd_ft": 16.4,
+        "output": 350,
+        "w_per_ft": 6
+       }
       ]
      },
      {
@@ -207,6 +292,14 @@
       "lens": "White",
       "outputs": [
        200
+      ],
+      "tapes": [
+       {
+        "cut_mm": 100,
+        "max_run_vd_ft": 16.4,
+        "output": 200,
+        "w_per_ft": 6
+       }
       ]
      },
      {
@@ -216,6 +309,14 @@
       "lens": "Frosted",
       "outputs": [
        350
+      ],
+      "tapes": [
+       {
+        "cut_mm": 100,
+        "max_run_vd_ft": 16.4,
+        "output": 350,
+        "w_per_ft": 6
+       }
       ]
      },
      {
@@ -225,6 +326,14 @@
       "lens": "White",
       "outputs": [
        200
+      ],
+      "tapes": [
+       {
+        "cut_mm": 100,
+        "max_run_vd_ft": 16.4,
+        "output": 200,
+        "w_per_ft": 6
+       }
       ]
      }
     ],
@@ -319,7 +428,7 @@
   }
  ],
  "generated_at": "2026-11-20 09:00:00",
- "hash": "876dff7765ae80a9f117638821d47409d2c328c2b5ca05b8bcd18d81f995648a",
+ "hash": "8fc160b08eaa133603b8f8970907a7206bcc42a5637fc4847a1fc990457e42f6",
  "kit_templates": [
   {
    "code": "KIT-AZ01",

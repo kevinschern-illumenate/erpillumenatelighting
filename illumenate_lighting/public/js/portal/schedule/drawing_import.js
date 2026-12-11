@@ -853,7 +853,10 @@ var DrawingImport = (function () {
 			cell(tr, entry.server_length_in);
 			cell(tr, entry.action && ACTIONS[entry.action] ? ACTIONS[entry.action]() : '');
 			badge(cell(tr, ''), STATUS[entry.status] || STATUS.error);
-			var details = cell(tr, (entry.messages || []).filter(Boolean).join(' · '));
+			var notes = (entry.messages || []).filter(Boolean);
+			// A run's watts as the configurator builds it (a group says its own in its note).
+			if (entry.watts != null && entry.kind !== 'group') notes.unshift(format(scheduleText("{0} W"), entry.watts));
+			var details = cell(tr, notes.join(' · '));
 			if (entry.status === 'needs_choice') choiceInputs(details, entry, previous, remembered);
 			if (entry.kind === 'group') tr.setAttribute('data-drawing-kind', 'group');
 			body.appendChild(tr);

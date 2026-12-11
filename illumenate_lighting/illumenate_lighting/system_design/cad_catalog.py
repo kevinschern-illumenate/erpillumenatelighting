@@ -344,6 +344,25 @@ def _closest_level(lm_ft, levels):
 	return best
 
 
+def linear_tape(output, offering, specs):
+	"""The tape behind one delivered OUTPUT of a linear combination, as the configurator picks it
+	(``auto_select_tape_for_configuration``): its W/ft and cut increment (the offering's overrides, else
+	the spec's) and voltage-drop run, for the toolkit's watts and max-run hints. None without the spec."""
+	spec = specs.get(offering.get("tape_spec"))
+	if not spec:
+		return None
+	watts, cut_mm = catalog.tape_group(spec, offering)
+	return _compact(
+		{
+			"output": output,
+			"w_per_ft": watts,
+			"free_cut": bool(spec.get("is_free_cutting")) or None,
+			"cut_mm": cut_mm,
+			"max_run_vd_ft": _num(spec.get("voltage_drop_max_run_length_ft")),
+		}
+	)
+
+
 def linear_options(template_name, data):
 	"""The portal linear configurator's cascade for one template, precomputed for AutoCAD.
 
@@ -357,7 +376,7 @@ def linear_options(template_name, data):
 	one the configurator can build; the portal's "all output levels" fallback, which no tape can
 	build, is left out. Returns None when the template has no buildable combination.
 	"""
-	from illumenate_lighting.illumenate_lighting.api.tape_selection import transmission_fraction
+	from illumenate_lighting.illumenate_lighting.api.tape_selection import closest_tape, transmission_fraction
 
 	allowed = [row for row in data["options"].get(template_name) or [] if row.get("is_active", 1)]
 
@@ -433,23 +452,36 @@ def linear_options(template_name, data):
 					matched = [off for off in candidates if off.get("cct") == cct]
 					if not matched and multi:
 						matched = candidates
-					outputs = set()
+					by_output = {}
 					for off in matched:
 						level = data["output_levels"].get(off.get("output_level"))
 						if not level or level.get("value") in (None, ""):
 							continue
 						closest = _closest_level(float(level["value"]) * transmission, levels)
 						if closest:
-							outputs.add(int(float(closest["value"])))
-					if outputs:
+							by_output.setdefault(int(float(closest["value"])), []).append(
+								{"output_value_lm_ft": float(level["value"]), "offering": off}
+							)
+					if by_output:
+						tapes = [
+							linear_tape(
+								output,
+								closest_tape(candidates, output, transmission)["offering"],
+								data.get("tape_specs") or {},
+							)
+							for output, candidates in sorted(by_output.items())
+						]
 						combos.append(
-							{
-								"led_package": package,
-								"environment": environment,
-								"cct": cct,
-								"lens": lens,
-								"outputs": sorted(outputs),
-							}
+							_compact(
+								{
+									"led_package": package,
+									"environment": environment,
+									"cct": cct,
+									"lens": lens,
+									"outputs": sorted(by_output),
+									"tapes": [tape for tape in tapes if tape],
+								}
+							)
 						)
 	if not combos:
 		return None
@@ -512,6 +544,10 @@ def fixture_template(template, linear=None, children=None):
 			"max_assembled_in": _inches(template.get("assembled_max_len_mm")),
 			"min_bend_radius_in": bend_radius_in(None, template),
 			"leader_allowance_in": _inches(template.get("leader_allowance_mm_per_fixture")),
+			# Per side, for the toolkit's lit-length estimate (the configurator's default when unmapped).
+			"endcap_allowance_in": _inches(
+				((linear or {}).get("endcap_allowance_mm") or {}).get(template["name"])
+			),
 			"linear": linear_options(template["name"], linear) if linear else None,
 			**template_meta(template, children),
 		}
@@ -990,6 +1026,37 @@ def _attribute_rows(doctype, fields, order_by="name asc"):
 	)
 
 
+def endcap_allowances(template_names):
+	"""``{template: mm per side}``: the smallest allowance of the endcap styles mapped to each linear
+	template (the most lit tape, so the watts hint does not run low). Unmapped templates are left out."""
+	maps = {}
+	if not template_names:
+		return maps
+	rows = frappe.get_all(
+		"ilL-Rel-Endcap-Map",
+		filters={"fixture_template": ["in", list(template_names)], "is_active": 1},
+		fields=["fixture_template", "endcap_style"],
+		ignore_permissions=True,
+	)
+	styles = sorted({row["endcap_style"] for row in rows if row.get("endcap_style")})
+	allowance = {}
+	if styles:
+		for row in frappe.get_all(
+			"ilL-Attribute-Endcap Style",
+			filters={"name": ["in", styles]},
+			fields=["name", "allowance_mm_per_side"],
+			ignore_permissions=True,
+		):
+			allowance[row["name"]] = _num(row.get("allowance_mm_per_side")) or 0.0
+	for row in rows:
+		value = allowance.get(row.get("endcap_style"))
+		if value is None:
+			continue
+		template = row["fixture_template"]
+		maps[template] = min(maps.get(template, value), value)
+	return maps
+
+
 def load_linear(template_names):
 	"""The rows :func:`linear_options` reads for the linear fixture templates ``template_names``."""
 	from illumenate_lighting.illumenate_lighting.api.item_availability import disabled_tape_offerings
@@ -1024,11 +1091,35 @@ def load_linear(template_names):
 		for row in frappe.get_all(
 			OFFERING,
 			filters={"name": ["in", names], "is_active": 1},
-			fields=["name", "led_package", "cct", "output_level", "tape_spec"],
+			fields=[
+				"name",
+				"led_package",
+				"cct",
+				"output_level",
+				"tape_spec",
+				"watts_per_ft_override",
+				"cut_increment_mm_override",
+			],
 			ignore_permissions=True,
 		):
 			if row["name"] not in off:
 				offerings[row["name"]] = row
+	spec_names = sorted({row["tape_spec"] for row in offerings.values() if row.get("tape_spec")})
+	tape_specs = {}
+	if spec_names:
+		for row in frappe.get_all(
+			TAPE,
+			filters={"name": ["in", spec_names]},
+			fields=[
+				"name",
+				"watts_per_foot",
+				"cut_increment_mm",
+				"is_free_cutting",
+				"voltage_drop_max_run_length_ft",
+			],
+			ignore_permissions=True,
+		):
+			tape_specs[row["name"]] = row
 	packages = sorted({row["led_package"] for row in offerings.values() if row.get("led_package")})
 	led_packages = {}
 	if packages:
@@ -1061,6 +1152,8 @@ def load_linear(template_names):
 		"options": options,
 		"tape_rows": tape_rows,
 		"offerings": offerings,
+		"tape_specs": tape_specs,
+		"endcap_allowance_mm": endcap_allowances(template_names),
 		"led_packages": led_packages,
 		"output_levels": {
 			row["name"]: row
