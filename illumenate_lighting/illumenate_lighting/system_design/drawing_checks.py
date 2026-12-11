@@ -1062,7 +1062,8 @@ def group_issues(package):
 					"GROUP_TOO_MANY",
 					group_id,
 					"error",
-					f"{count} runs, copies included; a group holds at most {MAX_GROUP_MEMBERS}",
+					f"{count} runs, copies included; a group holds at most {MAX_GROUP_MEMBERS}. "
+					"ILGROUP Split divides it evenly",
 				)
 			)
 		styles = {_canonical(run.get("style")) for run in members}

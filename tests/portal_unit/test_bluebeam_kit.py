@@ -160,12 +160,29 @@ class BluebeamKit(unittest.TestCase):
 			(columns["IL Run non-pnc-sw"]["ilL W-ft"], columns["IL Run non-pnc-sw"]["ilL Max run (ft)"]),
 			(3, 28.3),
 		)
-		# A kit takes its default tape's default variant; a linear template and a kit with no tape have none.
+		# A kit takes its default tape's default variant; a kit with no tape has none.
 		self.assertEqual(columns["IL Run KIT-AZ01"]["ilL W-ft"], 4.4)
-		for subject in ("IL Run ILL-RA01-SW", "IL Run KIT-NO01"):
+		# A linear template: its default environment and lens (Dry, Frosted), lowest output (T-RA-24).
+		self.assertEqual(
+			(columns["IL Run ILL-RA01-SW"]["ilL W-ft"], columns["IL Run ILL-RA01-SW"]["ilL Max run (ft)"]),
+			(4.4, 19.3),
+		)
+		for subject in ("IL Run KIT-NO01",):
 			self.assertNotIn("ilL W-ft", columns[subject])
 			self.assertNotIn("ilL Max run (ft)", columns[subject])
 		self.assertEqual(self.module.run_hints({"max_run_vd_ft": 12}, {}), {"ilL Max run (ft)": 12.0})
+		template = SAMPLE["fixture_templates"][0]
+		wet = {
+			"led_package_code": "SW-2835",
+			"environment_rating_code": "Wet",
+			"cct_code": "3000K",
+			"lens_appearance_code": "Frosted",
+		}
+		self.assertEqual(
+			self.module.linear_variant(template, {**wet, "delivered_output_value": "250"})["w_per_ft"], 3.2
+		)
+		self.assertIsNone(self.module.linear_variant(template, {**wet, "delivered_output_value": 999}))
+		self.assertIsNone(self.module.linear_variant({"code": "X"}, None))
 		self.assertEqual(self.module.run_hints({}, {"max_watts_per_run": 85}), {})
 		label = f"{SAMPLE['hash'][:8]} kit {CONVENTIONS['kit_version']}"
 		self.assertTrue(all(tool["columns"]["ilL Catalog"] == label for tool in self.tools["tools"]))

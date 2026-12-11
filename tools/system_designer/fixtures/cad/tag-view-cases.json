@@ -1,0 +1,499 @@
+{
+ "schema": "il-tag-view-cases/1",
+ "_doc": [
+  "Tag views (docs/CAD_TAG_VIEWS_PLAN.md): system_design/tag_views.py and the toolkit's il-tag-* must give",
+  "the same normalized view and the same attribute lines for each case (tests/portal_unit/test_tag_views.py)."
+ ],
+ "lines": [
+  {
+   "kind": "RUN",
+   "view": "",
+   "values": {
+    "id": "L1-01",
+    "type": "L1",
+    "style": "HD 27K Dry",
+    "length": "96 in  35.2 W",
+    "part": "TAPE-HD-27"
+   },
+   "normalized": "",
+   "lines": [
+    [
+     "TAG",
+     "L1-01"
+    ],
+    [
+     "STYLE",
+     "HD 27K Dry"
+    ],
+    [
+     "LENGTH",
+     "96 in  35.2 W"
+    ],
+    [
+     "PART",
+     ""
+    ]
+   ]
+  },
+  {
+   "kind": "RUN",
+   "view": "type",
+   "values": {
+    "id": "L1-01",
+    "type": "L1",
+    "style": "HD 27K Dry",
+    "length": "96 in  35.2 W",
+    "part": "TAPE-HD-27"
+   },
+   "normalized": "type",
+   "lines": [
+    [
+     "TAG",
+     "L1"
+    ],
+    [
+     "STYLE",
+     ""
+    ],
+    [
+     "LENGTH",
+     ""
+    ],
+    [
+     "PART",
+     ""
+    ]
+   ]
+  },
+  {
+   "kind": "RUN",
+   "view": " Type , LENGTH ",
+   "values": {
+    "id": "L1-01",
+    "type": "L1",
+    "style": "HD 27K Dry",
+    "length": "96 in  35.2 W",
+    "part": "TAPE-HD-27"
+   },
+   "normalized": "type,length",
+   "lines": [
+    [
+     "TAG",
+     "L1"
+    ],
+    [
+     "STYLE",
+     "96 in  35.2 W"
+    ],
+    [
+     "LENGTH",
+     ""
+    ],
+    [
+     "PART",
+     ""
+    ]
+   ]
+  },
+  {
+   "kind": "RUN",
+   "view": "id,type,style,length,part",
+   "values": {
+    "id": "L1-01",
+    "type": "L1",
+    "style": "HD 27K Dry",
+    "length": "96 in  35.2 W",
+    "part": "TAPE-HD-27"
+   },
+   "normalized": "id,type,style,length,part",
+   "lines": [
+    [
+     "TAG",
+     "L1-01  L1"
+    ],
+    [
+     "STYLE",
+     "HD 27K Dry"
+    ],
+    [
+     "LENGTH",
+     "96 in  35.2 W"
+    ],
+    [
+     "PART",
+     "TAPE-HD-27"
+    ]
+   ]
+  },
+  {
+   "kind": "RUN",
+   "view": "part,type,type,rating",
+   "values": {
+    "id": "L1-01",
+    "type": "L1",
+    "style": "HD 27K Dry",
+    "length": "96 in  35.2 W",
+    "part": ""
+   },
+   "normalized": "part,type",
+   "lines": [
+    [
+     "TAG",
+     "L1"
+    ],
+    [
+     "STYLE",
+     ""
+    ],
+    [
+     "LENGTH",
+     ""
+    ],
+    [
+     "PART",
+     ""
+    ]
+   ]
+  },
+  {
+   "kind": "RUN",
+   "view": "none",
+   "values": {
+    "id": "L1-01",
+    "type": "L1",
+    "style": "HD 27K Dry",
+    "length": "96 in  35.2 W",
+    "part": "TAPE-HD-27"
+   },
+   "normalized": "none",
+   "lines": [
+    [
+     "TAG",
+     ""
+    ],
+    [
+     "STYLE",
+     ""
+    ],
+    [
+     "LENGTH",
+     ""
+    ],
+    [
+     "PART",
+     ""
+    ]
+   ]
+  },
+  {
+   "kind": "RUN",
+   "view": "standard",
+   "values": {
+    "id": "L1-01",
+    "type": "L1",
+    "style": "HD 27K Dry",
+    "length": "96 in  35.2 W",
+    "part": "TAPE-HD-27"
+   },
+   "normalized": "",
+   "lines": [
+    [
+     "TAG",
+     "L1-01"
+    ],
+    [
+     "STYLE",
+     "HD 27K Dry"
+    ],
+    [
+     "LENGTH",
+     "96 in  35.2 W"
+    ],
+    [
+     "PART",
+     ""
+    ]
+   ]
+  },
+  {
+   "kind": "RUN",
+   "view": "rating",
+   "values": {
+    "id": "L1-01",
+    "type": "L1",
+    "style": "HD 27K Dry",
+    "length": "96 in  35.2 W",
+    "part": "TAPE-HD-27"
+   },
+   "normalized": "",
+   "lines": [
+    [
+     "TAG",
+     "L1-01"
+    ],
+    [
+     "STYLE",
+     "HD 27K Dry"
+    ],
+    [
+     "LENGTH",
+     "96 in  35.2 W"
+    ],
+    [
+     "PART",
+     ""
+    ]
+   ]
+  },
+  {
+   "kind": "GROUP",
+   "view": "id,type,runs,part",
+   "values": {
+    "id": "G-01",
+    "type": "T1",
+    "runs": "3 runs",
+    "part": "GPN-1"
+   },
+   "normalized": "id,type,runs,part",
+   "lines": [
+    [
+     "TAG",
+     "G-01  T1"
+    ],
+    [
+     "RUNS",
+     "3 runs"
+    ],
+    [
+     "PART",
+     "GPN-1"
+    ]
+   ]
+  },
+  {
+   "kind": "GROUP",
+   "view": "",
+   "values": {
+    "id": "G-01",
+    "type": "T1",
+    "runs": "3 runs"
+   },
+   "normalized": "",
+   "lines": [
+    [
+     "TAG",
+     "G-01"
+    ],
+    [
+     "RUNS",
+     "T1"
+    ],
+    [
+     "PART",
+     "3 runs"
+    ]
+   ]
+  },
+  {
+   "kind": "CABINET",
+   "view": "id,access",
+   "values": {
+    "id": "CAB-01",
+    "rating": "Wet",
+    "access": "Under stair"
+   },
+   "normalized": "id,access",
+   "lines": [
+    [
+     "TAG",
+     "CAB-01"
+    ],
+    [
+     "RATING",
+     "Under stair"
+    ],
+    [
+     "ACCESS",
+     ""
+    ]
+   ]
+  },
+  {
+   "kind": "WIRE",
+   "view": "length",
+   "values": {
+    "id": "W-01",
+    "length": "12.5'"
+   },
+   "normalized": "length",
+   "lines": [
+    [
+     "TAG",
+     "12.5'"
+    ],
+    [
+     "LENGTH",
+     ""
+    ]
+   ]
+  },
+  {
+   "kind": "PSU",
+   "view": "id,model",
+   "values": {
+    "id": "PS-01",
+    "load": "83.8 W",
+    "model": "PS-96-24"
+   },
+   "normalized": "id,model",
+   "lines": [
+    [
+     "TAG",
+     "PS-01"
+    ],
+    [
+     "LOAD",
+     "PS-96-24"
+    ],
+    [
+     "MODEL",
+     ""
+    ]
+   ]
+  },
+  {
+   "kind": "GROUP",
+   "view": "FULL",
+   "values": {
+    "id": "G-01",
+    "type": "T1",
+    "runs": "3 runs",
+    "part": "GPN-1"
+   },
+   "normalized": "id,type,runs,part",
+   "lines": [
+    [
+     "TAG",
+     "G-01  T1"
+    ],
+    [
+     "RUNS",
+     "3 runs"
+    ],
+    [
+     "PART",
+     "GPN-1"
+    ]
+   ]
+  }
+ ],
+ "resolve": [
+  {
+   "kind": "RUN",
+   "views": {},
+   "object": "L1-01",
+   "type": "L1",
+   "expected": ""
+  },
+  {
+   "kind": "RUN",
+   "views": {
+    "kinds": {
+     "RUN": "type,length"
+    }
+   },
+   "object": "L1-01",
+   "type": "L1",
+   "expected": "type,length"
+  },
+  {
+   "kind": "RUN",
+   "views": {
+    "kinds": {
+     "RUN": "type,length"
+    },
+    "types": {
+     "L1": "type"
+    }
+   },
+   "object": "L1-01",
+   "type": "L1",
+   "expected": "type"
+  },
+  {
+   "kind": "RUN",
+   "views": {
+    "kinds": {
+     "RUN": "type"
+    },
+    "types": {
+     "L1": "type"
+    },
+    "objects": {
+     "L1-01": "standard"
+    }
+   },
+   "object": "L1-01",
+   "type": "L1",
+   "expected": ""
+  },
+  {
+   "kind": "RUN",
+   "views": {
+    "types": {
+     "L1": "none"
+    }
+   },
+   "object": "L1-02",
+   "type": "L2",
+   "expected": ""
+  },
+  {
+   "kind": "GROUP",
+   "views": {
+    "types": {
+     "T1": "type,length"
+    }
+   },
+   "object": "G-01",
+   "type": "T1",
+   "expected": "type"
+  },
+  {
+   "kind": "CABINET",
+   "views": {
+    "types": {
+     "CAB-01": "none"
+    },
+    "kinds": {
+     "CABINET": "id"
+    }
+   },
+   "object": "CAB-01",
+   "type": "CAB-01",
+   "expected": "id"
+  },
+  {
+   "kind": "PSU",
+   "views": {
+    "objects": {
+     "PS-01": "none"
+    }
+   },
+   "object": "PS-01",
+   "type": null,
+   "expected": "none"
+  },
+  {
+   "kind": "WIRE",
+   "views": {
+    "objects": {
+     "W-01": "full"
+    }
+   },
+   "object": "W-01",
+   "type": null,
+   "expected": "id,length"
+  }
+ ]
+}

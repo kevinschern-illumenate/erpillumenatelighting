@@ -30,6 +30,7 @@
   "scale_status",
   "scale_confirmed_by",
   "scale_note",
+  "budget",
   "on_behalf",
   "on_behalf_customer",
   "section_counts",
@@ -52,7 +53,8 @@
   "markup_map_json",
   "ignored_count",
   "ignored_json",
-  "overrides_json"
+  "overrides_json",
+  "tag_views_json"
  ],
  "fields": [
   {
@@ -298,6 +300,15 @@
    "read_only": 1
   },
   {
+   "fieldname": "budget",
+   "fieldtype": "Check",
+   "label": "Budget Quote",
+   "default": "0",
+   "read_only": 1,
+   "in_standard_filter": 1,
+   "description": "A budget import: power and controls not designed yet. Runs and groups whose supplies could not be planned were quoted without them, and power and control check errors were warnings. The next full import replaces it."
+  },
+  {
    "fieldname": "on_behalf",
    "fieldtype": "Check",
    "label": "Imported On Behalf",
@@ -355,6 +366,13 @@
    "label": "Fixture Counts JSON",
    "read_only": 1,
    "description": "Placed fixtures per fixture type code, {code: count}."
+  },
+  {
+   "fieldname": "tag_views_json",
+   "fieldtype": "Long Text",
+   "label": "Tag Views JSON",
+   "read_only": 1,
+   "description": "Bluebeam PDF imports: what the tagged PDF's tags show, {kinds, types, objects} (docs/CAD_TAG_VIEWS_PLAN.md). Copied to the schedule's next import."
   }
  ],
  "permissions": [
@@ -379,7 +397,7 @@
  "sort_order": "DESC",
  "title_field": "drawing_file",
  "track_changes": 0,
- "modified": "2026-12-09 18:00:00.000000",
+ "modified": "2026-12-11 12:00:00.000000",
  "modified_by": "Administrator",
  "owner": "Administrator",
  "creation": "2026-11-20 12:00:00.000000"

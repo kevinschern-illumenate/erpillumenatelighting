@@ -31,6 +31,7 @@ function page(context = CONTEXT, opts = {}) {
   const dom = new JSDOM(
     `<body><div id="importDrawingModal">
       <input type="file" id="importDrawingFile"><input type="file" id="importDrawingPlan"><a href="#" id="importDrawingReceipt"></a>
+      <input type="checkbox" id="importDrawingBudget">
       <div id="importDrawingWarnings" hidden></div><p id="importDrawingCounts"></p>
       <div id="importDrawingPreview" hidden><table><tbody id="importDrawingRows"></tbody></table></div>
       <div id="importDrawingRemoveWrap" hidden><input type="checkbox" id="importDrawingRemove"><label id="importDrawingRemoveLabel"></label></div>
@@ -335,4 +336,56 @@ test('a multi-run group is one row followed by its runs, and its open choice is 
   $('#importDrawingRows input[data-choice-key="finish"]').val('White');
   $('#importDrawingRefresh').trigger('click');
   assert.deepEqual(JSON.parse(requests.shift().args.choices), { 'G-01': { finish: 'White' } });
+});
+
+test('a budget quote travels as an option, re-previews when toggled, and its notes and warning rows show', async () => {
+  assert.match(TEMPLATE, /<input type="checkbox" class="form-check-input" id="importDrawingBudget">/);
+  const { w, $, requests } = page();
+  const first = await chosen(w, requests);
+  assert.equal(first.args.options, undefined);
+  respond(first, PREVIEW);
+  $('#importDrawingBudget').prop('checked', true).trigger('change');
+  const again = requests.shift();
+  assert.equal(again.method, 'illumenate_lighting.illumenate_lighting.portal.drawing_import.preview_drawing_import');
+  assert.equal(JSON.parse(again.args.options).budget, 1);
+  const budget = {
+    ...PREVIEW,
+    budget: true,
+    budget_runs: 1,
+    rows: [{ ...PREVIEW.rows[0], status: 'warning', budget_power: true, messages: ['Budget: quoted without power supplies (No driver fits). Design power before the final quote.'] }],
+    removals: [],
+    new_version_required: false,
+    counts: { ...PREVIEW.counts, needs_choice: 0 },
+  };
+  respond(again, budget);
+  assert.match($('#importDrawingWarnings').text(), /Budget quote: 1 run\(s\) or group\(s\) quoted without power supplies/);
+  assert.equal($('#importDrawingRows tr[data-drawing-status="warning"] .badge-warning').text(), 'Warning');
+  assert.equal($('#importDrawingConfirm').prop('disabled'), false);
+  $('#importDrawingConfirm').trigger('click');
+  const commit = requests.shift();
+  assert.equal(commit.method, 'illumenate_lighting.illumenate_lighting.portal.drawing_import.commit_drawing_import');
+  assert.equal(JSON.parse(commit.args.options).budget, 1);
+});
+
+test('a budget import is marked in the history', () => {
+  const { w, $, requests } = page();
+  w.DrawingImport.history();
+  respond(requests.shift(), { success: true, imports: [{ name: 'CADI-00002', status: 'Committed', drawing_file: 'job.dwg', budget: 1 }, { name: 'CADI-00001', status: 'Superseded', drawing_file: 'job.dwg', budget: 0 }] });
+  const rows = $('#importDrawingHistoryRows tr');
+  assert.match(rows.eq(0).text(), /CADI-00002 \(budget\)/);
+  assert.doesNotMatch(rows.eq(1).text(), /\(budget\)/);
+});
+
+test('a run row leads its details with the build watts; a group keeps its own note', async () => {
+  const { w, $, requests } = page();
+  respond(await chosen(w, requests), {
+    ...PREVIEW,
+    rows: [
+      { ...PREVIEW.rows[0], watts: 34.65, messages: ['Builds 94.49 in'] },
+      { id: 'G-01', kind: 'group', fixture_type: 'L1', status: 'ok', action: 'add', watts: 50, messages: ['2 runs on one group line, 2 circuits, 50 W'], members: [] },
+    ],
+  });
+  const cells = $('#importDrawingRows tr').map((i, tr) => w.$(tr).children().last().text()).get();
+  assert.equal(cells[0], '34.65 W · Builds 94.49 in');
+  assert.equal(cells.find(text => /group line/.test(text)), '2 runs on one group line, 2 circuits, 50 W');
 });

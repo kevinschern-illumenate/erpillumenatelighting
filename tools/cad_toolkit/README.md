@@ -85,6 +85,16 @@ Golden cases and fixtures live with the System Designer's so Python, TypeScript 
   defaults go on its segments, so the import builds it as a fixture configured in the portal (the tape
   is picked from the output). Pure helpers: `il-linear-combos`, `il-linear-choices`,
   `il-linear-outputs`, `il-linear-style` in `il-catalog.lsp`.
+- **Linear fixture watts (0.12.0).** A linear run shows watts, % of max run and splits like tape, and counts
+  in its drawn PSU's load (PSU_OVERLOAD). Each catalog combination carries, per delivered output, the tape
+  the configurator picks for it (`combos[].tapes`: W/ft and cut increment with the offering's overrides,
+  voltage-drop run), and each template its smallest mapped endcap allowance (`endcap_allowance_in`).
+  `il-linear-variant` finds the style's tape; `il-linear-lit` works out the lit tape as
+  `_compute_manufacturable_outputs` does: each drawn piece less two endcaps (the first also the leader),
+  whole cut increments of the rest. Watts and the max run come from the lit tape; the readout's length is
+  the build (tape plus allowances). An estimate: the import still takes the configurator's figures. A
+  catalog downloaded before this has no `tapes`, so its linear runs show no watts until it is downloaded
+  again. The Bluebeam kit's linear tools carry the same W/ft and max run (`bluebeam_kit.linear_variant`).
 - **Minimum toolkit version.** A catalog's optional `settings.min_toolkit_version` (dotted integers,
   `il-version<`) newer than `*il-version*` prints a warning on ILCATALOG and the first catalog load (and in
   ILVERSION) to download the current toolkit from the portal Resources page; ILCHECK adds the warning
@@ -249,12 +259,35 @@ Golden cases and fixtures live with the System Designer's so Python, TypeScript 
   `styles`, each the package style plus `label` and `code`; `il-styles-export`). Upload it on the portal
   Resources page ("Save styles from AutoCAD", `portal.style_file`) to keep the styles as presets without
   importing a drawing.
+- **Tag views (0.11.0, `ILTAGS`, `docs/CAD_TAG_VIEWS_PLAN.md`).** What each plan tag on E-ANNO-TAGS shows:
+  Standard (the tags as before), Full (every field, the hidden part number and access note too), Type only,
+  Type and length, Tag only, None (no tag; groups and PSUs are their own tag, so they cannot be left out), or
+  Custom fields. Fields fill the block's attribute lines in order and the unused lines are hidden, so the block
+  definitions are unchanged. A tag's view is the object's own (XData `tags`, ILTAGS Select/Clear), else its
+  schedule Type's rule (settings `tag_types`, runs and groups), else the drawing's default for its kind
+  (settings `tag_views`), else Standard (`il-tag-resolve`). ILUPDATE and every retag keep the view. The view
+  model is shared with the portal (`system_design/tag_views.py`, fixtures `cad/tag-view-cases.json`), which
+  draws the same tags on Bluebeam PDFs.
+- **Groups over 12 runs split evenly (0.11.0).** A group holds at most 12 runs, stacked copies included (the
+  portal's group engine plans supplies exactly for up to 12 circuits). ILGROUP New with more runs offers to make
+  even groups in run id order (16 runs: 8 + 8, 26: 9 + 9 + 8; a stacked run is never cut; `il-split-sizes`);
+  Add runs that would pass 12 offers to add and split; ILGROUP Split divides every group already over 12. The
+  first group keeps its id, tag, Type and power; the others get the next free ids and the same Type and power,
+  with their tags under their first run. Each group is its own schedule line.
+- **Budget quote (portal and Desk import, every source).** Draw, scale, style, group and room the drawing, then
+  import it with "Budget quote" ticked before power is designed: no PSU, wire or control is needed (that was
+  already so), and power planning never stops the import. A run or group whose supplies cannot be planned
+  (more than 12 circuits, no driver fits) is planned again without them and quoted that way, with a "Budget:"
+  note; a drawn PSU whose Item cannot be ordered is set aside so its runs get estimated supplies; zone and
+  control check errors (PROTOCOL_MISMATCH, CONTROL_UNKNOWN, DMX_*, RUN_IN_TWO_ZONES, ...) are warnings. Style,
+  catalog, bend and length errors still stop it. The import record is marked Budget (`budget`), and the next
+  full import, without the box, replaces it (`portal/drawing_import.py`, `BUDGET_NOTE`).
 - **AutoLISP shares one namespace** for variables and functions: no local may be named after a function
   (CI checks it), and every call must be AutoLISP or defined in the toolkit (CI checks that too).
 
 ## Commands
 
-`ILSETUP` `ILCATALOG` `ILSTYLE` `ILSTYLEOUT` `ILTAPE` `ILCONVERT` `ILJUMPER` `ILFEED` `ILSCALE` `ILROOM` `ILCAB` `ILPSU`
+`ILSETUP` `ILCATALOG` `ILSTYLE` `ILSTYLEOUT` `ILTAGS` `ILTAPE` `ILCONVERT` `ILJUMPER` `ILFEED` `ILSCALE` `ILROOM` `ILCAB` `ILPSU`
 `ILCONNECT` `ILGROUP` `ILSTACK` `ILCTRL` `ILZONE` `ILDMX` `ILWIRE` `ILTYPE` `ILAMEND` `ILOTHER` `ILOVERRIDE` `ILUPDATE` `ILCHECK` `ILQUOTE` `ILRECEIPT` `ILOUT` `ILRISER`
 `ILSTRIP` `ILVERSION` `ILHELP` (see `ILHELP` in AutoCAD).
 

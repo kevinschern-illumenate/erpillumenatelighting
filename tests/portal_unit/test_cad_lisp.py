@@ -140,6 +140,21 @@ class GoldenMath(unittest.TestCase):
 			with self.subTest(case):
 				self.assertEqual(self.lisp.call("il-kit-quantity", case["length_in"], case["stock_in"]), case["expected"])
 
+	def test_linear_lit(self):
+		for case in CASES["linear_lit"]:
+			with self.subTest(case):
+				result = plain(
+					self.lisp.call(
+						"il-linear-lit",
+						lst([float(value) for value in case["lengths_in"]]),
+						case["endcap_in"],
+						case["leader_in"],
+						case["cut_mm"],
+						mini_lisp.T if case["free_cut"] else None,
+					)
+				)
+				self.assertEqual(result, case["expected"])
+
 	def test_number_text(self):
 		self.assertEqual(self.lisp.call("il-num->str", 12.5, 4), "12.5")
 		self.assertEqual(self.lisp.call("il-num->str", 12.0, 2), "12")
@@ -1793,6 +1808,48 @@ class Model(unittest.TestCase):
 		)
 		self.assertEqual(lens["label"], "White (56% transmission)")
 
+	def linear_style(self, output=350):
+		template, _linear = self.linear()
+		choices = to_alist({"package": "SW-2835", "environment": "Dry", "cct": "2700K", "lens": "White", "output": output})
+		return template, self.lisp.call("il-linear-style", template, choices, "Shelf light")
+
+	def test_a_linear_run_shows_the_watts_of_its_lit_tape(self):
+		template, style = self.linear_style()
+		hint = plain(self.lisp.call("il-run-hint", run("F1-01", [[0, 0, 0], [96, 0, 0]], "custom:Shelf light"), style, self.catalog))
+		# 600 lm/ft tape behind White (56 %) delivers 350: T-RA-24, 4.4 W/ft, 50 mm cuts.
+		endcap = to_python_json(template)["endcap_allowance_in"]
+		leader = to_python_json(template)["leader_allowance_in"]
+		lit = cad_subset.linear_lit([96.0], endcap, leader, 50)
+		split = cad_subset.run_split(lit["lit_in"], 4.4, 50, False, 32.8)
+		self.assertEqual(hint["lit_in"], round(lit["lit_in"], 2))
+		self.assertEqual(hint["snapped_in"], round(lit["build_in"], 2))
+		self.assertEqual(hint["watts"], cad_subset.run_watts(lit["lit_in"], 4.4))
+		self.assertEqual((hint["max_run_ft"], hint["pct_of_max"], hint["runs_count"]), (split["max_run_ft"], split["pct_of_max"], split["runs_count"]))
+		self.assertIn(" W  ", self.lisp.call("il-hint-text", self.lisp.call("il-run-hint", run("F1-01", [[0, 0, 0], [96, 0, 0]], "custom:Shelf light"), style, self.catalog)))
+
+	def test_a_long_linear_run_splits_and_a_preset_output_as_text_still_matches(self):
+		_template, style = self.linear_style(output="350")
+		hint = plain(self.lisp.call("il-run-hint", run("F1-01", [[0, 0, 0], [480, 0, 0]], "custom:Shelf light"), style, self.catalog))
+		self.assertGreater(hint["runs_count"], 1)
+		self.assertIsNotNone(hint["watts"])
+
+	def test_a_linear_style_the_catalog_cannot_place_has_no_watts(self):
+		_template, style = self.linear_style(output=999)
+		hint = plain(self.lisp.call("il-run-hint", run("F1-01", [[0, 0, 0], [96, 0, 0]], "custom:Shelf light"), style, self.catalog))
+		self.assertIsNone(hint["watts"])
+		self.assertEqual(hint["snapped_in"], 96.0)
+
+	def test_a_linear_run_counts_toward_its_drawn_supply(self):
+		_template, style = self.linear_style()
+		values = alist(self.model)
+		values["styles"] = lst([*values["styles"], style])
+		values["runs"] = lst([run("F1-01", [[0, 0, 0], [480, 0, 0]], "custom:Shelf light", fixture_type="F1")])
+		values["psus"] = lst([to_alist({"id": "PS-01", "item_code": "PS-96-24", "runs": lst(["F1-01"])})])
+		hint = plain(self.lisp.call("il-run-hint", values["runs"][0], style, self.catalog))
+		self.assertGreater(hint["watts"], 96)
+		issues = [plain(item) for item in self.lisp.call("il-check", to_alist(values), self.catalog, "2026-11-25") or []]
+		self.assertIn(("PSU_OVERLOAD", "PS-01"), {(issue["code"], issue["ref"]) for issue in issues})
+
 	def test_a_linear_style_imports_with_the_portal_configurator_keys(self):
 		template, _linear = self.linear()
 		choices = to_alist(
@@ -2760,6 +2817,235 @@ class KitStyles(unittest.TestCase):
 		self.assertIsNone(self.lisp.call("il-style-kits", self.catalog, tape, 240.0))
 
 
+class ToolkitDrawing(unittest.TestCase):
+	"""The joined toolkit on a fake drawing, with settings and styles in a store and queued prompt answers."""
+
+	def setUp(self):
+		self.lisp = mini_lisp.Interpreter()
+		self.drawing = FakeDrawing(self.lisp)
+		self.lisp.run(
+			package_bundle.joined_lisp().replace(
+				'(princ (strcat "\\nilLumenate CAD toolkit " *il-version* " loaded. Type ILHELP."))', ""
+			)
+		)
+		self.store = {
+			"SETTINGS": json.dumps({"symbol_scale": 48}),
+			"STYLES": json.dumps([{"id": "preset:P1", "label": "HD 27K", "family": "LED Tape", "template": "led-hd-sw", "selections": {}}]),
+		}
+		self.answers = {"getkword": [], "il-choose": [], "getstring": []}
+		for name, function in {
+			"il-fetch": lambda key: self.store.get(key),
+			"il-store": lambda key, text: self.store.__setitem__(key, text) or text,
+			"command": lambda *a: None,
+			"setvar": lambda *a: None,
+			"initget": lambda *a: None,
+			"getenv": lambda *a: None,
+			"getkword": lambda *a: self.next("getkword"),
+			"il-choose": lambda *a: self.next("il-choose"),
+			"getstring": lambda *a: self.next("getstring") or "",
+		}.items():
+			self.lisp.set(name, function)
+
+	def next(self, prompt):
+		return self.answers[prompt].pop(0) if self.answers[prompt] else None
+
+	def views(self, **settings):
+		self.store["SETTINGS"] = json.dumps({"symbol_scale": 48, **settings})
+		self.lisp.set("*il-json-cache*", None)  # a new command reads the settings again
+
+	def settings(self):
+		return json.loads(self.store["SETTINGS"])
+
+	def make_run(self, handle="1A", run_id="L1-01", fixture_type="L1", **extra):
+		return self.drawing.polyline(
+			handle,
+			[(0, 0), (96, 0)],
+			{"kind": "RUN", "id": run_id, "type": fixture_type, "style": "preset:P1", "part_number": "TAPE-1", **extra},
+			closed=False,
+		)
+
+
+class TagViews(ToolkitDrawing):
+	"""ILTAGS (0.11.0): what each plan tag shows, through the toolkit's tag code on the fake drawing."""
+
+	def tag_of(self, owner):
+		d = self.drawing
+		tags = [e for e in d.order if d.value(e, 0) == "INSERT" and d.value(e, 2) == "IL-RUNTAG" and d.xdata.get(e, {}).get("owner") == owner.handle]
+		return tags[0] if tags else None
+
+	def lines(self, tag):
+		d = self.drawing
+		return {name: (d.value(d.attribute(tag, name), 1), d.value(d.attribute(tag, name), 70)) for name in ("TAG", "STYLE", "LENGTH", "PART")}
+
+	def test_standard_tags_are_unchanged(self):
+		owner = self.make_run()
+		self.lisp.call("il-tag-run", owner)
+		lines = self.lines(self.tag_of(owner))
+		self.assertEqual(lines["TAG"], ("L1-01", 0))
+		self.assertEqual(lines["STYLE"], ("HD 27K", 0))
+		self.assertEqual(lines["PART"], ("TAPE-1", 1), "the part number stays a hidden attribute")
+
+	def test_a_type_only_default_and_a_type_rule_and_an_override_win_in_order(self):
+		first, second = self.make_run(), self.make_run("1B", "L2-01", "L2")
+		third = self.make_run("1C", "L1-02", "L1", tags="full")
+		self.views(tag_views={"RUN": "type"}, tag_types={"L2": "type,length"})
+		for owner in (first, second, third):
+			self.lisp.call("il-tag-run", owner)
+		self.assertEqual(self.lines(self.tag_of(first)), {"TAG": ("L1", 0), "STYLE": ("", 1), "LENGTH": ("", 1), "PART": ("", 1)})
+		lines = self.lines(self.tag_of(second))
+		self.assertEqual((lines["TAG"][0], lines["STYLE"][1], lines["LENGTH"]), ("L2", 0, ("", 1)))
+		self.assertTrue(lines["STYLE"][0].endswith(" in"), lines["STYLE"])
+		full = self.lines(self.tag_of(third))
+		self.assertEqual((full["TAG"], full["STYLE"], full["PART"]), (("L1-02  L1", 0), ("HD 27K", 0), ("TAPE-1", 0)))
+
+	def test_none_leaves_the_run_tag_out_but_keeps_the_run(self):
+		owner = self.make_run(tags="none")
+		self.lisp.call("il-tag-run", owner)
+		self.assertIsNone(self.tag_of(owner))
+		self.assertIn(owner, self.drawing.order)
+
+	def test_a_wire_tag_switches_views_in_place_and_back(self):
+		d = self.drawing
+		wire = d.polyline("2A", [(0, 0), (120, 0)], {"kind": "WIRE", "id": "W-01", "self": "2A"}, closed=False)
+		self.lisp.call("il-tag-wire", wire)
+		tag = next(e for e in d.order if d.value(e, 2) == "IL-WIRETAG")
+		self.views(tag_views={"WIRE": "length"})
+		self.lisp.call("il-tag-wire", wire)
+		self.assertEqual((d.value(d.attribute(tag, "TAG"), 1), d.value(d.attribute(tag, "LENGTH"), 70)), ("10'", 1))
+		self.views()
+		self.lisp.call("il-tag-wire", wire)
+		self.assertEqual([d.value(d.attribute(tag, name), 1) for name in ("TAG", "LENGTH")], ["W-01", "10'"])
+		self.assertEqual(d.value(d.attribute(tag, "LENGTH"), 70), 0, "Standard shows the length again")
+		self.views(tag_views={"WIRE": "none"})
+		self.lisp.call("il-tag-wire", wire)
+		self.assertNotIn(tag, d.order)
+
+	def test_iltags_defaults_types_select_and_clear(self):
+		first, second = self.make_run(), self.make_run("1B", "L2-01", "L2")
+		# Defaults: runs show Type only.
+		self.answers.update(getkword=["Defaults"], **{"il-choose": ["Runs", "Type only"]})
+		self.lisp.call("c:ILTAGS")
+		self.assertEqual(self.settings()["tag_views"], {"RUN": "type"})
+		self.assertEqual(self.lines(self.tag_of(first))["TAG"], ("L1", 0))
+		# Types: L2 shows Full; then L2 back to the drawing default.
+		self.answers.update(getkword=["Types"], getstring=["l2"], **{"il-choose": ["Full"]})
+		self.lisp.call("c:ILTAGS")
+		self.assertEqual(self.settings()["tag_types"], {"L2": "full"})
+		self.assertEqual(self.lines(self.tag_of(second))["TAG"], ("L2-01  L2", 0))
+		self.answers.update(getkword=["Types"], getstring=["L2"], **{"il-choose": ["Drawing default"]})
+		self.lisp.call("c:ILTAGS")
+		self.assertEqual(self.settings()["tag_types"], {})
+		self.assertEqual(self.lines(self.tag_of(second))["TAG"], ("L2", 0))
+		# Select: the first run (picked by its tag) gets a custom view; Clear puts it back.
+		self.drawing.selection = [self.tag_of(first)]
+		self.answers.update(getkword=["Select"], **{"il-choose": ["Custom", "Style", "Done"]})
+		self.lisp.call("c:ILTAGS")
+		self.assertEqual(self.drawing.xdata[first]["tags"], "style")
+		self.assertEqual(self.lines(self.tag_of(first))["TAG"], ("HD 27K", 0))
+		self.drawing.selection = [first]
+		self.answers.update(getkword=["Clear"])
+		self.lisp.call("c:ILTAGS")
+		self.assertEqual(self.drawing.xdata[first].get("tags", ""), "")
+		self.assertEqual(self.lines(self.tag_of(first))["TAG"], ("L1", 0))
+		self.assertEqual(self.answers, {"getkword": [], "il-choose": [], "getstring": []})
+
+	def test_iltags_list(self):
+		self.make_run(tags="type")
+		self.views(tag_views={"CABINET": "none"}, tag_types={"L1": "type,length"})
+		printed = []
+		self.lisp.set("princ", lambda text=None: printed.append(text) or text)
+		self.lisp.call("c:ILTAGS")
+		text = "".join(str(item) for item in printed if item)
+		self.assertIn("Runs: Standard", text)
+		self.assertIn("Cabinets: None", text)
+		self.assertIn("Type L1: Type and length", text)
+		self.assertIn("1 objects with their own view", text)
+
+
+class GroupSplit(ToolkitDrawing):
+	"""ILGROUP (0.11.0): a group holds at most 12 runs; bigger selections and groups split evenly."""
+
+	def sizes(self, weights, limit=12):
+		return plain(self.lisp.call("il-split-sizes", lst(weights), limit))
+
+	def test_even_sizes(self):
+		self.assertEqual(self.sizes([1] * 12), [12])
+		self.assertEqual(self.sizes([1] * 13), [7, 6])
+		self.assertEqual(self.sizes([1] * 16), [8, 8])
+		self.assertEqual(self.sizes([1] * 26), [9, 9, 8])
+		self.assertEqual(self.sizes([4, 4, 4, 4]), [2, 2], "stacked copies count, and a run is never cut")
+		self.assertEqual(self.sizes([12, 1, 1]), [1, 2])
+		self.assertEqual(self.sizes([5, 5, 5]), [1, 2])
+		self.assertIsNone(self.sizes([13]))
+		self.assertEqual(plain(self.lisp.call("il-cut", lst([1, 2, 3, 4, 5]), lst([2, 3]))), [[1, 2], [3, 4, 5]])
+
+	def test_run_ids_in_natural_order(self):
+		self.assertTrue(self.lisp.call("il-id-less", "N2-9", "N2-10"))
+		self.assertFalse(self.lisp.call("il-id-less", "N2-10", "N2-9"))
+		self.assertTrue(self.lisp.call("il-id-less", "A-10", "B-2"))
+
+	def runs(self, first, last, prefix="N2-"):
+		return [
+			self.make_run(f"{index:X}0", f"{prefix}{index}", "N2") for index in range(first, last + 1)
+		]
+
+	def groups(self):
+		d = self.drawing
+		return {
+			d.xdata[e]["id"]: d.xdata[e]["runs"].split(",")
+			for e in d.order
+			if d.xdata.get(e, {}).get("kind") == "GROUP"
+		}
+
+	def test_split_divides_every_group_over_12_runs(self):
+		self.runs(11, 26)
+		self.runs(30, 33)
+		big = ",".join(f"N2-{n}" for n in range(11, 27))
+		self.drawing.insert(
+			"7F0", "IL-GROUPTAG", (0.0, 0.0, 0.0), 48.0,
+			{"kind": "GROUP", "id": "G-01", "type": "N2", "runs": big, "include": "1", "allocation": "grouped", "self": "7F0"},
+			[("TAG", "G-01", (0.0, 0.0, 0.0), 4.5), ("RUNS", "", (0.0, -6.0, 0.0), 4.5), ("PART", "", (0.0, -12.0, 0.0), 4.5)],
+		)
+		self.drawing.insert(
+			"7F1", "IL-GROUPTAG", (0.0, 50.0, 0.0), 48.0,
+			{"kind": "GROUP", "id": "G-05", "type": "N2", "runs": "N2-30,N2-31,N2-32,N2-33", "include": "0", "allocation": "per_run", "self": "7F1"},
+			[("TAG", "G-05", (0.0, 50.0, 0.0), 4.5), ("RUNS", "", (0.0, 44.0, 0.0), 4.5), ("PART", "", (0.0, 38.0, 0.0), 4.5)],
+		)
+		self.answers.update(getkword=["Split", "Yes"])
+		self.lisp.call("c:ILGROUP")
+		groups = self.groups()
+		self.assertEqual(groups["G-01"], [f"N2-{n}" for n in range(11, 19)])
+		self.assertEqual(groups["G-02"], [f"N2-{n}" for n in range(19, 27)])
+		self.assertEqual(groups["G-05"], ["N2-30", "N2-31", "N2-32", "N2-33"], "a group that fits is left alone")
+		new = next(e for e in self.drawing.order if self.drawing.xdata.get(e, {}).get("id") == "G-02")
+		self.assertEqual(
+			{key: self.drawing.xdata[new][key] for key in ("type", "include", "allocation")},
+			{"type": "N2", "include": "1", "allocation": "grouped"},
+		)
+		self.assertEqual(self.answers["getkword"], [])
+		# Nothing over the limit now: Split says so and changes nothing.
+		self.answers.update(getkword=["Split"])
+		self.lisp.call("c:ILGROUP")
+		self.assertEqual(self.groups(), groups)
+
+	def test_new_with_more_than_12_runs_makes_even_groups(self):
+		self.drawing.selection = self.runs(11, 36)
+		self.lisp.set("getpoint", lambda *a: lst([0.0, -100.0, 0.0]))
+		# New, then Yes to the split, the tag id and Type (Enter), supplies Yes, Shared.
+		self.answers.update(getkword=["New", "Yes", "Yes", "Shared"], getstring=["", ""])
+		self.lisp.call("c:ILGROUP")
+		groups = self.groups()
+		self.assertEqual(sorted(groups), ["G-01", "G-02", "G-03"])
+		self.assertEqual([len(groups[g]) for g in ("G-01", "G-02", "G-03")], [9, 9, 8])
+		self.assertEqual(groups["G-01"][:2], ["N2-11", "N2-12"])
+		self.assertEqual(groups["G-03"][-1], "N2-36")
+		# No keeps the runs as they were.
+		self.answers.update(getkword=["New", "No"])
+		self.drawing.selection = self.runs(40, 53, "N3-")
+		self.lisp.call("c:ILGROUP")
+		self.assertEqual(sorted(self.groups()), ["G-01", "G-02", "G-03"])
+
+
 class TemplateDetails(unittest.TestCase):
 	"""What the toolkit does with the catalog's template details (CAD catalog plan WP6)."""
 
@@ -3138,7 +3424,10 @@ class AccoreconsoleRunner(unittest.TestCase):
 			self.assertEqual(failed, 0, report.read_text())
 			self.assertEqual(
 				passed,
-				sum(len(CASES[group]) for group in ("cut_snap", "run_split", "psu_load", "path_length", "kit_quantity")),
+				sum(
+					len(CASES[group])
+					for group in ("cut_snap", "run_split", "psu_load", "path_length", "kit_quantity", "linear_lit")
+				),
 			)
 
 	def test_runner_reports_a_wrong_case(self):

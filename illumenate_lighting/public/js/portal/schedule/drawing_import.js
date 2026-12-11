@@ -15,14 +15,31 @@
 // inline) for the custom columns; every check or reader warning in the preview can be accepted with a
 // reason (ILOVERRIDE), sent as options.overrides and kept with the import, so the next preview of the
 // schedule starts from them; after the import the drawing schedule PDF (and, for a Bluebeam PDF, the
-// checked PDF) can be downloaded.
+// checked PDF) can be downloaded. A Bluebeam import also gives a tagged PDF: plan tags beside the dealer's
+// markups, showing what the Tags panel chooses per kind, per schedule Type and per tag
+// (docs/CAD_TAG_VIEWS_PLAN.md; bluebeam_output.get_tag_views, save_tag_views, download_tagged_pdf).
 var DrawingImport = (function () {
 	var BASE = 'illumenate_lighting.illumenate_lighting.portal.drawing_import.';
 	var PRESETS = 'illumenate_lighting.illumenate_lighting.portal.presets.list_presets';
 	var MAX_BYTES = 5 * 1024 * 1024;
 	var MAX_PDF_BYTES = 20 * 1024 * 1024;
 	var MAX_SUMMARY_BYTES = 20 * 1024 * 1024;
-	var OUTPUT = '/api/method/illumenate_lighting.illumenate_lighting.portal.bluebeam_output.';
+	var OUTPUT_METHOD = 'illumenate_lighting.illumenate_lighting.portal.bluebeam_output.';
+	var OUTPUT = '/api/method/' + OUTPUT_METHOD;
+	// The tag view names the server sends (tag_views.py), as page strings.
+	var TAG_TEXT = {
+		'Runs': function () { return scheduleText("Runs"); },
+		'Groups': function () { return scheduleText("Groups"); },
+		'Cabinets': function () { return scheduleText("Cabinets"); },
+		'Wires': function () { return scheduleText("Wires"); },
+		'PSUs': function () { return scheduleText("Power supplies"); },
+		'Standard': function () { return scheduleText("Standard"); },
+		'Full': function () { return scheduleText("Full"); },
+		'Type only': function () { return scheduleText("Type only"); },
+		'Type and length': function () { return scheduleText("Type and length"); },
+		'Tag only': function () { return scheduleText("Tag only"); },
+		'None': function () { return scheduleText("None"); },
+	};
 	var STATUS = {
 		ok: { label: function () { return scheduleText("Ready"); }, badge: 'badge-success' },
 		needs_choice: { label: function () { return scheduleText("Needs a choice"); }, badge: 'badge-warning' },
@@ -44,6 +61,8 @@ var DrawingImport = (function () {
 		warning: { label: function () { return scheduleText("Warning"); }, badge: 'badge-warning' },
 		error: STATUS.error,
 	};
+	// A row that imports with a note (a drawn supply under its load, a budget import's deferred power).
+	STATUS.warning = TYPE_STATUS.warning;
 	var SEVERITY = {
 		error: STATUS.error,
 		warning: TYPE_STATUS.warning,
@@ -834,7 +853,10 @@ var DrawingImport = (function () {
 			cell(tr, entry.server_length_in);
 			cell(tr, entry.action && ACTIONS[entry.action] ? ACTIONS[entry.action]() : '');
 			badge(cell(tr, ''), STATUS[entry.status] || STATUS.error);
-			var details = cell(tr, (entry.messages || []).filter(Boolean).join(' · '));
+			var notes = (entry.messages || []).filter(Boolean);
+			// A run's watts as the configurator builds it (a group says its own in its note).
+			if (entry.watts != null && entry.kind !== 'group') notes.unshift(format(scheduleText("{0} W"), entry.watts));
+			var details = cell(tr, notes.join(' · '));
 			if (entry.status === 'needs_choice') choiceInputs(details, entry, previous, remembered);
 			if (entry.kind === 'group') tr.setAttribute('data-drawing-kind', 'group');
 			body.appendChild(tr);
@@ -849,7 +871,7 @@ var DrawingImport = (function () {
 		$('#importDrawingRemoveLabel').text(format(scheduleText("Remove {0} line(s) whose runs are no longer in the drawing"), removals));
 		$('#importDrawingRemoveWrap').prop('hidden', !removals);
 		$('#importDrawingVersionWrap').prop('hidden', !message.new_version_required);
-		var warnings = (message.warnings || []).concat(message.blocking || []);
+		var warnings = budgetNotes(message).concat(message.warnings || [], message.blocking || []);
 		var $warnings = $('#importDrawingWarnings').empty().prop('hidden', !warnings.length);
 		warnings.forEach(function (text) { $warnings.append($('<div>').text(text)); });
 		renderSheets(message);
@@ -863,6 +885,14 @@ var DrawingImport = (function () {
 		$('#importDrawingRefresh').prop('hidden', !counts.needs_choice && !(message.layers || []).length && !(message.custom_styles || []).length && !(message.fixture_types || []).length);
 		$('#importDrawingPreview').prop('hidden', false);
 		updateConfirm();
+	}
+
+	function budgetNotes(message) {
+		if (!message.budget) return [];
+		if (message.budget_runs) {
+			return [format(scheduleText("Budget quote: {0} run(s) or group(s) quoted without power supplies. Design power before the final quote."), message.budget_runs)];
+		}
+		return [scheduleText("Budget quote: power and control problems are warnings.")];
 	}
 
 	function importable() {
@@ -893,6 +923,8 @@ var DrawingImport = (function () {
 		// Once the dealer accepted or took back a check, the whole list travels with every request; until
 		// then the server applies the schedule's last import's overrides itself.
 		if (state.overrides && state.overridesTouched) options.overrides = state.overrides;
+		// A budget import: power and controls are designed later, so they never stop the import.
+		if ($('#importDrawingBudget').prop('checked')) options.budget = 1;
 		if (Object.keys(options).length) args.options = JSON.stringify(options);
 		if (summary && /\.pdf$/i.test(state.filename || '')) {
 			args.summary_content = summary.content;
@@ -1085,7 +1117,7 @@ var DrawingImport = (function () {
 				body.textContent = '';
 				imports.forEach(function (item) {
 					var tr = document.createElement('tr');
-					cell(tr, item.name + (item.status === 'Superseded' ? ' ' + scheduleText("(superseded)") : ''));
+					cell(tr, item.name + (item.status === 'Superseded' ? ' ' + scheduleText("(superseded)") : '') + (item.budget ? ' ' + scheduleText("(budget)") : ''));
 					cell(tr, item.drawing_file + (item.drawing_rev ? ' rev ' + item.drawing_rev : ''));
 					cell(tr, [item.source_tool, item.source_version].filter(Boolean).join(' '));
 					cell(tr, item.scale_status ? (SCALE[item.scale_status] || SCALE.unverified)() + (item.scale_confirmed_by ? ' ' + scheduleText("(confirmed)") : '') : '');
@@ -1093,6 +1125,17 @@ var DrawingImport = (function () {
 					cell(tr, item.runs_updated);
 					cell(tr, item.lines_removed);
 					cell(tr, item.imported_on);
+					// A Bluebeam import's tagged PDF can be redone from here (the Tags panel opens under the list).
+					var td = document.createElement('td');
+					if (item.source_tool === 'bluebeam') {
+						var button = document.createElement('button');
+						button.type = 'button';
+						button.className = 'btn btn-link btn-sm p-0';
+						button.setAttribute('data-tag-import', item.name);
+						button.textContent = scheduleText("Tags");
+						td.appendChild(button);
+					}
+					tr.appendChild(td);
 					body.appendChild(tr);
 				});
 				$('#importDrawingHistory').prop('hidden', !imports.length);
@@ -1153,6 +1196,113 @@ var DrawingImport = (function () {
 		$('#importDrawingCheckedPdf').attr('href', OUTPUT + 'download_checked_pdf' + query).prop('hidden', message.source_tool !== 'bluebeam');
 		$('#importDrawingSchedulePdf').attr('href', OUTPUT + 'download_drawing_schedule_pdf' + query);
 		$(box).prop('hidden', !name);
+		$('#importDrawingTags').insertAfter('#importDrawingOutputs');
+		tagPanel(message.source_tool === 'bluebeam' ? name : '');
+	}
+
+	function tagText(text) { return TAG_TEXT[text] ? TAG_TEXT[text]() : text; }
+
+	// A select of the views a kind offers (or, with RULE, a Type's: "Drawing default" first and Standard and
+	// Full kept as words so each kind reads them its own way); a stored custom view is kept as an option.
+	function viewSelect(presets, current, rule) {
+		var $select = $('<select class="custom-select custom-select-sm">');
+		if (rule) $select.append($('<option>').val('').text(scheduleText("Drawing default")));
+		presets.forEach(function (preset) {
+			var value = rule && preset.label === 'Standard' ? 'standard' : rule && preset.label === 'Full' ? 'full' : preset.view;
+			$select.append($('<option>').val(value).text(tagText(preset.label)));
+		});
+		current = current || '';
+		if (!$select.find('option').filter(function () { return this.value === current; }).length) {
+			$select.append($('<option>').val(current).text(scheduleText("Custom") + ': ' + current));
+		}
+		return $select.val(current);
+	}
+
+	// The Tags panel of a Bluebeam import (empty NAME hides it).
+	function tagPanel(name) {
+		var $panel = $('#importDrawingTags');
+		if (!$panel.length) return;
+		$panel.prop('hidden', true).attr('data-import', name);
+		$('#importDrawingTagsError').prop('hidden', true).text('');
+		if (!name) return;
+		frappe.call({
+			method: OUTPUT_METHOD + 'get_tag_views',
+			type: 'GET',
+			args: { cad_import: name },
+			callback: function (r) {
+				if ($panel.attr('data-import') !== name) return;
+				renderTags(r.message || {});
+				$panel.prop('hidden', false);
+			},
+		});
+	}
+
+	var lastTags = null;
+
+	function renderTags(data) {
+		lastTags = data;
+		var views = data.views || {};
+		var $kinds = $('#importDrawingTagKinds').empty();
+		var runPresets = [];
+		(data.kinds || []).forEach(function (kind) {
+			if (kind.kind === 'RUN') runPresets = kind.presets || [];
+			if (!(kind.ids || []).length) return;
+			var id = 'importDrawingTagKind' + kind.kind;
+			$kinds.append($('<div class="form-group col-sm-4 mb-2">').append(
+				$('<label class="small mb-1">').attr('for', id).text(tagText(kind.label)),
+				viewSelect(kind.presets || [], (views.kinds || {})[kind.kind], false).attr({ id: id, 'data-tag-kind': kind.kind })
+			));
+		});
+		var $types = $('#importDrawingTagTypes').empty();
+		(data.types || []).forEach(function (code, index) {
+			var id = 'importDrawingTagType' + index;
+			$types.append($('<div class="form-group col-sm-4 mb-2">').append(
+				$('<label class="small mb-1">').attr('for', id).text(scheduleText("Type {0}").replace('{0}', code)),
+				viewSelect(runPresets, (views.types || {})[code], true).attr({ id: id, 'data-tag-type': code })
+			));
+		});
+		var objects = views.objects || {};
+		$('#importDrawingTagObjects').val(Object.keys(objects).sort().map(function (key) { return key + ': ' + objects[key]; }).join('\n'));
+	}
+
+	// The panel's views: {kinds, types, objects}; objects from "id: view" lines.
+	function tagViews() {
+		var result = { kinds: {}, types: {}, objects: {} };
+		$('#importDrawingTagKinds [data-tag-kind]').each(function () {
+			if (this.value) result.kinds[this.getAttribute('data-tag-kind')] = this.value;
+		});
+		$('#importDrawingTagTypes [data-tag-type]').each(function () {
+			if (this.value) result.types[this.getAttribute('data-tag-type')] = this.value;
+		});
+		String($('#importDrawingTagObjects').val() || '').split(/\r?\n/).forEach(function (line) {
+			var at = line.indexOf(':');
+			if (at < 1) return;
+			var key = line.slice(0, at).trim();
+			var view = line.slice(at + 1).split(',').map(function (part) { return part.trim().toLowerCase(); }).filter(Boolean).join(',');
+			if (key && view) result.objects[key] = view;
+		});
+		return result;
+	}
+
+	function downloadTagged() {
+		var name = $('#importDrawingTags').attr('data-import');
+		if (!name) return;
+		var $button = $('#importDrawingTagsDownload').prop('disabled', true);
+		frappe.call({
+			method: OUTPUT_METHOD + 'save_tag_views',
+			type: 'POST',
+			args: { cad_import: name, views: JSON.stringify(tagViews()) },
+			callback: function (r) {
+				$button.prop('disabled', false);
+				if (r.message && lastTags) renderTags($.extend({}, lastTags, { views: r.message.views }));
+				window.location.assign(OUTPUT + 'download_tagged_pdf?cad_import=' + encodeURIComponent(name));
+			},
+			error: function (r) {
+				$button.prop('disabled', false);
+				var text = window.PortalUI && PortalUI.serverMessage ? PortalUI.serverMessage(r) : '';
+				$('#importDrawingTagsError').prop('hidden', false).text(text || scheduleText("Could not save the tags."));
+			},
+		});
 	}
 
 	if (scheduleContext.drawing_import) {
@@ -1166,9 +1316,15 @@ var DrawingImport = (function () {
 		});
 		$(document).on('click', '#importDrawingIssueRows [data-override-remove]', function () { removeOverride(Number(this.getAttribute('data-override-remove'))); });
 		$(document).on('click', '#importDrawingRefresh', function () { if (hasFile()) preview(); });
+		$(document).on('change', '#importDrawingBudget', function () { if (hasFile()) preview(); });
 		$(document).on('change', '#importDrawingRemove, #importDrawingVersion', updateConfirm);
 		$(document).on('click', '#importDrawingConfirm', commit);
 		$(document).on('click', '#importDrawingReceipt', receipt);
+		$(document).on('click', '#importDrawingTagsDownload', downloadTagged);
+		$(document).on('click', '#importDrawingHistoryRows [data-tag-import]', function () {
+			$('#importDrawingTags').insertAfter('#importDrawingHistory');
+			tagPanel(this.getAttribute('data-tag-import'));
+		});
 		$(document).on('click', '#importDrawingTypeRows [data-type-upload-button]', function () {
 			$(this).siblings('input[data-type-upload]').trigger('click');
 		});
@@ -1200,6 +1356,8 @@ var DrawingImport = (function () {
 		uploadSpecSheet: uploadSpecSheet,
 		history: history,
 		done: finished,
+		tagPanel: tagPanel,
+		tagViews: tagViews,
 		save: function (blob, name) {
 			var link = document.createElement('a');
 			link.href = URL.createObjectURL(blob);

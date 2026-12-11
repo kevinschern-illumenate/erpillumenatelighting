@@ -44,9 +44,35 @@ def _path(parts):
 	return "/".join(str(part) for part in parts) or "(root)"
 
 
+def group_too_big(group, members):
+	"""What to say about a group over :data:`MAX_GROUP_MEMBERS` (``members`` counts stacked copies)."""
+	return (
+		f"Group {group.get('id') or '?'} has {members} runs; a group holds at most {MAX_GROUP_MEMBERS} "
+		f"(copies included). Split it into smaller groups: in AutoCAD, ILGROUP Split divides it evenly"
+	)
+
+
+def _message(package, error):
+	"""The schema error's text; a group with too many runs gets :func:`group_too_big` instead of the
+	validator's list of every run id."""
+	parts = list(error.absolute_path)
+	if error.validator == "maxItems" and len(parts) == 3 and parts[0] == "groups" and parts[2] == "runs":
+		group = (package.get("groups") or [])[parts[1]]
+		copies = {
+			run.get("id"): run.get("copies") or 1
+			for run in package.get("runs") or []
+			if isinstance(run, dict)
+		}
+		members = sum(
+			copies.get(run, 1) if isinstance(copies.get(run, 1), int) else 1 for run in group["runs"]
+		)
+		return group_too_big(group, members)
+	return error.message
+
+
 def schema_problems(package):
 	errors = sorted(_validator().iter_errors(package), key=lambda error: list(error.absolute_path))
-	return [f"{_path(error.absolute_path)}: {error.message}" for error in errors[:20]]
+	return [f"{_path(error.absolute_path)}: {_message(package, error)}" for error in errors[:20]]
 
 
 def reference_problems(package):
@@ -165,10 +191,7 @@ def reference_problems(package):
 			grouped.add(run)
 			members += copies.get(run, 1)
 		if members > MAX_GROUP_MEMBERS:
-			problems.append(
-				f"groups/{index}/runs: A group holds at most {MAX_GROUP_MEMBERS} runs, copies included; "
-				f"this one has {members}"
-			)
+			problems.append(f"groups/{index}/runs: {group_too_big(group, members)}")
 	for index, run in enumerate(package.get("runs") or []):
 		if (run.get("copies") or 1) > 1 and run.get("id") not in grouped:
 			problems.append(f"runs/{index}/copies: Stacked run {run.get('id')} is in no group")
@@ -201,7 +224,9 @@ def fixture_problems(package, rooms, handles, known_sheet):
 	for index, line in enumerate(package.get("other_lines") or []):
 		key = str(line.get("fixture_type") or "").strip().upper()
 		if key in other_codes:
-			problems.append(f"other_lines/{index}/fixture_type: Duplicate other line: {line.get('fixture_type')}")
+			problems.append(
+				f"other_lines/{index}/fixture_type: Duplicate other line: {line.get('fixture_type')}"
+			)
 		other_codes.add(key)
 		claim(line.get("fixture_type"), "an other line", f"other_lines/{index}/fixture_type")
 	types = set()
@@ -351,11 +376,7 @@ def clean_id(text):
 	apostrophes and quotes dropped, anything else "-", at most 40 characters, starting with a letter
 	or digit ("Z-117-MEN'S-RESTROOM" -> "Z-117-MENS-RESTROOM")."""
 	out = "".join(
-		char
-		if char.isascii() and (char.isalnum() or char in "._-")
-		else ""
-		if char in ID_DROPPED
-		else "-"
+		char if char.isascii() and (char.isalnum() or char in "._-") else "" if char in ID_DROPPED else "-"
 		for char in str(text or "")
 	)
 	return out.lstrip("._-")[:40].rstrip("._-")

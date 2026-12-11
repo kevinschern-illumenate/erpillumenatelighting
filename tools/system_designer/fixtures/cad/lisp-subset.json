@@ -446,5 +446,73 @@
    "stock_in": 0,
    "expected": null
   }
+ ],
+ "linear_lit": [
+  {
+   "lengths_in": [
+    96
+   ],
+   "endcap_in": 0.1575,
+   "leader_in": 5.9055,
+   "cut_mm": 50,
+   "free_cut": false,
+   "expected": {
+    "lit_in": 88.5827,
+    "build_in": 94.8032
+   }
+  },
+  {
+   "lengths_in": [
+    96
+   ],
+   "endcap_in": null,
+   "leader_in": null,
+   "cut_mm": 50,
+   "free_cut": false,
+   "expected": {
+    "lit_in": 94.4882,
+    "build_in": 95.4724
+   }
+  },
+  {
+   "lengths_in": [
+    48,
+    60.5
+   ],
+   "endcap_in": 0.1575,
+   "leader_in": 0.5906,
+   "cut_mm": 100,
+   "free_cut": false,
+   "expected": {
+    "lit_in": 102.3622,
+    "build_in": 103.5828
+   }
+  },
+  {
+   "lengths_in": [
+    4
+   ],
+   "endcap_in": 0.1575,
+   "leader_in": 5.9055,
+   "cut_mm": 50,
+   "free_cut": false,
+   "expected": {
+    "lit_in": 0.0,
+    "build_in": 6.2205
+   }
+  },
+  {
+   "lengths_in": [
+    72.3
+   ],
+   "endcap_in": 0.1969,
+   "leader_in": 0.5906,
+   "cut_mm": null,
+   "free_cut": true,
+   "expected": {
+    "lit_in": 71.3156,
+    "build_in": 72.3
+   }
+  }
  ]
 }

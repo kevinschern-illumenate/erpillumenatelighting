@@ -166,6 +166,41 @@ def run_hints(variant, settings):
 	return hints
 
 
+# A linear style's configurator keys and the combination fields they match (cad_catalog.linear_options).
+LINEAR_KEYS = (
+	("led_package_code", "led_package"),
+	("environment_rating_code", "environment"),
+	("cct_code", "cct"),
+	("lens_appearance_code", "lens"),
+)
+
+
+def linear_variant(template, selections=None):
+	"""The tape behind a linear template's style, as the toolkit's ``il-linear-variant`` finds it: the
+	first combination the selections fit and its tape for their delivered output. ``selections`` None
+	(the template's own tool): its default environment and lens, and their lowest output. None when
+	nothing fits."""
+	linear = (template or {}).get("linear") or {}
+	if selections is None:
+		defaults = linear.get("defaults") or {}
+		wanted = {field: defaults[field] for field in ("environment", "lens") if defaults.get(field)}
+		selections = {}
+	else:
+		wanted = {field: selections.get(key) for key, field in LINEAR_KEYS if selections.get(key)}
+	output = selections.get("delivered_output_value")
+	for combo in linear.get("combos") or []:
+		if any(combo.get(field) != value for field, value in wanted.items()):
+			continue
+		tapes = combo.get("tapes") or []
+		if output in (None, ""):
+			return tapes[0] if tapes else None
+		try:
+			return next((tape for tape in tapes if float(tape["output"]) == float(output)), None)
+		except (TypeError, ValueError):
+			return None
+	return None
+
+
 def default_variant(template):
 	"""The template's default variant (``default_variant`` id), else its first, else None."""
 	variants = (template or {}).get("variants") or []
@@ -249,6 +284,7 @@ def build_tools(catalog_payload, symbols, conventions):
 	settings = payload.get("settings") or {}
 	tapes = {row.get("code"): row for row in payload.get("templates") or []}
 	kits = {row.get("code"): row for row in payload.get("kit_templates") or []}
+	linears = {row.get("code"): row for row in payload.get("fixture_templates") or []}
 	colours = iter(RUN_COLOURS * 1000)
 	needs_code, skipped = [], []
 
@@ -270,7 +306,7 @@ def build_tools(catalog_payload, symbols, conventions):
 			chosen = kit_tape(kits.get(template), tapes, tape.get("template"))
 			variant = preset_variant(chosen, tape.get("selections")) if chosen else None
 		elif family == "Linear Fixture":
-			variant = None
+			variant = linear_variant(linears.get(template), style.get("selections") or {})
 		else:
 			variant = preset_variant(tapes.get(template), style.get("selections"))
 		tools.add(
@@ -301,7 +337,7 @@ def build_tools(catalog_payload, symbols, conventions):
 			"run",
 			template.get("name") or template["code"],
 			f"IL Run {template['code']}",
-			columns={"ilL Style": template["code"]},
+			columns={"ilL Style": template["code"], **run_hints(linear_variant(template), settings)},
 			colour=next(colours),
 			source="linear template",
 			family=template.get("family") or "Linear Fixture",

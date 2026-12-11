@@ -67,7 +67,7 @@ RECORD_FIELDS = (
 	"fixture_counts_json",
 	"markup_map_json",
 )
-OPTIONAL_FIELDS = ("source_file",)
+OPTIONAL_FIELDS = ("source_file", "tag_views_json")
 FAMILY_NAMES = {"autocad": "AutoCAD", "dxf": "DXF", "bluebeam": "Bluebeam Revu", "web": "Web"}
 
 
@@ -744,13 +744,14 @@ def _form(writer, width, height, content, resources=None):
 	return writer._add_object(stream)
 
 
-def _layer(writer):
-	"""Add the ``ilLumenate check`` optional content group to the catalog's /OCProperties; its ref."""
+def _layer(writer, name=LAYER_NAME):
+	"""Add an optional content group (``ilLumenate check`` unless named) to the catalog's /OCProperties;
+	its ref."""
 	from pypdf.generic import ArrayObject, DictionaryObject, NameObject, TextStringObject
 
 	group = writer._add_object(
 		DictionaryObject(
-			{NameObject("/Type"): NameObject("/OCG"), NameObject("/Name"): TextStringObject(LAYER_NAME)}
+			{NameObject("/Type"): NameObject("/OCG"), NameObject("/Name"): TextStringObject(name)}
 		)
 	)
 	root = writer.root_object
@@ -1021,3 +1022,357 @@ def download_checked_pdf(cad_import):
 		data, issues, record.name, markup_map, parsed=parsed, stamp=_pdf_date(record.imported_on)
 	)
 	_download(f"{_stem(filename, record.name)}-checked.pdf", content)
+
+
+# --- Tagged PDF (docs/CAD_TAG_VIEWS_PLAN.md section 4) -----------------------------------------------
+
+TAG_LAYER_NAME = "ilLumenate tags"
+TAG_SUBJECT_PREFIX = "IL Tag"
+TAG_NAME = "iltag-"
+TAG_SIZE = 7.0
+TAG_GAP = 3.0
+TAG_KIND_NAMES = {"RUN": "Run", "GROUP": "Group", "CABINET": "Cabinet", "WIRE": "Wire", "PSU": "PSU"}
+
+
+def _shown(value):
+	text = _text(value, 120)
+	return "" if text == "-" else text
+
+
+def tag_objects(package, receipt):
+	"""``[{kind, id, type, anchor, values}]``: every object of the import that has a plan tag (runs, groups,
+	cabinets, wires, PSUs) with its tag field texts; ``anchor`` is the id whose markup the tag goes beside
+	(a group's first run)."""
+	by_id = {item.get("id"): item for item in receipt.get("runs") or []}
+	runs = {run.get("id"): run for run in package.get("runs") or []}
+	built_groups = {group.get("id"): group for group in receipt.get("groups") or []}
+	result = []
+	for run in package.get("runs") or []:
+		item = by_id.get(run.get("id")) or {}
+		copies = int(_number(run.get("copies")) or 1)
+		built, drawn = _number(item.get("server_length_in")), _drawn_in(run)
+		fixture_type = item.get("fixture_type") or run.get("fixture_type")
+		result.append(
+			{
+				"kind": "RUN",
+				"id": run.get("id"),
+				"type": fixture_type,
+				"anchor": run.get("id"),
+				"values": {
+					"id": _text(run.get("id"), 60) + (f" x{copies}" if copies > 1 else ""),
+					"type": _shown(fixture_type),
+					"style": _shown(_style(run)),
+					"length": f"{ft_in(built)} built"
+					if built is not None
+					else (ft_in(drawn) if drawn else ""),
+					"part": _shown(item.get("part_number") or _build_part(item).get("part_number")),
+				},
+			}
+		)
+	for group in package.get("groups") or []:
+		members = [run_id for run_id in group.get("runs") or [] if run_id in runs]
+		built = built_groups.get(group.get("id")) or {}
+		fixture_type = built.get("fixture_type") or group.get("fixture_type")
+		result.append(
+			{
+				"kind": "GROUP",
+				"id": group.get("id"),
+				"type": fixture_type,
+				"anchor": members[0] if members else group.get("id"),
+				"values": {
+					"id": _text(group.get("id"), 60),
+					"type": _shown(fixture_type),
+					"runs": _("{0} runs").format(len(group.get("runs") or [])),
+					"part": _shown(built.get("part_number")),
+				},
+			}
+		)
+	for cabinet in package.get("cabinets") or []:
+		result.append(
+			{
+				"kind": "CABINET",
+				"id": cabinet.get("id"),
+				"type": None,
+				"anchor": cabinet.get("id"),
+				"values": {
+					"id": _text(cabinet.get("id"), 60),
+					"rating": _shown(cabinet.get("location_rating")),
+					"access": _shown(cabinet.get("access_note")),
+				},
+			}
+		)
+	for wire in package.get("wire_paths") or []:
+		length = _number(wire.get("path_length_in"))
+		result.append(
+			{
+				"kind": "WIRE",
+				"id": wire.get("id"),
+				"type": None,
+				"anchor": wire.get("id"),
+				"values": {
+					"id": _text(wire.get("id"), 60),
+					"length": f"{length / 12.0:.1f}'" if length is not None else "",
+				},
+			}
+		)
+	for psu in package.get("psus") or []:
+		watts = [run_watts(by_id.get(run_id) or {}) for run_id in psu.get("runs") or []]
+		known = [value for value in watts if value is not None]
+		result.append(
+			{
+				"kind": "PSU",
+				"id": psu.get("id"),
+				"type": None,
+				"anchor": psu.get("id"),
+				"values": {
+					"id": _text(psu.get("id"), 60),
+					"load": watts_text(sum(known)) if known else "",
+					"model": _shown(psu.get("item_code")),
+				},
+			}
+		)
+	return result
+
+
+def tag_texts(objects, views):
+	"""``[{kind, id, anchor, lines}]``: each object's tag lines in its view (blank lines dropped); objects
+	whose view is None are left out (a group or PSU in None keeps no lines either, so it has no tag here)."""
+	from illumenate_lighting.illumenate_lighting.system_design import tag_views
+
+	result = []
+	for item in objects:
+		view = tag_views.resolve(item["kind"], views, item["id"], item["type"])
+		if view == tag_views.NONE:
+			continue
+		lines = [text for _slot, text in tag_views.lines(item["kind"], view, item["values"]) if text]
+		if lines:
+			result.append({"kind": item["kind"], "id": item["id"], "anchor": item["anchor"], "lines": lines})
+	return result
+
+
+def _drop_old_tags(writer):
+	"""Remove the tags an earlier tagged PDF left (a re-uploaded tagged PDF), so tags are not doubled."""
+	from pypdf.generic import ArrayObject, NameObject
+
+	for page in writer.pages:
+		annots = page.get("/Annots")
+		if annots is None:
+			continue
+		kept = ArrayObject(
+			reference
+			for reference in annots.get_object()
+			if not str(reference.get_object().get("/NM") or "").lower().startswith(TAG_NAME)
+		)
+		if len(kept) != len(annots.get_object()):
+			page[NameObject("/Annots")] = kept
+
+
+def _tag(writer, page, rect, offset, lines, group, nm, kind, stamp):
+	"""One FreeText tag: ``lines`` in a small white box to the right of the markup's ``rect``, ``offset``
+	points below its top (tags of one markup stack)."""
+	from pypdf.generic import DictionaryObject, NameObject, NumberObject, TextStringObject
+
+	from illumenate_lighting.illumenate_lighting.system_design import simple_pdf
+
+	leading = TAG_SIZE * 1.2
+	width = max(simple_pdf.text_width(line, TAG_SIZE) for line in lines) + 6.0
+	height = len(lines) * leading + 4.0
+	box = page.cropbox
+	left = min(max(rect[0], rect[2]) + TAG_GAP, float(box.right) - width)
+	top = max(rect[1], rect[3]) - offset
+	top = min(max(top, float(box.bottom) + height), float(box.top))
+	content = [b"q 1 1 1 rg 0 0 " + f"{width:.3f} {height:.3f}".encode("ascii") + b" re f", b"0 g"]
+	for index, line in enumerate(lines):
+		y = height - 2.0 - leading * (index + 1) + 1.5
+		content.append(
+			f"BT /Helv {TAG_SIZE:.1f} Tf 3 {y:.3f} Td (".encode("ascii")
+			+ simple_pdf.encode_text(line)
+			+ b") Tj ET"
+		)
+	content.append(b"Q")
+	font = DictionaryObject(
+		{
+			NameObject("/Type"): NameObject("/Font"),
+			NameObject("/Subtype"): NameObject("/Type1"),
+			NameObject("/BaseFont"): NameObject("/Helvetica"),
+			NameObject("/Encoding"): NameObject("/WinAnsiEncoding"),
+		}
+	)
+	resources = DictionaryObject(
+		{NameObject("/Font"): DictionaryObject({NameObject("/Helv"): writer._add_object(font)})}
+	)
+	appearance = _form(writer, width, height, b"\n".join(content), resources)
+	_markup(
+		writer,
+		page,
+		{
+			NameObject("/Subtype"): NameObject("/FreeText"),
+			NameObject("/Rect"): _numbers(left, top - height, left + width, top),
+			NameObject("/DA"): TextStringObject(f"0 g /Helv {TAG_SIZE:.0f} Tf"),
+			NameObject("/BS"): DictionaryObject({NameObject("/W"): NumberObject(0)}),
+			NameObject("/AP"): DictionaryObject({NameObject("/N"): appearance}),
+		},
+		group,
+		nm,
+		"\n".join(lines),
+		f"{TAG_SUBJECT_PREFIX} {TAG_KIND_NAMES[kind]}",
+		stamp,
+	)
+	return height
+
+
+def tagged_pdf(data, tags, cad_import, markup_map=None, parsed=None, stamp=None):
+	"""A copy of the marked-up PDF ``data`` with ``tags`` (:func:`tag_texts`) beside their markups, on the
+	``ilLumenate tags`` layer (an incremental update; tags an earlier tagged PDF left are removed). A tag
+	finds its markup through ``markup_map`` (``{NM: id}``); tags with no markup are left out. Returns
+	``(bytes, placed, missing)``."""
+	from pypdf import PdfWriter
+
+	from illumenate_lighting.illumenate_lighting.system_design import pdf_markups
+
+	if parsed is None:
+		parsed = pdf_markups.probe(bytes(data))
+	places = markup_places(parsed)
+	by_id = {}
+	for nm, ref in sorted((markup_map or {}).items()):
+		if nm in places and not nm.lower().startswith(TAG_NAME):
+			by_id.setdefault(ref, nm)
+	writer = PdfWriter(io.BytesIO(bytes(data)), incremental=True)
+	_drop_old_tags(writer)
+	group = _layer(writer, TAG_LAYER_NAME)
+	count, missing, stacked = 0, [], {}
+	for tag in tags:
+		nm = by_id.get(tag["anchor"])
+		if nm is None:
+			missing.append(tag["id"])
+			continue
+		count += 1
+		page_number, rect = places[nm]
+		offset = stacked.get(nm, 0.0)
+		height = _tag(
+			writer,
+			writer.pages[page_number - 1],
+			rect,
+			offset,
+			tag["lines"],
+			group,
+			f"{TAG_NAME}{cad_import}-{count}",
+			tag["kind"],
+			stamp,
+		)
+		stacked[nm] = offset + height + 1.0
+	buffer = io.BytesIO()
+	writer.write(buffer)
+	return buffer.getvalue(), count, missing
+
+
+def _bluebeam_record(cad_import, write=False):
+	"""The import record (read checks of :func:`import_record`, and schedule write access when ``write``),
+	refused unless it is a Bluebeam import with its stored PDF."""
+	from illumenate_lighting.illumenate_lighting.portal.configuration import schedule_context
+
+	record = import_record(cad_import)
+	if write:
+		schedule_context(record.schedule, write=True)
+	if record.source_tool != BLUEBEAM:
+		frappe.throw(
+			_(
+				"The tagged PDF is only made for Bluebeam PDF imports; this import came from {0}. "
+				"Choose what tags show in AutoCAD with ILTAGS."
+			).format(FAMILY_NAMES.get(record.source_tool, record.source_tool or _("an unknown tool")))
+		)
+	if not record.get("source_file"):
+		frappe.throw(
+			_(
+				"This import has no stored marked-up PDF (imports before the PDF was kept have none); upload it again"
+			)
+		)
+	return record
+
+
+def stored_tag_views(record):
+	"""The import's tag views (``tag_views_json``, cleaned); Standard everywhere when none are kept."""
+	from illumenate_lighting.illumenate_lighting.system_design import tag_views
+
+	try:
+		return tag_views.clean_views(_json(record.get("tag_views_json"), {}))
+	except ValueError:
+		return tag_views.clean_views(None)
+
+
+@frappe.whitelist(methods=["GET"])
+def get_tag_views(cad_import):
+	"""What the import's tagged PDF shows (``views``) and what can be chosen: per kind its presets and
+	fields, the schedule Types of its runs and groups, and the ids of its tagged objects."""
+	from illumenate_lighting.illumenate_lighting.system_design import tag_views
+
+	record = _bluebeam_record(cad_import)
+	package, receipt, _counts = stored_data(record)
+	objects = tag_objects(package, receipt)
+	return {
+		"views": stored_tag_views(record),
+		"kinds": [
+			{
+				"kind": kind,
+				"label": spec["label"],
+				"presets": [{"label": label, "view": view} for label, view in tag_views.presets(kind)],
+				"fields": [
+					{"field": field, "label": tag_views.FIELD_LABELS[field]} for field in spec["fields"]
+				],
+				"omit": spec["omit"],
+				"ids": [item["id"] for item in objects if item["kind"] == kind],
+			}
+			for kind, spec in tag_views.KINDS.items()
+		],
+		"types": sorted(
+			{str(item["type"]) for item in objects if item["kind"] in tag_views.TYPED_KINDS and item["type"]}
+		),
+	}
+
+
+@frappe.whitelist(methods=["POST"])
+@rate_limit(limit=30, seconds=60)
+def save_tag_views(cad_import, views):
+	"""Keep what the import's tagged PDF shows (``{kinds, types, objects}``, cleaned); needs schedule write
+	access. The schedule's next import starts from these views."""
+	from illumenate_lighting.illumenate_lighting.system_design import tag_views
+
+	record = _bluebeam_record(cad_import, write=True)
+	try:
+		cleaned = tag_views.clean_views(json.loads(views) if isinstance(views, str) else views)
+	except ValueError:
+		frappe.throw(_("Tag views must be an object"))
+	if not frappe.db.has_column(DOCTYPE, "tag_views_json"):
+		frappe.throw(_("Tag views need the site to be migrated first"))
+	from illumenate_lighting.illumenate_lighting.api.configuration_contract import canonical_json
+
+	frappe.db.set_value(
+		DOCTYPE, record.name, "tag_views_json", canonical_json(cleaned), update_modified=False
+	)
+	return {"views": cleaned}
+
+
+@frappe.whitelist(methods=["GET"])
+@rate_limit(limit=10, seconds=60)
+def download_tagged_pdf(cad_import):
+	"""The import's own marked-up PDF with a plan tag beside each run, group, cabinet, wire and PSU markup,
+	in the import's tag views (Bluebeam imports only)."""
+	from illumenate_lighting.illumenate_lighting.system_design import pdf_markups
+
+	record = _bluebeam_record(cad_import)
+	filename, data = source_pdf(record)
+	try:
+		parsed = pdf_markups.probe(bytes(data))
+	except pdf_markups.PdfRefused as error:
+		frappe.throw(_("This PDF cannot be read: {0}").format(error))
+	markup_map = {
+		str(key): str(value)
+		for key, value in _json(record.markup_map_json, {}).items()
+		if isinstance(value, str)
+	}
+	package, receipt, _counts = stored_data(record)
+	tags = tag_texts(tag_objects(package, receipt), stored_tag_views(record))
+	content, _placed, _missing = tagged_pdf(
+		data, tags, record.name, markup_map, parsed=parsed, stamp=_pdf_date(record.imported_on)
+	)
+	_download(f"{_stem(filename, record.name)}-tagged.pdf", content)

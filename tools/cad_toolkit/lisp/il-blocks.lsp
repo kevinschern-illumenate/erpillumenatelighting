@@ -158,6 +158,22 @@
   count
 )
 
+;; Set attribute TAG of the INSERT ENAME to VALUE and show or hide it (tag views, ILTAGS).
+(defun il-set-attribute-shown (ename tag value shown / next data)
+  (setq next (entnext ename))
+  (while (and next (= (cdr (assoc 0 (setq data (entget next)))) "ATTRIB"))
+    (if (= (strcase (cdr (assoc 2 data))) (strcase tag))
+      (progn
+        (setq data (subst (cons 1 (il-str value)) (assoc 1 data) data))
+        (setq data (if (assoc 70 data) (subst (cons 70 (if shown 0 1)) (assoc 70 data) data) (append data (list (cons 70 (if shown 0 1))))))
+        (entmod data)
+        (entupd ename)
+      )
+    )
+    (setq next (entnext next))
+  )
+)
+
 ;; Set attribute TAG of the INSERT ENAME to VALUE.
 (defun il-set-attribute (ename tag value / next data)
   (setq next (entnext ename))

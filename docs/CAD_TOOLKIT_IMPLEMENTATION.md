@@ -85,6 +85,18 @@ ILCHECK warning `TOOLKIT_OUTDATED`. The bundle zip is reproducible and committed
 
 **0.8.0** (2026-12-01) combines everything released on `main` (multi-run groups in 0.6.0, linear fixture styles in 0.7.0) with the custom styles, custom max-run override and real-size cabinets built on a branch as 0.6.0 to 0.6.2 (never released). ILSTYLE offers saved preset, new tape or neon style, new linear fixture style and custom style (no template). A group's runs need catalog styles: a custom style in a group is an import error until it is mapped to a preset. Bundle `ilLumenate-cad-toolkit-0.8.0.zip`; set `ill_cad_min_versions` to `{"autocad": "0.8.0"}` once pilots have it. The two notes below describe the branch work under its old numbers.
 
+**0.11.0** (2026-12-11, tag views, `docs/CAD_TAG_VIEWS_PLAN.md`): ILTAGS chooses what the plan tags show,
+per kind (Defaults), per schedule Type for runs and groups (Types) and per object (Select, Clear), with
+List to print the drawing's choices. Views are Standard (the tags as before, unchanged code path), Full,
+Type only, Type and length, Tag only, None (runs, cabinets and wires) or custom fields; the fields fill the
+block's attribute lines in order and the rest are hidden (`il-tag-lines`, `il-show-tag`). Stored in the
+settings (`tag_views`, `tag_types`) and the object's XData (`tags`), so ILUPDATE and retags keep them. The
+model is shared with the portal (`system_design/tag_views.py`), which uses it for the Bluebeam tagged PDF.
+The same release splits groups over 12 runs: ILGROUP New and Add offer even groups (`il-split-sizes`,
+`il-group-chunks`), ILGROUP Split divides groups already over the limit, and GROUP_TOO_MANY and the portal's
+package error name the group and point to ILGROUP Split instead of listing every run id
+(`ilq_schema.group_too_big`). Bundle `ilLumenate-cad-toolkit-0.11.0.zip`.
+
 **0.10.4** (2026-12-09): ILEXTR assigns an extrusion to tape runs already drawn without choosing the tape
 again. It asks the kit, finish, lens and mounting once (`il-pick-kit-template`, shared with ILSTYLE's new kit
 style) and builds a kit style per distinct tape the selected runs carry (`il-run-kit-tape`, `il-extr-style`),
@@ -279,6 +291,21 @@ fixture style" now walks a linear template's options as the portal's linear conf
 Bundle `public/cad_toolkit/ilLumenate-cad-toolkit-0.7.0.zip`. Download the catalog again after deploying:
 older catalogs have no `linear` data, so the new option says there is nothing to configure.
 
+## Linear fixture watts, toolkit 0.12.0 (2026-12-11)
+
+Linear styles showed no watts in AutoCAD: the hints read only tape variants. They now estimate them from
+the tape the configurator would build.
+
+| Part | Built | Where |
+| --- | --- | --- |
+| Catalog | `combos[].tapes`: per delivered output, the offering `auto_select_tape_for_configuration` picks (closest delivered output when several round to it), with W/ft and cut (offering override, else spec), free cut and voltage-drop run. `fixture_templates[].endcap_allowance_in`: the smallest allowance of the template's mapped endcap styles (5 mm when unmapped, as the engine defaults) | `cad_catalog.linear_tape`, `linear_options`, `load_linear`, `endcap_allowances` |
+| AutoCAD | `il-style-variant` finds a linear style's tape (`il-linear-variant`); `il-run-hint` builds the lit tape with `il-linear-lit` (each piece less two endcaps, the first also the leader; whole cut increments). Readout, run tag, % of max, splits, TAPE_RUN_TOO_LONG and PSU_OVERLOAD now include linear runs | `il-catalog.lsp`, `il-math.lsp`, `il-model.lsp` |
+| Parity | `cad_subset.linear_lit` with golden cases (`linear_lit` in `lisp-subset.json`, also run by accoreconsole), checked against the real `_compute_manufacturable_outputs` | `tests/portal_unit/test_cad_subset.py`, `test_cad_lisp.py` |
+| Bluebeam | Linear preset and template tools carry ilL W-ft and max run (`linear_variant`; a template's tool uses its default environment and lens, lowest output). Revu's ilL Watts formula multiplies the drawn length, so it reads a little high for linear | `bluebeam_kit.py` |
+| Import | Each run row carries the configurator's `watts` for its build, shown first in the portal and Desk preview details | `drawing_import.py`, the import JS |
+
+Bundle `public/cad_toolkit/ilLumenate-cad-toolkit-0.12.0.zip`. Download the catalog again after deploying.
+
 ## Other-manufacturer fixture types, toolkit 0.9.0 (2026-12-01)
 
 PDR: "AutoCAD Lighting Design: Other-Manufacturer Fixtures". Designers draw any symbol, make it a fixture
@@ -335,6 +362,20 @@ Revu keeps column values and the Summary's headers and IDs, that generated Tool 
 PDF subtypes Revu writes for Count and Area, `/NM` stability, snap tolerances, and that Revu shows the checked
 PDF's layer (Gate C). Custom column names may not contain `/` (Revu refuses it), so watts per foot is `ilL W-ft`.
 Set `ill_cad_min_versions` `{"bluebeam": "0.1.0"}` once pilots use the kit.
+
+## Budget quote import (2026-12-11)
+
+A quick quote for budgeting: the drawing is set up, scaled, drawn, grouped and put in rooms, and imported before
+the system is designed. Decisions: supplies are still estimated, but power planning never blocks; the choice is
+a "Budget quote" box on the import (portal and Desk), for AutoCAD, Bluebeam and DXF alike.
+
+| Part | Built | Where |
+| --- | --- | --- |
+| Runs | A run whose build fails is planned again without its own supplies (`include_power_supply` false); kept with a "Budget: quoted without power supplies (reason)" note and `budget_power` when that works, the first error otherwise | `Planner.plan_run` |
+| Groups | Same for a group's shared supplies (`power.include_supplies` false) | `Planner.plan_group` |
+| Drawn PSUs | One whose Item cannot be ordered is set aside before coverage: a warning row, and its runs get estimated supplies | `Planner.unorderable_supplies`, `plan_supplies` |
+| Checks | Zone rows and the server's control and wiring codes (`BUDGET_DEFERRED_CODES`) are warnings with a "Budget:" prefix | `Planner.plan`, `deferred_for_budget` |
+| Record | `options.budget`; preview returns `budget` and `budget_runs`; the import's `budget` Check, the receipt's `budget`, the history's "(budget)"; the design review re-plans a stored budget import as one | `drawing_import.py`, `ill_cad_import.json`, the import JS |
 
 ## Phase 0 live data (read-only, 2026-11-20)
 

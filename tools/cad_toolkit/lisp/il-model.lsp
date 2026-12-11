@@ -41,24 +41,36 @@
 )
 
 ;; What the run tag and the live readout show: drawn and snapped length, watts, % of max run, splits.
-(defun il-run-hint (run style catalog / geometry variant snapped cut free split watts)
+;; A linear fixture builds to its lit tape plus endcaps and leader (il-linear-lit); its watts, max run
+;; and splits come from the lit tape, as the configurator works them out.
+(defun il-run-hint (run style catalog / geometry variant snapped lit cut free split watts linear)
   (setq geometry (il-run-geometry run) variant (if style (il-style-variant catalog style)))
   (setq snapped 0.0)
   (if variant
     (progn
       (setq cut (il-j variant "cut_mm") free (il-true-p (il-j variant "free_cut")))
-      (foreach segment (il-get "segments" geometry)
-        (setq snapped (+ snapped (il-get "mfg_in" (il-cut-snap (il-get "length_in" segment) cut free))))
+      (if (il-true-p (il-j variant "linear"))
+        (setq linear (il-linear-lit (mapcar '(lambda (segment) (il-get "length_in" segment)) (il-get "segments" geometry))
+                                    (il-j variant "endcap_in") (il-j variant "leader_in") cut free)
+              snapped (il-get "build_in" linear)
+              lit (il-get "lit_in" linear))
+        (progn
+          (foreach segment (il-get "segments" geometry)
+            (setq snapped (+ snapped (il-get "mfg_in" (il-cut-snap (il-get "length_in" segment) cut free))))
+          )
+          (setq lit snapped)
+        )
       )
-      (setq split (il-run-split snapped (il-j variant "w_per_ft") cut free (il-j variant "max_run_vd_ft")
+      (setq split (il-run-split lit (il-j variant "w_per_ft") cut free (il-j variant "max_run_vd_ft")
                                 (il-j variant "max_run_override_ft")))
-      (setq watts (if (il-j variant "w_per_ft") (il-run-watts snapped (il-j variant "w_per_ft"))))
+      (setq watts (if (il-j variant "w_per_ft") (il-run-watts lit (il-j variant "w_per_ft"))))
     )
     (setq snapped (il-get "length_in" geometry))
   )
   (list
     (cons "length_in" (il-get "length_in" geometry))
     (cons "snapped_in" (il-round-py snapped 2))
+    (cons "lit_in" (if linear (il-round-py lit 2)))
     (cons "segments" (length (il-get "segments" geometry)))
     (cons "min_arc_radius_in" (il-get "min_arc_radius_in" geometry))
     (cons "watts" watts)
@@ -121,6 +133,43 @@
 (setq *il-group-families* '("Linear Fixture" "LED Tape" "COB Tape" "LED Neon"))
 (setq *il-max-group-members* 12)
 
+;; How to split runs with WEIGHTS (their copies, in order) into groups of at most LIMIT: the number of runs
+;; in each group, in order, as even as the weights allow (16 runs of 1 give (8 8), 26 give (9 9 8)). The
+;; fewest groups that fit; a run is never cut. nil when one run alone is over LIMIT.
+(defun il-split-sizes (weights limit / parts sizes)
+  (if (and weights (not (vl-some '(lambda (w) (> w limit)) weights)))
+    (progn
+      (setq parts (max 1 (/ (+ (apply '+ weights) limit -1) limit)))
+      (while (not (setq sizes (il-split-try weights limit parts))) (setq parts (1+ parts)))
+      sizes
+    )
+  )
+)
+
+;; WEIGHTS in PARTS consecutive groups of at most LIMIT, each filled up to an even share of what is left
+;; (always at least one run); nil when they do not fit.
+(defun il-split-try (weights limit parts / remaining cap sum count sizes)
+  (setq remaining (apply '+ weights))
+  (while (and weights (> parts 0))
+    (setq cap (min limit (/ (+ remaining parts -1) parts)) sum (car weights) count 1 weights (cdr weights))
+    (while (and weights (<= (+ sum (car weights)) cap))
+      (setq sum (+ sum (car weights)) count (1+ count) weights (cdr weights))
+    )
+    (setq sizes (cons count sizes) remaining (- remaining sum) parts (1- parts))
+  )
+  (if (null weights) (reverse sizes))
+)
+
+;; ITEMS cut into consecutive lists of SIZES.
+(defun il-cut (items sizes / result part)
+  (foreach size sizes
+    (setq part nil)
+    (repeat size (setq part (cons (car items) part) items (cdr items)))
+    (setq result (cons (reverse part) result))
+  )
+  (reverse result)
+)
+
 ;; The group that lists RUN-ID, or nil.
 (defun il-run-group (model run-id / found)
   (foreach group (il-get "groups" model)
@@ -170,7 +219,7 @@
         (foreach run members (setq count (+ count (il-run-copies run))))
         (if (> count *il-max-group-members*)
           (il-add "GROUP_TOO_MANY" group-id "error"
-            (strcat (itoa count) " runs, copies included; a group holds at most " (itoa *il-max-group-members*)))
+            (strcat (itoa count) " runs, copies included; a group holds at most " (itoa *il-max-group-members*) ". ILGROUP Split divides it evenly"))
         )
         (foreach run members
           (setq style (il-model-style model (il-get "style" run)))
@@ -1052,4 +1101,115 @@
     )
   )
   (il-obj pairs)
+)
+
+;; --- Tag views (ILTAGS): which fields each plan tag shows ----------------------------------------
+;; A view is text: "" Standard (the tag as the toolkit always drew it), "none" (no tag; a blank one
+;; where the tag is the object itself), "full" (every field of the kind) or fields such as "type,length". The fields fill the
+;; tag's attribute lines in order; with more fields than lines the first ones share line 1. The
+;; Python twin is system_design/tag_views.py (parity cases: fixtures/cad/tag-view-cases.json).
+
+;; (kind label attribute-lines fields standard-fields omit): omit T when None leaves the tag out.
+(setq *il-tag-kinds*
+  '(("RUN" "Runs" ("TAG" "STYLE" "LENGTH" "PART") ("id" "type" "style" "length" "part") ("id" "style" "length") T)
+    ("GROUP" "Groups" ("TAG" "RUNS" "PART") ("id" "type" "runs" "part") ("id" "type" "runs") nil)
+    ("CABINET" "Cabinets" ("TAG" "RATING" "ACCESS") ("id" "rating" "access") ("id" "rating") T)
+    ("WIRE" "Wires" ("TAG" "LENGTH") ("id" "length") ("id" "length") T)
+    ("PSU" "PSUs" ("TAG" "LOAD" "MODEL") ("id" "load" "model") ("id" "load") nil)))
+(setq *il-tag-field-labels*
+  '(("id" . "Tag") ("type" . "Type") ("style" . "Style") ("length" . "Length") ("part" . "Part number")
+    ("runs" . "Runs") ("rating" . "Rating") ("access" . "Access") ("load" . "Load") ("model" . "Model")))
+
+(defun il-tag-kind (kind) (assoc kind *il-tag-kinds*))
+(defun il-tag-slots (kind) (nth 2 (il-tag-kind kind)))
+(defun il-tag-known (kind) (nth 3 (il-tag-kind kind)))
+(defun il-tag-omit-p (kind) (nth 5 (il-tag-kind kind)))
+
+;; The canonical VIEW for KIND: "" (Standard), "none", or KIND's known fields in the given order.
+(defun il-tag-normalize (kind view / text fields field)
+  (setq text (strcase (il-trim (il-str view)) T))
+  (cond
+    ((= text "none") "none")
+    ((member text '("" "standard")) "")
+    ((= text "full") (il-join (il-tag-known kind) ","))
+    (T
+      (foreach part (il-split text ",")
+        (setq field (il-trim part))
+        (if (and (member field (il-tag-known kind)) (not (member field fields))) (setq fields (cons field fields)))
+      )
+      (il-join (reverse fields) ",")
+    )
+  )
+)
+
+;; The fields VIEW shows, in order (Standard's for "", none for "none").
+(defun il-tag-fields (kind view)
+  (setq view (il-tag-normalize kind view))
+  (cond
+    ((= view "none") nil)
+    ((= view "") (nth 4 (il-tag-kind kind)))
+    (T (il-split view ","))
+  )
+)
+
+;; ((attribute . text) ...) for every line of KIND's tag: VIEW's non-empty field texts from VALUES
+;; (("id" . "L1-01") ...) in order, the first ones sharing line 1 when there are more than lines.
+(defun il-tag-lines (kind view values / slots texts text extra head index result)
+  (setq slots (il-tag-slots kind))
+  (foreach field (il-tag-fields kind view)
+    (setq text (il-trim (il-str (il-get field values))))
+    (if (/= text "") (setq texts (cons text texts)))
+  )
+  (setq texts (reverse texts))
+  (if (> (length texts) (length slots))
+    (progn
+      (setq extra (- (length texts) (length slots)) head (il-first-n texts (1+ extra)))
+      (setq texts (cons (il-join head "  ") (il-drop-n texts (1+ extra))))
+    )
+  )
+  (setq index 0)
+  (foreach slot slots
+    (setq result (cons (cons slot (if (nth index texts) (nth index texts) "")) result) index (1+ index))
+  )
+  (reverse result)
+)
+
+;; ITEMS without their first N.
+(defun il-drop-n (items n)
+  (while (and items (> n 0)) (setq items (cdr items) n (1- n)))
+  items
+)
+
+;; The view a tag gets: the object's own OVERRIDE (its XData "tags", nil when it has none), else its
+;; schedule TYPE-CODE's rule (runs and groups; SETTINGS "tag_types"), else KIND's default (SETTINGS
+;; "tag_views"), else Standard. SETTINGS is the drawing settings object.
+(defun il-tag-resolve (kind override type-code settings / rule)
+  (cond
+    ((and override (/= (il-str override) "")) (il-tag-normalize kind override))
+    ((and (member kind '("RUN" "GROUP")) type-code
+          (setq rule (il-j (il-j settings "tag_types") (il-str type-code))))
+      (il-tag-normalize kind rule))
+    (T (il-tag-normalize kind (il-j (il-j settings "tag_views") kind)))
+  )
+)
+
+;; ((label . view) ...) KIND offers: Standard, Full, Type only, Type and length, Tag only, None.
+(defun il-tag-presets (kind / known result)
+  (setq known (il-tag-known kind))
+  (setq result (list (cons "Standard" "") (cons "Full" (il-join known ","))))
+  (if (member "type" known) (setq result (append result (list (cons "Type only" "type")))))
+  (if (and (member "type" known) (member "length" known)) (setq result (append result (list (cons "Type and length" "type,length")))))
+  (append result (list (cons "Tag only" "id") (cons "None" "none")))
+)
+
+;; A view's name: a preset's, else "Custom: Type, Length".
+(defun il-tag-label (kind view / found)
+  (setq view (il-tag-normalize kind view))
+  (foreach preset (il-tag-presets kind)
+    (if (and (null found) (= (cdr preset) view)) (setq found (car preset)))
+  )
+  (if found
+    found
+    (strcat "Custom: " (il-join (mapcar '(lambda (field) (cdr (assoc field *il-tag-field-labels*))) (il-split view ",")) ", "))
+  )
 )

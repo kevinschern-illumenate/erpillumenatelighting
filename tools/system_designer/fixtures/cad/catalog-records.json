@@ -393,7 +393,8 @@
     "led_package": "SW-2835",
     "cct": "3000K",
     "output_level": "300 lm/ft",
-    "tape_spec": "T-RA-24-WET"
+    "tape_spec": "T-RA-24-WET",
+    "watts_per_ft_override": 3.2
    },
    "OFF-TW": {
     "name": "OFF-TW",
@@ -536,7 +537,33 @@
   "feed_directions": [
    "Back",
    "End"
-  ]
+  ],
+  "tape_specs": {
+   "T-RA-24": {
+    "name": "T-RA-24",
+    "watts_per_foot": 4.4,
+    "cut_increment_mm": 50,
+    "is_free_cutting": 0,
+    "voltage_drop_max_run_length_ft": 32.8
+   },
+   "T-RA-24-WET": {
+    "name": "T-RA-24-WET",
+    "watts_per_foot": 4.4,
+    "cut_increment_mm": 50,
+    "is_free_cutting": 0,
+    "voltage_drop_max_run_length_ft": 32.8
+   },
+   "T-RA-TW": {
+    "name": "T-RA-TW",
+    "watts_per_foot": 6.0,
+    "cut_increment_mm": 100,
+    "is_free_cutting": 0,
+    "voltage_drop_max_run_length_ft": 16.4
+   }
+  },
+  "endcap_allowance_mm": {
+   "ILL-RA01-SW": 4
+  }
  },
  "kit_templates": [
   {

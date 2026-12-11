@@ -77,6 +77,29 @@
   )
 )
 
+;; A linear run's lit tape and built length from its drawn pieces LENGTHS (inches): each piece less two
+;; endcaps (ENDCAP-IN each) and the first also the leader (LEADER-IN), whole cut increments of the rest,
+;; none when nothing is left; it builds as that tape plus the allowances. nil allowances take the
+;; configurator's 5 mm and 15 mm. ((lit_in . l) (build_in . b)); cad_subset.linear_lit.
+(defun il-linear-lit (lengths endcap-in leader-in cut-mm free-cut / endcap leader lit build first allowance internal tape)
+  (setq endcap (if endcap-in endcap-in (/ 5.0 *il-mm-per-in*))
+        leader (if leader-in leader-in (/ 15.0 *il-mm-per-in*))
+        lit 0.0 build 0.0 first T)
+  (foreach piece lengths
+    (setq allowance (+ (* 2 endcap) (if first leader 0.0)) first nil)
+    (setq internal (* (- piece allowance) *il-mm-per-in*))
+    (setq tape
+      (cond
+        ((<= internal 0) 0.0)
+        ((or free-cut (null cut-mm) (<= cut-mm 0)) internal)
+        (T (* (il-whole-increments internal cut-mm) cut-mm))
+      )
+    )
+    (setq lit (+ lit (/ tape *il-mm-per-in*)) build (+ build (/ tape *il-mm-per-in*) allowance))
+  )
+  (list (cons "lit_in" (il-round-py lit 4)) (cons "build_in" (il-round-py build 4)))
+)
+
 (defun il-run-watts (length-in w-per-ft)
   (il-round-py (* (/ length-in 12.0) w-per-ft) 2)
 )
