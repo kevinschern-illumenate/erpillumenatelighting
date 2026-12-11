@@ -162,7 +162,7 @@ _LENGTHS = [
 	{"fieldname": "length_increment_mm", "fieldtype": "Int", "label": "Length Increment (mm)"},
 ]
 
-# Fixtures: the widest tape the fixture fits; the Tape Compatibility spec row (owner, 2026-12-10).
+# Extrusion Kits: the widest tape the kit fits; the Tape Compatibility spec row (owner, 2026-12-10).
 _TAPE_COMPATIBILITY = {
 	"fieldname": "tape_compatibility_size_mm",
 	"fieldtype": "Float",
@@ -503,12 +503,7 @@ _FIXTURE_TAPE = {
 # What each template's Product Data tab holds.
 TEMPLATE_PARTS = {
 	# The components table on fixtures too, labelled "Components" (owner, 2026-11-13).
-	"ilL-Fixture-Template": {
-		**_FIXTURE_TAPE,
-		"delivered_lumens": True,
-		"kit": "Components",
-		"tape_compatibility": True,
-	},
+	"ilL-Fixture-Template": {**_FIXTURE_TAPE, "delivered_lumens": True, "kit": "Components"},
 	# Output Options and a Dimensions Title for LED Neon spec sheets (owner, 2026-11-19).
 	"ilL-Tape-Neon-Template": {
 		**_FIXTURE_TAPE,
@@ -525,6 +520,7 @@ TEMPLATE_PARTS = {
 		"weight": True,
 		"kit": True,
 		"photometrics": True,
+		"tape_compatibility": True,
 	},
 	"ilL-LED-Sheet-Template": {
 		"spec": True,

@@ -1549,6 +1549,30 @@ def _enrich_specifications_from_linked_doctypes(product: dict, doc) -> None:
             _record_spec_warning(product, msg)
             _log_enrichment_skipped(product, msg)
 
+    # Tape Compatibility (owner, 2026-12-10): Extrusion Kits only, after Dimensions.
+    if product_type == "Extrusion Kit" and product.get("kit_template") and "Tape Compatibility" not in existing_labels:
+        kit = _linked_template(doc, "ilL-Extrusion-Kit-Template", product["kit_template"])
+        tape_mm = (
+            kit.get("tape_compatibility_size_mm")
+            if kit is not None
+            else frappe.db.get_value(
+                "ilL-Extrusion-Kit-Template", product["kit_template"], "tape_compatibility_size_mm"
+            )
+        )
+        if tape_mm:
+            additional_specs.append({
+                "spec_group": "Physical",
+                "spec_label": "Tape Compatibility",
+                "spec_value": tape_compatibility_text(tape_mm),
+                "spec_unit": "",
+                "is_calculated": 1,
+                "display_order": 46,
+                "show_on_card": 0,
+                "attribute_doctype": "",
+                "attribute_options_json": None,
+                "attribute_options": [],
+            })
+
     # Certifications & Ratings (icons) — applies to all product types
     if "Certifications & Ratings" not in existing_labels:
         cert_spec = _build_certifications_spec(doc)
@@ -1736,22 +1760,6 @@ def _enrich_fixture_template_specs(product: dict, existing_labels: set, doc=None
                     "attribute_options_json": None,
                     "attribute_options": [],
                 })
-
-    # ── Tape Compatibility (owner, 2026-12-10): the widest tape the fixture fits ──
-    tape_mm = getattr(template, "tape_compatibility_size_mm", None)
-    if "Tape Compatibility" not in existing_labels and tape_mm:
-        specs.append({
-            "spec_group": "Physical",
-            "spec_label": "Tape Compatibility",
-            "spec_value": tape_compatibility_text(tape_mm),
-            "spec_unit": "",
-            "is_calculated": 1,
-            "display_order": 96,
-            "show_on_card": 0,
-            "attribute_doctype": "",
-            "attribute_options_json": None,
-            "attribute_options": [],
-        })
 
     # ── Dimming ────────────────────────────────────────────────
     if "Dimming" not in existing_labels:
