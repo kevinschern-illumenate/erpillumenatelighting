@@ -77,6 +77,19 @@ class UnsavedTemplateEnrichment(unittest.TestCase):
 				self.frappe.db.exists.assert_called_with(doctype, "missing")
 		self.frappe.get_doc.assert_not_called()
 
+	def test_a_fixture_template_lists_its_tape_compatibility(self):
+		self.assertEqual(self.module.tape_compatibility_text(12.9), '≤ 0.51" (12.9mm)')
+		self.assertEqual(self.module.tape_compatibility_text(10), '≤ 0.39" (10mm)')
+		product = {"name": "template:FT", "fixture_template": "FT", "specifications": []}
+		template = Template("ilL-Fixture-Template", "FT", tape_compatibility_size_mm=12.9)
+		specs = self.module._enrich_fixture_template_specs(product, set(), calculator(template))
+		row = next(row for row in specs if row["spec_label"] == "Tape Compatibility")
+		self.assertEqual((row["spec_value"], row["display_order"]), ('≤ 0.51" (12.9mm)', 96))
+		# Left out when the size is empty.
+		template = Template("ilL-Fixture-Template", "FT", tape_compatibility_size_mm=0)
+		specs = self.module._enrich_fixture_template_specs(product, set(), calculator(template))
+		self.assertNotIn("Tape Compatibility", [row["spec_label"] for row in specs])
+
 	def test_a_new_driver_template_lists_its_variants_from_memory(self):
 		template = Template(
 			"ilL-Driver-Template",

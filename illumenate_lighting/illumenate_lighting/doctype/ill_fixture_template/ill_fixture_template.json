@@ -60,6 +60,7 @@
   "min_length_mm",
   "max_length_mm",
   "length_increment_mm",
+  "tape_compatibility_size_mm",
   "product_data_column",
   "hero_image",
   "hero_image_alt",
@@ -417,6 +418,12 @@
    "fieldname": "length_increment_mm",
    "fieldtype": "Int",
    "label": "Length Increment (mm)"
+  },
+  {
+   "description": "Fits tape up to this size.",
+   "fieldname": "tape_compatibility_size_mm",
+   "fieldtype": "Float",
+   "label": "Tape compatibility size (mm)"
   },
   {
    "fieldname": "product_data_column",
