@@ -282,3 +282,14 @@ test('the Desk import sends the summary with a PDF only and links the downloads'
   assert.equal(links.find('[data-output="checked"]').attr('href'), OUTPUT + 'download_checked_pdf?cad_import=CADI-1');
   assert.equal(w.$('<div>').html(w.DeskDrawingImport.outputs({ import: 'CADI-2', source_tool: 'dxf' })).find('[data-output="checked"]').length, 0);
 });
+
+test('the Desk import sends a budget quote as an option and shows its note', () => {
+  const w = desk();
+  assert.deepEqual(JSON.parse(JSON.stringify(w.DeskDrawingImport.requestOptions({ types: {} }, { budget: true }))), { types: {}, budget: 1 });
+  assert.deepEqual(JSON.parse(JSON.stringify(w.DeskDrawingImport.requestOptions({}, { budget: false }))), {});
+  const $w = w.$('#w').html(w.DeskDrawingImport.table({ ...PREVIEW, budget: true, budget_runs: 2 }, {}, {}));
+  assert.match($w.find('.alert-warning').first().text(), /Budget quote: 2 run\(s\) or group\(s\) quoted without power supplies/);
+  const plain = w.$('#w').html(w.DeskDrawingImport.table({ ...PREVIEW, budget: true, budget_runs: 0 }, {}, {}));
+  assert.match(plain.text(), /Budget quote: power and control problems are warnings\./);
+  assert.match(DESK, /fieldname: 'budget',/);
+});

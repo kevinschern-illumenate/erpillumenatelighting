@@ -61,6 +61,8 @@ class ImportHarness(unittest.TestCase):
 		self.counter = 0
 		self.group_saves = []
 		self.group_error = None
+		# Refuses any build that includes supplies, as the configurators do when no driver fits.
+		self.power_error = None
 		self.groups_enabled = True
 		self.template_names = {}
 		self.saved_presets = []
@@ -72,6 +74,8 @@ class ImportHarness(unittest.TestCase):
 			self.calls.append({"family": family, "template": template, "selections": selections, "segments": segments})
 			if selections.get("group_request"):
 				return self._group_preview(family, template, selections["group_request"])
+			if self.power_error and selections.get("include_power_supply", True) and family != "Linear Fixture":
+				return {"success": False, "validation": {"is_valid": False, "error": self.power_error}}
 			if family == "Linear Fixture":
 				total = sum(item["requested_length_mm"] for item in selections["segments"])
 				return {
@@ -268,6 +272,8 @@ class ImportHarness(unittest.TestCase):
 		"""Shaped like ``fixture_group_configurator.preview``: members in the dealer's order, a power plan."""
 		if self.group_error:
 			return {"success": False, "is_valid": False, "error": self.group_error}
+		if self.power_error and request["power"]["include_power_supply"]:
+			return {"success": False, "is_valid": False, "error": self.power_error}
 		runs, presentation = [], []
 		for index, member in enumerate(request["members"], 1):
 			total = sum(item["requested_length_mm"] for item in member["input"]["segments"])
@@ -1229,6 +1235,96 @@ class DrawingImport(ImportHarness):
 			self.assertEqual((rows[0]["status"], rows[0]["messages"]), ("error", ["Too tight"]))
 
 
+class BudgetImport(ImportHarness):
+	"""A budget import quotes a drawing whose power and controls are not designed yet: it never stops on them."""
+
+	BUDGET = json.dumps({"budget": 1})
+
+	def row(self, result, row_id):
+		return next(item for item in [*result["rows"], *result["other_lines"]] if item["id"] == row_id)
+
+	def test_a_run_whose_supplies_cannot_be_planned_is_quoted_without_them(self):
+		self.power_error = "No driver fits 300 W"
+		full = self.preview()
+		self.assertGreater(full["counts"]["error"], 0)
+		self.assertFalse(full["budget"])
+		self.assertFalse(self.commit()["success"])
+		result = self.preview(options=self.BUDGET)
+		self.assertTrue(result["budget"])
+		self.assertEqual(result["counts"]["error"], 0)
+		self.assertGreater(result["budget_runs"], 0)
+		row = self.row(result, "L1-01")
+		self.assertTrue(row["budget_power"])
+		self.assertIn(
+			"Budget: quoted without power supplies (No driver fits 300 W). Design power before the final quote.",
+			row["messages"],
+		)
+
+	def test_a_budget_commit_saves_runs_without_supplies_and_is_marked_budget(self):
+		self.power_error = "No driver fits 300 W"
+		result = self.commit(options=self.BUDGET)
+		self.assertTrue(result["success"], result)
+		self.assertTrue(result["receipt"]["budget"])
+		self.assertEqual(self.records[-1]["budget"], 1)
+		tape = [call for call in self.calls if call["template"] == "led-hd-sw"]
+		self.assertTrue(tape and tape[-1]["selections"]["include_power_supply"] is False)
+
+	def test_a_run_that_plans_is_left_alone(self):
+		result = self.preview(options=self.BUDGET)
+		self.assertEqual(result["budget_runs"], 0)
+		self.assertFalse(any(row.get("budget_power") for row in result["rows"]))
+		self.assertTrue(self.commit(options=self.BUDGET)["success"])
+		self.assertEqual(self.records[-1]["budget"], 1)
+		self.assertNotIn("budget", self.commit()["receipt"])
+		self.assertEqual(self.records[-1]["budget"], 0)
+
+	def test_a_run_that_fails_for_another_reason_stays_an_error(self):
+		self.problems["led-hd-sw"] = "Template led-hd-sw is discontinued"
+		result = self.preview(options=self.BUDGET)
+		row = self.row(result, "L1-01")
+		self.assertEqual(row["status"], "error")
+		self.assertNotIn("budget_power", row)
+		self.assertFalse(self.commit(options=self.BUDGET)["success"])
+
+	def test_a_group_whose_shared_supplies_cannot_be_planned_is_quoted_without_them(self):
+		self.power_error = "13 circuits; a group holds at most 12"
+		value = package("group-stack.json")
+		row = next(item for item in self.preview(value)["rows"] if item.get("kind") == "group")
+		self.assertEqual(row["status"], "error")
+		result = self.preview(value, options=self.BUDGET)
+		row = next(item for item in result["rows"] if item.get("kind") == "group")
+		self.assertNotEqual(row["status"], "error")
+		self.assertTrue(row["budget_power"])
+		self.assertFalse(row["include_supplies"])
+		self.assertIn(
+			"Budget: quoted without power supplies (13 circuits; a group holds at most 12). Design power before the final quote.",
+			row["messages"],
+		)
+		self.assertTrue(self.commit(value, options=self.BUDGET)["success"])
+		self.assertFalse(self.group_saves[-1]["power"]["include_power_supply"])
+
+	def test_design_check_errors_are_budget_warnings(self):
+		with self.module() as module:
+			issues = [
+				{"code": "PROTOCOL_MISMATCH", "ref": "L1-01", "severity": "error", "text": "DMX run on a 0-10V port"},
+				{"code": "BEND_RADIUS", "ref": "L1-02", "severity": "error", "text": "Too tight"},
+				{"code": "WIRE_UNKNOWN_END", "ref": "W-1", "severity": "warning", "text": "Loose wire"},
+			]
+			deferred = module.deferred_for_budget(issues)
+		self.assertEqual(
+			[(issue["severity"], issue["text"]) for issue in deferred],
+			[("warning", "Budget: DMX run on a 0-10V port"), ("error", "Too tight"), ("warning", "Loose wire")],
+		)
+
+	def test_budget_note_names_the_last_reason(self):
+		with self.module() as module:
+			self.assertEqual(
+				module.budget_note(["Shared supplies: none", "No driver fits."]),
+				"Budget: quoted without power supplies (No driver fits). Design power before the final quote.",
+			)
+			self.assertIn("(no supply fits)", module.budget_note([]))
+
+
 class DrawnSupply(ImportHarness):
 	"""A PSU drawn with ILPSU that names an Item is the schedule's supply for the runs it feeds."""
 
@@ -1290,6 +1386,19 @@ class DrawnSupply(ImportHarness):
 		result = self.preview(self.drawn(runs=("L5-02",)))
 		kit = next(item for item in result["rows"] if item["id"] == "L5-02")
 		self.assertEqual({entry["part"] for entry in kit["parts"]}, {"tape", "kit"})
+
+	def test_a_budget_import_sets_aside_a_drawn_supply_that_cannot_be_ordered(self):
+		value = self.drawn(item="PSU-OLD")
+		self.assertEqual(self.row(self.preview(value), "PS-01")["status"], "error")
+		self.assertFalse(self.commit(value)["success"])
+		options = json.dumps({"budget": True})
+		result = self.preview(value, options=options)
+		row = self.row(result, "PS-01")
+		self.assertEqual(row["status"], "warning")
+		self.assertIn("Budget: left off the quote; the runs it feeds are quoted with estimated supplies", row["messages"])
+		self.assertNotIn("Powered by drawn supply PS-01", self.row(result, "L1-01")["messages"])
+		self.assertTrue(self.commit(value, options=options)["success"])
+		self.assertEqual(self.supply_lines(), [])
 
 	def test_a_supply_too_small_for_its_runs_warns_but_still_imports(self):
 		self.drivers = [{**self.DRIVER, "max_wattage": 30}]

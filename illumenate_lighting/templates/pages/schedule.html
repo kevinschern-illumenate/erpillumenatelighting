@@ -2090,6 +2090,11 @@ Also handles new schedule creation when is_new is True
 					<input type="file" class="form-control-file" id="importDrawingPlan" accept=".pdf,application/pdf">
 					<small class="form-text text-muted">{{ _("Kept with the import and added to the System Design's documentation.") }}</small>
 				</div>
+				<div class="form-check mb-3">
+					<input type="checkbox" class="form-check-input" id="importDrawingBudget">
+					<label class="form-check-label" for="importDrawingBudget">{{ _("Budget quote (power and controls designed later)") }}</label>
+					<small class="form-text text-muted">{{ _("Supplies are still estimated, but a run or group whose supplies cannot be planned yet is quoted without them, and power and control problems are warnings. Import again without this once the system is designed.") }}</small>
+				</div>
 				<div id="importDrawingWarnings" class="alert alert-warning" role="status" hidden></div>
 				<p id="importDrawingCounts" role="status" class="mb-2"></p>
 				<p id="importDrawingSource" class="small text-muted mb-2" hidden></p>
@@ -2463,6 +2468,9 @@ Also handles new schedule creation when is_new is True
 		"Imported as {0}. The receipt was downloaded for ILRECEIPT.": _("Imported as {0}. The receipt was downloaded for ILRECEIPT."),
 		"Imported into the new schedule version {0}.": _("Imported into the new schedule version {0}."),
 		"(superseded)": _("(superseded)"),
+		"(budget)": _("(budget)"),
+		"Budget quote: {0} run(s) or group(s) quoted without power supplies. Design power before the final quote.": _("Budget quote: {0} run(s) or group(s) quoted without power supplies. Design power before the final quote."),
+		"Budget quote: power and control problems are warnings.": _("Budget quote: power and control problems are warnings."),
 		"Made with {0} {1}": _("Made with {0} {1}"),
 		"Choose a style": _("Choose a style"),
 		"Calibrated": _("Calibrated"),

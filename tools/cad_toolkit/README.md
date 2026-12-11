@@ -264,6 +264,14 @@ Golden cases and fixtures live with the System Designer's so Python, TypeScript 
   Add runs that would pass 12 offers to add and split; ILGROUP Split divides every group already over 12. The
   first group keeps its id, tag, Type and power; the others get the next free ids and the same Type and power,
   with their tags under their first run. Each group is its own schedule line.
+- **Budget quote (portal and Desk import, every source).** Draw, scale, style, group and room the drawing, then
+  import it with "Budget quote" ticked before power is designed: no PSU, wire or control is needed (that was
+  already so), and power planning never stops the import. A run or group whose supplies cannot be planned
+  (more than 12 circuits, no driver fits) is planned again without them and quoted that way, with a "Budget:"
+  note; a drawn PSU whose Item cannot be ordered is set aside so its runs get estimated supplies; zone and
+  control check errors (PROTOCOL_MISMATCH, CONTROL_UNKNOWN, DMX_*, RUN_IN_TWO_ZONES, ...) are warnings. Style,
+  catalog, bend and length errors still stop it. The import record is marked Budget (`budget`), and the next
+  full import, without the box, replaces it (`portal/drawing_import.py`, `BUDGET_NOTE`).
 - **AutoLISP shares one namespace** for variables and functions: no local may be named after a function
   (CI checks it), and every call must be AutoLISP or defined in the toolkit (CI checks that too).
 

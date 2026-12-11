@@ -366,7 +366,10 @@
 						esc(__('{0} W on {1} circuit(s)', [member.watts, member.circuits])) + '</td></tr>';
 				}).join('');
 		}).join('');
-		var warnings = (message.warnings || []).concat(message.blocking || []).map(function (text) {
+		var budget = !message.budget ? [] : [message.budget_runs
+			? __('Budget quote: {0} run(s) or group(s) quoted without power supplies. Design power before the final quote.', [message.budget_runs])
+			: __('Budget quote: power and control problems are warnings.')];
+		var warnings = budget.concat(message.warnings || [], message.blocking || []).map(function (text) {
 			return '<div class="alert alert-warning">' + esc(text) + '</div>';
 		}).join('');
 		var counts = message.counts || {};
@@ -440,6 +443,8 @@
 	function requestOptions(options, state) {
 		var result = Object.assign({}, options || {});
 		if (state.overrides && state.overridesTouched) result.overrides = state.overrides;
+		// A budget import: power and controls are designed later, so they never stop the import.
+		if (state.budget) result.budget = 1;
 		return result;
 	}
 
@@ -502,6 +507,16 @@
 			size: 'extra-large',
 			fields: [
 				{ fieldtype: 'HTML', fieldname: 'picker' },
+				{
+					fieldtype: 'Check',
+					fieldname: 'budget',
+					label: __('Budget quote (power and controls designed later)'),
+					description: __('Supplies are still estimated, but a run or group whose supplies cannot be planned yet is quoted without them, and power and control problems are warnings. Import again without this once the system is designed.'),
+					onchange: function () {
+						state.budget = !!dialog.get_value('budget');
+						if (state.content || state.file_id) preview();
+					},
+				},
 				{ fieldtype: 'Check', fieldname: 'confirm_removals', label: __('Remove lines whose runs are no longer in the drawing') },
 				{ fieldtype: 'Check', fieldname: 'new_version', label: __('Import into a new version (locked or quoted schedule)') },
 				{ fieldtype: 'HTML', fieldname: 'preview' },

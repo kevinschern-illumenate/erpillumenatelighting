@@ -988,12 +988,16 @@ def summarize_build(family, result):
 class Planner:
 	"""Plans a package against a schedule; lookups are shared across runs."""
 
-	def __init__(self, schedule, package, is_sales_staff, choices=None, type_options=None):
+	def __init__(self, schedule, package, is_sales_staff, choices=None, type_options=None, budget=False):
 		self.schedule = schedule
 		self.package = package
 		self.is_sales_staff = is_sales_staff
 		self.choices = choices or {}
 		self.type_options = type_options or {}
+		# A budget import (BUDGET_NOTE): power planning never stops it; a run or group whose supplies
+		# cannot be planned is quoted without them. ``no_power`` is set while such a run is planned again.
+		self.budget = bool(budget)
+		self.no_power = False
 		self.replaced = []
 		# Lines a fixture type took over by its receipt line_key (a renamed type keeps its line).
 		self.claimed = set()
@@ -1008,6 +1012,11 @@ class Planner:
 		self.by_line_key = {}
 		# Supplies drawn with ILPSU: the runs they feed are built without supplies of their own.
 		self.supplies = drawn_supply.drawn_supplies(package)
+		# A budget import sets aside a drawn supply whose Item cannot be ordered: its runs get estimated
+		# supplies of their own, and plan_supplies notes it.
+		self.set_aside = self.unorderable_supplies() if self.budget else {}
+		for psu_id in self.set_aside:
+			self.supplies.pop(psu_id, None)
 		self.covered, self.partial_groups = drawn_supply.covered_runs(package, self.supplies)
 		for line in schedule.lines:
 			if line.get("cad_run_id"):
@@ -1085,6 +1094,27 @@ class Planner:
 		return request
 
 	def plan_run(self, run):
+		"""``(row, saves)`` for an ungrouped run; on a budget import a run whose build fails is planned again
+		without its own supplies, and kept that way when that works."""
+		replaced = len(self.replaced)
+		row, saves = self._plan_run(run)
+		if not (self.budget and row["status"] == "error" and run["id"] not in self.covered):
+			return row, saves
+		first = self.replaced[replaced:]
+		del self.replaced[replaced:]
+		self.no_power = True
+		try:
+			retry, retry_saves = self._plan_run(run)
+		finally:
+			self.no_power = False
+		if retry["status"] == "error":
+			self.replaced[replaced:] = first
+			return row, saves
+		retry["budget_power"] = True
+		retry["messages"].append(budget_note(row["messages"]))
+		return retry, retry_saves
+
+	def _plan_run(self, run):
 		row = {
 			"id": run["id"],
 			"handle": run["handle"],
@@ -1106,7 +1136,7 @@ class Planner:
 		saves = []
 		for part, request in requests_for(run):
 			request = self.apply_choices(run, request, kit=part == "kit")
-			if part != "kit" and run["id"] in self.covered:
+			if part != "kit" and (run["id"] in self.covered or self.no_power):
 				request["selections"] = {**request["selections"], "include_power_supply": False}
 			fill_neon_ip_rating(request)
 			problem = self.template_problem(request["family"], request["template"])
@@ -1234,6 +1264,22 @@ class Planner:
 		return line
 
 	def plan_group(self, group, runs_by_id):
+		"""``(row, saves)`` for a group; on a budget import a group whose shared supplies cannot be planned is
+		planned again without them, and kept that way when that works."""
+		row, saves = self._plan_group(group, runs_by_id)
+		power = group.get("power") or {}
+		if not (self.budget and row["status"] == "error" and power.get("include_supplies", True)):
+			return row, saves
+		retry, retry_saves = self._plan_group(
+			{**group, "power": {**power, "include_supplies": False}}, runs_by_id
+		)
+		if retry["status"] == "error":
+			return row, saves
+		retry["budget_power"] = True
+		retry["messages"].append(budget_note(row["messages"]))
+		return retry, retry_saves
+
+	def _plan_group(self, group, runs_by_id):
 		"""GROUP's runs (each stacked copy a member) planned as one multi-run group line.
 
 		The group is built exactly as the portal group editor builds one (``group_request`` through
@@ -1813,6 +1859,17 @@ class Planner:
 				)
 		return rows
 
+	def unorderable_supplies(self):
+		"""``{psu_id: problem}`` for the drawn supplies whose Item cannot be ordered."""
+		from illumenate_lighting.illumenate_lighting.api.portal import orderable_item_problem
+
+		problems = {}
+		for psu_id, psu in self.supplies.items():
+			problem = orderable_item_problem(psu["item_code"], self.is_sales_staff)
+			if problem:
+				problems[psu_id] = problem
+		return problems
+
 	def plan_supplies(self, rows):
 		"""``[(row, data)]``: one accessory line per drawn supply that feeds runs, checked against their load.
 
@@ -1827,6 +1884,20 @@ class Planner:
 		runs = {run["id"]: run for run in self.package["runs"]}
 		loads = drawn_supply.circuits_by_supply(rows, self.covered)
 		planned = []
+		for psu_id, problem in self.set_aside.items():
+			row = {
+				"id": psu_id,
+				"fixture_type": psu_id,
+				"family": "SUPPLY",
+				"status": "warning",
+				"messages": [
+					problem,
+					_("Budget: left off the quote; the runs it feeds are quoted with estimated supplies"),
+				],
+				"action": "add",
+				"summary": psu_id,
+			}
+			planned.append((row, None))
 		for psu_id, psu in self.supplies.items():
 			fed = [run_id for run_id in psu["runs"] if self.covered.get(run_id) == psu_id and run_id in runs]
 			if not fed:
@@ -1949,7 +2020,8 @@ class Planner:
 					"id": zone_id,
 					"fixture_type": zone_id,
 					"family": "ZONE",
-					"status": "error",
+					# Zones are control design: a budget import notes them and goes on.
+					"status": "warning" if self.budget else "error",
 					"messages": [text],
 				}
 			)
@@ -3188,19 +3260,61 @@ def _counts(rows, other_rows, removals, type_rows=()):
 	return counts
 
 
-def _plan(doc, package, choices, type_options=None, reader=None, checks=None):
+# A budget import: a quick quote from a drawing whose power and controls are not designed yet. Supplies
+# are still estimated (each run's own, or a group's shared supplies), but anything that needs the system
+# designed (supplies that cannot be planned, drawn supplies, wiring, controls, zones, DMX) is a warning.
+BUDGET_NOTE = "Budget: quoted without power supplies ({0}). Design power before the final quote."
+# Server checks about the power and control design, warnings on a budget import.
+BUDGET_DEFERRED_CODES = frozenset(
+	{
+		"PROTOCOL_MISMATCH",
+		"CONTROL_UNKNOWN",
+		"CONTROL_UNKNOWN_SOURCE",
+		"DMX_ADDRESS_OVERLAP",
+		"DMX_UNIVERSE_FULL",
+		"RUN_IN_TWO_ZONES",
+		"ZONE_UNKNOWN_CONTROL",
+		"WIRE_UNKNOWN_END",
+	}
+)
+
+
+def budget_note(messages):
+	"""The note on a run or group a budget import quotes without supplies: why they could not be planned."""
+	reason = next((str(text) for text in reversed(messages or []) if text), "") or _("no supply fits")
+	return _(BUDGET_NOTE).format(reason.rstrip("."))
+
+
+def deferred_for_budget(issues):
+	"""``issues`` with the power and control design errors (:data:`BUDGET_DEFERRED_CODES`) as warnings."""
+	return [
+		{**issue, "severity": "warning", "text": _("Budget: {0}").format(issue["text"])}
+		if issue["code"] in BUDGET_DEFERRED_CODES and issue["severity"] == "error"
+		else issue
+		for issue in issues
+	]
+
+
+def _budget(options):
+	return _truthy(_options(options).get("budget"))
+
+
+def _plan(doc, package, choices, type_options=None, reader=None, checks=None, budget=False):
 	"""``(rows, other_rows, type_rows, removals, saves, others)`` for ``package`` on ``doc``.
 
 	``reader`` is a Bluebeam PDF's reader report: its issues join the server checks, and each markup it
 	could not use is an error row (whose earlier line is kept, not removed). ``checks`` (a list)
-	receives every server check issue before overrides, for the preview's issue list."""
+	receives every server check issue before overrides, for the preview's issue list. ``budget``: a budget
+	import (:data:`BUDGET_NOTE`), where power and control design never stop the import."""
 	from illumenate_lighting.illumenate_lighting.portal.configurator_access import FLAG
 
 	# The configurators check access again; an editor of this schedule may configure for it.
 	frappe.flags[FLAG] = doc.name
-	planner = Planner(doc, package, _sales_staff(), choices, type_options)
+	planner = Planner(doc, package, _sales_staff(), choices, type_options, budget=budget)
 	rows, other_rows, type_rows, removals, saves, others = planner.plan()
 	issues = server_issues(package, checks)
+	if budget:
+		issues = deferred_for_budget(issues)
 	saves = apply_checks(package, rows, other_rows, issues + reader_issues(reader), saves)
 	if reader:
 		rows = rows + reader_rows(reader)
@@ -3339,8 +3453,9 @@ def preview_drawing_import(
 	listed = custom_styles(package, style_map)
 	package, mapped = map_custom_styles(package, style_map)
 	checks = []
+	budget = _budget(options)
 	rows, other_rows, type_rows, removals, _saves, _others = _plan(
-		doc, package, _choices(choices), _type_options(options), reader=report, checks=checks
+		doc, package, _choices(choices), _type_options(options), reader=report, checks=checks, budget=budget
 	)
 	note_mapped(rows, mapped)
 	problem = _editable_problem(doc)
@@ -3372,6 +3487,8 @@ def preview_drawing_import(
 			"success": True,
 			"schedule": doc.name,
 			"package_sha256": digest,
+			"budget": budget,
+			"budget_runs": sum(1 for row in rows if row.get("budget_power")),
 			"drawing": package["drawing"],
 			"source": package["source"],
 			"sheets": scale["sheets"],
@@ -3726,8 +3843,9 @@ def commit_drawing_import(
 	type_options = _type_options(options)
 	style_saves = _save_style_options(options)
 	package, mapped = map_custom_styles(package, style_map)
+	budget = _budget(options)
 	rows, other_rows, type_rows, removals, saves, others = _plan(
-		doc, package, choices, type_options, reader=report
+		doc, package, choices, type_options, reader=report, budget=budget
 	)
 	note_mapped(rows, mapped)
 	counts = _counts(rows, other_rows, removals, type_rows)
@@ -3841,6 +3959,7 @@ def commit_drawing_import(
 		styles=saved_styles,
 		reader=report,
 		overrides=overrides,
+		budget=budget,
 	)
 	if plan is not None:
 		store_plan_pdf(record, doc, plan)
@@ -4052,6 +4171,7 @@ def _store(
 	styles=(),
 	reader=None,
 	overrides=None,
+	budget=False,
 ):
 	from frappe.utils import now_datetime
 
@@ -4113,6 +4233,8 @@ def _store(
 				if _has_field("overrides_json")
 				else {}
 			),
+			# A budget import (BUDGET_NOTE): power and controls not designed yet.
+			**({"budget": 1 if budget else 0} if _has_field("budget") else {}),
 			# What the tagged PDF's tags show (bluebeam_output.save_tag_views), kept from the last import.
 			**(
 				{"tag_views_json": canonical_json(previous_tag_views(doc.name))}
@@ -4127,6 +4249,8 @@ def _store(
 	if styles:
 		# Styles saved as presets in this import: ILRECEIPT marks the drawing's styles with them.
 		receipt["styles"] = list(styles)
+	if budget:
+		receipt["budget"] = True
 	record.receipt_json = canonical_json(receipt)
 	controls = {
 		data["cad_run_id"]: {**data["control"], "lineKey": line_keys.get(data["cad_run_id"])}
@@ -4203,6 +4327,7 @@ def list_drawing_imports(schedule):
 				"source_version",
 				"scale_status",
 				"scale_confirmed_by",
+				*(["budget"] if _has_field("budget") else []),
 			],
 			order_by="creation desc",
 			limit=20,
@@ -4332,7 +4457,10 @@ def replay_drawing_import(cad_import):
 
 	staff.require("design_review")
 	record = frappe.db.get_value(
-		DOCTYPE, cad_import, ["name", "schedule", "package_json", "choices_json"], as_dict=True
+		DOCTYPE,
+		cad_import,
+		["name", "schedule", "package_json", "choices_json", *(["budget"] if _has_field("budget") else [])],
+		as_dict=True,
 	)
 	if not record:
 		frappe.throw(_("Drawing import {0} was not found").format(cad_import), frappe.DoesNotExistError)
@@ -4342,7 +4470,9 @@ def replay_drawing_import(cad_import):
 		choices = json.loads(record.choices_json or "{}")
 	except ValueError:
 		choices = {}
-	rows, other_rows, type_rows, removals, _saves, _others = _plan(doc, package, choices)
+	rows, other_rows, type_rows, removals, _saves, _others = _plan(
+		doc, package, choices, budget=bool(record.get("budget"))
+	)
 	return strip_prices(
 		{
 			"success": True,

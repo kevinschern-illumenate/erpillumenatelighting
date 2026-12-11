@@ -61,6 +61,8 @@ var DrawingImport = (function () {
 		warning: { label: function () { return scheduleText("Warning"); }, badge: 'badge-warning' },
 		error: STATUS.error,
 	};
+	// A row that imports with a note (a drawn supply under its load, a budget import's deferred power).
+	STATUS.warning = TYPE_STATUS.warning;
 	var SEVERITY = {
 		error: STATUS.error,
 		warning: TYPE_STATUS.warning,
@@ -866,7 +868,7 @@ var DrawingImport = (function () {
 		$('#importDrawingRemoveLabel').text(format(scheduleText("Remove {0} line(s) whose runs are no longer in the drawing"), removals));
 		$('#importDrawingRemoveWrap').prop('hidden', !removals);
 		$('#importDrawingVersionWrap').prop('hidden', !message.new_version_required);
-		var warnings = (message.warnings || []).concat(message.blocking || []);
+		var warnings = budgetNotes(message).concat(message.warnings || [], message.blocking || []);
 		var $warnings = $('#importDrawingWarnings').empty().prop('hidden', !warnings.length);
 		warnings.forEach(function (text) { $warnings.append($('<div>').text(text)); });
 		renderSheets(message);
@@ -880,6 +882,14 @@ var DrawingImport = (function () {
 		$('#importDrawingRefresh').prop('hidden', !counts.needs_choice && !(message.layers || []).length && !(message.custom_styles || []).length && !(message.fixture_types || []).length);
 		$('#importDrawingPreview').prop('hidden', false);
 		updateConfirm();
+	}
+
+	function budgetNotes(message) {
+		if (!message.budget) return [];
+		if (message.budget_runs) {
+			return [format(scheduleText("Budget quote: {0} run(s) or group(s) quoted without power supplies. Design power before the final quote."), message.budget_runs)];
+		}
+		return [scheduleText("Budget quote: power and control problems are warnings.")];
 	}
 
 	function importable() {
@@ -910,6 +920,8 @@ var DrawingImport = (function () {
 		// Once the dealer accepted or took back a check, the whole list travels with every request; until
 		// then the server applies the schedule's last import's overrides itself.
 		if (state.overrides && state.overridesTouched) options.overrides = state.overrides;
+		// A budget import: power and controls are designed later, so they never stop the import.
+		if ($('#importDrawingBudget').prop('checked')) options.budget = 1;
 		if (Object.keys(options).length) args.options = JSON.stringify(options);
 		if (summary && /\.pdf$/i.test(state.filename || '')) {
 			args.summary_content = summary.content;
@@ -1102,7 +1114,7 @@ var DrawingImport = (function () {
 				body.textContent = '';
 				imports.forEach(function (item) {
 					var tr = document.createElement('tr');
-					cell(tr, item.name + (item.status === 'Superseded' ? ' ' + scheduleText("(superseded)") : ''));
+					cell(tr, item.name + (item.status === 'Superseded' ? ' ' + scheduleText("(superseded)") : '') + (item.budget ? ' ' + scheduleText("(budget)") : ''));
 					cell(tr, item.drawing_file + (item.drawing_rev ? ' rev ' + item.drawing_rev : ''));
 					cell(tr, [item.source_tool, item.source_version].filter(Boolean).join(' '));
 					cell(tr, item.scale_status ? (SCALE[item.scale_status] || SCALE.unverified)() + (item.scale_confirmed_by ? ' ' + scheduleText("(confirmed)") : '') : '');
@@ -1301,6 +1313,7 @@ var DrawingImport = (function () {
 		});
 		$(document).on('click', '#importDrawingIssueRows [data-override-remove]', function () { removeOverride(Number(this.getAttribute('data-override-remove'))); });
 		$(document).on('click', '#importDrawingRefresh', function () { if (hasFile()) preview(); });
+		$(document).on('change', '#importDrawingBudget', function () { if (hasFile()) preview(); });
 		$(document).on('change', '#importDrawingRemove, #importDrawingVersion', updateConfirm);
 		$(document).on('click', '#importDrawingConfirm', commit);
 		$(document).on('click', '#importDrawingReceipt', receipt);

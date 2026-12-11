@@ -348,6 +348,20 @@ PDF subtypes Revu writes for Count and Area, `/NM` stability, snap tolerances, a
 PDF's layer (Gate C). Custom column names may not contain `/` (Revu refuses it), so watts per foot is `ilL W-ft`.
 Set `ill_cad_min_versions` `{"bluebeam": "0.1.0"}` once pilots use the kit.
 
+## Budget quote import (2026-12-11)
+
+A quick quote for budgeting: the drawing is set up, scaled, drawn, grouped and put in rooms, and imported before
+the system is designed. Decisions: supplies are still estimated, but power planning never blocks; the choice is
+a "Budget quote" box on the import (portal and Desk), for AutoCAD, Bluebeam and DXF alike.
+
+| Part | Built | Where |
+| --- | --- | --- |
+| Runs | A run whose build fails is planned again without its own supplies (`include_power_supply` false); kept with a "Budget: quoted without power supplies (reason)" note and `budget_power` when that works, the first error otherwise | `Planner.plan_run` |
+| Groups | Same for a group's shared supplies (`power.include_supplies` false) | `Planner.plan_group` |
+| Drawn PSUs | One whose Item cannot be ordered is set aside before coverage: a warning row, and its runs get estimated supplies | `Planner.unorderable_supplies`, `plan_supplies` |
+| Checks | Zone rows and the server's control and wiring codes (`BUDGET_DEFERRED_CODES`) are warnings with a "Budget:" prefix | `Planner.plan`, `deferred_for_budget` |
+| Record | `options.budget`; preview returns `budget` and `budget_runs`; the import's `budget` Check, the receipt's `budget`, the history's "(budget)"; the design review re-plans a stored budget import as one | `drawing_import.py`, `ill_cad_import.json`, the import JS |
+
 ## Phase 0 live data (read-only, 2026-11-20)
 
 | Data | Live | Effect |
