@@ -622,14 +622,27 @@ def _style_segment(style, index):
 	return dict(defaults[min(index, len(defaults) - 1)])
 
 
-def tape_segments(run, style):
-	"""Tape/neon ``segments_json``: lengths in inches; feeds and leaders from CAD, else the style."""
+def segment_length_prefix(family):
+	"""The key prefix a family's engine reads a segment's length from.
+
+	The LED Neon engine reads ``fixture_length_*`` (``_parse_neon_fixture_length``); tape and COB read
+	``tape_length_*``. A neon segment sent as ``tape_length_*`` has no length, so no runs are planned.
+	"""
+	return "fixture" if family == NEON else "tape"
+
+
+def tape_segments(run, style, family=None):
+	"""Tape/neon ``segments_json``: lengths in inches; feeds and leaders from CAD, else the style.
+
+	FAMILY picks the length keys: ``fixture_length_*`` for LED Neon, ``tape_length_*`` otherwise.
+	"""
+	prefix = segment_length_prefix(family)
 	result = []
 	for index, segment in enumerate(run["segments"]):
 		base = _style_segment(style, index)
 		item = {key: base[key] for key in TAPE_SEGMENT_KEYS if base.get(key) not in (None, "")}
-		item["tape_length_value"] = round(float(segment["path_length_in"]), 4)
-		item["tape_length_unit"] = "in"
+		item[prefix + "_length_value"] = round(float(segment["path_length_in"]), 4)
+		item[prefix + "_length_unit"] = "in"
 		if index == 0:
 			if segment.get("start_feed"):
 				item["start_feed_direction"] = segment["start_feed"]
@@ -725,7 +738,7 @@ def requests_for(run):
 						"family": tape["family"],
 						"template": tape["template"],
 						"selections": tape_selections,
-						"segments": tape_segments(run, {}),
+						"segments": tape_segments(run, {}, tape["family"]),
 					}
 				),
 			),
@@ -755,7 +768,7 @@ def requests_for(run):
 					"family": style["family"],
 					"template": style["template"],
 					"selections": selections,
-					"segments": tape_segments(run, style),
+					"segments": tape_segments(run, style, style["family"]),
 				}
 			),
 		)
@@ -825,13 +838,14 @@ def group_member_segments(run, style, family):
 	if family == LINEAR:
 		return linear_segments(run, style)
 	segments = []
+	prefix = segment_length_prefix(family)
 	built = fill_neon_ip_rating(
-		{"family": family, "selections": style.get("selections") or {}, "segments": tape_segments(run, style)}
+		{"family": family, "selections": style.get("selections") or {}, "segments": tape_segments(run, style, family)}
 	)
 	for item in built["segments"]:
 		item = dict(item)
-		inches = item.pop("tape_length_value")
-		item.pop("tape_length_unit", None)
+		inches = item.pop(prefix + "_length_value")
+		item.pop(prefix + "_length_unit", None)
 		item["requested_length_mm"] = round(float(inches) * MM_PER_IN, 4)
 		segments.append(item)
 	return segments
