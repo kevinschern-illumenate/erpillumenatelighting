@@ -34,8 +34,13 @@ from illumenate_lighting.illumenate_lighting.api.configuration_contract import T
 from illumenate_lighting.illumenate_lighting.api.unit_conversion import convert_build_description_to_inches
 
 
-def _save_file_ignore_permissions(fname, content, dt, dn, is_private=1):
-	"""Generated project files remain private and retain their durable parent scope."""
+def _save_file_ignore_permissions(fname, content, dt, dn, is_private=1, *, allow_large=False):
+	"""Generated project files remain private and retain their durable parent scope.
+
+	``allow_large``: the file is generated here (a spec submittal packet and its pinned sources), so
+	the site's upload limit (Max File Size, 10 MB on the live site) does not apply to it. A packet
+	for a large project merges hundreds of pages and runs well past that limit.
+	"""
 	if frappe.flags.get("ill_submittal_dry_run") is not None:
 		# Readiness dry runs fill the PDF in memory and keep nothing.
 		return frappe._dict(name=None, file_url=None)
@@ -56,12 +61,38 @@ def _save_file_ignore_permissions(fname, content, dt, dn, is_private=1):
 	previous = frappe.flags.ignore_permissions
 	try:
 		frappe.flags.ignore_permissions = True
-		file_doc = save_file(fname, content, dt, dn, is_private=1)
+		if allow_large:
+			file_doc = _save_large_private_file(fname, content, dt, dn)
+		else:
+			file_doc = save_file(fname, content, dt, dn, is_private=1)
 		if dt == "ilL-Export-Job":
 			frappe.db.set_value("File", file_doc.name, "owner", "Administrator", update_modified=False)
 		return file_doc
 	finally:
 		frappe.flags.ignore_permissions = previous
+
+
+def _save_large_private_file(fname, content, dt, dn):
+	"""Store a generated private file without the upload size limit.
+
+	``frappe.utils.file_manager.save_file`` always enforces Max File Size. A File document saved with
+	``skip_file_size_check`` does not; Frappe's own bulk print stores its merged PDFs the same way.
+	Everything else (the hash, reuse of identical bytes on disk, the JavaScript check) still runs.
+	"""
+	file_doc = frappe.get_doc(
+		{
+			"doctype": "File",
+			"file_name": fname,
+			"attached_to_doctype": dt,
+			"attached_to_name": dn,
+			"is_private": 1,
+			"content": content,
+		}
+	)
+	file_doc.flags.skip_file_size_check = True
+	file_doc.flags.ignore_permissions = True
+	file_doc.insert()
+	return file_doc
 
 
 # Conversion constant: millimeters per foot
