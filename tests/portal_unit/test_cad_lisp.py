@@ -2760,6 +2760,147 @@ class KitStyles(unittest.TestCase):
 		self.assertIsNone(self.lisp.call("il-style-kits", self.catalog, tape, 240.0))
 
 
+class TagViews(unittest.TestCase):
+	"""ILTAGS (0.11.0): what each plan tag shows, through the toolkit's tag code on the fake drawing."""
+
+	def setUp(self):
+		self.lisp = mini_lisp.Interpreter()
+		self.drawing = FakeDrawing(self.lisp)
+		self.lisp.run(
+			package_bundle.joined_lisp().replace(
+				'(princ (strcat "\\nilLumenate CAD toolkit " *il-version* " loaded. Type ILHELP."))', ""
+			)
+		)
+		self.store = {
+			"SETTINGS": json.dumps({"symbol_scale": 48}),
+			"STYLES": json.dumps([{"id": "preset:P1", "label": "HD 27K", "family": "LED Tape", "template": "led-hd-sw", "selections": {}}]),
+		}
+		self.answers = {"getkword": [], "il-choose": [], "getstring": []}
+		for name, function in {
+			"il-fetch": lambda key: self.store.get(key),
+			"il-store": lambda key, text: self.store.__setitem__(key, text) or text,
+			"command": lambda *a: None,
+			"setvar": lambda *a: None,
+			"initget": lambda *a: None,
+			"getenv": lambda *a: None,
+			"getkword": lambda *a: self.next("getkword"),
+			"il-choose": lambda *a: self.next("il-choose"),
+			"getstring": lambda *a: self.next("getstring") or "",
+		}.items():
+			self.lisp.set(name, function)
+
+	def next(self, prompt):
+		return self.answers[prompt].pop(0) if self.answers[prompt] else None
+
+	def views(self, **settings):
+		self.store["SETTINGS"] = json.dumps({"symbol_scale": 48, **settings})
+		self.lisp.set("*il-json-cache*", None)  # a new command reads the settings again
+
+	def settings(self):
+		return json.loads(self.store["SETTINGS"])
+
+	def make_run(self, handle="1A", run_id="L1-01", fixture_type="L1", **extra):
+		return self.drawing.polyline(
+			handle,
+			[(0, 0), (96, 0)],
+			{"kind": "RUN", "id": run_id, "type": fixture_type, "style": "preset:P1", "part_number": "TAPE-1", **extra},
+			closed=False,
+		)
+
+	def tag_of(self, owner):
+		d = self.drawing
+		tags = [e for e in d.order if d.value(e, 0) == "INSERT" and d.value(e, 2) == "IL-RUNTAG" and d.xdata.get(e, {}).get("owner") == owner.handle]
+		return tags[0] if tags else None
+
+	def lines(self, tag):
+		d = self.drawing
+		return {name: (d.value(d.attribute(tag, name), 1), d.value(d.attribute(tag, name), 70)) for name in ("TAG", "STYLE", "LENGTH", "PART")}
+
+	def test_standard_tags_are_unchanged(self):
+		owner = self.make_run()
+		self.lisp.call("il-tag-run", owner)
+		lines = self.lines(self.tag_of(owner))
+		self.assertEqual(lines["TAG"], ("L1-01", 0))
+		self.assertEqual(lines["STYLE"], ("HD 27K", 0))
+		self.assertEqual(lines["PART"], ("TAPE-1", 1), "the part number stays a hidden attribute")
+
+	def test_a_type_only_default_and_a_type_rule_and_an_override_win_in_order(self):
+		first, second = self.make_run(), self.make_run("1B", "L2-01", "L2")
+		third = self.make_run("1C", "L1-02", "L1", tags="full")
+		self.views(tag_views={"RUN": "type"}, tag_types={"L2": "type,length"})
+		for owner in (first, second, third):
+			self.lisp.call("il-tag-run", owner)
+		self.assertEqual(self.lines(self.tag_of(first)), {"TAG": ("L1", 0), "STYLE": ("", 1), "LENGTH": ("", 1), "PART": ("", 1)})
+		lines = self.lines(self.tag_of(second))
+		self.assertEqual((lines["TAG"][0], lines["STYLE"][1], lines["LENGTH"]), ("L2", 0, ("", 1)))
+		self.assertTrue(lines["STYLE"][0].endswith(" in"), lines["STYLE"])
+		full = self.lines(self.tag_of(third))
+		self.assertEqual((full["TAG"], full["STYLE"], full["PART"]), (("L1-02  L1", 0), ("HD 27K", 0), ("TAPE-1", 0)))
+
+	def test_none_leaves_the_run_tag_out_but_keeps_the_run(self):
+		owner = self.make_run(tags="none")
+		self.lisp.call("il-tag-run", owner)
+		self.assertIsNone(self.tag_of(owner))
+		self.assertIn(owner, self.drawing.order)
+
+	def test_a_wire_tag_switches_views_in_place_and_back(self):
+		d = self.drawing
+		wire = d.polyline("2A", [(0, 0), (120, 0)], {"kind": "WIRE", "id": "W-01", "self": "2A"}, closed=False)
+		self.lisp.call("il-tag-wire", wire)
+		tag = next(e for e in d.order if d.value(e, 2) == "IL-WIRETAG")
+		self.views(tag_views={"WIRE": "length"})
+		self.lisp.call("il-tag-wire", wire)
+		self.assertEqual((d.value(d.attribute(tag, "TAG"), 1), d.value(d.attribute(tag, "LENGTH"), 70)), ("10'", 1))
+		self.views()
+		self.lisp.call("il-tag-wire", wire)
+		self.assertEqual([d.value(d.attribute(tag, name), 1) for name in ("TAG", "LENGTH")], ["W-01", "10'"])
+		self.assertEqual(d.value(d.attribute(tag, "LENGTH"), 70), 0, "Standard shows the length again")
+		self.views(tag_views={"WIRE": "none"})
+		self.lisp.call("il-tag-wire", wire)
+		self.assertNotIn(tag, d.order)
+
+	def test_iltags_defaults_types_select_and_clear(self):
+		first, second = self.make_run(), self.make_run("1B", "L2-01", "L2")
+		# Defaults: runs show Type only.
+		self.answers.update(getkword=["Defaults"], **{"il-choose": ["Runs", "Type only"]})
+		self.lisp.call("c:ILTAGS")
+		self.assertEqual(self.settings()["tag_views"], {"RUN": "type"})
+		self.assertEqual(self.lines(self.tag_of(first))["TAG"], ("L1", 0))
+		# Types: L2 shows Full; then L2 back to the drawing default.
+		self.answers.update(getkword=["Types"], getstring=["l2"], **{"il-choose": ["Full"]})
+		self.lisp.call("c:ILTAGS")
+		self.assertEqual(self.settings()["tag_types"], {"L2": "full"})
+		self.assertEqual(self.lines(self.tag_of(second))["TAG"], ("L2-01  L2", 0))
+		self.answers.update(getkword=["Types"], getstring=["L2"], **{"il-choose": ["Drawing default"]})
+		self.lisp.call("c:ILTAGS")
+		self.assertEqual(self.settings()["tag_types"], {})
+		self.assertEqual(self.lines(self.tag_of(second))["TAG"], ("L2", 0))
+		# Select: the first run (picked by its tag) gets a custom view; Clear puts it back.
+		self.drawing.selection = [self.tag_of(first)]
+		self.answers.update(getkword=["Select"], **{"il-choose": ["Custom", "Style", "Done"]})
+		self.lisp.call("c:ILTAGS")
+		self.assertEqual(self.drawing.xdata[first]["tags"], "style")
+		self.assertEqual(self.lines(self.tag_of(first))["TAG"], ("HD 27K", 0))
+		self.drawing.selection = [first]
+		self.answers.update(getkword=["Clear"])
+		self.lisp.call("c:ILTAGS")
+		self.assertEqual(self.drawing.xdata[first].get("tags", ""), "")
+		self.assertEqual(self.lines(self.tag_of(first))["TAG"], ("L1", 0))
+		self.assertEqual(self.answers, {"getkword": [], "il-choose": [], "getstring": []})
+
+	def test_iltags_list(self):
+		self.make_run(tags="type")
+		self.views(tag_views={"CABINET": "none"}, tag_types={"L1": "type,length"})
+		printed = []
+		self.lisp.set("princ", lambda text=None: printed.append(text) or text)
+		self.lisp.call("c:ILTAGS")
+		text = "".join(str(item) for item in printed if item)
+		self.assertIn("Runs: Standard", text)
+		self.assertIn("Cabinets: None", text)
+		self.assertIn("Type L1: Type and length", text)
+		self.assertIn("1 objects with their own view", text)
+
+
 class TemplateDetails(unittest.TestCase):
 	"""What the toolkit does with the catalog's template details (CAD catalog plan WP6)."""
 

@@ -249,12 +249,21 @@ Golden cases and fixtures live with the System Designer's so Python, TypeScript 
   `styles`, each the package style plus `label` and `code`; `il-styles-export`). Upload it on the portal
   Resources page ("Save styles from AutoCAD", `portal.style_file`) to keep the styles as presets without
   importing a drawing.
+- **Tag views (0.11.0, `ILTAGS`, `docs/CAD_TAG_VIEWS_PLAN.md`).** What each plan tag on E-ANNO-TAGS shows:
+  Standard (the tags as before), Full (every field, the hidden part number and access note too), Type only,
+  Type and length, Tag only, None (no tag; groups and PSUs are their own tag, so they cannot be left out), or
+  Custom fields. Fields fill the block's attribute lines in order and the unused lines are hidden, so the block
+  definitions are unchanged. A tag's view is the object's own (XData `tags`, ILTAGS Select/Clear), else its
+  schedule Type's rule (settings `tag_types`, runs and groups), else the drawing's default for its kind
+  (settings `tag_views`), else Standard (`il-tag-resolve`). ILUPDATE and every retag keep the view. The view
+  model is shared with the portal (`system_design/tag_views.py`, fixtures `cad/tag-view-cases.json`), which
+  draws the same tags on Bluebeam PDFs.
 - **AutoLISP shares one namespace** for variables and functions: no local may be named after a function
   (CI checks it), and every call must be AutoLISP or defined in the toolkit (CI checks that too).
 
 ## Commands
 
-`ILSETUP` `ILCATALOG` `ILSTYLE` `ILSTYLEOUT` `ILTAPE` `ILCONVERT` `ILJUMPER` `ILFEED` `ILSCALE` `ILROOM` `ILCAB` `ILPSU`
+`ILSETUP` `ILCATALOG` `ILSTYLE` `ILSTYLEOUT` `ILTAGS` `ILTAPE` `ILCONVERT` `ILJUMPER` `ILFEED` `ILSCALE` `ILROOM` `ILCAB` `ILPSU`
 `ILCONNECT` `ILGROUP` `ILSTACK` `ILCTRL` `ILZONE` `ILDMX` `ILWIRE` `ILTYPE` `ILAMEND` `ILOTHER` `ILOVERRIDE` `ILUPDATE` `ILCHECK` `ILQUOTE` `ILRECEIPT` `ILOUT` `ILRISER`
 `ILSTRIP` `ILVERSION` `ILHELP` (see `ILHELP` in AutoCAD).
 

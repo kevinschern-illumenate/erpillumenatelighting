@@ -1053,3 +1053,114 @@
   )
   (il-obj pairs)
 )
+
+;; --- Tag views (ILTAGS): which fields each plan tag shows ----------------------------------------
+;; A view is text: "" Standard (the tag as the toolkit always drew it), "none" (no tag; a blank one
+;; where the tag is the object itself), "full" (every field of the kind) or fields such as "type,length". The fields fill the
+;; tag's attribute lines in order; with more fields than lines the first ones share line 1. The
+;; Python twin is system_design/tag_views.py (parity cases: fixtures/cad/tag-view-cases.json).
+
+;; (kind label attribute-lines fields standard-fields omit): omit T when None leaves the tag out.
+(setq *il-tag-kinds*
+  '(("RUN" "Runs" ("TAG" "STYLE" "LENGTH" "PART") ("id" "type" "style" "length" "part") ("id" "style" "length") T)
+    ("GROUP" "Groups" ("TAG" "RUNS" "PART") ("id" "type" "runs" "part") ("id" "type" "runs") nil)
+    ("CABINET" "Cabinets" ("TAG" "RATING" "ACCESS") ("id" "rating" "access") ("id" "rating") T)
+    ("WIRE" "Wires" ("TAG" "LENGTH") ("id" "length") ("id" "length") T)
+    ("PSU" "PSUs" ("TAG" "LOAD" "MODEL") ("id" "load" "model") ("id" "load") nil)))
+(setq *il-tag-field-labels*
+  '(("id" . "Tag") ("type" . "Type") ("style" . "Style") ("length" . "Length") ("part" . "Part number")
+    ("runs" . "Runs") ("rating" . "Rating") ("access" . "Access") ("load" . "Load") ("model" . "Model")))
+
+(defun il-tag-kind (kind) (assoc kind *il-tag-kinds*))
+(defun il-tag-slots (kind) (nth 2 (il-tag-kind kind)))
+(defun il-tag-known (kind) (nth 3 (il-tag-kind kind)))
+(defun il-tag-omit-p (kind) (nth 5 (il-tag-kind kind)))
+
+;; The canonical VIEW for KIND: "" (Standard), "none", or KIND's known fields in the given order.
+(defun il-tag-normalize (kind view / text fields field)
+  (setq text (strcase (il-trim (il-str view)) T))
+  (cond
+    ((= text "none") "none")
+    ((member text '("" "standard")) "")
+    ((= text "full") (il-join (il-tag-known kind) ","))
+    (T
+      (foreach part (il-split text ",")
+        (setq field (il-trim part))
+        (if (and (member field (il-tag-known kind)) (not (member field fields))) (setq fields (cons field fields)))
+      )
+      (il-join (reverse fields) ",")
+    )
+  )
+)
+
+;; The fields VIEW shows, in order (Standard's for "", none for "none").
+(defun il-tag-fields (kind view)
+  (setq view (il-tag-normalize kind view))
+  (cond
+    ((= view "none") nil)
+    ((= view "") (nth 4 (il-tag-kind kind)))
+    (T (il-split view ","))
+  )
+)
+
+;; ((attribute . text) ...) for every line of KIND's tag: VIEW's non-empty field texts from VALUES
+;; (("id" . "L1-01") ...) in order, the first ones sharing line 1 when there are more than lines.
+(defun il-tag-lines (kind view values / slots texts text extra head index result)
+  (setq slots (il-tag-slots kind))
+  (foreach field (il-tag-fields kind view)
+    (setq text (il-trim (il-str (il-get field values))))
+    (if (/= text "") (setq texts (cons text texts)))
+  )
+  (setq texts (reverse texts))
+  (if (> (length texts) (length slots))
+    (progn
+      (setq extra (- (length texts) (length slots)) head (il-first-n texts (1+ extra)))
+      (setq texts (cons (il-join head "  ") (il-drop-n texts (1+ extra))))
+    )
+  )
+  (setq index 0)
+  (foreach slot slots
+    (setq result (cons (cons slot (if (nth index texts) (nth index texts) "")) result) index (1+ index))
+  )
+  (reverse result)
+)
+
+;; ITEMS without their first N.
+(defun il-drop-n (items n)
+  (while (and items (> n 0)) (setq items (cdr items) n (1- n)))
+  items
+)
+
+;; The view a tag gets: the object's own OVERRIDE (its XData "tags", nil when it has none), else its
+;; schedule TYPE-CODE's rule (runs and groups; SETTINGS "tag_types"), else KIND's default (SETTINGS
+;; "tag_views"), else Standard. SETTINGS is the drawing settings object.
+(defun il-tag-resolve (kind override type-code settings / rule)
+  (cond
+    ((and override (/= (il-str override) "")) (il-tag-normalize kind override))
+    ((and (member kind '("RUN" "GROUP")) type-code
+          (setq rule (il-j (il-j settings "tag_types") (il-str type-code))))
+      (il-tag-normalize kind rule))
+    (T (il-tag-normalize kind (il-j (il-j settings "tag_views") kind)))
+  )
+)
+
+;; ((label . view) ...) KIND offers: Standard, Full, Type only, Type and length, Tag only, None.
+(defun il-tag-presets (kind / known result)
+  (setq known (il-tag-known kind))
+  (setq result (list (cons "Standard" "") (cons "Full" (il-join known ","))))
+  (if (member "type" known) (setq result (append result (list (cons "Type only" "type")))))
+  (if (and (member "type" known) (member "length" known)) (setq result (append result (list (cons "Type and length" "type,length")))))
+  (append result (list (cons "Tag only" "id") (cons "None" "none")))
+)
+
+;; A view's name: a preset's, else "Custom: Type, Length".
+(defun il-tag-label (kind view / found)
+  (setq view (il-tag-normalize kind view))
+  (foreach preset (il-tag-presets kind)
+    (if (and (null found) (= (cdr preset) view)) (setq found (car preset)))
+  )
+  (if found
+    found
+    (strcat "Custom: " (il-join (mapcar '(lambda (field) (cdr (assoc field *il-tag-field-labels*))) (il-split view ",")) ", "))
+  )
+)

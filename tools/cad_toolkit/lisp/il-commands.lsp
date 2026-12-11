@@ -1202,23 +1202,55 @@
   )
 )
 
-(defun il-tag-run (ename / run style hint tag)
+(defun il-tag-run (ename / run style hint tag legacy view)
   (setq run (il-run-from-entity ename) style (il-style-by-id (il-get "style" run)))
   (setq hint (il-run-hint run style (il-catalog)))
   (setq *il-layout* (cdr (assoc 410 (entget ename))))
   (il-delete-tags (il-handle ename))
   (il-run-markers run (il-handle ename))
-  (setq tag (il-insert "IL-RUNTAG" (il-run-anchor run) (il-symbol-scale) "E-ANNO-TAGS"
-              (list (cons "TAG" (strcat (il-get "id" run) (if (> (il-run-copies run) 1) (strcat " x" (itoa (il-run-copies run))) "")))
-                    (cons "STYLE" (if style (il-style-label style) "no style"))
-                    (cons "LENGTH" (strcat (if (il-get "server_in" run)
-                                             (strcat (il-num->str (il-get "server_in" run) 2) " in built")
-                                             (il-hint-text hint))
-                                           (il-kits-text (il-style-kits (il-catalog) style (il-get "length_in" hint)))))
-                    (cons "PART" (il-get "part_number" run)))))
-  (il-xset tag (list (cons "kind" "TAG") (cons "owner" (il-handle ename))))
+  (setq legacy (list (cons "TAG" (strcat (il-get "id" run) (if (> (il-run-copies run) 1) (strcat " x" (itoa (il-run-copies run))) "")))
+                     (cons "STYLE" (if style (il-style-label style) "no style"))
+                     (cons "LENGTH" (strcat (if (il-get "server_in" run)
+                                              (strcat (il-num->str (il-get "server_in" run) 2) " in built")
+                                              (il-hint-text hint))
+                                            (il-kits-text (il-style-kits (il-catalog) style (il-get "length_in" hint)))))
+                     (cons "PART" (il-get "part_number" run))))
+  ;; ILTAGS: the run's view (its own, its Type's, the drawing's); "none" leaves the tag out.
+  (setq view (il-tag-resolve "RUN" (il-get "tags" (il-xget ename)) (il-get "fixture_type" run) (il-settings)))
+  (if (/= view "none")
+    (progn
+      (setq tag (il-insert "IL-RUNTAG" (il-run-anchor run) (il-symbol-scale) "E-ANNO-TAGS" legacy))
+      (il-xset tag (list (cons "kind" "TAG") (cons "owner" (il-handle ename))))
+      (il-show-tag tag "RUN" view
+                   (list (cons "id" (il-get "TAG" legacy)) (cons "type" (il-get "fixture_type" run))
+                         (cons "style" (il-get "STYLE" legacy)) (cons "length" (il-get "LENGTH" legacy))
+                         (cons "part" (il-get "part_number" run)))
+                   nil)
+    )
+  )
   (setq *il-layout* nil)
   tag
+)
+
+;; Show tag ENAME (an insert of KIND, "RUN" "GROUP" "CABINET" "WIRE" "PSU") in VIEW: Standard ("")
+;; writes LEGACY ((attribute . text) ...) with the block's own visibility (nil LEGACY: the tag was just
+;; inserted that way); any other view writes its lines (il-tag-lines of VALUES), hiding the blank ones.
+(defun il-show-tag (ename kind view values legacy / block item)
+  (if (= view "")
+    (if legacy
+      (progn
+        (setq block (il-block-data (cdr (assoc 2 (entget ename)))))
+        (foreach pair legacy
+          (setq item (if block (il-attdef-item block (car pair))))
+          (il-set-attribute-shown ename (car pair) (cdr pair) (if item (nth 6 item) T))
+        )
+      )
+    )
+    (foreach pair (il-tag-lines kind view values)
+      (il-set-attribute-shown ename (car pair) (cdr pair) (/= (cdr pair) ""))
+    )
+  )
+  ename
 )
 
 ;; --- Copies and symbol scale ------------------------------------------------------------------
@@ -1568,15 +1600,23 @@
 ;; (Re)place an outline cabinet's label, centred on the middle of its top edge at the symbol scale and
 ;; owned by the outline, so ILUPDATE follows a stretched outline. An old cabinet block has its own
 ;; attributes and gets none.
-(defun il-tag-cabinet (ename / x box tag)
+(defun il-tag-cabinet (ename / x box tag view)
   (if (il-cabinet-outline-p ename)
     (progn
       (setq x (il-xget ename) box (il-bbox (il-lw-vertices ename)))
       (setq *il-layout* (cdr (assoc 410 (entget ename))))
       (il-delete-tags (il-handle ename))
-      (setq tag (il-insert "IL-CABTAG" (list (/ (+ (car box) (caddr box)) 2.0) (cadddr box) 0.0) (il-symbol-scale) "E-ANNO-TAGS"
-                  (list (cons "TAG" (il-get "id" x)) (cons "RATING" (il-get "rating" x)) (cons "ACCESS" (il-get "access" x)))))
-      (il-xset tag (list (cons "kind" "TAG") (cons "owner" (il-handle ename))))
+      (setq view (il-tag-resolve "CABINET" (il-get "tags" x) nil (il-settings)))
+      (if (/= view "none")
+        (progn
+          (setq tag (il-insert "IL-CABTAG" (list (/ (+ (car box) (caddr box)) 2.0) (cadddr box) 0.0) (il-symbol-scale) "E-ANNO-TAGS"
+                      (list (cons "TAG" (il-get "id" x)) (cons "RATING" (il-get "rating" x)) (cons "ACCESS" (il-get "access" x)))))
+          (il-xset tag (list (cons "kind" "TAG") (cons "owner" (il-handle ename))))
+          (il-show-tag tag "CABINET" view
+                       (list (cons "id" (il-get "id" x)) (cons "rating" (il-get "rating" x)) (cons "access" (il-get "access" x)))
+                       nil)
+        )
+      )
       (setq *il-layout* nil)
       tag
     )
@@ -1897,22 +1937,26 @@
   id
 )
 
-(defun il-tag-wire (ename / x wire-length text tags)
+(defun il-tag-wire (ename / x wire-length text tags view values legacy)
   (setq x (il-xget ename) wire-length (il-get "length_in" (il-path-length (il-lw-vertices ename) nil)))
   (setq text (strcat (il-num->str (/ wire-length 12.0) 1) "'") tags (il-owned-tags (il-handle ename)))
-  (if tags
-    (foreach tag tags (il-set-attribute tag "LENGTH" text) (il-set-attribute tag "TAG" (il-get "id" x)))
-    (progn
+  (setq view (il-tag-resolve "WIRE" (il-get "tags" x) nil (il-settings))
+        values (list (cons "id" (il-get "id" x)) (cons "length" text))
+        legacy (list (cons "TAG" (il-get "id" x)) (cons "LENGTH" text)))
+  (cond
+    ((= view "none") (il-delete-tags (il-handle ename)))
+    (tags (foreach tag tags (il-show-tag tag "WIRE" view values legacy)))
+    (T
       (setq *il-layout* (cdr (assoc 410 (entget ename))))
-      (il-xset (il-insert "IL-WIRETAG" (il-path-point (il-lw-vertices ename) 0.5) (il-symbol-scale) "E-ANNO-TAGS"
-                 (list (cons "TAG" (il-get "id" x)) (cons "LENGTH" text)))
-               (list (cons "kind" "TAG") (cons "owner" (il-handle ename))))
+      (setq tags (il-insert "IL-WIRETAG" (il-path-point (il-lw-vertices ename) 0.5) (il-symbol-scale) "E-ANNO-TAGS" legacy))
+      (il-xset tags (list (cons "kind" "TAG") (cons "owner" (il-handle ename))))
+      (il-show-tag tags "WIRE" view values nil)
       (setq *il-layout* nil)
     )
   )
 )
 
-(defun il-update-psu-tag-in (psu model / x loads hint driver result)
+(defun il-update-psu-tag-in (psu model / x loads hint driver result text)
   (setq x (il-xget psu))
   (foreach run (il-get "runs" model)
     (if (member (il-get "id" run) (if (il-get "runs" x) (il-split (il-get "runs" x) ",")))
@@ -1927,10 +1971,14 @@
   (if (and driver (il-number (il-j driver "rated_w")))
     (progn
       (setq result (il-psu-load loads (il-number (il-j driver "rated_w")) (il-j driver "usable_load_factor")))
-      (il-set-attribute psu "LOAD" (strcat (il-num->str (il-get "total_w" result) 1) " W  " (il-num->str (il-get "pct_of_usable" result) 0) "%"))
+      (setq text (strcat (il-num->str (il-get "total_w" result) 1) " W  " (il-num->str (il-get "pct_of_usable" result) 0) "%"))
     )
-    (il-set-attribute psu "LOAD" (strcat (il-num->str (il-sum loads) 1) " W"))
+    (setq text (strcat (il-num->str (il-sum loads) 1) " W"))
   )
+  ;; The PSU tag is the PSU itself: a "none" view blanks it.
+  (il-show-tag psu "PSU" (il-tag-resolve "PSU" (il-get "tags" x) nil (il-settings))
+               (list (cons "id" (il-get "id" x)) (cons "load" text) (cons "model" (il-get "item_code" x)))
+               (list (cons "TAG" (il-get "id" x)) (cons "LOAD" text) (cons "MODEL" (il-str (il-get "item_code" x)))))
 )
 
 (defun il-rooms-index ()
@@ -2304,11 +2352,16 @@
   total
 )
 
-(defun il-update-group-tag-in (ename model / group)
+(defun il-update-group-tag-in (ename model / group runs)
   (setq group (il-group-from-entity ename))
-  (il-set-attribute ename "RUNS" (strcat (il-str (il-get "fixture_type" group)) "  " (itoa (il-group-count group model)) " runs"
-                                         (if (il-group-include-p group) "" "  no PSU")))
-  (il-set-attribute ename "PART" (il-str (il-get "part_number" group)))
+  (setq runs (strcat (itoa (il-group-count group model)) " runs" (if (il-group-include-p group) "" "  no PSU")))
+  ;; The group tag is the group itself: a "none" view blanks it.
+  (il-show-tag ename "GROUP" (il-tag-resolve "GROUP" (il-get "tags" (il-xget ename)) (il-get "fixture_type" group) (il-settings))
+               (list (cons "id" (il-get "id" group)) (cons "type" (il-get "fixture_type" group)) (cons "runs" runs)
+                     (cons "part" (il-get "part_number" group)))
+               (list (cons "TAG" (il-get "id" group))
+                     (cons "RUNS" (strcat (il-str (il-get "fixture_type" group)) "  " runs))
+                     (cons "PART" (il-str (il-get "part_number" group)))))
 )
 
 ;; A group's room and location follow its first run; every tag shows Type, run count and part number.
@@ -2595,6 +2648,194 @@
     )
   )
   (il-end)
+)
+
+;; --- ILTAGS: what each plan tag shows (docs/CAD_TAG_VIEWS_PLAN.md) -----------------------------------
+
+(setq *il-tag-kind-names* '(("Runs" . "RUN") ("Groups" . "GROUP") ("Cabinets" . "CABINET") ("Wires" . "WIRE") ("PSUs" . "PSU")))
+
+(defun il-tag-kind-name (kind) (car (vl-some '(lambda (pair) (if (= (cdr pair) kind) pair)) *il-tag-kind-names*)))
+
+;; A tag setting object of the drawing ("tag_views" kind defaults, "tag_types" Type rules).
+(defun il-tag-setting (key / value)
+  (setq value (il-setting key))
+  (if (il-obj-p value) value (il-obj nil))
+)
+
+;; The object a picked entity stands for: a run, group, cabinet outline, wire or PSU itself, or a tag's owner.
+(defun il-tag-owner (ename / x kind)
+  (setq x (il-xget ename) kind (il-get "kind" x))
+  (cond
+    ((null ename) nil)
+    ((member kind '("RUN" "GROUP" "CABINET" "WIRE" "PSU")) ename)
+    ((and (= kind "TAG") (setq ename (il-live (il-get "owner" x))) (member (il-kind ename) '("RUN" "CABINET" "WIRE"))) ename)
+  )
+)
+
+;; The owners in selection SS, each once.
+(defun il-tag-owners (ss / index owner result)
+  (if ss
+    (progn
+      (setq index 0)
+      (repeat (sslength ss)
+        (setq owner (il-tag-owner (ssname ss index)) index (1+ index))
+        (if (and owner (not (member owner result))) (setq result (cons owner result)))
+      )
+    )
+  )
+  (reverse result)
+)
+
+;; The schedule Types of the drawing's runs and groups, sorted.
+(defun il-drawing-types (/ codes code)
+  (foreach kind '("RUN" "GROUP")
+    (foreach ename (il-entities kind)
+      (setq code (il-get "type" (il-xget ename)))
+      (if (and code (/= code "") (not (member code codes))) (setq codes (cons code codes)))
+    )
+  )
+  (il-unique-sorted codes)
+)
+
+;; Redraw the tags of ENAMES (runs, groups, cabinets, wires, PSUs) with their views.
+(defun il-redraw-tags (enames / model)
+  (foreach ename enames
+    (cond
+      ((= (il-kind ename) "RUN") (il-tag-run ename))
+      ((= (il-kind ename) "CABINET") (il-tag-cabinet ename))
+      ((= (il-kind ename) "WIRE") (il-tag-wire ename))
+      ((= (il-kind ename) "GROUP") (il-update-group-tag-in ename (if model model (setq model (il-model)))))
+      ((= (il-kind ename) "PSU") (il-update-psu-tag-in ename (if model model (setq model (il-model)))))
+    )
+  )
+  (length enames)
+)
+
+;; Ask what tags of KINDS show: the presets they offer ("Full" kept as "full", "Standard" as "standard", so
+;; each kind reads them its own way), "Custom" (fields one at a time) and EXTRAS. Returns (label . view), with
+;; a nil view for an extra; nil when cancelled.
+(defun il-ask-tag-view (kinds title extras / pairs choice known fields field names done)
+  (foreach kind kinds
+    (foreach preset (il-tag-presets kind)
+      (if (not (assoc (car preset) pairs))
+        (setq pairs (append pairs (list (cons (car preset) (cond ((= (car preset) "Full") "full")
+                                                                ((= (car preset) "Standard") "standard")
+                                                                (T (cdr preset)))))))
+      )
+    )
+    (foreach field (il-tag-known kind) (if (not (member field known)) (setq known (append known (list field)))))
+  )
+  (setq choice (il-choose title (append (mapcar 'car pairs) '("Custom") extras) 1))
+  (cond
+    ((null choice) nil)
+    ((member choice extras) (cons choice nil))
+    ((= choice "Custom")
+      (while (and (not done) (setq names (vl-remove-if '(lambda (f) (member f fields)) known)))
+        (setq field (il-choose (strcat "Add a field (" (if fields (il-join (reverse fields) ", ") "none yet") ")")
+                               (append (mapcar '(lambda (f) (cdr (assoc f *il-tag-field-labels*))) names) '("Done"))
+                               (if fields (1+ (length names)) 1)))
+        (if (or (null field) (= field "Done"))
+          (setq done T)
+          (setq fields (cons (car (vl-some '(lambda (pair) (if (= (cdr pair) field) pair)) *il-tag-field-labels*)) fields))
+        )
+      )
+      (cons "Custom" (if fields (il-join (reverse fields) ",") "standard"))
+    )
+    (T (assoc choice pairs))
+  )
+)
+
+;; An object without KEY.
+(defun il-obj-without (obj key)
+  (il-obj (vl-remove-if '(lambda (pair) (= (car pair) key)) (cdr obj)))
+)
+
+(defun il-list-tag-views (/ views rules count)
+  (setq views (il-tag-setting "tag_views") rules (il-tag-setting "tag_types") count 0)
+  (princ "\nTags on the plan:")
+  (foreach pair *il-tag-kind-names*
+    (princ (strcat "\n  " (car pair) ": " (il-tag-label (cdr pair) (il-j views (cdr pair)))))
+  )
+  (foreach rule (cdr rules)
+    (princ (strcat "\n  Type " (car rule) ": " (il-tag-label "RUN" (cdr rule))))
+  )
+  (foreach pair *il-tag-kind-names*
+    (foreach ename (il-entities (cdr pair))
+      (if (/= (il-str (il-get "tags" (il-xget ename))) "") (setq count (1+ count)))
+    )
+  )
+  (princ (strcat "\n  " (itoa count) " objects with their own view (ILTAGS Clear puts them back)."))
+)
+
+;; Choose what plan tags show: a default per kind, a rule per schedule Type (runs and groups), or a
+;; view for picked objects; Clear puts picked objects back on their Type rule or the default.
+(defun c:ILTAGS (/ action kind choice codes typed types rules owners raw count)
+  (il-begin)
+  (initget "Defaults Types Select Clear List")
+  (setq action (getkword "\nTags on the plan [Defaults/Types/Select/Clear/List] <List>: "))
+  (cond
+    ((= action "Defaults")
+      (if (and (setq kind (il-choose "Tags of" (mapcar 'car *il-tag-kind-names*) 1))
+               (setq kind (cdr (assoc kind *il-tag-kind-names*)))
+               (setq choice (il-ask-tag-view (list kind) (strcat (il-tag-kind-name kind) " show") nil)))
+        (progn
+          (il-set-setting "tag_views" (il-jset (il-tag-setting "tag_views") kind (cdr choice)))
+          (setq count (il-redraw-tags (il-entities kind)))
+          (princ (strcat "\n" (il-tag-kind-name kind) " show: " (il-tag-label kind (cdr choice)) " (" (itoa count) " redrawn)."))
+        )
+      )
+    )
+    ((= action "Types")
+      (setq codes (il-drawing-types))
+      (if (null codes)
+        (princ "\nNo runs or groups have a schedule Type yet.")
+        (progn
+          (princ (strcat "\nTypes in this drawing: " (il-join codes ", ")))
+          (setq typed (il-trim (getstring T "\nTypes (comma separated): ")))
+          (setq types (vl-remove-if-not '(lambda (code) (member (strcase code) (mapcar 'strcase (il-split typed ","))))
+                                        codes))
+          (if (null types) (princ "\nNone of those Types are in this drawing."))
+          (if (and types (setq choice (il-ask-tag-view '("RUN" "GROUP") (strcat "Tags of Type " (il-join types ", ") " show") '("Drawing default"))))
+            (progn
+              (setq rules (il-tag-setting "tag_types"))
+              (foreach code types
+                (setq rules (if (cdr choice) (il-jset rules code (cdr choice)) (il-obj-without rules code)))
+              )
+              (il-set-setting "tag_types" rules)
+              (setq count (il-redraw-tags (append (il-entities "RUN") (il-entities "GROUP"))))
+              (princ (strcat "\nType " (il-join types ", ") ": " (if (cdr choice) (il-tag-label "RUN" (cdr choice)) "drawing default")
+                             " (" (itoa count) " runs and groups redrawn)."))
+            )
+          )
+        )
+      )
+    )
+    ((member action '("Select" "Clear"))
+      (princ "\nSelect runs, groups, cabinets, wires or PSUs (picking a tag picks what it labels).")
+      (setq owners (il-tag-owners (ssget)))
+      (cond
+        ((null owners) (princ "\nNothing with a tag was selected."))
+        ((= action "Clear") (setq raw ""))
+        ((setq choice (il-ask-tag-view (il-unique (mapcar 'il-kind owners)) "The selected tags show" nil))
+          (setq raw (cdr choice)))
+      )
+      (if raw
+        (progn
+          (foreach ename owners (il-xupdate ename (list (cons "tags" raw))))
+          (il-redraw-tags owners)
+          (princ (strcat "\n" (itoa (length owners)) (if (= raw "") " tags back on their Type rule or the default." " tags updated.")))
+        )
+      )
+    )
+    (T (il-list-tag-views))
+  )
+  (il-end)
+)
+
+;; ITEMS without repeats, in order.
+(defun il-unique (items / result)
+  (foreach item items (if (not (member item result)) (setq result (cons item result))))
+  (reverse result)
 )
 
 ;; Write the drawing's run styles to a style file: upload it on the portal's Resources page to keep
@@ -2997,6 +3238,8 @@
       "  ILOVERRIDE  accept a check with a reason, or remove an override"
       "  ILUPDATE    ids (renumbers copies), rooms, tags and links; ILCHECK checks and colours runs"
       "  ILQUOTE     write the .ilq.json package; upload it with Import Drawing on the schedule page"
+      "  ILTAGS      what plan tags show: a default per kind, a rule per schedule Type, or picked objects"
+      "              (Standard, Full, Type only, Type and length, Tag only, None, Custom)"
       "  ILSTYLEOUT  write the drawing's run styles to a file; upload it on the portal Resources page as presets"
       "  ILRECEIPT   stamp line keys and part numbers from the import receipt; styles saved as presets name them"
       "  ILOUT       run schedule and cut list from the receipt, spec sheet links, fixture type schedule; ILRISER riser"

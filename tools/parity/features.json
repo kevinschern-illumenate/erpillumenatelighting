@@ -135,6 +135,27 @@
 			}
 		},
 		{
+			"id": "ILTAGS",
+			"kind": "command",
+			"autocad": {
+				"status": "supported",
+				"how": "Chooses what plan tags show: a default per kind, a rule per schedule Type, a view per object"
+			},
+			"bluebeam": {
+				"status": "supported",
+				"how": "The import's Tags panel (portal and Desk) sets the same views; Download the tagged PDF draws the tags beside the markups on the ilLumenate tags layer",
+				"tests": [
+					"tests/portal_unit/test_bluebeam_output.py::test_views_per_kind_type_and_object",
+					"tests/portal_unit/test_bluebeam_output.py::test_a_reupload_of_the_tagged_pdf_reads_like_the_original_and_tags_are_not_doubled",
+					"tests/portal_unit/test_tag_views.py::test_resolution_order_matches"
+				]
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "A DXF drawing keeps the tags drawn in the CAD program; the portal draws none"
+			}
+		},
+		{
 			"id": "ILTAPE",
 			"kind": "command",
 			"autocad": {

@@ -2070,7 +2070,7 @@ Also handles new schedule creation when is_new is True
 					<summary>{{ _("Previous imports") }}</summary>
 					<div class="table-responsive">
 						<table class="table table-sm mb-0">
-							<thead><tr><th>{{ _("Import") }}</th><th>{{ _("Drawing") }}</th><th>{{ _("Tool") }}</th><th>{{ _("Scale") }}</th><th>{{ _("Added") }}</th><th>{{ _("Updated") }}</th><th>{{ _("Removed") }}</th><th>{{ _("When") }}</th></tr></thead>
+							<thead><tr><th>{{ _("Import") }}</th><th>{{ _("Drawing") }}</th><th>{{ _("Tool") }}</th><th>{{ _("Scale") }}</th><th>{{ _("Added") }}</th><th>{{ _("Updated") }}</th><th>{{ _("Removed") }}</th><th>{{ _("When") }}</th><th><span class="sr-only">{{ _("Tags on the PDF") }}</span></th></tr></thead>
 							<tbody id="importDrawingHistoryRows"></tbody>
 						</table>
 					</div>
@@ -2180,6 +2180,16 @@ Also handles new schedule creation when is_new is True
 					<p id="importDrawingDoneText" class="mb-2"></p>
 					<ul id="importDrawingBlockers" class="mb-2" hidden></ul>
 					<p id="importDrawingOutputs" class="mb-2" hidden><a id="importDrawingSchedulePdf" href="#" rel="noopener">{{ _("Download the drawing schedule (PDF)") }}</a> <a id="importDrawingCheckedPdf" class="ml-3" href="#" rel="noopener" hidden>{{ _("Download the checked PDF") }}</a></p>
+					<div id="importDrawingTags" class="border rounded bg-white text-body p-2 mb-2" hidden>
+						<p class="mb-1 font-weight-bold">{{ _("Tags on the PDF") }}</p>
+						<p class="small text-muted mb-2">{{ _("Choose what the plan tags show: a default for each kind, a view for each schedule Type, and single tags, one per line (for example L1-02: type, length). Fields: id, type, style, length, part, runs, rating, access, load, model; or full, none, standard.") }}</p>
+						<div id="importDrawingTagKinds" class="form-row"></div>
+						<div id="importDrawingTagTypes" class="form-row"></div>
+						<label for="importDrawingTagObjects" class="small mb-1">{{ _("Single tags") }}</label>
+						<textarea id="importDrawingTagObjects" class="form-control form-control-sm mb-2" rows="2" placeholder="L1-02: type, length"></textarea>
+						<div id="importDrawingTagsError" class="text-danger small mb-1" role="alert" hidden></div>
+						<button type="button" class="btn btn-outline-primary btn-sm" id="importDrawingTagsDownload">{{ _("Save and download the tagged PDF") }}</button>
+					</div>
 					<button type="button" class="btn btn-primary btn-sm" id="importDrawingQuote">{{ _("Request a quote") }}</button>
 					<button type="button" class="btn btn-outline-secondary btn-sm" id="importDrawingFinish">{{ _("Back to the schedule") }}</button>
 				</div>
@@ -2456,6 +2466,18 @@ Also handles new schedule creation when is_new is True
 		"Made with {0} {1}": _("Made with {0} {1}"),
 		"Choose a style": _("Choose a style"),
 		"Calibrated": _("Calibrated"),
+		"Groups": _("Groups"),
+		"Standard": _("Standard"),
+		"Full": _("Full"),
+		"Type only": _("Type only"),
+		"Type and length": _("Type and length"),
+		"Tag only": _("Tag only"),
+		"None": _("None"),
+		"Drawing default": _("Drawing default"),
+		"Custom": _("Custom"),
+		"Type {0}": _("Type {0}"),
+		"Could not save the tags.": _("Could not save the tags."),
+		"Tags": _("Tags"),
 		"Type for layer {0}": _("Type for layer {0}"),
 		"Price as a custom line": _("Price as a custom line"),
 		"Build custom style {0} as": _("Build custom style {0} as"),

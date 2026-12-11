@@ -313,6 +313,29 @@ def previous_markup_map(schedule_name):
 	return {str(k): str(v) for k, v in value.items() if isinstance(v, str)} if isinstance(value, dict) else {}
 
 
+def previous_tag_views(schedule_name):
+	"""The tag views of the schedule's newest import (``tag_views_json``), so the next tagged PDF matches."""
+	from illumenate_lighting.illumenate_lighting.system_design import tag_views
+
+	if (
+		not schedule_name
+		or not frappe.db.exists("DocType", DOCTYPE)
+		or not frappe.db.has_column(DOCTYPE, "tag_views_json")
+	):
+		return tag_views.clean_views(None)
+	rows = frappe.get_all(
+		DOCTYPE,
+		filters={"schedule": schedule_name},
+		fields=["tag_views_json"],
+		order_by="creation desc",
+		limit=1,
+	)
+	try:
+		return tag_views.clean_views(json.loads((rows[0].get("tag_views_json") if rows else None) or "{}"))
+	except ValueError:
+		return tag_views.clean_views(None)
+
+
 def uploaded_drawing(file_id, schedule_name):
 	"""``(file name, bytes)`` of a marked-up PDF too large to send inline, uploaded first through the
 	portal's pipeline (``portal.files.upload``). It must be the user's own private upload, unbound or
@@ -4088,6 +4111,12 @@ def _store(
 			**(
 				{"overrides_json": canonical_json(list(overrides or []))}
 				if _has_field("overrides_json")
+				else {}
+			),
+			# What the tagged PDF's tags show (bluebeam_output.save_tag_views), kept from the last import.
+			**(
+				{"tag_views_json": canonical_json(previous_tag_views(doc.name))}
+				if _has_field("tag_views_json")
 				else {}
 			),
 		}

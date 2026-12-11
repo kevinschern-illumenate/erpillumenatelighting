@@ -1865,7 +1865,11 @@ class BluebeamImport(ImportHarness):
 		catalogs.cad_catalog = cad_catalog
 
 	def _get_all(self, doctype, **kwargs):
-		if doctype == "ilL-CAD-Import" and kwargs.get("fields") in (["markup_map_json"], ["overrides_json"]):
+		if doctype == "ilL-CAD-Import" and kwargs.get("fields") in (
+			["markup_map_json"],
+			["overrides_json"],
+			["tag_views_json"],
+		):
 			field = kwargs["fields"][0]
 			stored = [record for record in self.imports() if record.get(field)]
 			return [Record({field: stored[-1][field]})] if stored else []
@@ -2122,6 +2126,16 @@ class BluebeamImport(ImportHarness):
 			)
 		]
 		return self.pdf(extra=extra)
+
+	def test_tag_views_are_copied_to_the_next_import(self):
+		content = self.pdf()
+		self.assertTrue(self.commit_pdf(content)["success"])
+		first = self.imports()[-1]
+		self.assertEqual(json.loads(first["tag_views_json"]), {"kinds": {}, "types": {}, "objects": {}})
+		views = {"kinds": {"RUN": "type"}, "types": {"L1": "full"}, "objects": {"L1-01": "none"}}
+		first["tag_views_json"] = json.dumps(views)
+		self.assertTrue(self.commit_pdf(content)["success"])
+		self.assertEqual(json.loads(self.imports()[-1]["tag_views_json"]), views)
 
 	def test_accepted_warnings_are_kept_on_the_import_and_applied_by_the_next_preview(self):
 		content = self.warned_pdf()

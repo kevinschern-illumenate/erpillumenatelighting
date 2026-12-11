@@ -85,6 +85,15 @@ ILCHECK warning `TOOLKIT_OUTDATED`. The bundle zip is reproducible and committed
 
 **0.8.0** (2026-12-01) combines everything released on `main` (multi-run groups in 0.6.0, linear fixture styles in 0.7.0) with the custom styles, custom max-run override and real-size cabinets built on a branch as 0.6.0 to 0.6.2 (never released). ILSTYLE offers saved preset, new tape or neon style, new linear fixture style and custom style (no template). A group's runs need catalog styles: a custom style in a group is an import error until it is mapped to a preset. Bundle `ilLumenate-cad-toolkit-0.8.0.zip`; set `ill_cad_min_versions` to `{"autocad": "0.8.0"}` once pilots have it. The two notes below describe the branch work under its old numbers.
 
+**0.11.0** (2026-12-11, tag views, `docs/CAD_TAG_VIEWS_PLAN.md`): ILTAGS chooses what the plan tags show,
+per kind (Defaults), per schedule Type for runs and groups (Types) and per object (Select, Clear), with
+List to print the drawing's choices. Views are Standard (the tags as before, unchanged code path), Full,
+Type only, Type and length, Tag only, None (runs, cabinets and wires) or custom fields; the fields fill the
+block's attribute lines in order and the rest are hidden (`il-tag-lines`, `il-show-tag`). Stored in the
+settings (`tag_views`, `tag_types`) and the object's XData (`tags`), so ILUPDATE and retags keep them. The
+model is shared with the portal (`system_design/tag_views.py`), which uses it for the Bluebeam tagged PDF.
+Bundle `ilLumenate-cad-toolkit-0.11.0.zip`.
+
 **0.10.4** (2026-12-09): ILEXTR assigns an extrusion to tape runs already drawn without choosing the tape
 again. It asks the kit, finish, lens and mounting once (`il-pick-kit-template`, shared with ILSTYLE's new kit
 style) and builds a kit style per distinct tape the selected runs carry (`il-run-kit-tape`, `il-extr-style`),

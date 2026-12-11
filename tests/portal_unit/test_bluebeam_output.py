@@ -483,10 +483,161 @@ class CheckedPdf(OutputHarness):
 		self.assertEqual([issue["code"] for issue in loose], ["C"])
 
 
+class TaggedPdf(OutputHarness):
+	"""docs/CAD_TAG_VIEWS_PLAN.md section 4: plan tags drawn beside the dealer's markups, in the tag views."""
+
+	def tagged(self, views=None):
+		if views is not None:
+			self.record["tag_views_json"] = json.dumps(views)
+		name, content, kind = self.download("download_tagged_pdf")
+		self.assertEqual(kind, "download")
+		return name, content
+
+	def tags(self, content):
+		reader = PdfReader(io.BytesIO(content), strict=True)
+		return {
+			annot.get_object()["/Contents"].split("\n")[0]: annot.get_object()
+			for page in reader.pages
+			for annot in page.get("/Annots") or []
+			if str(annot.get_object().get("/NM") or "").startswith("iltag-")
+		}
+
+	def test_standard_tags_beside_each_run_cabinet_and_psu_on_their_own_layer(self):
+		name, content = self.tagged()
+		self.assertEqual(name, "Level 1 plan-tagged.pdf")
+		self.assertTrue(content.startswith(self.pdf), "an incremental update keeps the dealer's bytes")
+		tags = self.tags(content)
+		self.assertEqual(sorted(tags), ["CAB-1", "L1-01", "L1-02", "PS-1"])
+		self.assertEqual(tags["L1-01"]["/Subj"], "IL Tag Run")
+		self.assertEqual(tags["CAB-1"]["/Subj"], "IL Tag Cabinet")
+		self.assertEqual(tags["L1-01"]["/Contents"], "L1-01\nHD 27K Dry\n5'-10 7/8\" built")
+		self.assertEqual(tags["CAB-1"]["/Contents"], "CAB-1\nDry")
+		self.assertEqual(tags["PS-1"]["/Contents"], "PS-1\n61.6 W")
+		self.assertNotIn("777", content.decode("latin-1"), "no prices")
+		reader = PdfReader(io.BytesIO(content), strict=True)
+		layers = [group.get_object()["/Name"] for group in reader.trailer["/Root"]["/OCProperties"]["/OCGs"]]
+		self.assertEqual(layers, ["ilLumenate tags"])
+		layer = reader.trailer["/Root"]["/OCProperties"]["/OCGs"][0].idnum
+		for tag in tags.values():
+			self.assertEqual(tag.raw_get("/OC").idnum, layer)
+			self.assertEqual(tag["/Subtype"], "/FreeText")
+		# Beside its markup: to the right of RUN1's rect, starting at its top.
+		original = {
+			annot.get_object()["/NM"]: [float(v) for v in annot.get_object()["/Rect"]]
+			for annot in PdfReader(io.BytesIO(self.pdf)).pages[0]["/Annots"]
+		}
+		rect = [float(v) for v in tags["L1-01"]["/Rect"]]
+		self.assertGreater(rect[0], max(original["RUN1"][0], original["RUN1"][2]))
+		self.assertAlmostEqual(rect[3], max(original["RUN1"][1], original["RUN1"][3]), places=2)
+
+	def test_views_per_kind_type_and_object(self):
+		_name, content = self.tagged(
+			{"kinds": {"RUN": "type", "CABINET": "none", "PSU": "model"}, "objects": {"L1-02": "full"}}
+		)
+		tags = self.tags(content)
+		self.assertEqual(sorted(tags), ["L1", "L1-02  L1", "PSU-96W"])
+		self.assertEqual(
+			tags["L1-02  L1"]["/Contents"], "L1-02  L1\nHD 27K Dry\n7'-10 1/2\" built\nTAPE-HD-27-0800"
+		)
+		# A Type rule beats the kind default; the object's own view beats both.
+		_name, content = self.tagged(
+			{"kinds": {"RUN": "none"}, "types": {"L1": "id,length"}, "objects": {"L1-02": "type"}}
+		)
+		self.assertEqual(sorted(self.tags(content)), ["CAB-1", "L1", "L1-01", "PS-1"])
+
+	def test_a_reupload_of_the_tagged_pdf_reads_like_the_original_and_tags_are_not_doubled(self):
+		_name, content = self.tagged()
+		report, plain_report = {}, {}
+		package = bluebeam_ingest.package_from_pdf(content, "plan.pdf", {}, report=report, catalog=CATALOG)
+		plain = bluebeam_ingest.package_from_pdf(
+			self.pdf, "plan.pdf", {}, report=plain_report, catalog=CATALOG
+		)
+		package["drawing"].pop("hash", None)
+		plain["drawing"].pop("hash", None)
+		self.assertEqual(package, plain)
+		self.assertEqual(report["markup_map"], plain_report["markup_map"])
+		self.assertEqual(report["markups"]["counts"], plain_report["markups"]["counts"])
+		self.assertTrue(bluebeam_ingest.is_check_markup({"Subj": "IL Tag Run"}))
+		self.assertTrue(bluebeam_ingest.is_check_markup({"NM": "iltag-CADI-1-1"}))
+		self.assertFalse(bluebeam_ingest.is_check_markup({"Subj": "IL Tagline"}))
+		# The tagged PDF uploaded again and tagged again: the old tags are replaced, not doubled.
+		self.pdf = content
+		_name, again = self.tagged({"kinds": {"RUN": "type"}})
+		reader = PdfReader(io.BytesIO(again), strict=True)
+		names = [
+			annot.get_object().get("/Contents")
+			for annot in reader.pages[0]["/Annots"]
+			if str(annot.get_object().get("/NM") or "").startswith("iltag-")
+		]
+		self.assertEqual(sorted(names), ["CAB-1\nDry", "L1", "L1", "PS-1\n61.6 W"])
+
+	def test_same_record_same_bytes(self):
+		self.assertEqual(self.tagged()[1], self.tagged()[1])
+
+	def test_only_bluebeam_imports_with_their_pdf(self):
+		self.record = stored_import(self.pdf, source_tool="autocad")
+		with self.assertRaisesRegex(Exception, "only made for Bluebeam PDF imports.*ILTAGS"):
+			self.tagged()
+
+	def test_get_and_save_tag_views(self):
+		written = {}
+		with self.module() as module:
+			self.frappe.db.set_value.side_effect = lambda doctype, name, field, value, **kw: written.update(
+				{(doctype, name, field): value}
+			)
+			offered = module.get_tag_views(IMPORT)
+			self.assertEqual(offered["types"], ["L1"])
+			kinds = {item["kind"]: item for item in offered["kinds"]}
+			self.assertEqual(kinds["RUN"]["ids"], ["L1-01", "L1-02"])
+			self.assertEqual(kinds["CABINET"]["ids"], ["CAB-1"])
+			self.assertIn({"label": "Type only", "view": "type"}, kinds["RUN"]["presets"])
+			self.assertFalse(kinds["PSU"]["omit"])
+			self.assertEqual(offered["views"], {"kinds": {}, "types": {}, "objects": {}})
+			saved = module.save_tag_views(
+				IMPORT,
+				json.dumps(
+					{
+						"kinds": {"RUN": "Type", "NOPE": "id"},
+						"types": {"L1": "FULL"},
+						"objects": {"L1-02": "bogus"},
+					}
+				),
+			)
+		expected = {"kinds": {"RUN": "type"}, "types": {"L1": "full"}, "objects": {"L1-02": "standard"}}
+		self.assertEqual(saved, {"views": expected})
+		self.assertEqual(json.loads(written[("ilL-CAD-Import", IMPORT, "tag_views_json")]), expected)
+
+	def test_saving_needs_schedule_write_access(self):
+		calls = []
+		schedule_context = self.extras[ROOT + ".portal.configuration"].schedule_context
+
+		def guarded(name, write=False, lock=False):
+			calls.append(write)
+			if write:
+				raise PermissionError("Schedule is unavailable")
+			return schedule_context(name, write=write, lock=lock)
+
+		self.extras[ROOT + ".portal.configuration"] = types.SimpleNamespace(schedule_context=guarded)
+		with self.module() as module:
+			with self.assertRaisesRegex(PermissionError, "Schedule is unavailable"):
+				module.save_tag_views(IMPORT, {"kinds": {"RUN": "type"}})
+			self.frappe.db.set_value.assert_not_called()
+			self.assertEqual(module.save_tag_views.whitelist_options, {"methods": ["POST"]})
+			self.assertEqual(module.get_tag_views.whitelist_options, {"methods": ["GET"]})
+		self.assertIn(True, calls)
+
+	def test_tag_views_must_be_an_object(self):
+		with self.module() as module:
+			for bad in ("[1, 2]", "not json", [1]):
+				with self.assertRaisesRegex(ValueError, "Tag views must be an object"):
+					module.save_tag_views(IMPORT, bad)
+			self.frappe.db.set_value.assert_not_called()
+
+
 class Access(OutputHarness):
 	"""The same refusals as the drawing import's read endpoints (get_drawing_receipt)."""
 
-	ENDPOINTS = ("download_drawing_schedule_pdf", "download_checked_pdf")
+	ENDPOINTS = ("download_drawing_schedule_pdf", "download_checked_pdf", "download_tagged_pdf")
 
 	def refusal(self, call):
 		try:
@@ -505,7 +656,7 @@ class Access(OutputHarness):
 		self.enabled = False
 		ours, theirs = self.compare()
 		self.assertEqual(theirs, (PermissionError, "Drawing import is not available for your account yet"))
-		self.assertEqual(ours, [theirs, theirs])
+		self.assertEqual(ours, [theirs] * len(self.ENDPOINTS))
 
 	def test_guest_is_refused_like_the_receipt(self):
 		with self.module() as module:
@@ -513,13 +664,13 @@ class Access(OutputHarness):
 			ours = [self.refusal(lambda name=name: getattr(module, name)(IMPORT)) for name in self.ENDPOINTS]
 			theirs = self.refusal(lambda: self.drawing_import.get_drawing_receipt("S1", IMPORT))
 		self.assertEqual(theirs, (PermissionError, "Please log in to import a drawing"))
-		self.assertEqual(ours, [theirs, theirs])
+		self.assertEqual(ours, [theirs] * len(self.ENDPOINTS))
 
 	def test_users_who_cannot_read_the_schedule_are_refused_like_the_receipt(self):
 		self.readable = False
 		ours, theirs = self.compare()
 		self.assertEqual(theirs, (PermissionError, "Schedule is unavailable"))
-		self.assertEqual(ours, [theirs, theirs])
+		self.assertEqual(ours, [theirs] * len(self.ENDPOINTS))
 
 	def test_unknown_import(self):
 		with self.module() as module:

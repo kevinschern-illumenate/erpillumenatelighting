@@ -924,15 +924,19 @@ def parse_catalog_label(value):
 
 CHECK_SUBJECT = "IL CHECK"
 CHECK_NAME = "ilcheck-"
+TAG_SUBJECT = "IL TAG"
+TAG_NAME = "iltag-"
 
 
 def is_check_markup(annotation):
-	"""A markup the checked PDF (``portal/bluebeam_output.py``) added: Subject ``IL Check <code>`` or a
-	name starting ``ilcheck-``. Re-uploading a checked PDF skips them silently (no issue, no count)."""
+	"""A markup the portal added to a PDF it gave back: the checked PDF's (Subject ``IL Check <code>``, name
+	``ilcheck-...``) or the tagged PDF's (Subject ``IL Tag <kind>``, name ``iltag-...``), both in
+	``portal/bluebeam_output.py``. Re-uploading such a PDF skips them silently (no issue, no count)."""
 	subject = " ".join(str(annotation.get("Subj") or "").split()).upper()
-	if subject == CHECK_SUBJECT or subject.startswith(CHECK_SUBJECT + " "):
-		return True
-	return str(annotation.get("NM") or "").strip().lower().startswith(CHECK_NAME)
+	for prefix in (CHECK_SUBJECT, TAG_SUBJECT):
+		if subject == prefix or subject.startswith(prefix + " "):
+			return True
+	return str(annotation.get("NM") or "").strip().lower().startswith((CHECK_NAME, TAG_NAME))
 
 
 def _same_text(a, b):

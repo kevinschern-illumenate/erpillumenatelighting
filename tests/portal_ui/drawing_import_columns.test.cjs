@@ -56,6 +56,8 @@ function page() {
       <div id="importDrawingIssues" hidden><ul id="importDrawingIssueRows"></ul></div>
       <div id="importDrawingDone" hidden><p id="importDrawingDoneText"></p><ul id="importDrawingBlockers"></ul>
         <p id="importDrawingOutputs" hidden><a id="importDrawingSchedulePdf" href="#"></a><a id="importDrawingCheckedPdf" href="#" hidden></a></p>
+        <div id="importDrawingTags" hidden><div id="importDrawingTagKinds"></div><div id="importDrawingTagTypes"></div>
+          <textarea id="importDrawingTagObjects"></textarea><div id="importDrawingTagsError" hidden></div><button type="button" id="importDrawingTagsDownload"></button></div>
         <button id="importDrawingQuote"></button><button id="importDrawingFinish"></button></div>
       <button type="button" id="importDrawingRefresh" hidden></button>
       <button type="button" id="importDrawingConfirm" disabled></button></div>
@@ -170,6 +172,79 @@ test('after the import the schedule PDF is linked, and the checked PDF only for 
   w.DrawingImport.done({ success: true, import: 'CADI-00008', source_tool: 'autocad', schedule: 'S-1', receipt: {} });
   assert.equal($('#importDrawingCheckedPdf').prop('hidden'), true);
   assert.equal($('#importDrawingSchedulePdf').attr('href'), OUTPUT + 'download_drawing_schedule_pdf?cad_import=CADI-00008');
+});
+
+const TAG_DATA = {
+  views: { kinds: { RUN: 'type' }, types: { L2: 'full' }, objects: { 'L1-02': 'type,length' } },
+  kinds: [
+    { kind: 'RUN', label: 'Runs', presets: [{ label: 'Standard', view: '' }, { label: 'Full', view: 'id,type,style,length,part' }, { label: 'Type only', view: 'type' }, { label: 'Type and length', view: 'type,length' }, { label: 'Tag only', view: 'id' }, { label: 'None', view: 'none' }], ids: ['L1-01', 'L1-02'] },
+    { kind: 'GROUP', label: 'Groups', presets: [{ label: 'Standard', view: '' }], ids: [] },
+    { kind: 'CABINET', label: 'Cabinets', presets: [{ label: 'Standard', view: '' }, { label: 'Tag only', view: 'id' }, { label: 'None', view: 'none' }], ids: ['CAB-1'] },
+  ],
+  types: ['L1', 'L2'],
+};
+
+test('a Bluebeam import shows the Tags panel; saving sends the views, then downloads the tagged PDF', async () => {
+  const { w, $, requests } = page();
+  assert.match(TEMPLATE, /id="importDrawingTags"[^>]*hidden>[\s\S]*id="importDrawingTagKinds"[\s\S]*id="importDrawingTagObjects"[\s\S]*id="importDrawingTagsDownload"/);
+  w.DrawingImport.done({ success: true, import: 'CADI-00007', source_tool: 'bluebeam', schedule: 'S-1', receipt: {} });
+  const call = requests.find(item => item.method === OUTPUT.replace('/api/method/', '') + 'get_tag_views');
+  assert.deepEqual(JSON.parse(JSON.stringify(call.args)), { cad_import: 'CADI-00007' });
+  assert.equal($('#importDrawingTags').prop('hidden'), true);
+  respond(call, TAG_DATA);
+  assert.equal($('#importDrawingTags').prop('hidden'), false);
+  // Kinds the drawing has (no groups), each on its stored view; Types with "Drawing default" first.
+  assert.deepEqual($('#importDrawingTagKinds select').map((i, el) => el.getAttribute('data-tag-kind')).get(), ['RUN', 'CABINET']);
+  assert.equal($('[data-tag-kind="RUN"]').val(), 'type');
+  assert.equal($('[data-tag-type="L1"]').val(), '');
+  assert.equal($('[data-tag-type="L2"]').val(), 'full');
+  assert.deepEqual($('[data-tag-type="L1"] option').map((i, el) => el.value).get(), ['', 'standard', 'full', 'type', 'type,length', 'id', 'none']);
+  assert.equal($('#importDrawingTagObjects').val(), 'L1-02: type,length');
+  $('[data-tag-kind="CABINET"]').val('none');
+  $('[data-tag-type="L1"]').val('id');
+  $('#importDrawingTagObjects').val('L1-01: Type, Length\nnot a rule\n CAB-1 : full ');
+  assert.deepEqual(JSON.parse(JSON.stringify(w.DrawingImport.tagViews())), {
+    kinds: { RUN: 'type', CABINET: 'none' }, types: { L1: 'id', L2: 'full' }, objects: { 'L1-01': 'type,length', 'CAB-1': 'full' },
+  });
+  requests.length = 0;
+  $('#importDrawingTagsDownload').trigger('click');
+  const save = requests.shift();
+  assert.equal(save.method, OUTPUT.replace('/api/method/', '') + 'save_tag_views');
+  assert.equal(save.type, 'POST');
+  assert.equal(JSON.parse(save.args.views).kinds.CABINET, 'none');
+  save.error({});
+  assert.equal($('#importDrawingTagsError').prop('hidden'), false);
+  assert.match($('#importDrawingTagsError').text(), /Could not save the tags\./);
+  w.DrawingImport.done({ success: true, import: 'CADI-00008', source_tool: 'autocad', schedule: 'S-1', receipt: {} });
+  assert.equal($('#importDrawingTags').prop('hidden'), true);
+  // A Bluebeam import in the history opens the panel for that import.
+  $('body').append('<details id="importDrawingHistory"><table><tbody id="importDrawingHistoryRows"></tbody></table></details>');
+  requests.length = 0;
+  w.DrawingImport.history();
+  respond(requests.shift(), { imports: [{ name: 'CADI-00003', source_tool: 'bluebeam' }, { name: 'CADI-00002', source_tool: 'dxf' }] });
+  assert.equal($('#importDrawingHistoryRows [data-tag-import]').length, 1);
+  $('#importDrawingHistoryRows [data-tag-import]').trigger('click');
+  const reopened = requests.shift();
+  assert.equal(reopened.args.cad_import, 'CADI-00003');
+  respond(reopened, TAG_DATA);
+  assert.equal($('#importDrawingTags').prop('hidden'), false);
+  assert.equal($('#importDrawingTags').prev().attr('id'), 'importDrawingHistory');
+});
+
+test('the Desk import offers the Tags dialog for a Bluebeam import and reads its values back', () => {
+  const w = desk();
+  const links = w.$('<div>').html(w.DeskDrawingImport.outputs({ import: 'CADI-1', source_tool: 'bluebeam' }));
+  assert.equal(links.find('[data-output="tags"]').attr('data-cad-import'), 'CADI-1');
+  assert.equal(w.$('<div>').html(w.DeskDrawingImport.outputs({ import: 'CADI-2', source_tool: 'dxf' })).find('[data-output="tags"]').length, 0);
+  const fields = w.DeskDrawingImport.tagFields(TAG_DATA);
+  const byName = Object.fromEntries(fields.filter(field => field.fieldname).map(field => [field.fieldname, field]));
+  assert.deepEqual(Object.keys(byName), ['kind_RUN', 'kind_CABINET', 'type_0', 'type_1', 'objects']);
+  assert.equal(byName.kind_RUN.default, 'type');
+  assert.equal(byName.type_1.default, 'full');
+  assert.equal(byName.type_0.options[0].value, '');
+  assert.equal(byName.objects.default, 'L1-02: type,length');
+  const views = w.DeskDrawingImport.tagViewsFrom({ kind_RUN: '', kind_CABINET: 'id', type_0: 'none', type_1: '', objects: 'L1-01: none' }, TAG_DATA);
+  assert.deepEqual(JSON.parse(JSON.stringify(views)), { kinds: { CABINET: 'id' }, types: { L1: 'none' }, objects: { 'L1-01': 'none' } });
 });
 
 function desk() {

@@ -11,14 +11,16 @@
 // Subjects, reader issues) is shown escaped. Bluebeam phase 3: with a PDF staff may add Revu's Markups
 // Summary (CSV or XML, sent inline) for the custom columns; checks and reader warnings can be accepted
 // with a reason (ILOVERRIDE, options.overrides, kept with the import and applied again by the next
-// preview); after the import the drawing schedule PDF and, for a Bluebeam PDF, the checked PDF are offered.
+// preview); after the import the drawing schedule PDF and, for a Bluebeam PDF, the checked PDF are offered,
+// with the tagged PDF and a Tags dialog choosing what its plan tags show (docs/CAD_TAG_VIEWS_PLAN.md).
 (function () {
 	var BASE = 'illumenate_lighting.illumenate_lighting.portal.drawing_import.';
 	var UPLOAD = '/api/method/illumenate_lighting.illumenate_lighting.portal.files.upload';
 	var INLINE_BYTES = 5 * 1024 * 1024;
 	var MAX_PDF_BYTES = 20 * 1024 * 1024;
 	var MAX_SUMMARY_BYTES = 20 * 1024 * 1024;
-	var OUTPUT = '/api/method/illumenate_lighting.illumenate_lighting.portal.bluebeam_output.';
+	var OUTPUT_METHOD = 'illumenate_lighting.illumenate_lighting.portal.bluebeam_output.';
+	var OUTPUT = '/api/method/' + OUTPUT_METHOD;
 	var SPEC_SHEET = {
 		line: function () { return __('On the line'); },
 		library: function () { return __('From the library'); },
@@ -190,9 +192,99 @@
 		var links = ['<a data-output="schedule" href="' + esc(OUTPUT + 'download_drawing_schedule_pdf' + query) + '">' + esc(__('Download the drawing schedule (PDF)')) + '</a>'];
 		if (message.source_tool === 'bluebeam') {
 			links.push('<a data-output="checked" href="' + esc(OUTPUT + 'download_checked_pdf' + query) + '">' + esc(__('Download the checked PDF')) + '</a>');
+			links.push('<a data-output="tags" href="#" data-cad-import="' + esc(message.import) + '">' + esc(__('Tags on the PDF...')) + '</a>');
 		}
 		return links.join(' · ');
 	}
+
+	// The Tags dialog's fields for get_tag_views' DATA: a view per kind (kinds the drawing has), per
+	// schedule Type ("Drawing default" first; Standard and Full kept as words) and single tags as text.
+	function tagFields(data) {
+		var views = data.views || {};
+		var runPresets = [];
+		function options(presets, current, rule) {
+			var list = rule ? [{ label: __('Drawing default'), value: '' }] : [];
+			presets.forEach(function (preset) {
+				var value = rule && preset.label === 'Standard' ? 'standard' : rule && preset.label === 'Full' ? 'full' : preset.view;
+				list.push({ label: __(preset.label), value: value });
+			});
+			current = current || '';
+			if (!list.some(function (item) { return item.value === current; })) list.push({ label: __('Custom') + ': ' + current, value: current });
+			return list;
+		}
+		var fields = [];
+		(data.kinds || []).forEach(function (kind) {
+			if (kind.kind === 'RUN') runPresets = kind.presets || [];
+			if (!(kind.ids || []).length) return;
+			var current = (views.kinds || {})[kind.kind] || '';
+			fields.push({ fieldname: 'kind_' + kind.kind, fieldtype: 'Select', label: __(kind.label), options: options(kind.presets || [], current, false), default: current });
+		});
+		if ((data.types || []).length) fields.push({ fieldtype: 'Section Break', label: __('Schedule Types') });
+		(data.types || []).forEach(function (code, index) {
+			var current = (views.types || {})[code] || '';
+			fields.push({ fieldname: 'type_' + index, fieldtype: 'Select', label: __('Type {0}', [code]), options: options(runPresets, current, true), default: current });
+		});
+		var objects = views.objects || {};
+		fields.push({ fieldtype: 'Section Break' });
+		fields.push({
+			fieldname: 'objects', fieldtype: 'Small Text', label: __('Single tags'),
+			description: __('One per line, for example L1-02: type, length. Fields: id, type, style, length, part, runs, rating, access, load, model; or full, none, standard.'),
+			default: Object.keys(objects).sort().map(function (key) { return key + ': ' + objects[key]; }).join('\n'),
+		});
+		return fields;
+	}
+
+	// The views ({kinds, types, objects}) of the Tags dialog's VALUES.
+	function tagViewsFrom(values, data) {
+		var result = { kinds: {}, types: {}, objects: {} };
+		(data.kinds || []).forEach(function (kind) {
+			if (values['kind_' + kind.kind]) result.kinds[kind.kind] = values['kind_' + kind.kind];
+		});
+		(data.types || []).forEach(function (code, index) {
+			if (values['type_' + index]) result.types[code] = values['type_' + index];
+		});
+		String(values.objects || '').split(/\r?\n/).forEach(function (line) {
+			var at = line.indexOf(':');
+			if (at < 1) return;
+			var key = line.slice(0, at).trim();
+			var view = line.slice(at + 1).split(',').map(function (part) { return part.trim().toLowerCase(); }).filter(Boolean).join(',');
+			if (key && view) result.objects[key] = view;
+		});
+		return result;
+	}
+
+	function tagsDialog(name) {
+		frappe.call({
+			method: OUTPUT_METHOD + 'get_tag_views',
+			type: 'GET',
+			args: { cad_import: name },
+			callback: function (r) {
+				var data = r.message || {};
+				var dialog = new frappe.ui.Dialog({
+					title: __('Tags on the PDF ({0})', [name]),
+					fields: tagFields(data),
+					primary_action_label: __('Save and download the tagged PDF'),
+					primary_action: function (values) {
+						frappe.call({
+							method: OUTPUT_METHOD + 'save_tag_views',
+							type: 'POST',
+							args: { cad_import: name, views: JSON.stringify(tagViewsFrom(values, data)) },
+							callback: function () {
+								dialog.hide();
+								window.open(OUTPUT + 'download_tagged_pdf?cad_import=' + encodeURIComponent(name));
+							},
+						});
+					},
+				});
+				dialog.show();
+			},
+		});
+	}
+
+	$(document).on('click', 'a[data-output="tags"]', function (event) {
+		event.preventDefault();
+		tagsDialog(this.getAttribute('data-cad-import'));
+	});
 
 	// Overrides with ISSUE accepted for NOTE (one per code and ref), or without it when NOTE is null.
 	function withOverride(list, issue, note) {
@@ -581,6 +673,8 @@
 		markups: markups,
 		issues: issues,
 		outputs: outputs,
+		tagFields: tagFields,
+		tagViewsFrom: tagViewsFrom,
 		withOverride: withOverride,
 		requestOptions: requestOptions,
 		fileArgs: fileArgs,
