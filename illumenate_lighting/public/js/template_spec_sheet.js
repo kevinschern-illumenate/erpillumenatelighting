@@ -104,6 +104,9 @@
         });
     }
 
+    // The Preview Spec Sheet dialog's Generate button (template_spec_preview.js).
+    window.illGenerateSpec = frm => generate(frm, Boolean(frm.doc.webflow_product));
+
     ['ilL-Fixture-Template', 'ilL-Tape-Neon-Template', 'ilL-LED-Sheet-Template', 'ilL-Driver-Template',
         'ilL-Controller-Template', 'ilL-Extrusion-Kit-Template'].forEach(doctype => {
         frappe.ui.form.on(doctype, {refresh(frm) {
