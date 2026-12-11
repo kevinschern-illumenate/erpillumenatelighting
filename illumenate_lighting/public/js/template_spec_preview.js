@@ -98,16 +98,22 @@ font-size:13px !important;line-height:1.45 !important;letter-spacing:normal !imp
             });
             return;
         }
+        const blocked = (inputs.missing || []).length > 0;
         const dialog = new frappe.ui.Dialog({
             title: __('Spec Sheet Preview: {0}', [frm.doc.name]),
             size: 'extra-large',
             fields: [{fieldtype: 'HTML', fieldname: 'body'}],
             primary_action_label: frm.doc.webflow_product ? __('Generate Spec & Sync to Webflow') : __('Generate Spec'),
             primary_action() {
+                if (blocked) return;
                 dialog.hide();
                 window.illGenerateSpec(frm);
             },
         });
+        // Generate Spec would refuse the template: the button says so instead of failing on click.
+        if (blocked) {
+            dialog.get_primary_btn().prop('disabled', true).text(__('Fill in the missing items to generate'));
+        }
         const body = dialog.fields_dict.body.$wrapper;
         body.html(missingHtml(inputs)
             + `<div style="background:#8a8f96;padding:16px 0;text-align:center;max-height:70vh;overflow:auto">`
