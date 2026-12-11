@@ -3,7 +3,7 @@
    spec workflow's own scripts in the browser, so no n8n run and no PDF; nothing is saved.
    The PDF generator lays the page out in a 1920px-wide window, so the page's desktop styles
    apply; the preview's window is wide enough for them too (the page itself is 816px, 8.5in).
-   Red bars mark where each page starts. */
+   Gray bars mark where each page starts. */
 (() => {
     const METHOD = 'illumenate_lighting.illumenate_lighting.spec_sheet_preview.preview_inputs';
     // Wider than the page's last breakpoint (max-width: 991px).
@@ -12,7 +12,7 @@
     const NOTES = [
         __('Preview only: nothing is saved, attached or synced, and no n8n run is used.'),
         __('The part number options are listed as on the real sheet; the PDF adds the clickable circles and fill-in boxes over them.'),
-        __('Page breaks (red bars) are worked out by your browser; the real PDF may break a little differently. Check the layout on the generated sheet.'),
+        __('Page breaks (gray bars) are worked out by your browser; the real PDF may break a little differently. Check the layout on the generated sheet.'),
         __('Fonts are drawn by your browser; the PDF embeds its own copies, so spacing may differ slightly.'),
         __('The tag and date at the bottom are new each time; the real sheet gets its own.'),
         __('Uses the saved template: save your changes before previewing.'),
@@ -28,8 +28,8 @@
     // ready), put the notes above the first page, mark each page start and tell the dialog how
     // tall the page is. Added afterwards, so they don't move anything the pages measured.
     const markers = notes => `<style>
-.ill-preview-break{font:600 12px/1.2 sans-serif;color:#fff;background:#d33;text-align:center;
-padding:6px;margin:0;letter-spacing:.02em}
+.ill-preview-break{font:600 12px/1.2 sans-serif;color:#555;background:#e3e5e8;border-top:1px dashed #9aa0a6;
+border-bottom:1px dashed #9aa0a6;text-align:center;padding:6px;margin:0;letter-spacing:.02em}
 .ill-preview-notes{box-sizing:border-box;width:816px;font:13px/1.45 sans-serif;color:#5c4400;
 background:#fff4d6;border:1px solid #f0c75e;border-radius:6px;padding:10px 14px;margin:0 0 12px;text-align:left}
 /* The page's own styles would restyle the box's text. */
