@@ -258,6 +258,12 @@ Golden cases and fixtures live with the System Designer's so Python, TypeScript 
   (settings `tag_views`), else Standard (`il-tag-resolve`). ILUPDATE and every retag keep the view. The view
   model is shared with the portal (`system_design/tag_views.py`, fixtures `cad/tag-view-cases.json`), which
   draws the same tags on Bluebeam PDFs.
+- **Groups over 12 runs split evenly (0.11.0).** A group holds at most 12 runs, stacked copies included (the
+  portal's group engine plans supplies exactly for up to 12 circuits). ILGROUP New with more runs offers to make
+  even groups in run id order (16 runs: 8 + 8, 26: 9 + 9 + 8; a stacked run is never cut; `il-split-sizes`);
+  Add runs that would pass 12 offers to add and split; ILGROUP Split divides every group already over 12. The
+  first group keeps its id, tag, Type and power; the others get the next free ids and the same Type and power,
+  with their tags under their first run. Each group is its own schedule line.
 - **AutoLISP shares one namespace** for variables and functions: no local may be named after a function
   (CI checks it), and every call must be AutoLISP or defined in the toolkit (CI checks that too).
 

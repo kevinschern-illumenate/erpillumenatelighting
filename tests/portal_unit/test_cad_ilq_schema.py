@@ -132,13 +132,29 @@ class IlqContract(unittest.TestCase):
 		for name, problem in (
 			("group-unknown-run.json", "groups/0/runs/1: Unknown run: T9-99"),
 			("group-run-twice.json", "groups/1/runs/0: Run is in two groups: T1-01"),
-			("group-too-many.json", "groups/0/runs: A group holds at most 12 runs, copies included"),
+			("group-too-many.json", "groups/0/runs: Group G-01 has 13 runs; a group holds at most 12"),
 			("group-copies-without-group.json", "runs/0/copies: Stacked run T1-01 is in no group"),
 			("group-id-clash.json", "groups: Group id is used elsewhere: PS-01"),
 		):
 			with self.subTest(name):
 				problems = self.module.validate_package(fixture(f"invalid/{name}"))
 				self.assertTrue(any(p.startswith(problem) for p in problems), problems)
+
+	def test_a_group_over_12_runs_is_named_not_listed(self):
+		package = fixture("invalid/group-too-many.json")
+		runs = package["runs"]
+		for index in range(16 - len(runs)):
+			runs.append({**runs[-1], "id": f"T1-{50 + index}", "handle": f"7{index:02X}", "copies": 1})
+		package["groups"][0]["runs"] = [run["id"] for run in runs[:16]]
+		for run in runs:
+			run["copies"] = 1
+		problems = self.module.validate_package(package)
+		self.assertIn(
+			"groups/0/runs: Group G-01 has 16 runs; a group holds at most 12 (copies included). "
+			"Split it into smaller groups: in AutoCAD, ILGROUP Split divides it evenly",
+			problems,
+		)
+		self.assertFalse([problem for problem in problems if "is too long" in problem], problems)
 
 	def test_a_wire_may_end_at_a_group(self):
 		package = fixture("valid/group-stack.json")

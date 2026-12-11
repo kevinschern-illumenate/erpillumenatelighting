@@ -92,7 +92,10 @@ Type only, Type and length, Tag only, None (runs, cabinets and wires) or custom 
 block's attribute lines in order and the rest are hidden (`il-tag-lines`, `il-show-tag`). Stored in the
 settings (`tag_views`, `tag_types`) and the object's XData (`tags`), so ILUPDATE and retags keep them. The
 model is shared with the portal (`system_design/tag_views.py`), which uses it for the Bluebeam tagged PDF.
-Bundle `ilLumenate-cad-toolkit-0.11.0.zip`.
+The same release splits groups over 12 runs: ILGROUP New and Add offer even groups (`il-split-sizes`,
+`il-group-chunks`), ILGROUP Split divides groups already over the limit, and GROUP_TOO_MANY and the portal's
+package error name the group and point to ILGROUP Split instead of listing every run id
+(`ilq_schema.group_too_big`). Bundle `ilLumenate-cad-toolkit-0.11.0.zip`.
 
 **0.10.4** (2026-12-09): ILEXTR assigns an extrusion to tape runs already drawn without choosing the tape
 again. It asks the kit, finish, lens and mounting once (`il-pick-kit-template`, shared with ILSTYLE's new kit

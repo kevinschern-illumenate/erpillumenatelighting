@@ -2760,8 +2760,8 @@ class KitStyles(unittest.TestCase):
 		self.assertIsNone(self.lisp.call("il-style-kits", self.catalog, tape, 240.0))
 
 
-class TagViews(unittest.TestCase):
-	"""ILTAGS (0.11.0): what each plan tag shows, through the toolkit's tag code on the fake drawing."""
+class ToolkitDrawing(unittest.TestCase):
+	"""The joined toolkit on a fake drawing, with settings and styles in a store and queued prompt answers."""
 
 	def setUp(self):
 		self.lisp = mini_lisp.Interpreter()
@@ -2806,6 +2806,10 @@ class TagViews(unittest.TestCase):
 			{"kind": "RUN", "id": run_id, "type": fixture_type, "style": "preset:P1", "part_number": "TAPE-1", **extra},
 			closed=False,
 		)
+
+
+class TagViews(ToolkitDrawing):
+	"""ILTAGS (0.11.0): what each plan tag shows, through the toolkit's tag code on the fake drawing."""
 
 	def tag_of(self, owner):
 		d = self.drawing
@@ -2899,6 +2903,90 @@ class TagViews(unittest.TestCase):
 		self.assertIn("Cabinets: None", text)
 		self.assertIn("Type L1: Type and length", text)
 		self.assertIn("1 objects with their own view", text)
+
+
+class GroupSplit(ToolkitDrawing):
+	"""ILGROUP (0.11.0): a group holds at most 12 runs; bigger selections and groups split evenly."""
+
+	def sizes(self, weights, limit=12):
+		return plain(self.lisp.call("il-split-sizes", lst(weights), limit))
+
+	def test_even_sizes(self):
+		self.assertEqual(self.sizes([1] * 12), [12])
+		self.assertEqual(self.sizes([1] * 13), [7, 6])
+		self.assertEqual(self.sizes([1] * 16), [8, 8])
+		self.assertEqual(self.sizes([1] * 26), [9, 9, 8])
+		self.assertEqual(self.sizes([4, 4, 4, 4]), [2, 2], "stacked copies count, and a run is never cut")
+		self.assertEqual(self.sizes([12, 1, 1]), [1, 2])
+		self.assertEqual(self.sizes([5, 5, 5]), [1, 2])
+		self.assertIsNone(self.sizes([13]))
+		self.assertEqual(plain(self.lisp.call("il-cut", lst([1, 2, 3, 4, 5]), lst([2, 3]))), [[1, 2], [3, 4, 5]])
+
+	def test_run_ids_in_natural_order(self):
+		self.assertTrue(self.lisp.call("il-id-less", "N2-9", "N2-10"))
+		self.assertFalse(self.lisp.call("il-id-less", "N2-10", "N2-9"))
+		self.assertTrue(self.lisp.call("il-id-less", "A-10", "B-2"))
+
+	def runs(self, first, last, prefix="N2-"):
+		return [
+			self.make_run(f"{index:X}0", f"{prefix}{index}", "N2") for index in range(first, last + 1)
+		]
+
+	def groups(self):
+		d = self.drawing
+		return {
+			d.xdata[e]["id"]: d.xdata[e]["runs"].split(",")
+			for e in d.order
+			if d.xdata.get(e, {}).get("kind") == "GROUP"
+		}
+
+	def test_split_divides_every_group_over_12_runs(self):
+		self.runs(11, 26)
+		self.runs(30, 33)
+		big = ",".join(f"N2-{n}" for n in range(11, 27))
+		self.drawing.insert(
+			"7F0", "IL-GROUPTAG", (0.0, 0.0, 0.0), 48.0,
+			{"kind": "GROUP", "id": "G-01", "type": "N2", "runs": big, "include": "1", "allocation": "grouped", "self": "7F0"},
+			[("TAG", "G-01", (0.0, 0.0, 0.0), 4.5), ("RUNS", "", (0.0, -6.0, 0.0), 4.5), ("PART", "", (0.0, -12.0, 0.0), 4.5)],
+		)
+		self.drawing.insert(
+			"7F1", "IL-GROUPTAG", (0.0, 50.0, 0.0), 48.0,
+			{"kind": "GROUP", "id": "G-05", "type": "N2", "runs": "N2-30,N2-31,N2-32,N2-33", "include": "0", "allocation": "per_run", "self": "7F1"},
+			[("TAG", "G-05", (0.0, 50.0, 0.0), 4.5), ("RUNS", "", (0.0, 44.0, 0.0), 4.5), ("PART", "", (0.0, 38.0, 0.0), 4.5)],
+		)
+		self.answers.update(getkword=["Split", "Yes"])
+		self.lisp.call("c:ILGROUP")
+		groups = self.groups()
+		self.assertEqual(groups["G-01"], [f"N2-{n}" for n in range(11, 19)])
+		self.assertEqual(groups["G-02"], [f"N2-{n}" for n in range(19, 27)])
+		self.assertEqual(groups["G-05"], ["N2-30", "N2-31", "N2-32", "N2-33"], "a group that fits is left alone")
+		new = next(e for e in self.drawing.order if self.drawing.xdata.get(e, {}).get("id") == "G-02")
+		self.assertEqual(
+			{key: self.drawing.xdata[new][key] for key in ("type", "include", "allocation")},
+			{"type": "N2", "include": "1", "allocation": "grouped"},
+		)
+		self.assertEqual(self.answers["getkword"], [])
+		# Nothing over the limit now: Split says so and changes nothing.
+		self.answers.update(getkword=["Split"])
+		self.lisp.call("c:ILGROUP")
+		self.assertEqual(self.groups(), groups)
+
+	def test_new_with_more_than_12_runs_makes_even_groups(self):
+		self.drawing.selection = self.runs(11, 36)
+		self.lisp.set("getpoint", lambda *a: lst([0.0, -100.0, 0.0]))
+		# New, then Yes to the split, the tag id and Type (Enter), supplies Yes, Shared.
+		self.answers.update(getkword=["New", "Yes", "Yes", "Shared"], getstring=["", ""])
+		self.lisp.call("c:ILGROUP")
+		groups = self.groups()
+		self.assertEqual(sorted(groups), ["G-01", "G-02", "G-03"])
+		self.assertEqual([len(groups[g]) for g in ("G-01", "G-02", "G-03")], [9, 9, 8])
+		self.assertEqual(groups["G-01"][:2], ["N2-11", "N2-12"])
+		self.assertEqual(groups["G-03"][-1], "N2-36")
+		# No keeps the runs as they were.
+		self.answers.update(getkword=["New", "No"])
+		self.drawing.selection = self.runs(40, 53, "N3-")
+		self.lisp.call("c:ILGROUP")
+		self.assertEqual(sorted(self.groups()), ["G-01", "G-02", "G-03"])
 
 
 class TemplateDetails(unittest.TestCase):

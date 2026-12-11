@@ -2501,27 +2501,118 @@
   )
 )
 
-(defun c:ILGROUP (/ action enames problem point id fixture-type power ids group x listed members ename)
+;; Natural order of run ids: "N2-9" before "N2-10" (same prefix, numeric tail), else plain text order.
+(defun il-id-less (a b / pa pb)
+  (setq pa (il-id-parts a) pb (il-id-parts b))
+  (if (and (= (car pa) (car pb)) (cdr pa) (cdr pb)) (< (cdr pa) (cdr pb)) (< a b))
+)
+
+;; ("N2-" . 10) for "N2-10"; (text . nil) without a numeric tail.
+(defun il-id-parts (text / index)
+  (setq text (il-str text) index (strlen text))
+  (while (and (> index 0) (<= 48 (ascii (substr text index 1)) 57)) (setq index (1- index)))
+  (if (< index (strlen text)) (cons (substr text 1 index) (atoi (substr text (1+ index)))) (cons text nil))
+)
+
+;; Run entities ENAMES in natural id order.
+(defun il-runs-in-order (enames)
+  (vl-sort enames '(lambda (a b) (il-id-less (il-str (il-get "id" (il-xget a))) (il-str (il-get "id" (il-xget b))))))
+)
+
+;; Runs of ENAMES, stacked copies included.
+(defun il-member-count (enames) (apply '+ (mapcar '(lambda (e) (il-xcopies (il-xget e))) enames)))
+
+;; How ENAMES split into groups of at most *il-max-group-members*: the runs of each group, in order.
+(defun il-group-chunks (enames / sizes)
+  (setq sizes (il-split-sizes (mapcar '(lambda (e) (il-xcopies (il-xget e))) enames) *il-max-group-members*))
+  (if sizes (il-cut enames sizes) (list enames))
+)
+
+(defun il-chunk-text (chunks) (il-join (mapcar '(lambda (chunk) (itoa (il-member-count chunk))) chunks) " + "))
+
+;; Split GROUP (an entity over the limit) evenly: it keeps its id, tag, Type and power with the first
+;; runs; the rest go into new groups (next free ids, tags under their first run). Returns the group ids.
+(defun il-split-group (group / x enames chunks ids power)
+  (setq x (il-xget group)
+        enames (vl-remove nil (mapcar '(lambda (run-id) (il-find-id "RUN" run-id)) (il-id-list (il-get "runs" x))))
+        chunks (il-group-chunks enames)
+        power (list (cons "include" (il-get "include" x)) (cons "allocation" (il-get "allocation" x)))
+        ids (list (il-get "id" x)))
+  (il-xupdate group (list (cons "runs" (il-join (mapcar '(lambda (e) (il-get "id" (il-xget e))) (car chunks)) ","))))
+  (foreach chunk (cdr chunks)
+    (setq ids (cons (il-get "id" (il-xget (il-make-group chunk (il-group-tag-point (car chunk)) (il-next-id "GROUP" "G-")
+                                                           (il-str (il-get "type" x)) power)))
+                    ids))
+  )
+  (reverse ids)
+)
+
+;; Groups over *il-max-group-members* runs, copies included.
+(defun il-oversize-groups ()
+  (vl-remove-if-not
+    '(lambda (group)
+       (> (il-member-count (vl-remove nil (mapcar '(lambda (run-id) (il-find-id "RUN" run-id)) (il-id-list (il-get "runs" (il-xget group))))))
+          *il-max-group-members*))
+    (il-entities "GROUP"))
+)
+
+(defun c:ILGROUP (/ action enames problem point id fixture-type power ids group x listed members ename chunks made oversize)
   (il-begin)
   (il-assets-ensure)
-  (initget "New Add Remove Power Delete")
-  (setq action (getkword "\nMulti-run group (one schedule line, shared supplies) [New/Add runs/Remove runs/Power/Delete] <New>: "))
+  (initget "New Add Remove Power Split Delete")
+  (setq action (getkword "\nMulti-run group (one schedule line, shared supplies) [New/Add runs/Remove runs/Power/Split/Delete] <New>: "))
   (cond
     ((or (null action) (= action "New"))
       (setq enames (il-select-runs "\nSelect the runs to quote as one group."))
+      (if enames (setq enames (il-runs-in-order enames) chunks (il-group-chunks enames)))
       (cond
         ((null enames) (princ "\nNo runs selected."))
         ((setq problem (il-group-runs-problem enames)) (princ problem))
-        ((setq point (getpoint "\nGroup tag location: "))
+        ((and (cdr chunks)
+              (progn
+                (initget "Yes No")
+                (= "No" (getkword (strcat "\n" (itoa (il-member-count enames)) " runs (copies included) are more than a group holds ("
+                                          (itoa *il-max-group-members*) "). Make " (itoa (length chunks)) " groups of "
+                                          (il-chunk-text chunks) "? [Yes/No] <Yes>: ")))))
+          (princ (strcat "\nNothing changed. A group holds at most " (itoa *il-max-group-members*) " runs.")))
+        ((setq point (getpoint (if (cdr chunks) "\nFirst group's tag location (the others go under their first run): " "\nGroup tag location: ")))
           (setq id (il-ask-id "GROUP" "Group tag" "G-"))
           (setq fixture-type (il-ask "Schedule Type" (il-str (il-get "type" (il-xget (car enames))))))
           (setq power (il-group-power-ask nil))
           (setq ids (mapcar '(lambda (e) (il-get "id" (il-xget e))) enames))
           (il-ungroup-runs ids nil)
-          (il-make-group enames point id fixture-type power)
+          (il-make-group (car chunks) point id fixture-type power)
+          (setq made (list id))
+          (foreach chunk (cdr chunks)
+            (setq made (cons (il-get "id" (il-xget (il-make-group chunk (il-group-tag-point (car chunk)) (il-next-id "GROUP" "G-") fixture-type power)))
+                             made))
+          )
           (il-update-all nil)
-          (princ (strcat "\n" id ": " (il-join ids ", ") " quote as one " fixture-type " line"
-                         (if (= (il-get "include" power) "0") ", supplies not included." " with shared supplies.")))
+          (if (cdr chunks)
+            (princ (strcat "\n" (il-join (reverse made) ", ") ": " (itoa (length ids)) " runs in " (itoa (length chunks)) " groups of "
+                           (il-chunk-text chunks) ", each one " fixture-type " line"
+                           (if (= (il-get "include" power) "0") ", supplies not included." " with shared supplies.")))
+            (princ (strcat "\n" id ": " (il-join ids ", ") " quote as one " fixture-type " line"
+                           (if (= (il-get "include" power) "0") ", supplies not included." " with shared supplies.")))
+          )
+        )
+      )
+    )
+    ((= action "Split")
+      (setq oversize (il-oversize-groups))
+      (cond
+        ((null oversize) (princ (strcat "\nNo group has more than " (itoa *il-max-group-members*) " runs; ILGROUP Remove takes runs off a group.")))
+        ((progn
+           (initget "Yes No")
+           (= "No" (getkword (strcat "\nSplit " (il-join (mapcar '(lambda (g) (il-get "id" (il-xget g))) oversize) ", ")
+                                     " (over " (itoa *il-max-group-members*) " runs) into even groups? [Yes/No] <Yes>: "))))
+          (princ "\nNothing changed."))
+        (T
+          (foreach group oversize
+            (setq made (il-split-group group))
+            (princ (strcat "\n" (car made) " split into " (il-join made ", ") "."))
+          )
+          (il-update-all nil)
         )
       )
     )
@@ -2550,15 +2641,26 @@
         ((= action "Add")
           (setq enames (il-select-runs "\nSelect the runs to add."))
           (setq members (vl-remove nil (mapcar '(lambda (run-id) (il-find-id "RUN" run-id)) listed)))
+          (if enames (setq enames (il-runs-in-order (vl-remove-if '(lambda (e) (member e members)) enames))))
           (cond
             ((null enames) (princ "\nNo runs selected."))
             ((setq problem (il-group-runs-problem (append members enames))) (princ problem))
+            ((and (cdr (setq chunks (il-group-chunks (append members enames))))
+                  (progn
+                    (initget "Yes No")
+                    (= "No" (getkword (strcat "\nThat makes " (itoa (il-member-count (append members enames))) " runs, more than a group holds ("
+                                              (itoa *il-max-group-members*) "). Add them and split " (il-get "id" x) " into "
+                                              (itoa (length chunks)) " groups of " (il-chunk-text chunks) "? [Yes/No] <Yes>: ")))))
+              (princ "\nNothing changed."))
             (T
               (setq ids (mapcar '(lambda (e) (il-get "id" (il-xget e))) enames))
               (il-ungroup-runs ids group)
               (il-xupdate group (list (cons "runs" (il-join (append listed (vl-remove-if '(lambda (run-id) (member run-id listed)) ids)) ","))))
               (foreach e enames
                 (if (/= (il-str (il-get "type" (il-xget e))) (il-str (il-get "type" x))) (il-xupdate e (list (cons "type" (il-get "type" x)))))
+              )
+              (if (cdr chunks)
+                (princ (strcat "\n" (il-get "id" x) " split into " (il-join (il-split-group group) ", ") "."))
               )
               (il-update-all nil)
               (princ (strcat "\n" (il-get "id" x) ": " (il-join (il-id-list (il-get "runs" (il-xget group))) ", ") "."))
@@ -3229,7 +3331,7 @@
       "  ILPSU       place a PSU (the current style's listed supplies first); inside a cabinet outline it goes in that cabinet"
       "  ILCONNECT   add or remove runs on a PSU; ILWIRE draw a wire path (ends: PSU, control, run, or in a cabinet)"
       "  ILSTACK     one drawn run is several identical runs (shelves above each other): one group line"
-      "  ILGROUP     quote runs as one multi-run group line with shared supplies; add, remove, power, delete"
+      "  ILGROUP     quote runs as one multi-run group line with shared supplies; add, remove, power, split (over 12 runs), delete"
       "  ILCTRL      place a controller or decoder; ILZONE add, change or delete a zone; ILDMX patch"
       "  ILTYPE      another maker's fixture drawn as a symbol and counted: New (from drawn geometry), Place, Edit,"
       "              Symbol, Variant (D1-EM), Library (from the catalog), Adopt (an existing block), List, Delete"

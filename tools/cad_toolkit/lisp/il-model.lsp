@@ -121,6 +121,43 @@
 (setq *il-group-families* '("Linear Fixture" "LED Tape" "COB Tape" "LED Neon"))
 (setq *il-max-group-members* 12)
 
+;; How to split runs with WEIGHTS (their copies, in order) into groups of at most LIMIT: the number of runs
+;; in each group, in order, as even as the weights allow (16 runs of 1 give (8 8), 26 give (9 9 8)). The
+;; fewest groups that fit; a run is never cut. nil when one run alone is over LIMIT.
+(defun il-split-sizes (weights limit / parts sizes)
+  (if (and weights (not (vl-some '(lambda (w) (> w limit)) weights)))
+    (progn
+      (setq parts (max 1 (/ (+ (apply '+ weights) limit -1) limit)))
+      (while (not (setq sizes (il-split-try weights limit parts))) (setq parts (1+ parts)))
+      sizes
+    )
+  )
+)
+
+;; WEIGHTS in PARTS consecutive groups of at most LIMIT, each filled up to an even share of what is left
+;; (always at least one run); nil when they do not fit.
+(defun il-split-try (weights limit parts / remaining cap sum count sizes)
+  (setq remaining (apply '+ weights))
+  (while (and weights (> parts 0))
+    (setq cap (min limit (/ (+ remaining parts -1) parts)) sum (car weights) count 1 weights (cdr weights))
+    (while (and weights (<= (+ sum (car weights)) cap))
+      (setq sum (+ sum (car weights)) count (1+ count) weights (cdr weights))
+    )
+    (setq sizes (cons count sizes) remaining (- remaining sum) parts (1- parts))
+  )
+  (if (null weights) (reverse sizes))
+)
+
+;; ITEMS cut into consecutive lists of SIZES.
+(defun il-cut (items sizes / result part)
+  (foreach size sizes
+    (setq part nil)
+    (repeat size (setq part (cons (car items) part) items (cdr items)))
+    (setq result (cons (reverse part) result))
+  )
+  (reverse result)
+)
+
 ;; The group that lists RUN-ID, or nil.
 (defun il-run-group (model run-id / found)
   (foreach group (il-get "groups" model)
@@ -170,7 +207,7 @@
         (foreach run members (setq count (+ count (il-run-copies run))))
         (if (> count *il-max-group-members*)
           (il-add "GROUP_TOO_MANY" group-id "error"
-            (strcat (itoa count) " runs, copies included; a group holds at most " (itoa *il-max-group-members*)))
+            (strcat (itoa count) " runs, copies included; a group holds at most " (itoa *il-max-group-members*) ". ILGROUP Split divides it evenly"))
         )
         (foreach run members
           (setq style (il-model-style model (il-get "style" run)))

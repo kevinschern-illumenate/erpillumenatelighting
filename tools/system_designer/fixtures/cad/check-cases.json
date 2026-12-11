@@ -3029,7 +3029,7 @@
      "code": "GROUP_TOO_MANY",
      "ref": "G-01",
      "severity": "error",
-     "text": "13 runs, copies included; a group holds at most 12"
+     "text": "13 runs, copies included; a group holds at most 12. ILGROUP Split divides it evenly"
     },
     {
      "code": "GROUP_RUN_IN_TWO_GROUPS",

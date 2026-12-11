@@ -441,7 +441,7 @@
 			"kind": "command",
 			"autocad": {
 				"status": "supported",
-				"how": "Groups runs into one multi-run schedule line"
+				"how": "Groups runs into one multi-run schedule line (at most 12 runs; New, Add and Split make even groups past that)"
 			},
 			"bluebeam": {
 				"status": "supported",
