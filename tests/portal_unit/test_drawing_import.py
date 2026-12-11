@@ -93,7 +93,15 @@ class ImportHarness(unittest.TestCase):
 			missing = self.missing.get(template)
 			if missing and not all(selections.get(key) for key in missing):
 				return {"success": False, "validation": {"is_valid": False, "missing_fields": missing}}
-			total_in = sum(item["tape_length_value"] for item in segments)
+			# Like the engine: LED Neon reads ``fixture_length_*``, tape and COB ``tape_length_*``.
+			length_key = "fixture_length_value" if family == "LED Neon" else "tape_length_value"
+			lengths = [float(item.get(length_key) or 0) for item in segments]
+			if not all(lengths):
+				return {
+					"success": False,
+					"validation": {"is_valid": False, "error": "Every segment needs a computed electrical run plan"},
+				}
+			total_in = sum(lengths)
 			mm = total_in * 25.4
 			snapped = (mm // 50) * 50
 			runs = 2 if total_in > 231 else 1
@@ -108,7 +116,7 @@ class ImportHarness(unittest.TestCase):
 						"runs": [{"run_len_mm": snapped / runs}] * runs,
 						"max_run_ft_effective": 19.32,
 						"total_watts": round(snapped / 304.8 * 4.4, 2),
-						"segments": [{"manufacturable_length_mm": (item["tape_length_value"] * 25.4 // 50) * 50} for item in segments],
+						"segments": [{"manufacturable_length_mm": (length * 25.4 // 50) * 50} for length in lengths],
 					},
 					"pricing": {"msrp_unit": 10},
 				},
@@ -753,6 +761,32 @@ class DrawingImport(ImportHarness):
 		self.assertEqual(request["segments"][0]["ip_rating"], "IP68")
 		self.assertNotIn("unit_price", request["segments"][0])
 
+	def test_a_neon_run_sends_its_length_as_fixture_length(self):
+		with self.module() as module:
+			run = copy.deepcopy(next(item for item in package()["runs"] if item["id"] == "L3-01"))
+			(_part, request), = module.requests_for(run)
+		segment = request["segments"][0]
+		self.assertEqual(request["family"], "LED Neon")
+		self.assertEqual(segment["fixture_length_unit"], "in")
+		self.assertEqual(segment["fixture_length_value"], round(float(run["segments"][0]["path_length_in"]), 4))
+		self.assertNotIn("tape_length_value", segment)
+		self.assertNotIn("tape_length_unit", segment)
+		row = next(item for item in self.preview()["rows"] if item["id"] == "L3-01")
+		self.assertEqual(row["status"], "ok", row["messages"])
+		self.assertIn("fixture_length_value", self.neon_call()["segments"][0])
+
+	def test_tape_and_cob_runs_keep_tape_length(self):
+		with self.module() as module:
+			run = copy.deepcopy(next(item for item in package()["runs"] if item["id"] == "L1-01"))
+			(_part, request), = module.requests_for(run)
+			cob = copy.deepcopy(run)
+			cob["style"]["family"] = "COB Tape"
+			(_part, cob_request), = module.requests_for(cob)
+		for built in (request, cob_request):
+			self.assertEqual(built["segments"][0]["tape_length_unit"], "in")
+			self.assertIn("tape_length_value", built["segments"][0])
+			self.assertNotIn("fixture_length_value", built["segments"][0])
+
 	def test_tape_and_cob_segments_get_no_ip_rating(self):
 		with self.module() as module:
 			run = copy.deepcopy(next(item for item in package()["runs"] if item["id"] == "L1-01"))
@@ -805,7 +839,7 @@ class DrawingImport(ImportHarness):
 			validated[-1],
 			{"kit_template": "KIT-AZ01", "finish": "Black", "lens_appearance": "White", "mounting_method": "Mounting Clip"},
 		)
-		tape = [call for call in self.calls if call["segments"] and call["segments"][0]["tape_length_value"] == 78.75][-1]
+		tape = [call for call in self.calls if call["segments"] and call["segments"][0].get("tape_length_value") == 78.75][-1]
 		self.assertEqual(tape["selections"]["finish"], "Gold")
 		self.assertFalse(any(key.startswith("kit.") for key in tape["selections"]))
 
@@ -819,6 +853,8 @@ class DrawingImport(ImportHarness):
 			run["style"]["tape"] = {"family": "LED Neon", "template": "non-pnc-sw", "selections": {"ip_rating": "IP68"}}
 			parts = dict(module.requests_for(run))
 		self.assertEqual(parts["tape"]["segments"][0]["ip_rating"], "IP68")
+		self.assertIn("fixture_length_value", parts["tape"]["segments"][0])
+		self.assertNotIn("tape_length_value", parts["tape"]["segments"][0])
 
 	# --- Styles drawn in CAD, saved as presets on import (CAD catalog plan WP5) ------------------------
 
@@ -1050,6 +1086,25 @@ class DrawingImport(ImportHarness):
 
 	def group_row(self, result, group_id="G-01"):
 		return next(row for row in result["rows"] if row["id"] == group_id)
+
+	def test_neon_group_probe_and_members_use_the_neon_length(self):
+		value = package("group-stack.json")
+		value["runs"][0]["style"] = {
+			"family": "LED Neon",
+			"template": "non-pnc-sw",
+			"selections": {"cct": "2700K", "ip_rating": "IP67", "output_level": "200 lm/ft"},
+		}
+		result = self.preview(value)
+		row = self.group_row(result)
+		self.assertEqual(row["status"], "ok", row["messages"])
+		probe = next(call for call in self.calls if call["template"] == "non-pnc-sw" and call["segments"])
+		self.assertEqual(probe["segments"][0]["fixture_length_value"], 96)
+		self.assertNotIn("tape_length_value", probe["segments"][0])
+		request = self.calls[-1]["selections"]["group_request"]
+		self.assertEqual(request["family"], "LED Neon")
+		segment = request["members"][0]["input"]["segments"][0]
+		self.assertEqual(segment["requested_length_mm"], 2438.4)
+		self.assertNotIn("fixture_length_value", segment)
 
 	def test_stacked_run_previews_as_one_group_row_without_prices(self):
 		result = self.preview(package("group-stack.json"))
