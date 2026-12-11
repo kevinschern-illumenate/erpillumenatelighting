@@ -26,8 +26,19 @@ SHEET = "LED Sheet"
 
 
 def _number(value):
-	"""Whole numbers without a decimal, otherwise one decimal (as tape/neon part numbers)."""
+	"""Rounded to one decimal, written without it when whole: ``48.04`` -> ``"48"``."""
 	value = round(float(value), 1)
+	return str(int(value)) if value == int(value) else f"{value:.1f}"
+
+
+def _run_inches(value):
+	"""Inches as the tape/neon builders write a run's length.
+
+	Bare only when the length is a whole number of inches; anything else keeps
+	one decimal, so 42.04" and 41.99" both read ``42.0``. (Rounded to hundredths
+	first, as neon segment inches are, so float noise is not read as a fraction.)
+	"""
+	value = round(float(value), 2)
 	return str(int(value)) if value == int(value) else f"{value:.1f}"
 
 
@@ -65,12 +76,16 @@ def _length_tokens(family, member):
 		mm = _requested_mm(member)
 		return {_linear_inches(mm), _linear_inches(round(mm))}
 	computed = (member.get("build") or {}).get("computed") or {}
-	tokens = {_number(_manufactured_mm(member) / 25.4), "xx"}
+	lengths = [_manufactured_mm(member) / 25.4]
 	if computed.get("manufacturable_length_mm"):
-		tokens.add(_number(float(computed["manufacturable_length_mm"]) / 25.4))
+		lengths.append(float(computed["manufacturable_length_mm"]) / 25.4)
 	inches = [s.get("manufacturable_length_in") for s in computed.get("segments") or []]
 	if inches and all(i is not None for i in inches):
-		tokens.add(_number(sum(float(i) for i in inches)))
+		lengths.append(sum(float(i) for i in inches))
+	tokens = {"xx"}
+	for length in lengths:
+		# "42" for a whole length; "42.0" for 42.04" or 41.99", as neon writes them.
+		tokens.update((_number(length), f"{length:.1f}"))
 	return tokens
 
 
@@ -96,7 +111,7 @@ def total_length(family, members):
 		return _number(area) + "SF"
 	if family == LINEAR:
 		return _linear_inches(sum(_requested_mm(m) for m in members))
-	return _number(sum(_manufactured_mm(m) for m in members) / 25.4)
+	return _run_inches(sum(_manufactured_mm(m) for m in members) / 25.4)
 
 
 def base(build):

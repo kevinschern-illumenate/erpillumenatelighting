@@ -37,6 +37,14 @@ def tape_member(part_number, *lengths_mm):
 			"manufacturable_length_mm": sum(lengths_mm), "segments": segments}}}
 
 
+def neon_member(part_number, mm, inches):
+	"""A neon run as the build snapshot stores it: lengths only on its one segment."""
+	return {"geometry": {"segments": [{"requested_length_mm": mm}]},
+		"build": {"part_number": part_number, "computed": {
+			"total_manufacturable_length_in": inches,
+			"segments": [{"manufacturable_length_mm": mm, "manufacturable_length_in": inches}]}}}
+
+
 def sheet_member(part_number, width, height):
 	return {"geometry": {"coverage_width_ft": width, "coverage_height_ft": height},
 		"build": {"part_number": part_number}}
@@ -82,6 +90,27 @@ class GroupPartNumber(unittest.TestCase):
 			self.assertEqual(module.total_length("LED Neon", [tape_member("", 1257.3)]), "49.5")
 			sheets = [sheet_member("", 4, 6), sheet_member("", 2.5, 5)]
 			self.assertEqual(module.total_length("LED Sheet", sheets), "36.5SF")
+
+	def test_neon_runs_written_with_a_decimal_keep_their_prefix(self):
+		# ILL-SCHED-2026-00196: eight 42.04" (and eight 41.99") runs, each numbered "42.0".
+		prefix = "NON-DGL-SW-54-30K-150-WH"
+		with load_service(ROOT + ".api.group_part_number") as (module, frappe):
+			free(frappe)
+			group = Record(name="G", config_hash=HASH)
+			for mm, inches, total in ((1067.8, 42.04, "336.3"), (1066.5, 41.99, "335.9")):
+				run = neon_member(prefix + "-42.0-E0-C", mm, inches)
+				self.assertEqual(module.run_prefix("LED Neon", run), prefix)
+				build = group_build("LED Neon", [run] * 8, template="non-dgl-sw")
+				self.assertEqual(module.for_group(group, build), f"{prefix}-{total}-GRP(A1B2)")
+				one = group_build("LED Neon", [run], template="non-dgl-sw")
+				self.assertEqual(module.for_group(group, one), prefix + "-42.0-GRP(A1B2)")
+
+	def test_tape_and_neon_totals_are_written_as_their_runs_are(self):
+		with load_service(ROOT + ".api.group_part_number") as (module, _):
+			# Whole only when the length is whole; a near-whole total keeps its decimal.
+			self.assertEqual(module.total_length("LED Neon", [neon_member("", 1066.6, 41.99)] * 8), "335.9")
+			self.assertEqual(module.total_length("LED Neon", [neon_member("", 1066.6, 41.99)]), "42.0")
+			self.assertEqual(module.total_length("LED Tape", [tape_member("", 1219.2)] * 7), "336")
 
 	def test_group_number_is_prefix_total_length_and_hash_code(self):
 		with load_service(ROOT + ".api.group_part_number") as (module, frappe):
