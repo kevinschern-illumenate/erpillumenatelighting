@@ -9,6 +9,16 @@ from illumenate_lighting.illumenate_lighting.api.configuration_contract import p
 
 DOCTYPE = "ilL-Export-Job"
 TYPES = ("SPEC_SUBMITTAL", "SPEC_SUBMITTAL_FULL")
+RUN = "illumenate_lighting.illumenate_lighting.portal.packet_jobs.run"
+# A large project's packet fills and merges hundreds of pages; give the worker an hour.
+TIMEOUT = 3600
+# The recovery sweep fails a RUNNING attempt only when its worker job is gone (after LOST, so a
+# job that just started is never judged), or once it has run past the worker's own time limit.
+LOST = 180
+STALE = TIMEOUT + 600
+INTERRUPTED = "Worker interrupted. Retry this packet."
+# Worker job states that mean the attempt may still finish ("unknown": Redis could not be asked).
+ALIVE = ("queued", "started", "deferred", "scheduled", "unknown")
 
 
 class InterruptedPacket(RuntimeError):
@@ -75,14 +85,37 @@ def request(schedule_name, export_type="SPEC_SUBMITTAL", include_cover=True, *, 
 			"progress_message": "Queued",
 		},
 	)
+	_enqueue(name, enqueue_after_commit=True)
+	return {"success": True, "queued": True, "export_job": name}
+
+
+def _job_id(name):
+	"""The worker job's id, so the recovery sweep can ask whether the attempt is still running."""
+	return f"packet-job-{name}"
+
+
+def _enqueue(name, **kwargs):
 	frappe.enqueue(
-		"illumenate_lighting.illumenate_lighting.portal.packet_jobs.run",
+		RUN,
 		packet_job=name,
 		queue="long",
-		timeout=900,
-		enqueue_after_commit=True,
+		timeout=TIMEOUT,
+		job_id=_job_id(name),
+		deduplicate=True,
+		**kwargs,
 	)
-	return {"success": True, "queued": True, "export_job": name}
+
+
+def _worker_status(name):
+	"""The worker job's status ("queued", "started", "finished", "failed"...), None when there is
+	no such job (the worker died or it was never queued), "unknown" when it cannot be looked up."""
+	try:
+		from frappe.utils.background_jobs import get_job_status
+
+		status = get_job_status(_job_id(name))
+	except Exception:
+		return "unknown"
+	return str(getattr(status, "value", status)) if status else None
 
 
 def run(packet_job):
@@ -213,16 +246,35 @@ def issue(job_name):
 
 
 def recover():
-	"""Requeue committed requests after broker failure and expose abandoned worker attempts."""
+	"""Requeue committed requests after broker failure and expose abandoned worker attempts.
+
+	Ages are measured in Python against the site's clock. ``started_on`` holds site time
+	(America/Los_Angeles) and the database's NOW() is UTC, so comparing the two in SQL made every
+	running packet look hours old: each one still running at the next five-minute tick was failed
+	as interrupted, which is how large packets kept failing.
+	"""
+	from frappe.utils import get_datetime, now_datetime
+
 	for job in frappe.get_all(
 		DOCTYPE, filters={"export_type": ["in", TYPES], "status": "QUEUED"}, pluck="name", limit=100
 	):
-		frappe.enqueue(
-			"illumenate_lighting.illumenate_lighting.portal.packet_jobs.run",
-			packet_job=job,
-			queue="long",
-			timeout=900,
+		# Deduplicated by job id: a request still waiting for a worker is not queued twice.
+		_enqueue(job)
+	now = get_datetime(now_datetime())
+	for job in frappe.get_all(
+		DOCTYPE,
+		filters={"export_type": ["in", TYPES], "status": "RUNNING"},
+		fields=["name", "started_on"],
+		limit=100,
+	):
+		age = (now - get_datetime(job.started_on)).total_seconds() if job.started_on else STALE
+		if age < LOST:
+			continue
+		if age < STALE and _worker_status(job.name) in ALIVE:
+			continue
+		frappe.db.sql(
+			"""update `tabilL-Export-Job` set status='FAILED', error_log=%s,
+			progress_message='Interrupted; retry available' where name=%s and status='RUNNING'""",
+			(INTERRUPTED, job.name),
 		)
-	frappe.db.sql("""update `tabilL-Export-Job` set status='FAILED', error_log='Worker interrupted. Retry this packet.',
-		progress_message='Interrupted; retry available' where export_type in ('SPEC_SUBMITTAL','SPEC_SUBMITTAL_FULL')
-		and status='RUNNING' and started_on < DATE_SUB(NOW(), INTERVAL 20 MINUTE)""")
+	return True

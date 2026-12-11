@@ -640,7 +640,7 @@ def generate(schedule_name, export_type="SPEC_SUBMITTAL", include_cover=True, *,
 			content = file.get_content()
 			# Pin bytes independently of source replacement or template edits.
 			pinned = exports._save_file_ignore_permissions(
-				file.file_name, content, "ilL-Export-Job", job_name
+				file.file_name, content, "ilL-Export-Job", job_name, allow_large=True
 			)
 			pins[url] = pinned.name
 			return content, file.file_name
@@ -720,6 +720,9 @@ def generate(schedule_name, export_type="SPEC_SUBMITTAL", include_cover=True, *,
 		if not _access:
 			raise PermissionError(access_error or "Access revoked")
 		merged = pdf._merge_pdfs(prefix + parts)
+		# Every source is in ``merged`` now; free them before the packet is checked and stored
+		# (a large project's sources are around 90 MB, and the worker holds several copies).
+		prefix = parts = None
 		if not merged or len(PdfReader(io.BytesIO(merged)).pages) != cover_pages + sum(
 			e.get("page_count", 0) for e in manifest
 		):
@@ -727,8 +730,9 @@ def generate(schedule_name, export_type="SPEC_SUBMITTAL", include_cover=True, *,
 		# INCOMPLETE keeps the job in staff queues; the customer's copy reads like any other packet.
 		result_status = "INCOMPLETE" if errors or notes else "COMPLETE"
 		issue_log, issue_count = _issue_log(manifest, errors, notes, tier_summary(counts))
+		# A large project's packet is far over the site's upload limit (132 lines: about 55 MB).
 		file = exports._save_file_ignore_permissions(
-			f"Spec_Submittal_{job_name}.pdf", merged, "ilL-Export-Job", job_name
+			f"Spec_Submittal_{job_name}.pdf", merged, "ilL-Export-Job", job_name, allow_large=True
 		)
 		frappe.db.set_value("ilL-Export-Job", job_name, "output_sha256", hashlib.sha256(merged).hexdigest())
 		frappe.db.set_value(
