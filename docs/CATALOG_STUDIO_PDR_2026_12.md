@@ -105,6 +105,65 @@ acceptance runs on staging.
 **Next: Phase 2:** recipes, family graph and clone, grid power, media, next steps, YAML import and
 Command Center embedding.
 
+## 0.2 Status: Phase 2 as built (2026-12-12)
+
+Phase 2 (WP 2.1–2.7) brings the Studio level with the Catalog Builder. **Deploying it needs a
+Migrate**, because of:
+
+- the new `ilL-Catalog-Recipe` DocType;
+- a new `media_json` field on `ilL-Catalog-Changeset`;
+- a re-run of the publisher permission patch, which now covers recipes;
+- the patch `catalog_studio_builtin_recipes`, which loads the builder's starter library and minimal
+  examples as built-in recipes.
+
+The Studio bundle is 330 KB (budget 350 KB). The Command Center gateway Server Script is synced from
+`ss/cc_gateway.py` as usual.
+
+| WP | What exists | Where |
+|---|---|---|
+| 2.1 | `ilL-Catalog-Recipe` (Records or Rows). Built-in recipes are read-only and visible to every publisher. Your own are private until you share them, as with changesets (D8). **Recipes** dialog: pick a recipe, enter the new code, series and product name, preview the renamed records, name existing records for placeholders the site lacks, then add them. "Save this changeset as a recipe" stores the changeset's new records. | `catalog_studio/recipes.py`, `doctype/ill_catalog_recipe`, `api.recipe_*`, `Tools.jsx` |
+| 2.2 | Family discovery on the server (`graph.py`). For an existing template or Webflow Product, the inspector shows **Open family** (opens every record of the family as editable) and **Clone family…**. Clone takes rename rules, match case and "also rename text"; a plan table lets you choose copy or link per record; the copies are added as new records. | `catalog_studio/graph.py`, `api.family`, `api.clone_plan` |
+| 2.3 | **Generate rows** (axes × patterns, presets from the templates in the changeset, saved as Rows recipes; records the patterns read are loaded from ERPNext as needed). **Find & replace** over names of new records, or over every text field; renamed records keep their links, including records named from those links. Excel paste was in phase 1. | `generator-model.js`, `rename-model.js`, `Tools.jsx` |
+| 2.4 | Attach and Attach Image fields upload in place. Files are staged as private Files on the changeset and made public on Apply, in the same transaction. **Product images**: the media manifest as a table (paste from a spreadsheet, upload files or a ZIP). Rows are saved with the changeset, checked by every Validate, and attached on Apply after the records. | `catalog_studio/media.py`, `engine.py`, `api.upload`, `media-model.js` |
+| 2.5 | The review lists the website products the changeset touches, flagging published ones (R23). After Apply, **Next steps** links each template (Generate Spec, Readiness and Publication) and each product (portal preview, Desk). Run results show media rows. | `api.impact`, `Review.jsx` |
+| 2.6 | **Export / import a file**: download the changeset as YAML, and import a Studio file or a Catalog Builder catalog (YAML or JSON) as a new changeset. A one-time **Import my browser drafts** offer brings the old builder's drafts in as a changeset, its saved starters as recipes and its row recipes as Rows recipes. | `file-model.js`, `Tools.jsx` |
+| 2.7 | The Command Center's Catalog tab embeds `/catalog-studio?embed=1`: `applied` messages show a toast with the receipt, and Workbench wording says Catalog Studio. Recipes are listed read-only in the Workbench. | `command_center/page/src/55-catalog.js`, `70-workbench.js`, `ss/cc_gateway.py` |
+
+**Tests.**
+
+- 25 model tests (`npm test`).
+- A browser run over the built bundle (`npm run test:browser`) covering phase 1, then phase 2:
+  - old drafts;
+  - recipe preview and add;
+  - find & replace with a link following;
+  - generate rows;
+  - an upload into an Attach Image field;
+  - a manifest row;
+  - Clone family with one record switched to link, and Open family;
+  - the published-product warning;
+  - Apply with images and next steps.
+- 18 pure tests for families, recipes and media helpers, plus engine tests for media-only Validate and
+  Apply, rollback with file clean-up, and staged files published only on Apply.
+- Two site tests: recipe privacy and sharing, and saving a changeset as a recipe with media rows
+  checked by Validate.
+- The Command Center smoke test and gateway sandbox pass with the Studio messages.
+
+**Not yet tried against a live site:** clone and impact on real families, the built-in recipe load, and
+uploads through Frappe's file handling.
+
+**Deviations from this PDR.**
+
+1. Built-in recipes are read at migrate time from `tools/yaml_builder_ui/src/catalog-starters.json` and
+   `catalog-examples.json`. Phase 4 moves these files next to the module before the builder is retired.
+2. The YAML library is `js-yaml`, not the builder's `yaml`, to keep the bundle under budget. Files use
+   the YAML core schema, so dates and codes such as `0123` stay text.
+3. Find & replace renames new records only. A link in an existing record that points at a renamed new
+   record follows the rename. Renaming existing records stays in phase 3 (D6).
+4. Clone family works on templates and Webflow Products, the roots the PDR describes. Copies start as
+   drafts: templates get product status Draft, and products are inactive, without Webflow ids or sync state.
+5. The media manifest is stored on the changeset (`media_json`) rather than as a separate upload. A
+   changeset can hold images alone, with no record changes.
+
 ---
 
 ## 1. Summary

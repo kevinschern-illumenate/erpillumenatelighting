@@ -34,6 +34,9 @@ export function createApi({ csrfToken, base = DEFAULT_BASE, fetchImpl = (...args
       headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-Frappe-CSRF-Token': csrfToken },
       body: JSON.stringify(body),
     } : { credentials: 'same-origin', signal, headers: { Accept: 'application/json' } });
+    return read(response);
+  }
+  async function read(response) {
     const data = await response.json().catch(() => ({})) || {};
     if (!response.ok) {
       const sessionExpired = response.status === 401 || data.exc_type === 'CSRFTokenError'
@@ -54,10 +57,31 @@ export function createApi({ csrfToken, base = DEFAULT_BASE, fetchImpl = (...args
     references: (doctype, name) => call('references', { query: { doctype, name } }),
     changesets: () => call('changesets'),
     changeset: name => call('changeset', { query: { name } }),
-    createChangeset: ({ title, ops, ui }) => call('create_changeset', { body: { title, ops, ui } }),
-    saveChangeset: ({ name, revision, ops, ui, title }) => call('save_changeset', { body: { name, base_revision: revision, ops, ui, title } }),
+    createChangeset: ({ title, ops, ui, media }) => call('create_changeset', { body: { title, ops, ui, media_rows: media } }),
+    saveChangeset: ({ name, revision, ops, ui, title, media }) => call('save_changeset', { body: { name, base_revision: revision, ops, ui, title, media_rows: media } }),
     discardChangeset: name => call('discard_changeset', { body: { name } }),
     run: (name, mode, revision) => call('run', { body: { name, mode, revision } }),
     history: () => call('history'),
+    recipeList: ({ kind, doctype } = {}) => call('recipe_list', { query: { kind, doctype } }),
+    recipe: name => call('recipe', { query: { name } }),
+    recipeRun: ({ name, code, series, productName, picks }) => call('recipe_run', { body: { name, code, series, product_name: productName, picks } }),
+    saveRecipe: recipe => call('save_recipe', { body: recipe }),
+    deleteRecipe: name => call('delete_recipe', { body: { name } }),
+    family: (doctype, name) => call('family', { query: { doctype, name } }),
+    clonePlan: ({ doctype, name, rules, matchCase, renameText, modes }) => call('clone_plan', {
+      body: { doctype, name, rules, match_case: matchCase ? 1 : 0, rename_text: renameText ? 1 : 0, modes },
+    }),
+    impact: name => call('impact', { query: { name } }),
+    /** Stage a file on a changeset (multipart, so it is not sent as JSON). */
+    async upload(changeset, file) {
+      const form = new FormData();
+      form.append('changeset', changeset);
+      form.append('file', file, file.name);
+      const response = await fetchImpl(`${base}upload`, {
+        method: 'POST', credentials: 'same-origin', body: form,
+        headers: { Accept: 'application/json', 'X-Frappe-CSRF-Token': csrfToken },
+      });
+      return read(response);
+    },
   };
 }

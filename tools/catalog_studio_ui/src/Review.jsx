@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { missingLink } from './findings-model.js';
+import { deskUrl } from './schema-model.js';
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const STATUS = { new: 'Create', modified: 'Update', deactivating: 'Deactivate' };
@@ -8,6 +9,60 @@ const RESULT = { created: 'Created', updated: 'Updated', deactivated: 'Deactivat
 function AddMissing({ missing, onAdd }) {
   if (!missing) return null;
   return <> <button type="button" onClick={() => onAdd(missing)}>+ Add {missing.doctype} {missing.name}</button></>;
+}
+
+const PRODUCT = 'ilL-Webflow-Product';
+const isTemplate = doctype => doctype.endsWith('-Template');
+const MEDIA = { ok: 'Ready', attached: 'Attached', skipped: 'Skipped', error: 'Problem' };
+
+function MediaResults({ rows }) {
+  if (!rows?.length) return null;
+  return <><h3>Product images</h3>
+    <table className="pick-table"><thead><tr><th>Row</th><th>Product</th><th>Role</th><th>Result</th><th>Message</th></tr></thead>
+      <tbody>{rows.map(row => <tr key={row.row} className={`result-${row.status === 'error' ? 'error' : 'ok'}`}>
+        <td>{row.row}</td><td>{row.product_slug}</td><td>{row.role}</td><td>{MEDIA[row.status] || row.status}</td><td>{row.message}</td>
+      </tr>)}</tbody></table></>;
+}
+
+/** Products on the website that this changeset touches (PDR R23). */
+function Impact({ impact }) {
+  if (!impact) return <p className="muted small">Checking which website products this touches…</p>;
+  if (impact.error) return <p className="muted small">Could not check the website products: {impact.error}</p>;
+  if (!impact.products.length) return null;
+  const published = impact.products.filter(row => row.published);
+  return <div className={`impact${published.length ? ' impact-live' : ''}`}>
+    <strong>{published.length ? `${plural(published.length, 'published product')} on the website change${published.length === 1 ? 's' : ''}` : `${plural(impact.products.length, 'product')} affected (not published)`}</strong>
+    <ul>{impact.products.map(row => <li key={row.name}>
+      <a href={deskUrl(PRODUCT, row.name)} target="_blank" rel="noreferrer">{row.product_name || row.name}</a>{' '}
+      {row.published ? <span className="chip chip-modified">Published</span> : <span className="chip">Not published</span>}
+      {!row.active && <span className="chip chip-deactivating">Inactive</span>}
+      {row.sync_status && <span className="muted small"> sync: {row.sync_status}</span>}
+      <span className="muted small"> because of {row.because.join(', ')}</span>
+    </li>)}</ul>
+    {published.length > 0 && <p className="muted small">Applying changes what the configurator, spec sheets and the next Webflow sync show for these products.</p>}
+  </div>;
+}
+
+/** After Apply: the usual next steps for what was created or changed (PDR 7.9). */
+export function NextSteps({ results = [], impact }) {
+  const done = results.filter(row => ['created', 'updated', 'deactivated'].includes(row.status) && row.name);
+  const templates = done.filter(row => isTemplate(row.doctype));
+  const products = new Map(done.filter(row => row.doctype === PRODUCT).map(row => [row.name, row.name]));
+  for (const row of impact?.products || []) if (!products.has(row.name)) products.set(row.name, row.product_name || row.name);
+  if (!templates.length && !products.size) return null;
+  return <section className="next-steps">
+    <h3>Next steps</h3>
+    <ul>
+      {templates.map(row => <li key={`${row.doctype}:${row.name}`}>
+        <b>{row.name}</b> <span className="muted small">{row.doctype}</span>:{' '}
+        <a href={deskUrl(row.doctype, row.name)} target="_blank" rel="noreferrer">open the template</a> to <i>Generate Spec</i> and check <i>Readiness and Publication</i>.
+      </li>)}
+      {[...products].map(([name, label]) => <li key={name}>
+        <b>{label}</b>: <a href={`/portal/products/${encodeURIComponent(name)}`} target="_blank" rel="noreferrer">preview on the portal</a>
+        {' · '}<a href={deskUrl(PRODUCT, name)} target="_blank" rel="noreferrer">open the product</a> to check readiness and sync to Webflow.
+      </li>)}
+    </ul>
+  </section>;
 }
 
 function Results({ response, onLocate }) {
@@ -32,6 +87,7 @@ function Results({ response, onLocate }) {
         <td>{row.message}{row.warnings?.length ? <span className="muted small"> {row.warnings.join(' · ')}</span> : null}</td>
       </tr>)}</tbody>
     </table>}
+    <MediaResults rows={response.media} />
   </div>;
 }
 
@@ -39,10 +95,18 @@ function Results({ response, onLocate }) {
  * Every change, old → new, then Dry run or Apply. Apply checks everything again on the server in the
  * same transaction that commits (D3), so there is no separate Check step.
  */
-export default function Review({ groups, counts, index, readOnly, changesetName, initial = null, onRun, onLocate, onClose, onAfterApply, onAddMissing, doctypes = [] }) {
+export default function Review({ groups, counts, index, readOnly, changesetName, initial = null, mediaCount = 0, loadImpact = null, onRun, onLocate, onClose, onAfterApply, onAddMissing, doctypes = [] }) {
   const [busy, setBusy] = useState('');
   const [response, setResponse] = useState(initial);
   const [failure, setFailure] = useState('');
+  const [impact, setImpact] = useState(null);
+  useEffect(() => {
+    if (!loadImpact) return undefined;
+    let live = true;
+    loadImpact().then(data => live && setImpact(data || { products: [] }), error => live && setImpact({ products: [], error: error.message }));
+    return () => { live = false; };
+  }, [loadImpact]);
+  const total = counts.total + (mediaCount ? 1 : 0);
   const blocking = index.errors;
   async function run(mode) {
     setBusy(mode);
@@ -66,7 +130,8 @@ export default function Review({ groups, counts, index, readOnly, changesetName,
       <header><h2>{applied ? 'Applied to ERPNext' : 'Review and apply'}</h2><button type="button" className="icon" aria-label="Close" disabled={Boolean(busy)} onClick={onClose}>×</button></header>
       <div className="dialog-body">
         {!response && <p>{changesetName ? <span className="muted">{changesetName} · </span> : null}
-          {plural(counts.create, 'new record')}, {plural(counts.update, 'update')}, {plural(counts.deactivate, 'deactivation')}.</p>}
+          {plural(counts.create, 'new record')}, {plural(counts.update, 'update')}, {plural(counts.deactivate, 'deactivation')}{mediaCount ? `, ${plural(mediaCount, 'product image')}` : ''}.</p>}
+        {!applied && loadImpact && <Impact impact={impact} />}
         {problems.length > 0 && !applied && <div className="problems" role="alert">
           <strong>{plural(problems.length, 'problem')} to fix first</strong>
           <ul>{problems.slice(0, 30).map((item, i) => <li key={i}>
@@ -74,6 +139,7 @@ export default function Review({ groups, counts, index, readOnly, changesetName,
             <AddMissing missing={onAddMissing && !readOnly ? missingLink(item.raw || item.message, doctypes) : null} onAdd={onAddMissing} /></li>)}</ul>
         </div>}
         {response && <Results response={response} onLocate={onLocate} />}
+        {applied && <NextSteps results={response.results} impact={impact} />}
         {failure && <p className="msg-error" role="alert">{failure}</p>}
         {!applied && groups.map(group => <section key={group.doctype} className="review-group">
           <h3>{group.doctype} <span className="muted">{group.items.length}</span></h3>
@@ -88,7 +154,7 @@ export default function Review({ groups, counts, index, readOnly, changesetName,
             </tr>)}</tbody></table>
           </div>)}
         </section>)}
-        {!groups.length && !applied && <p className="muted">No changes yet.</p>}
+        {!groups.length && !applied && !mediaCount && <p className="muted">No changes yet.</p>}
       </div>
       <footer>
         {applied ? <>
@@ -97,9 +163,9 @@ export default function Review({ groups, counts, index, readOnly, changesetName,
         </> : <>
           <span className="muted small">{blocking ? 'Fix the problems above to apply.' : 'Apply checks everything again and saves all changes together, or none.'}</span>
           <span className="grid-tools-gap" />
-          <button type="button" disabled={readOnly || Boolean(busy) || !counts.total} onClick={() => run('Dry Run')}>{busy === 'Dry Run' ? 'Running…' : 'Dry run'}</button>
-          <button type="button" className="primary" disabled={readOnly || Boolean(busy) || !counts.total || blocking > 0} onClick={() => run('Apply')}>
-            {busy === 'Apply' ? 'Applying…' : `Apply ${plural(counts.total, 'change')}`}</button>
+          <button type="button" disabled={readOnly || Boolean(busy) || !total} onClick={() => run('Dry Run')}>{busy === 'Dry Run' ? 'Running…' : 'Dry run'}</button>
+          <button type="button" className="primary" disabled={readOnly || Boolean(busy) || !total || blocking > 0} onClick={() => run('Apply')}>
+            {busy === 'Apply' ? 'Applying…' : counts.total ? `Apply ${plural(counts.total, 'change')}${mediaCount ? ' and images' : ''}` : 'Attach images'}</button>
         </>}
       </footer>
     </div>

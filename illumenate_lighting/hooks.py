@@ -362,6 +362,7 @@ fixtures = [
 
 permission_query_conditions = {
 	"ilL-Catalog-Changeset": "illumenate_lighting.illumenate_lighting.doctype.ill_catalog_changeset.ill_catalog_changeset.get_permission_query_conditions",
+	"ilL-Catalog-Recipe": "illumenate_lighting.illumenate_lighting.doctype.ill_catalog_recipe.ill_catalog_recipe.get_permission_query_conditions",
 	"ilL-Configurator-Session": "illumenate_lighting.illumenate_lighting.portal.product_finder.sessions.get_permission_query_conditions",
 	"ilL-Product-Verification-Request": "illumenate_lighting.illumenate_lighting.portal.product_finder.verification.get_permission_query_conditions",
 	"ilL-Order-Change": "illumenate_lighting.illumenate_lighting.portal.order_changes.get_permission_query_conditions",
@@ -393,6 +394,7 @@ permission_query_conditions = {
 
 has_permission = {
 	"ilL-Catalog-Changeset": "illumenate_lighting.illumenate_lighting.doctype.ill_catalog_changeset.ill_catalog_changeset.has_permission",
+	"ilL-Catalog-Recipe": "illumenate_lighting.illumenate_lighting.doctype.ill_catalog_recipe.ill_catalog_recipe.has_permission",
 	"ilL-Configurator-Session": "illumenate_lighting.illumenate_lighting.portal.product_finder.sessions.has_permission",
 	"ilL-Product-Verification-Request": "illumenate_lighting.illumenate_lighting.portal.product_finder.verification.has_permission",
 	"ilL-Order-Change": "illumenate_lighting.illumenate_lighting.portal.order_changes.has_permission",

@@ -3,9 +3,12 @@ import * as model from './changeset-model.js';
 import { localFindings } from './checks.js';
 import { indexFindings, recordLevel } from './findings-model.js';
 import { review } from './diff-model.js';
-import { deactivateField, namedValues } from './schema-model.js';
+import { deactivateField, identity, namedValues } from './schema-model.js';
 import { groupByDoctype, notifyParent, openList, parentMessage, startRequest } from './embed-bridge.js';
-import { LinkContext } from './FieldInput.jsx';
+import { emptyMedia } from './media-model.js';
+import { hasOldWork } from './file-model.js';
+import { LinkContext, UploadContext } from './FieldInput.jsx';
+import { CloneDialog, FilesDialog, FindReplaceDialog, GenerateDialog, MediaDialog, RecipesDialog, applyReplace } from './Tools.jsx';
 import Grid from './Grid.jsx';
 import Inspector from './Inspector.jsx';
 import Review from './Review.jsx';
@@ -19,6 +22,7 @@ const LOAD_CHUNK = 200;
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const time = at => (at ? new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '');
 const short = doctype => doctype.replace(/^ilL-/, '');
+const FAMILY_ROOT = doctype => doctype.endsWith('-Template') || doctype === 'ilL-Webflow-Product';
 
 function chunks(list, size) {
   const out = [];
@@ -47,6 +51,10 @@ export default function App({ api, options = {}, win = window }) {
   const [notice, setNotice] = useState(null);
   const [busy, setBusy] = useState('');
   const [titleDraft, setTitleDraft] = useState(null);
+  const [media, setMediaRaw] = useState(emptyMedia);
+  const mediaRef = useRef(media);
+  const [menu, setMenu] = useState(false);
+  const [offerOld, setOfferOld] = useState(() => { try { return hasOldWork(win.localStorage); } catch { return false; } });
   const dirty = useRef(false);
   const pendingTitle = useRef(null);
   const saveTimer = useRef(null);
@@ -117,15 +125,16 @@ export default function App({ api, options = {}, win = window }) {
       const ops = model.toOps(current, schemaRef.current);
       const ui = model.serialize(current, { active: activeRef.current });
       const title = pendingTitle.current;
-      if (!cs && !ops.length) { dirty.current = false; setSaveInfo({ phase: 'idle' }); return true; } // Nothing worth keeping yet.
+      const mediaNow = mediaRef.current;
+      if (!cs && !ops.length && !mediaNow.rows.length) { dirty.current = false; setSaveInfo({ phase: 'idle' }); return true; } // Nothing worth keeping yet.
       dirty.current = false;
       pendingTitle.current = null;
       setSaveInfo({ phase: 'saving' });
       try {
         if (!cs) {
-          adoptChangeset(await api.createChangeset({ title: title || undefined, ops, ui }));
+          adoptChangeset(await api.createChangeset({ title: title || undefined, ops, ui, media: mediaNow }));
         } else {
-          const response = await api.saveChangeset({ name: cs.name, revision: cs.revision, ops, ui, title: title ?? undefined });
+          const response = await api.saveChangeset({ name: cs.name, revision: cs.revision, ops, ui, title: title ?? undefined, media: mediaNow });
           if (!response.ok) {
             dirty.current = true;
             pendingTitle.current = title;
@@ -135,7 +144,7 @@ export default function App({ api, options = {}, win = window }) {
           adoptChangeset({ ...cs, ...response, can_write: cs.can_write });
         }
         setSaveInfo({ phase: 'saved', at: Date.now() });
-        scheduleCheck(ops.length);
+        scheduleCheck(ops.length + mediaNow.rows.length);
         return true;
       } catch (error) {
         dirty.current = true;
@@ -181,6 +190,27 @@ export default function App({ api, options = {}, win = window }) {
 
   const change = useCallback((fn, opts) => commit(fn(stateRef.current), opts), [commit]);
 
+  const setMedia = useCallback((next, { markDirty = true } = {}) => {
+    mediaRef.current = next;
+    setMediaRaw(next);
+    if (markDirty) { dirty.current = true; scheduleSave(); }
+  }, [scheduleSave]);
+
+  /** The changeset's name, creating it first when nothing was saved yet (for uploads). */
+  const ensureChangeset = useCallback(async () => {
+    await (saving.current || Promise.resolve());
+    if (changesetRef.current) return changesetRef.current.name;
+    const current = stateRef.current;
+    const title = pendingTitle.current;
+    pendingTitle.current = null;
+    const detail = await api.createChangeset({ title: title || undefined, ops: model.toOps(current, schemaRef.current),
+      ui: model.serialize(current, { active: activeRef.current }), media: mediaRef.current });
+    adoptChangeset(detail);
+    dirty.current = false;
+    setSaveInfo({ phase: 'saved', at: Date.now() });
+    return detail.name;
+  }, [api, adoptChangeset]);
+
   const resetWorkspace = useCallback(next => {
     clearTimeout(saveTimer.current);
     clearTimeout(checkTimer.current);
@@ -193,6 +223,8 @@ export default function App({ api, options = {}, win = window }) {
     setSelected(null);
     setTitleDraft(null);
     setSaveInfo({ phase: 'idle' });
+    mediaRef.current = emptyMedia();
+    setMediaRaw(mediaRef.current);
   }, []);
 
   const newChangeset = useCallback(() => {
@@ -273,6 +305,41 @@ export default function App({ api, options = {}, win = window }) {
     } catch (error) { say(error.message, 'error'); }
   }, [ensureSchema, addRecords]);
 
+  /** Add new records of several DocTypes ([{doctype, values}]), from a recipe, a clone or a file. */
+  const addMany = useCallback(async (records, title = '') => {
+    setDialog(null);
+    if (!records.length) return;
+    ensureWritable();
+    try {
+      const doctypesInUse = [...new Set(records.map(row => row.doctype))];
+      const current = await ensureSchema(doctypesInUse);
+      const known = records.filter(row => current.doctypes[row.doctype]);
+      let firstKey = null;
+      change(state0 => known.reduce((next, row) => {
+        const result = model.addNew(next, row.doctype, current, row.values);
+        firstKey ||= result.key;
+        return result.state;
+      }, state0));
+      if (title && !changesetRef.current && pendingTitle.current === null) pendingTitle.current = title;
+      setActive(known[0]?.doctype || null);
+      if (firstKey) setSelected({ key: firstKey });
+      say(`Added ${plural(known.length, 'new record')}${known.length < records.length ? ` (${records.length - known.length} of DocTypes you can't edit here were left out)` : ''}. Review them, then apply.`);
+    } catch (error) { say(error.message, 'error'); }
+  }, [change, ensureSchema, ensureWritable]);
+
+  /** Open every record of a template's or product's family. */
+  const openFamily = useCallback(async (doctype, name) => {
+    setBusy(`Finding the family of ${name}…`);
+    try {
+      const found = await api.family(doctype, name);
+      const groups = groupByDoctype(found.nodes.map(node => ({ doctype: node.doctype, name: node.name })));
+      setBusy('');
+      for (const [target, names] of Object.entries(groups)) await openRecords(target, names);
+      setActive(doctype);
+      say(`Opened ${plural(found.nodes.length, 'record')} of the ${name} family${found.truncated ? ' (the family is larger; only the first part was opened)' : ''}${found.unreadable ? `; ${found.unreadable} could not be read` : ''}.`);
+    } catch (error) { say(error.message, 'error'); } finally { setBusy(''); }
+  }, [api, openRecords]);
+
   const openChangeset = useCallback(async name => {
     setDialog(null);
     if (!name) return;
@@ -294,11 +361,12 @@ export default function App({ api, options = {}, win = window }) {
       }
       next = { ...next, records: next.records.filter(entry => !entry.pending) };
       resetWorkspace(next);
+      if (detail.media) { mediaRef.current = { rows: detail.media.rows || [], zip: detail.media.zip || null }; setMediaRaw(mediaRef.current); }
       adoptChangeset(detail);
       const doctypesInUse = model.doctypeSummary(next).map(row => row.doctype);
       setActive(doctypesInUse.includes(detail.ui?.active) ? detail.ui.active : doctypesInUse[0] || null);
       if (detail.validation && detail.validation.revision === detail.revision) setRun(detail.validation);
-      else if (detail.can_write) scheduleCheck(model.toOps(next, schemaRef.current).length);
+      else if (detail.can_write) scheduleCheck(model.toOps(next, schemaRef.current).length + (detail.media?.rows?.length || 0));
       if (failed.length) say(`${plural(failed.length, 'record')} in this changeset no longer open: ${failed.map(row => row.name).slice(0, 5).join(', ')}`, 'warning');
       else say('');
     } catch (error) {
@@ -386,6 +454,44 @@ export default function App({ api, options = {}, win = window }) {
     }
     return response;
   }, [api, save, adoptChangeset, win]);
+
+  const onReplace = useCallback(chosen => {
+    setDialog(null);
+    let renamed = [];
+    change(current => {
+      const result = applyReplace(current, schemaRef.current, chosen);
+      renamed = result.renamed;
+      return result.state;
+    });
+    say(`Replaced ${plural(chosen.length, 'value')}${renamed.length ? `; ${plural(renamed.length, 'record')} renamed with their links` : ''}. Ctrl+Z undoes it.`);
+  }, [change]);
+
+  const onImport = useCallback(async result => {
+    setDialog(null);
+    if (!result.ops.length && !result.media?.rows?.length) { say('The file has no changes to import.', 'warning'); return; }
+    if (dirty.current) await save();
+    setBusy('Importing…');
+    try {
+      const detail = await api.createChangeset({ title: result.title || 'Imported', ops: result.ops, media: result.media || undefined });
+      setBusy('');
+      await openChangeset(detail.name);
+      say(`Imported ${plural(result.ops.length, 'change')} into a new changeset${result.skipped?.length ? `. Left out: ${result.skipped.slice(0, 3).join('; ')}` : ''}.`, result.skipped?.length ? 'warning' : 'info');
+    } catch (error) { say(error.message, 'error'); } finally { setBusy(''); }
+  }, [api, save, openChangeset]);
+
+  const lookupLocal = useCallback((doctype, name) => {
+    const entry = stateRef.current.records.find(item => item.doctype === doctype && item.values
+      && (item.kind === 'existing' ? item.name === name : identity(doctype, item.values, schemaRef.current) === name));
+    return entry ? entry.values : undefined;
+  }, []);
+
+  const loadImpact = useCallback(async () => {
+    if (dirty.current || saving.current) await save();
+    const cs = changesetRef.current;
+    return cs ? api.impact(cs.name) : { products: [] };
+  }, [api, save]);
+
+  const upload = useCallback(async file => api.upload(await ensureChangeset(), file), [api, ensureChangeset]);
 
   const afterApply = useCallback(choice => {
     const results = run?.results || [];
@@ -511,13 +617,15 @@ export default function App({ api, options = {}, win = window }) {
     pending: 'Unsaved changes…', saving: 'Saving…', saved: `Saved ${time(saveInfo.at)}`,
     error: `Not saved: ${saveInfo.message}`, stale: `Someone saved this changeset elsewhere${saveInfo.by ? ` (${saveInfo.by})` : ''}. Reload it to continue.`,
   }[saveInfo.phase];
-  const checkText = !counts.total ? 'No changes yet'
+  const reviewable = counts.total + (media.rows.length ? 1 : 0);
+  const checkText = !reviewable ? 'No changes yet'
     : checking ? 'Checking with ERPNext…'
       : run && changeset && run.revision === changeset.revision
         ? `${index.errors ? `${plural(index.errors, 'problem')}` : '✓ No problems'}${index.warnings ? ` · ${plural(index.warnings, 'warning')}` : ''} · checked ${time(run.at || Date.now())}`
         : index.errors ? `${plural(index.errors, 'problem')} found in the browser` : 'Will be checked after saving';
 
-  return <LinkContext.Provider value={linkSearch}>
+  const tool = (type, extra = {}) => { setMenu(false); setDialog({ type, ...extra }); };
+  return <LinkContext.Provider value={linkSearch}><UploadContext.Provider value={readOnly ? null : upload}>
     <div className={`studio${options.embedded ? ' is-embedded' : ''}`}>
       <header className="studio-top">
         {!options.embedded && <a className="brand" href="/app" title="Back to the Desk">Catalog Studio</a>}
@@ -537,9 +645,20 @@ export default function App({ api, options = {}, win = window }) {
         <Omnibox api={api} onOpen={openRecords} />
         <div className="top-actions">
           <button type="button" onClick={() => setDialog({ type: 'changesets' })}>Changesets</button>
+          <button type="button" onClick={() => tool('recipes')} title="Start a product from a recipe, or save this changeset as one">Recipes</button>
+          <div className="menu" onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setMenu(false); }}>
+            <button type="button" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(!menu)}>Tools ▾</button>
+            {menu && <ul className="menu-list" role="menu">
+              <li><button type="button" role="menuitem" disabled={readOnly || !active || !schema.doctypes[active] || Boolean(schema.doctypes[active]?.istable)}
+                onClick={() => tool('generate', { doctype: active })}>Generate {active ? short(active) : ''} rows…</button></li>
+              <li><button type="button" role="menuitem" disabled={readOnly || !state.records.length} onClick={() => tool('replace')}>Find &amp; replace…</button></li>
+              <li><button type="button" role="menuitem" onClick={() => tool('media')}>Product images{media.rows.length ? ` (${media.rows.length})` : ''}…</button></li>
+              <li><button type="button" role="menuitem" onClick={() => tool('files')}>Export / import a file…</button></li>
+            </ul>}
+          </div>
           <button type="button" onClick={undo} disabled={readOnly || !history.current.past.length} title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
           <button type="button" onClick={redo} disabled={readOnly || !history.current.future.length} title="Redo (Ctrl+Y)" aria-label="Redo">↷</button>
-          <button type="button" className="primary" disabled={!counts.total && !readOnly} onClick={() => setDialog({ type: 'review' })}>
+          <button type="button" className="primary" disabled={!reviewable && !readOnly} onClick={() => setDialog({ type: 'review' })}>
             {readOnly ? 'Results' : `Review & apply${counts.total ? ` (${counts.total})` : ''}`}</button>
         </div>
       </header>
@@ -548,6 +667,9 @@ export default function App({ api, options = {}, win = window }) {
         <button type="button" onClick={newChangeset}>Start a new changeset</button></div>}
       {notice && <div className={`banner banner-${notice.level}`} role="status">{notice.text}<button type="button" className="icon" aria-label="Dismiss" onClick={() => say('')}>×</button></div>}
       {busy && <div className="banner banner-info" role="status">{busy}</div>}
+      {offerOld && !readOnly && <div className="banner banner-info">You have drafts or starters from the old Catalog Builder in this browser.
+        <button type="button" onClick={() => tool('files')}>Import my browser drafts</button>
+        <button type="button" className="icon" aria-label="Dismiss" onClick={() => setOfferOld(false)}>×</button></div>}
       <div className="studio-main">
         <Explorer doctypes={doctypes} error={doctypesError} summary={summary} active={active}
           onPick={doctype => setDialog({ type: 'open', doctype })} onNew={doctype => addRecords(doctype)} onTab={setActive} />
@@ -584,13 +706,17 @@ export default function App({ api, options = {}, win = window }) {
           onRevertRecord={key => change(current => model.revertRecord(current, key))}
           onDeactivate={(key, on) => change(current => model.setDeactivate(current, key, on))}
           onRemove={key => change(current => model.remove(current, key))}
-          onReload={onReload} onResolve={onResolve} onOpen={openRecords} onAddMissing={onAddMissing} doctypes={doctypeNames} />
+          onReload={onReload} onResolve={onResolve} onOpen={openRecords} onAddMissing={onAddMissing} doctypes={doctypeNames}
+          onFamily={selectedEntry?.kind === 'existing' && FAMILY_ROOT(selectedEntry.doctype)
+            ? action => (action === 'clone' ? tool('clone', { root: { doctype: selectedEntry.doctype, name: selectedEntry.name } }) : openFamily(selectedEntry.doctype, selectedEntry.name))
+            : null} />
       </div>
       <footer className="changes-bar">
-        <button type="button" className="link" disabled={!counts.total && !readOnly} onClick={() => setDialog({ type: 'review' })}>
+        <button type="button" className="link" disabled={!reviewable && !readOnly} onClick={() => setDialog({ type: 'review' })}>
           <span className="mark-modified">● {counts.update} modified</span>
           <span className="mark-new">+ {counts.create} new</span>
           <span className="mark-deactivating">− {counts.deactivate} deactivated</span>
+          {media.rows.length > 0 && <span className="mark-media">▣ {plural(media.rows.length, 'image')}</span>}
         </button>
         <span className={`check-state${index.errors ? ' has-errors' : ''}`}>{checkText}</span>
       </footer>
@@ -600,8 +726,18 @@ export default function App({ api, options = {}, win = window }) {
         onNewChangeset={newChangeset} onClose={() => setDialog(null)} />}
       {dialog?.type === 'review' && <Review groups={review(state, schema)} counts={counts} index={index} readOnly={readOnly}
         changesetName={changeset?.title || changeset?.name} onRun={runMode} onLocate={locate} onClose={() => setDialog(null)}
-        onAfterApply={afterApply} onAddMissing={onAddMissing} doctypes={doctypeNames} initial={readOnly ? run : null} />}
+        onAfterApply={afterApply} onAddMissing={onAddMissing} doctypes={doctypeNames} initial={readOnly ? run : null}
+        mediaCount={media.rows.length} loadImpact={reviewable ? loadImpact : null} />}
+      {dialog?.type === 'recipes' && <RecipesDialog api={api} changeset={changeset?.name} hasNew={counts.create > 0} flush={save}
+        onAdd={addMany} onClose={() => setDialog(null)} />}
+      {dialog?.type === 'clone' && <CloneDialog api={api} root={dialog.root} onAdd={addMany} onClose={() => setDialog(null)} />}
+      {dialog?.type === 'generate' && <GenerateDialog api={api} doctype={dialog.doctype} schema={schema} entries={state.records}
+        ensureSchema={ensureSchema} lookupLocal={lookupLocal} onAdd={addMany} onClose={() => setDialog(null)} />}
+      {dialog?.type === 'replace' && <FindReplaceDialog state={state} schema={schema} onApply={onReplace} onClose={() => setDialog(null)} />}
+      {dialog?.type === 'media' && <MediaDialog media={media} readOnly={readOnly} upload={upload} onChange={next => setMedia(next)} onClose={() => setDialog(null)} />}
+      {dialog?.type === 'files' && <FilesDialog win={win} api={api} title={changeset?.title || changeset?.name || 'changeset'} ops={model.toOps(state, schema)} media={media}
+        authorable={authorable} onImport={result => { setOfferOld(false); onImport(result); }} onClose={() => { setDialog(null); setOfferOld(old => old && hasOldWork(win.localStorage)); }} />}
     </div>
-  </LinkContext.Provider>;
+  </UploadContext.Provider></LinkContext.Provider>;
 
 }

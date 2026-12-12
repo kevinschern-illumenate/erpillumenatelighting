@@ -74,7 +74,7 @@
     return (cards + set) || '<div class="empty">No doctype matches.</div>';
   }
   function wbIllLanding() {
-    return `<div class="wb-head"><div><h1>Workbench · ilLumenate</h1><p>Every app doctype, grouped like the desk workspace: templates, specs, attributes, maps, configured products, portal, publishing and logs. Templates, specs and maps are created in the Catalog Builder.</p></div>
+    return `<div class="wb-head"><div><h1>Workbench · ilLumenate</h1><p>Every app doctype, grouped like the desk workspace: templates, specs, attributes, maps, configured products, portal, publishing and logs. Templates, specs and maps are created in the Catalog Studio.</p></div>
       ${WB.cfg.can_edit ? '<span class="badge good">Editor</span>' : '<span class="badge mute">View only</span>'}</div>${wbAreaSeg()}
       <div class="wb-bar"><input type="search" id="wbillq" placeholder="Filter doctypes…" value="${esc(WB.iq)}" aria-label="Filter doctypes"></div><div class="wb-grid" id="wbillgrid">${wbIllCards()}</div>`;
   }
@@ -103,7 +103,7 @@
     return `<div class="wb-crumb"><a href="#wb/${ill ? '~ill' : '~pipeline'}">${ill ? 'Workbench · ilLumenate' : 'Workbench'}</a><span>›</span>${esc(sec.label || from)}${info.read_only ? ' ' + badge('Read-only here', 'mute') : ''}</div>
       <div class="wb-head"><div><h1>${esc(wbLabel(dt))}</h1></div>
         <div class="wb-actions"><a class="cc-btn soft" target="_blank" rel="noopener" href="${wbListUrl(dt)}" style="text-decoration:none">Open in ERPNext</a>
-        ${info.can_create ? `<button class="cc-btn primary" id="wbnew">+ New ${esc(wbLabel(dt))}${info.create === 'builder' ? ' in Catalog Builder' : ''}</button>` : ''}</div></div>
+        ${info.can_create ? `<button class="cc-btn primary" id="wbnew">+ New ${esc(wbLabel(dt))}${info.create === 'builder' ? ' in Catalog Studio' : ''}</button>` : ''}</div></div>
       ${sib.length > 1 ? `<div class="seg wb-sib">${sib.map(d => `<button data-wbdt="${esc(d)}" data-wbfrom="${esc(from)}" class="${d === dt ? 'on' : ''}">${esc(wbLabel(d))}</button>`).join('')}</div>` : ''}
       <div class="wb-bar"><input type="search" id="wbq" placeholder="Search ${esc(wbLabel(dt))}…" value="${esc(L.search)}">${viewsBar('wb:' + dt)}</div>
       <div id="wbdata"></div>`;
@@ -211,7 +211,7 @@
     const ts = (g.tables || []).filter(t => t.fieldname !== WB.itemsKey); if (!ts.length) return '';
     return `<div class="wb-sec">Child tables (read-only)</div>` + ts.map(t => `<details class="wb-ctab" ${t.count && ts.length < 3 ? 'open' : ''}><summary>${esc(t.label)} <b>${t.count}</b></summary>${t.count ? `<div class="card flush"><table class="wb-table"><thead><tr>${t.columns.map(c => `<th>${esc(c.label)}</th>`).join('') || '<th>Row</th>'}</tr></thead><tbody>${t.rows.map((r, i) => `<tr>${t.columns.map(c => `<td>${wbCell(c, r[c.fieldname])}</td>`).join('') || `<td>${i + 1}</td>`}</tr>`).join('')}</tbody></table>
       ${t.count > t.rows.length ? `<div class="empty">+ ${t.count - t.rows.length} more, <a target="_blank" rel="noopener" href="${docUrl(dt, name)}">open in ERPNext</a></div>` : ''}</div>` : '<div class="small" style="padding:4px 0 8px">No rows</div>'}</details>`).join('')
-      + `<p class="small">${g.builder && catOK() ? 'Change these rows in the Catalog Builder (Edit in Catalog Builder below) or in ERPNext.' : 'Change these rows in ERPNext.'}</p>`;
+      + `<p class="small">${g.builder && catOK() ? 'Change these rows in the Catalog Studio (Edit in Catalog Studio below) or in ERPNext.' : 'Change these rows in ERPNext.'}</p>`;
   }
   async function wbOpen(dt, name) {
     WB.sheet = { dt, name };
@@ -224,7 +224,7 @@
       const canEdit = g.editable && fields.length;
       const why = g.read_only ? 'A generated or audit record, so it is read-only here.' : !WB.cfg.can_edit ? 'View only. Ask Kevin for the Command Center Editor role to edit.' : doc.docstatus !== 0 && !canEdit ? 'Submitted or cancelled, so it is read-only here. Open it in ERPNext to amend.' : '';
       const tog = g.status_kind === 'bool' && g.editable ? `<button class="cc-btn soft" type="button" id="wbtoggle" data-on="${doc.is_active ? 1 : 0}">${doc.is_active ? 'Deactivate' : 'Activate'}</button>` : '';
-      const bld = g.builder && catOK() ? '<button class="cc-btn soft" type="button" id="wbbuilder">Edit in Catalog Builder</button>' : '';
+      const bld = g.builder && catOK() ? '<button class="cc-btn soft" type="button" id="wbbuilder">Edit in Catalog Studio</button>' : '';
       const kv = cols.filter(c => c.fieldname !== 'name' && !(c.fieldname === 'status' && doc.status)).map(c => `<div class="wb-kv"><span>${esc(c.label)}</span><b>${wbCell(c, doc[c.fieldname])}</b></div>`).join('');
       const req = sub ? fields : fields.filter(f => f.reqd), opt = sub ? [] : fields.filter(f => !f.reqd);
       const form = canEdit ? `<div class="wb-sec">Edit</div>${sub ? '<p class="wb-note">Submitted: only these fields can change after submit. Open it in ERPNext for anything else.</p>' : ''}${req.map(f => wbField(f, doc[f.fieldname])).join('')}${opt.length ? `<details class="wb-more-f"><summary>${opt.length} more fields</summary>${opt.map(f => wbField(f, doc[f.fieldname])).join('')}</details>` : ''}` : (why ? `<p class="wb-note">${esc(why)}</p>` : '');
@@ -254,8 +254,8 @@
   async function wbNew(dt) {
     const info = (WB.cfg && WB.cfg.doctypes[dt]) || {};
     if (info.create === 'builder') {
-      if (catOK()) { catOpen({ type: 'new', doctype: dt }); toast(`New ${esc(wbLabel(dt))}: opened in the Catalog Builder, so it gets a Check and an import receipt`); return; }
-      wbShowSheet(`<div class="wb-banner">${esc(wbLabel(dt))} records are created in the Catalog Builder so every change is checked and logged. It needs the ilL Catalog Publisher role.</div>`, '', 'New ' + esc(wbLabel(dt))); return;
+      if (catOK()) { catOpen({ type: 'new', doctype: dt }); toast(`New ${esc(wbLabel(dt))}: opened in the Catalog Studio, so it is checked and gets an import receipt`); return; }
+      wbShowSheet(`<div class="wb-banner">${esc(wbLabel(dt))} records are created in the Catalog Studio so every change is checked and logged. It needs the ilL Catalog Publisher role.</div>`, '', 'New ' + esc(wbLabel(dt))); return;
     }
     wbShowSheet('<div class="cc-loading"><span class="cc-spin"></span>Loading…</div>', '', 'New ' + esc(wbLabel(dt)));
     try {

@@ -9,7 +9,7 @@ import json
 import frappe
 from frappe import _
 
-from illumenate_lighting.illumenate_lighting.catalog_studio import engine, meta
+from illumenate_lighting.illumenate_lighting.catalog_studio import engine, graph, media, meta, recipes
 from illumenate_lighting.illumenate_lighting.catalog_studio import ops as op_model
 from illumenate_lighting.illumenate_lighting.portal.staff import require
 
@@ -258,6 +258,7 @@ def _detail(doc):
 		**_summary(doc),
 		"ops": stored.get("ops", []) if isinstance(stored, dict) else stored,
 		"ui": _json(doc.ui_json, {}),
+		"media": media.parse_media(doc.get("media_json")),
 		"validation": _json(doc.validation_json, None),
 		"can_write": bool(doc.has_permission("write")) and doc.status in EDITABLE,
 	}
@@ -294,8 +295,24 @@ def _encode(operations):
 	return json.dumps({"version": op_model.VERSION, "ops": parsed}, ensure_ascii=False)
 
 
+MAX_MEDIA_ROWS = 200
+
+
+def _encode_media(value):
+	spec = _json(value, {})
+	if not isinstance(spec, dict):
+		frappe.throw(_("Media must be an object with rows"))
+	rows = spec.get("rows") or []
+	if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+		frappe.throw(_("Media rows must be a list of rows"))
+	if len(rows) > MAX_MEDIA_ROWS:
+		frappe.throw(_("A changeset can hold up to {0} media rows").format(MAX_MEDIA_ROWS))
+	zip_ = spec.get("zip") if isinstance(spec.get("zip"), str) else None
+	return json.dumps({"rows": rows, "zip": (zip_ or "").strip() or None}, ensure_ascii=False)
+
+
 @frappe.whitelist(methods=["POST"])
-def create_changeset(title=None, ops=None, ui=None):
+def create_changeset(title=None, ops=None, ui=None, media_rows=None):
 	"""A new Draft. ``ops`` may be empty."""
 	require("catalog")
 	operations = _json(ops, [])
@@ -307,6 +324,7 @@ def create_changeset(title=None, ops=None, ui=None):
 			"revision": 1,
 			"ops_json": _encode(operations),
 			"ui_json": json.dumps(_json(ui, {})),
+			"media_json": _encode_media(media_rows) if media_rows is not None else None,
 		}
 	)
 	doc.insert()
@@ -314,7 +332,7 @@ def create_changeset(title=None, ops=None, ui=None):
 
 
 @frappe.whitelist(methods=["POST"])
-def save_changeset(name, base_revision, ops=None, ui=None, title=None):
+def save_changeset(name, base_revision, ops=None, ui=None, title=None, media_rows=None):
 	"""Autosave. Refused (not raised) when someone saved a newer revision since ``base_revision``."""
 	require("catalog")
 	doc = frappe.get_doc(CHANGESET, name, for_update=True)
@@ -329,6 +347,8 @@ def save_changeset(name, base_revision, ops=None, ui=None, title=None):
 		doc.ui_json = json.dumps(_json(ui, {}))
 	if title is not None:
 		doc.title = (title or "").strip()[:140]
+	if media_rows is not None:
+		doc.media_json = _encode_media(media_rows)
 	doc.revision = frappe.utils.cint(doc.revision) + 1
 	doc.status = "Draft"
 	doc.save()
@@ -380,3 +400,290 @@ def history(limit=20):
 			"creation",
 		],
 	)
+
+
+# ---------------------------------------------------------------- recipes (WP 2.1)
+
+RECIPE = recipes.DOCTYPE
+RECIPE_FIELDS = (
+	"name",
+	"recipe_name",
+	"kind",
+	"product_type",
+	"target_doctype",
+	"description",
+	"shared",
+	"builtin",
+	"record_count",
+	"code",
+	"series",
+	"product_name",
+	"prefix",
+	"owner",
+	"modified",
+)
+
+
+def _recipe_summary(doc):
+	row = {field: doc.get(field) for field in RECIPE_FIELDS}
+	row["modified"] = str(row["modified"])
+	row["can_write"] = bool(doc.has_permission("write"))
+	return row
+
+
+@frappe.whitelist(methods=["GET"])
+def recipe_list(kind=None, doctype=None):
+	"""Recipes the user can use: built-in, shared and their own. Rows recipes can be filtered by DocType."""
+	require("catalog")
+	filters = {}
+	if kind:
+		filters["kind"] = kind
+	if doctype:
+		filters["target_doctype"] = doctype
+	rows = frappe.get_list(
+		RECIPE, filters=filters, fields=["name"], order_by="builtin asc, modified desc", limit_page_length=500
+	)
+	return [_recipe_summary(frappe.get_doc(RECIPE, row.name)) for row in rows]
+
+
+@frappe.whitelist(methods=["GET"])
+def recipe(name):
+	require("catalog")
+	doc = frappe.get_doc(RECIPE, name)
+	doc.check_permission("read")
+	return {**_recipe_summary(doc), "body": _json(doc.body, {})}
+
+
+def _exists(doctype, names):
+	return engine.existence({doctype: set(names)}).get(doctype, set()) if names else set()
+
+
+@frappe.whitelist(methods=["POST"])
+def recipe_run(name, code="", series="", product_name="", picks=None):
+	"""The new records a Records recipe makes for a product. Saves nothing (PDR 7.5)."""
+	require("catalog")
+	doc = frappe.get_doc(RECIPE, name)
+	doc.check_permission("read")
+	if doc.kind != "Records":
+		frappe.throw(_("Only Records recipes make records; open Rows recipes from Generate rows"))
+	body = _json(doc.body, {})
+	if not (series or "").strip():
+		frappe.throw(_("Enter the new series"))
+	doctypes = [dt for dt in (body.get("records") or {}) if dt in meta.authorable_doctypes()]
+	schema_ = meta.schema(doctypes)
+	source = {key: doc.get(key) or "" for key in ("code", "series", "product_name", "prefix")}
+	values = {"code": code or "", "series": series or "", "product_name": product_name or ""}
+	result = recipes.run(body, source, values, schema_, _exists, _json(picks, {}))
+	result["source"] = source
+	return result
+
+
+@frappe.whitelist(methods=["POST"])
+def save_recipe(
+	recipe_name,
+	kind="Records",
+	body=None,
+	changeset=None,
+	description="",
+	product_type="",
+	code="",
+	series="",
+	product_name="",
+	shared=0,
+	name=None,
+):
+	"""Create a recipe, or replace one you own (``name``). A Records recipe can be built from a
+	changeset's new records (``changeset``) instead of a ``body``."""
+	require("catalog")
+	if kind not in recipes.KINDS:
+		frappe.throw(_("Kind must be Records or Rows"))
+	if changeset:
+		source = frappe.get_doc(CHANGESET, changeset)
+		source.check_permission("read")
+		stored = _json(source.ops_json, {"ops": []})
+		operations = stored.get("ops", []) if isinstance(stored, dict) else stored
+		doctypes = {op.get("doctype") for op in operations if op.get("op") == "create"}
+		body = recipes.from_ops(
+			operations, meta.schema([dt for dt in doctypes if dt in meta.authorable_doctypes()])
+		)
+		if not recipes.count(body):
+			frappe.throw(_("The changeset has no new records to save as a recipe"))
+	body = _json(body, {})
+	doc = frappe.get_doc(RECIPE, name) if name else frappe.new_doc(RECIPE)
+	if name:
+		doc.check_permission("write")
+	doc.update(
+		{
+			"recipe_name": (recipe_name or "").strip()[:140],
+			"kind": kind,
+			"description": description or "",
+			"product_type": (product_type or "").strip()[:140],
+			"code": (code or "").strip(),
+			"series": (series or "").strip(),
+			"product_name": (product_name or "").strip(),
+			"shared": 1 if frappe.utils.cint(shared) else 0,
+			"body": json.dumps(body, indent=1, ensure_ascii=False),
+		}
+	)
+	if not doc.recipe_name:
+		frappe.throw(_("Name the recipe"))
+	doc.save()
+	return _recipe_summary(doc)
+
+
+@frappe.whitelist(methods=["POST"])
+def delete_recipe(name):
+	require("catalog")
+	doc = frappe.get_doc(RECIPE, name)
+	doc.check_permission("delete")
+	frappe.delete_doc(RECIPE, doc.name)
+	return {"ok": True}
+
+
+# ---------------------------------------------------------------- families (WP 2.2)
+
+
+def _family(limit):
+	authorable = meta.authorable_doctypes()
+	return graph.Family(graph.Site(authorable), authorable, max(1, min(frappe.utils.cint(limit) or 300, 500)))
+
+
+@frappe.whitelist(methods=["GET"])
+def family(doctype, name, limit=300):
+	"""Open family: every record of a template's or product's family, to open as editable."""
+	require("catalog")
+	_authorable(doctype)
+	nodes, truncated = _family(limit).walk((doctype, name))
+	found = [node for node in nodes if not node.get("missing")]
+	return {"nodes": graph.summary(found), "unreadable": len(nodes) - len(found), "truncated": truncated}
+
+
+@frappe.whitelist(methods=["POST"])
+def clone_plan(doctype, name, rules=None, match_case=0, rename_text=0, modes=None, limit=300):
+	"""Clone family: what each record of the family becomes under the rename rules, and the create
+	values of the copies. Saves nothing; the Studio adds the copies to the changeset."""
+	require("catalog")
+	_authorable(doctype)
+	rename = graph.rule_renamer(_json(rules, []), bool(frappe.utils.cint(match_case)))
+	text = rename if frappe.utils.cint(rename_text) else None
+	family_ = _family(limit)
+	nodes, truncated = family_.plan((doctype, name), rename, text, _json(modes, {}))
+	records, cleared = family_.copies(nodes, text)
+	return {"nodes": graph.summary(nodes), "records": records, "cleared": cleared, "truncated": truncated}
+
+
+# ---------------------------------------------------------------- media (WP 2.4)
+
+
+@frappe.whitelist(methods=["POST"])
+def upload(changeset):
+	"""Stage a file for an Attach cell or the media manifest: private, attached to the changeset."""
+	require("catalog")
+	doc = frappe.get_doc(CHANGESET, changeset)
+	doc.check_permission("write")
+	if doc.status not in EDITABLE:
+		frappe.throw(_("This changeset was applied and can't be changed. Start a new changeset."))
+	upload_ = frappe.request.files.get("file") if frappe.request and frappe.request.files else None
+	if not upload_:
+		frappe.throw(_("Choose a file to upload"))
+	try:
+		return media.stage(doc.name, upload_.filename, upload_.stream.read())
+	except ValueError as error:
+		frappe.throw(str(error))
+
+
+# ---------------------------------------------------------------- impact and next steps (WP 2.5)
+
+IMPACT_CAP = 50
+
+
+def _products_for(doctype, name, authorable, seen):
+	"""Webflow Products whose page depends on a record, within three links (template, spec, Item)."""
+	from illumenate_lighting.illumenate_lighting.web_listing_schema import WEBFLOW_PRODUCT_LINKS
+
+	key = (doctype, name)
+	if key in seen or len(seen) > 400:
+		return set()
+	seen.add(key)
+	if doctype == graph.PRODUCT:
+		return {name}
+	if doctype in WEBFLOW_PRODUCT_LINKS:
+		return set(
+			frappe.get_all(
+				graph.PRODUCT,
+				filters={WEBFLOW_PRODUCT_LINKS[doctype]: name},
+				pluck="name",
+				limit_page_length=IMPACT_CAP,
+			)
+		)
+	found = set()
+	parents = [dt for dt in authorable if graph.is_template(dt) or dt.startswith("ilL-Spec-")]
+	if doctype.startswith("ilL-Spec-") or doctype == "Item":
+		for parent, child, field, _label in meta.link_sources(doctype, parents, frappe.get_meta):
+			filters = [[child, field, "=", name]] if child else [[field, "=", name]]
+			for other in frappe.get_all(
+				parent, filters=filters, pluck="name", distinct=True, limit_page_length=IMPACT_CAP
+			):
+				found |= _products_for(parent, other, authorable, seen)
+	else:
+		for owner_doctype, owner in graph.owners(
+			doctype, _owner_links(doctype, name), meta.schema([doctype])
+		):
+			found |= _products_for(owner_doctype, owner, authorable, seen)
+	return found
+
+
+def _owner_links(doctype, name):
+	try:
+		doc = frappe.get_doc(doctype, name)
+	except frappe.DoesNotExistError:
+		return {}
+	finally:
+		frappe.local.message_log = []
+	return doc.as_dict()
+
+
+@frappe.whitelist(methods=["GET"])
+def impact(name):
+	"""Products on the website that a changeset touches (PDR R23): for the review, before Apply."""
+	require("catalog")
+	doc = frappe.get_doc(CHANGESET, name)
+	doc.check_permission("read")
+	stored = _json(doc.ops_json, {"ops": []})
+	operations = stored.get("ops", []) if isinstance(stored, dict) else stored
+	authorable = meta.authorable_doctypes()
+	touched = set()
+	for op in operations:
+		if op.get("op") in ("update", "deactivate"):
+			touched.add((op["doctype"], op["name"]))
+		elif op.get("op") == "create" and op.get("doctype") in authorable:
+			schema_ = meta.schema([op["doctype"]])
+			for target, value in op_model.link_targets(op["doctype"], op.get("values") or {}, schema_):
+				if graph.is_template(target) or target in (graph.PRODUCT,) or target.startswith("ilL-Spec-"):
+					touched.add((target, value))
+	products, seen = {}, set()
+	for doctype, record in sorted(touched)[:IMPACT_CAP]:
+		for product in _products_for(doctype, record, authorable, seen):
+			products.setdefault(product, set()).add(f"{doctype} {record}")
+	if not products:
+		return {"products": []}
+	rows = frappe.get_all(
+		graph.PRODUCT,
+		filters={"name": ["in", sorted(products)]},
+		fields=["name", "product_name", "product_slug", "is_active", "webflow_item_id", "sync_status"],
+		limit_page_length=0,
+	)
+	return {
+		"products": [
+			{
+				"name": row.name,
+				"product_name": row.product_name,
+				"slug": row.product_slug,
+				"active": bool(row.is_active),
+				"published": bool(row.webflow_item_id),
+				"sync_status": row.sync_status,
+				"because": sorted(products[row.name])[:5],
+			}
+			for row in sorted(rows, key=lambda row: (not row.webflow_item_id, row.name))
+		]
+	}

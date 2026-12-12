@@ -7,6 +7,40 @@ import { LONG_TEXT_TYPES, NUMERIC_TYPES, parseNumber } from './grid-model.js';
  */
 export const LinkContext = createContext({ search: async () => [] });
 
+/**
+ * Uploads for Attach fields: `upload(file)` stages the file on the changeset (created first if
+ * needed) and resolves to { file_url }. Null when uploads are not possible (read-only, tests).
+ */
+export const UploadContext = createContext(null);
+const ATTACH_TYPES = new Set(['Attach', 'Attach Image']);
+const IMAGE = /\.(png|jpe?g|gif|webp|svg|avif)$/i;
+
+/** A file URL with an upload button; images show a small preview. Files are attached on Apply. */
+function AttachInput({ field, value, onChange, compact, ...props }) {
+  const upload = useContext(UploadContext);
+  const [state, setState] = useState({ phase: 'idle' });
+  const text = shown(value);
+  const send = async file => {
+    setState({ phase: 'uploading', name: file.name });
+    try {
+      const staged = await upload(file);
+      onChange(staged.file_url);
+      setState({ phase: 'idle' });
+    } catch (error) { setState({ phase: 'error', message: error.message }); }
+  };
+  return <span className={`attach-input${compact ? ' is-compact' : ''}`}>
+    <input {...props} type="text" value={text} placeholder="/files/… or upload" onChange={event => onChange(event.target.value)} />
+    {upload && <label className="file-button icon" title={state.phase === 'uploading' ? `Uploading ${state.name}…` : 'Upload a file'}>
+      {state.phase === 'uploading' ? '…' : '⇪'}
+      <input type="file" aria-label={`Upload ${field.label || field.fieldname}`} accept={field.fieldtype === 'Attach Image' ? 'image/*' : undefined}
+        disabled={state.phase === 'uploading'} onChange={event => { if (event.target.files[0]) send(event.target.files[0]); event.target.value = ''; }} />
+    </label>}
+    {!compact && text && IMAGE.test(text) && text.startsWith('/') && <img className="attach-preview" src={text} alt="" loading="lazy" />}
+    {!compact && text.startsWith('/private/') && <span className="muted small">Uploaded with this changeset; made public when you apply.</span>}
+    {state.phase === 'error' && <span className="msg-error small">{state.message}</span>}
+  </span>;
+}
+
 const shown = value => (value === undefined || value === null ? '' : typeof value === 'object' ? JSON.stringify(value) : String(value));
 
 /** Numbers keep what is typed ("1.50", "2.") while focused and store the parsed value. */
@@ -77,6 +111,9 @@ export function FieldInput({ field, value, onChange, readOnly = false, compact =
   if (field.fieldtype === 'Link' || field.fieldtype === 'Dynamic Link') {
     const target = field.fieldtype === 'Link' ? field.options : row?.[field.options];
     if (target) return <LinkInput {...props} aria-label={aria} target={target} value={value} onChange={onChange} />;
+  }
+  if (ATTACH_TYPES.has(field.fieldtype)) {
+    return <AttachInput {...props} aria-label={aria} field={field} value={value} compact={compact} onChange={onChange} />;
   }
   if (LONG_TEXT_TYPES.has(field.fieldtype) && !compact) {
     return <textarea {...props} aria-label={aria} rows={field.fieldtype === 'Small Text' ? 2 : 4} value={shown(value)}

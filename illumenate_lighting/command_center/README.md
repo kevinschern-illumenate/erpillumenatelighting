@@ -166,15 +166,14 @@ The **Purchasing** step (`#purch`) is a purchasing desk. Its data comes from the
 4. **Land it.** When every included cost has its bill (or you tick "allow estimates"), **Draft landed cost voucher** builds the LCV: one charge row per included cost type, with the allocation basis from settings. It refuses unsubmitted receipts, lines without an account, and mixed bases (one basis per voucher; use Manual). Check the distribution and submit it in the desk. ERPNext revalues the received items and reposts consumption (a Repost Item Valuation job, so allow a short delay).
 5. **QuickBooks (Decision D1, option A).** Bills still go to QBO as today. The LCV is not sent. True up QBO inventory periodically with the "landed cost in stock" figure on the Landed cost tab.
 
-## Catalog tab (v8)
+## Catalog tab (v9)
 
-The **Catalog** top tab embeds the ERPNext Catalog Builder (`/catalog-builder?embed=1`) in a same-origin iframe. Session, CSRF, permission gate and localStorage drafts are the builder's own. There is **no new sync path**: it is the same Check → Import, endpoints, permissions and `ilL-Catalog-Import` receipts.
+The **Catalog** top tab embeds Catalog Studio (`/catalog-studio?embed=1`) in a same-origin iframe. Session, CSRF and permission gate are the Studio's own. Work autosaves as an `ilL-Catalog-Changeset` on the server, so it carries over to full screen and other computers. Changes reach ERPNext only through the Studio's **Review & apply**, with an `ilL-Catalog-Import` receipt (see `docs/CATALOG_STUDIO_PDR_2026_12.md`).
 
-- **Who sees it:** ilL Catalog Publisher or System Manager (gateway `config` → `catalog.allowed`, read with a cheap `lite` config call at startup). The builder page re-checks server-side, so a Viewer without the role gets 403 there too. Refresh re-reads access.
-- **Kept alive:** the iframe lives in `#cccatalog` after `#ccmain`. It is created on the first visit and only hidden on other tabs, so the grid, undo history and a passing Check survive switching to Inbox and back.
-- **Toolbar:** Open full screen ↗, Import history, Reload builder.
-- **Messages** (same origin only, from the builder's own frame): `ready`, `dirty` (amber dot on the tab, and a leave-page guard while dirty), and `imported` (toast with the receipt, Workbench counts refreshed). The page sends `open` (records to load as-is through the builder's `records` endpoint) and `new` (a blank record of a doctype), queued until the builder says `ready`. `/catalog-builder?open=<doctype>:<name>` does the same in full screen.
-- Before announcing the tab, run the production smoke in `docs/CATALOG_BUILDER_ROLLOUT.md`.
+- **Who sees it:** ilL Catalog Publisher or System Manager (gateway `config` → `catalog.allowed`, read with a cheap `lite` config call at startup). The Studio page re-checks server-side, so a Viewer without the role gets 403 there too. Refresh re-reads access.
+- **Kept alive:** the iframe lives in `#cccatalog` after `#ccmain`. It is created on the first visit and only hidden on other tabs, so the grid, undo history and the open changeset survive switching to Inbox and back.
+- **Toolbar:** Open full screen ↗, Import history, Reload studio.
+- **Messages** (same origin only, from the Studio's own frame, source `ill-catalog-studio`): `ready`, `dirty` (amber dot on the tab, and a leave-page guard while a save is pending), and `applied` (toast with the receipt, Workbench counts refreshed). The page sends `open` (records to open as editable) and `new` (a blank record of a doctype), queued until the Studio says `ready`. `/catalog-studio?open=<doctype>:<name>` does the same in full screen.
 
 ## ilLumenate Workbench (v8)
 
@@ -188,7 +187,7 @@ The Workbench has two areas: **Pipeline** (`#wb/~pipeline`, the stage cards as b
   - Doctypes with no status get no status filter or mix.
   - Columns come from meta (title + `in_list_view` fields) unless listed.
   - Child tables show read-only in the sheet (first 25 rows).
-  - Templates, specs, maps, submittal mappings and Item are **created in the Catalog Builder** (`+ New` opens the Catalog tab), and their sheet has **Edit in Catalog Builder**.
+  - Templates, specs, maps, submittal mappings and Item are **created in Catalog Studio** (`+ New` opens the Catalog tab), and their sheet has **Edit in Catalog Studio**.
   - Generated and audit records (configured products, receipts, snapshots, portal events and messages, publish/export jobs, sync logs) are **read-only**.
   - `prompt`-named doctypes (LED Package) ask for a name.
   - Fields above permlevel 0 are never offered (Frappe would silently drop the edit).
