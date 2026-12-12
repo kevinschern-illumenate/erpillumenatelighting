@@ -1,6 +1,6 @@
 # Catalog Studio: PDR and Implementation Plan
 
-2026-12-12 · branch `claude/kind-albattani-s7u4uq` · status: **proposed, decisions D1–D10 open (section 11)**
+2026-12-12 · branch `claude/kind-albattani-s7u4uq` · status: **approved 2026-12-12 (D1–D10 as recommended); Phase 0 built, see section 0**
 
 Audience: Kevin, for the decisions in section 11. After that, the engineer or coding agent who builds it.
 Claims about the code were read at HEAD `aae64b4`. File paths are relative to the repository root.
@@ -8,7 +8,55 @@ Claims about the code were read at HEAD `aae64b4`. File paths are relative to th
 Live data was read with GET requests only, from production (`illumenatelighting.v.frappe.cloud`) on
 2026-12-12. Nothing was written to any site and no tests were run for this investigation.
 
-"Catalog Studio" is a working name (D1).
+"Catalog Studio" is the approved name (D1).
+
+---
+
+## 0. Status: Phase 0 as built (2026-12-12)
+
+Phase 0 (WP 0.1–0.5) is on branch `claude/kind-albattani-s7u4uq`. It is backend only: nothing is
+visible to users yet and the old builder is untouched. Deploying it is a **Migrate** (new DocType,
+changed `ilL-Catalog-Import` JSON, `hooks.py`, a `patches.txt` rerun of the permissions patch).
+
+| WP | What exists | Where |
+|---|---|---|
+| 0.1 | Static audit of the save paths (below). Not yet run on a bench | this section |
+| 0.2 | Live schema from `frappe.get_meta`: custom fields, property setters, permlevel write access folded into `read_only` / `no_write_access`, dynamic defaults dropped | `catalog_studio/meta.py` |
+| 0.3 | Operation model (`create` / `update` / `deactivate`), validation, dependency order, merge and conflicts; ERPNext Item variant rules run before any save | `catalog_studio/ops.py`, `catalog_studio/item_rules.py` |
+| 0.4 | `ilL-Catalog-Changeset` (owner-private, shareable, revisioned) and the engine: Validate / Dry Run / Apply in one transaction | `doctype/ill_catalog_changeset/`, `catalog_studio/engine.py` |
+| 0.5 | Endpoints: `doctypes`, `schema`, `search`, `omnisearch`, `load`, `changesets`, `changeset`, `create_changeset`, `save_changeset`, `discard_changeset`, `run`, `history` | `catalog_studio/api.py` |
+
+**Tests.** 45 pure tests (`tests/portal_unit/test_catalog_studio_ops.py`, `test_catalog_studio_engine.py`)
+pass, and they reproduce every Item error class from 2.2 as a finding before any insert. The bench suite
+`catalog_studio/test_catalog_studio.py` (apply with receipt, re-run refused, Validate and Dry Run save
+nothing, update before-images, conflict then stale-safe retry, owner privacy, discard) is in both CI
+bench lists but has **not been run locally**: this container has no Frappe site.
+
+**WP 0.1 findings (code read, not executed).** Saves on authorable DocTypes do only database work:
+the template ↔ product mirror save, `refresh_templates`, nested savepoints and Error Log rows. They also
+clear Redis caches (facts, system design, option cache), which is harmless if the transaction rolls back.
+Webflow pushes are queued as `ilL-Webflow-Auto-Push` rows and sent by the minute tick, so they roll back
+too. No save path makes an HTTP call or an immediate enqueue. `template_listing` commits only in
+maintenance functions. Conclusion: updates are safe inside one transaction. Child rows are updated in
+place by `name` (`engine._set_rows`), so the `doc.set(table, rows)` question is avoided rather than
+answered. Still open: a timed `get_meta` run over all authorable DocTypes on a bench.
+
+**Deviations from this PDR.**
+
+1. Engineering checks (`authoring_contract.record_issues`) are **warnings**, not errors. Their own
+   docstring says findings block channel approval, not editing, and treating them as errors blocked a
+   bare `ilL-Spec-Driver` create.
+2. No Studio meta cache: Frappe's own meta cache already clears on DocType, Custom Field and Property
+   Setter changes. Only the DocType counts are cached (60 s).
+3. Receipt modes are `Dry Run` and `Apply`, and the new receipt status is `Applied`. A third mode,
+   `Validate`, runs the checks without saving or writing a receipt; the editor will call it on change.
+4. Changeset statuses are Draft, Applied, Failed and Reverted. `Applying` waits for background apply
+   (D10, phase 2); until then a site lock (`GET_LOCK`) stops two Applies at once.
+5. `family` (open a template with its whole family) moves to WP 2.2 with the graph module.
+6. Saves use a `revision` counter, not `modified`, to detect a stale editor. A stale save returns
+   `{"stale": true}` instead of overwriting.
+
+**Next: Phase 1**, the Studio UI in `tools/catalog_studio_ui` at `/catalog-studio`.
 
 ---
 
@@ -616,7 +664,7 @@ Baselines are from section 2.2.
 
 ---
 
-## 11. Decisions for Kevin
+## 11. Decisions (approved 2026-12-12: every recommendation below was accepted)
 
 | # | Decision | Recommendation |
 |---|---|---|
