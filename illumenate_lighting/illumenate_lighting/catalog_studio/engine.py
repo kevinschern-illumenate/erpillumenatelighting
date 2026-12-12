@@ -1,6 +1,6 @@
 """Run a changeset: Validate, Dry Run or Apply, in one database transaction (PDR 7.4).
 
-Generalizes the Catalog Builder's Check/Import engine (api/catalog_builder.py): per-operation
+Generalizes the retired Catalog Builder's Check/Import engine (api/catalog_builder.py): per-operation
 savepoints, dependency order, "depends on X, which failed" skipping and receipts written after the
 rollback or commit. New here: updates (with conflict detection against the record as loaded),
 deactivations, and before-images for revert.
@@ -28,9 +28,9 @@ import frappe
 from frappe import _
 
 from illumenate_lighting.illumenate_lighting.api import media_manifest
-from illumenate_lighting.illumenate_lighting.api.catalog_builder import _error_text, _messages
 from illumenate_lighting.illumenate_lighting.catalog_authoring.catalog import identity, with_defaults
 from illumenate_lighting.illumenate_lighting.catalog_studio import media, meta, ops
+from illumenate_lighting.illumenate_lighting.catalog_studio.errors import error_text, logged_messages
 from illumenate_lighting.illumenate_lighting.portal.staff import require
 
 CHANGESET = "ilL-Catalog-Changeset"
@@ -432,7 +432,7 @@ def _media_stage(mode, log):
 	try:
 		media_manifest.apply(planned, log["new_files"])
 	except Exception as error:
-		return [f"Attaching media failed, so nothing was saved: {_error_text(error)}"], planned
+		return [f"Attaching media failed, so nothing was saved: {error_text(error)}"], planned
 	return [], planned
 
 
@@ -501,14 +501,14 @@ def _execute(operations, schema, mode, log):
 		except Exception as error:
 			frappe.db.rollback(save_point=SAVEPOINT)
 			failed.add(key)
-			result.update(status="error", message=_error_text(error))
+			result.update(status="error", message=error_text(error))
 		else:
 			frappe.db.release_savepoint(SAVEPOINT)
 			if status == "conflict":
 				failed.add(key)
 			elif status != "unchanged" and mode != "Apply":
 				status = "checked"
-			result.update(status=status, warnings=_messages())
+			result.update(status=status, warnings=logged_messages())
 	_progress(log, len(operations), len(operations))
 	return results
 

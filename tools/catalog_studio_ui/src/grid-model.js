@@ -1,5 +1,5 @@
 // Spreadsheet helpers for the Studio grid: clipboard text and typed cell values. Ported from the
-// Catalog Builder (tools/yaml_builder_ui/src/grid-model.js) without its catalog-model dependency.
+// retired Catalog Builder's grid-model.js without its catalog-model dependency.
 export const TABLE_TYPES = new Set(['Table', 'Table MultiSelect']);
 export const NUMERIC_TYPES = new Set(['Int', 'Float', 'Currency', 'Percent']);
 export const LONG_TEXT_TYPES = new Set(['Small Text', 'Text', 'Long Text', 'Text Editor', 'JSON', 'Code', 'HTML Editor', 'Markdown Editor']);

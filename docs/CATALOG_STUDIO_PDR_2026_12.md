@@ -216,6 +216,49 @@ the `long` worker, and bulk changes over thousands of records.
 6. The progress endpoint is named `run_status` rather than `apply_status`, because it also reports
    background Dry Runs and is read-only.
 
+
+## 0.4 Status: Phase 4 as built (2026-12-12)
+
+Phase 4 retires the old paths. Catalog Studio is now the only way to author catalog records
+outside the Desk. **Deploying it needs a Migrate**, so the Desk workspace picks up its new
+**Catalog Studio** shortcut. It has no new DocTypes or patches.
+
+**One manual step:** delete the YAML builder's project in the Vercel dashboard. The repository no
+longer builds it. The configurator's own Vercel project (`tools/configurator_ui`) is separate and stays.
+
+| WP | What changed | Where |
+|---|---|---|
+| 4.1 | `/catalog-builder` redirects to `/catalog-studio` and keeps the query string, so `?embed=1` still embeds. It is a temporary (302) redirect while the old API remains, so browsers don't cache it past a rollback. The Desk workspace shortcut becomes **Catalog Studio**. The workspace merge renames a site's old "Catalog Builder" shortcut and its block rather than adding a second one. | `templates/pages/catalog_builder.{py,html}`, `portal_workspace.py` (`RENAMED_SHORTCUTS`), workspace JSON |
+| 4.2 | The Studio no longer imports from the builder. Error-text helpers moved to `catalog_studio/errors.py`, and `api/catalog_builder.py` now imports them from there. The starter library and examples moved to `catalog_studio/builtin/{starters,examples}.json`, next to `recipes.py`, as deviation 1 of 0.2 planned. | `catalog_studio/errors.py`, `catalog_studio/builtin/` |
+| 4.3 | Removed: `tools/yaml_builder_ui` (CatalogApp, the legacy `App.jsx` and `fixtures.jsx` editor, `vercel.json`, the 4.3 MB `erp-reference.json`, the 272 KB schema snapshot), the 1.07 MB `public/catalog_builder` bundle, and `tools/fixture_builder` (the CSV CLI, its generators, prompts, `erp_reference.py` and templates). `csv_data` went from `catalog_authoring/catalog.py`. The starter and example builders, and the tests of the shared catalog checks, now live in `tools/catalog_recipes`. `tools/catalog_expansion` reads the schema from `catalog_authoring` and writes starters there. CI, pre-commit, `.gitignore` and `check_b2b_changes.py` were updated to match. | `tools/catalog_recipes/`, `.github/workflows/b2b-contracts.yml` |
+| 4.4 | Training module 11 (lesson 11.2 rewritten for the Studio), module 01 (the Catalog tab), `B2B_STAFF_OPERATIONS.md` (Catalog Studio operations), the root and tool READMEs, and retirement notes on the three Catalog Builder documents. | `docs/` |
+
+**Kept for one release, then removed:**
+
+- the `api/catalog_builder.py` endpoints, and their tests: `test_catalog_builder.py` (API part),
+  `api/test_catalog_import.py`, `api/test_catalog_rehearsal.py`;
+- `tools/catalog_expansion/submit.py`, which calls that API (import catalogs into the Studio instead);
+- the `/catalog-builder` redirect page, which can stay longer at no cost.
+
+Receipts from the builder (Mode Check or Import) stay in `ilL-Catalog-Import` beside Studio receipts.
+
+**Tests.** `tools/catalog_recipes/tests` has 19 tests. They cover the starter library and examples,
+which must be current with their JSON, and the shared catalog checks carried over from the CLI
+tests: every field authorable, unresolved and dynamic links, ambiguous variants, the engineering
+contract, circular links and batch ordering. New page tests cover the redirect, and new workspace
+tests cover the shortcut rename. The Studio bundle is unchanged (348.8 KB).
+
+**Deviations from this PDR.**
+
+1. The PDR listed only the legacy editor, `vercel.json`, `erp-reference.json` and the bundled JSON for
+   removal. Once `/catalog-builder` redirected, the rest of the builder UI and its bundle could no
+   longer be reached, so they were removed too.
+2. "The CSV writer in `tools/fixture_builder`" was the whole CLI, so the folder went. Its starter
+   and example builders moved to `tools/catalog_recipes`.
+3. D7 called for retirement after a month of Studio use. The owner asked for phase 4 on the day
+   phase 3 was deployed. The old API stays for a release, and reverting the phase 4 commit restores
+   the builder.
+
 ---
 
 ## 1. Summary
@@ -865,7 +908,7 @@ Baselines are from section 2.2.
   ilL-Spec-Accessory 329 · ilL-Spec-Profile 153 · ilL-Webflow-Product 140 · ilL-Spec-Lens 87 ·
   ilL-Extrusion-Kit-Template 54 · ilL-Tape-Neon-Template 42 · ilL-Spec-Driver 21 · ilL-Driver-Template 5.
 
-## Appendix B: file map of the current builder
+## Appendix B: file map of the current builder (retired in phase 4, see 0.4)
 
 | Piece | Path |
 |---|---|

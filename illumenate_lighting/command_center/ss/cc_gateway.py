@@ -206,8 +206,8 @@ def main():
         # made by api/labels.py and api/reels.py; reel lengths change only through movements
         "ilL-Label-Print-Job", "ilL-Label-Print-Batch", "ilL-Reel-Movement",
     ]
-    # structural catalog records: created (and restructured) in the Catalog Builder, so every change gets a
-    # Check, a single-transaction Import and an ilL-Catalog-Import receipt. "+ New" opens the Catalog tab.
+    # structural catalog records: created (and restructured) in Catalog Studio, so every change is reviewed,
+    # applied in one transaction and gets an ilL-Catalog-Import receipt. "+ New" opens the Catalog tab.
     CREATE_VIA_BUILDER = ["Item"]
     for g in ILL_GROUPS:
         if g[0] in ("ill_templates", "ill_specs", "ill_rels", "ill_submittals"):

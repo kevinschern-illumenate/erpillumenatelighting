@@ -1,5 +1,9 @@
 # Catalog Builder accelerators: plan
 
+> **Retired (December 2026).** Catalog Studio replaced the Catalog Builder: `/catalog-builder` redirects to
+> `/catalog-studio`, and `tools/yaml_builder_ui`, its Vercel app and the `tools/fixture_builder` CSV tool were
+> removed. Kept as a record. See [the Catalog Studio PDR](CATALOG_STUDIO_PDR_2026_12.md), section 0.4.
+
 Five additions to the YAML / Catalog Builder (`tools/yaml_builder_ui`, the v2 catalog
 in `catalog_authoring/catalog.py`, and `api/catalog_builder.py`) aimed at one goal:
 onboard a whole product family in minutes instead of hand-typing every record.

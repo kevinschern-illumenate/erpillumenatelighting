@@ -85,7 +85,7 @@ def write_summary(path, summary, notes, price_list_name):
 		"# Catalog expansion summary",
 		"",
 		f"Generated from the live site snapshot and `{price_list_name}`. One catalog per family;",
-		"import each with the Catalog Builder (Check, then Import) or the `catalog_builder` API.",
+		"import each into Catalog Studio (Tools, Import a file), then review and apply it.",
 		"",
 		"| Kind | Product | New templates | Price basis |",
 		"| --- | --- | --- | --- |",

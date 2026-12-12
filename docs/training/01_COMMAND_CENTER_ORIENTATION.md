@@ -32,7 +32,7 @@ Sources for this module: `illumenate_lighting/command_center/page/cc.js` and `cc
 | Helpdesk (agent view) | `/helpdesk/tickets` | Helpdesk agents |
 | Dealer portal (what dealers see) | `/portal` | Dealer portal users |
 | HR self-service | `/hrms` | every employee |
-| Catalog Builder, full screen | `/catalog-builder` | ilL Catalog Publisher, System Manager |
+| Catalog Studio, full screen | `/catalog-studio` | ilL Catalog Publisher, System Manager |
 | Kevin's Desk (owner only) | `/kd/<private slug>` | Kevin only; everyone else gets a 404 |
 
 ---
@@ -230,7 +230,7 @@ flowchart TD
 | Review | `#review` | The Tuesday walk-through, one page per project | 01 |
 | Agenda | `#agenda` | The weekly meeting agenda (replaces the Google Doc) | 01 |
 | Workbench | `#wb` | Browse and edit any record type | 01 |
-| Catalog | `#catalog` | Catalog Builder, embedded (Restricted: ilL Catalog Publisher or System Manager) | 11 |
+| Catalog | `#catalog` | Catalog Studio, embedded (Restricted: ilL Catalog Publisher or System Manager) | 11 |
 | Recommendations | `#rec` | "This week" and "Recommendations" notes | 01 |
 
 ### Dots and numbers on the tabs
@@ -241,7 +241,7 @@ flowchart TD
 | Finance | none | Green when invoiced this month is at or above the on-pace target; amber when behind |
 | Projects & tasks | Overdue tasks and to-dos | Amber when any are overdue; green when none |
 | Agenda | Open items on the next open meeting | none |
-| Catalog | none | Amber when a Catalog Builder draft hasn't been imported |
+| Catalog | none | Amber for a moment while the Studio saves your last change |
 | Recommendations | none | Always blue (information) |
 | Sales pipeline, Executive, Review, Workbench | none | none |
 
@@ -257,7 +257,7 @@ These are remembered **per person, per browser** (localStorage, keyed by your lo
 | Manufacturing sub-tab (Flow, Schedule board, Material requests…) | `#mfg` | `cc.mfg.tab.<you>` |
 | Workbench area (Pipeline or ilLumenate) | `#wb` | `cc.wb.area.<you>` |
 | Saved views on Tasks and every Workbench list | the "Saved views…" dropdown | `cc.views.<you>.<list>` |
-| Catalog Builder drafts | Catalog tab | the builder's own storage |
+| Catalog Studio changesets | Catalog tab | on the server (open them from any computer) |
 
 Filters on the Tasks list and Inbox (person, source, status, My items) are **not** remembered between visits unless you save a view.
 
@@ -428,7 +428,7 @@ Lane cards on Design, Quotes, Sales orders and Service carry **Details** (side s
    - "View only. Ask Kevin for the Command Center Editor role to edit."
    - "Submitted or cancelled, so it is read-only here. Open it in ERPNext to amend."
 7. **Recent changes from the Command Center:** this record's "Command Center:" comments.
-8. **Footer buttons:** **Open in ERPNext**, **Edit in Catalog Builder** (catalog records, Publishers only), **Activate / Deactivate** (masters with an Active checkbox), **+ Add to agenda** (Editor), and **Save changes** (when something is editable).
+8. **Footer buttons:** **Open in ERPNext**, **Edit in Catalog Studio** (catalog records, Publishers only), **Activate / Deactivate** (masters with an Active checkbox), **+ Add to agenda** (Editor), and **Save changes** (when something is editable).
 
 - Close with ×, a click outside the sheet, or Esc.
 - Link fields suggest matching records as you type.
@@ -502,7 +502,7 @@ Anything else on a submitted document: amend it in the desk. **Purchase Order** 
 | Command Center Viewer | Opening the page at all; reading everything the gateway shows (still limited by your ERPNext permissions) |
 | Command Center Editor | Saving edits in sheets, creating drafts (+ New), reassigning, linking tickets, starting and changing agendas, + To-do from the agenda |
 | Command Center Finance | Dollar tiles on Executive; the Finance section in the Workbench (Sales Invoice, Purchase Invoice, Landed Cost Voucher); dollar columns on Manufacturing and Purchasing |
-| ilL Catalog Publisher | The Catalog tab; "Edit in Catalog Builder"; + New on templates, specs, maps and Items |
+| ilL Catalog Publisher | The Catalog tab; "Edit in Catalog Studio"; + New on templates, specs, maps and Items |
 | System Manager | Catalog tab; the "Logs & system (read-only)" group in the Workbench |
 | Standard ERPNext roles (Purchase, Stock, Accounts, Manufacturing…) | Which records appear on the Purchasing, Manufacturing and Shipping boards, and the desk documents behind them; dollar columns on the production board (Manufacturing Manager, Accounts Manager) and purchasing board (Purchase Manager, Accounts Manager) |
 
@@ -820,7 +820,7 @@ When `command_center_sync.py` first created the roles it seeded Editor for kevin
 - ilLumenate groups: Product templates, Specifications, Attributes, Relationships & maps, Submittal mappings, Configured products, Projects & design, Dealer portal, Purchasing & inbound, Catalog & Webflow publishing, Product finder, Meetings, Logs & system (read-only; System Manager only), plus a **Settings** card whose links open the desk. The "Filter doctypes…" box narrows the cards. Counts load as each card scrolls into view.
 - A list page has: breadcrumb (Workbench › section), sibling doctypes as a switch, **Open in ERPNext**, **+ New <doctype>**, a search box, Saved views…, tiles (Records, Value or Outstanding, In progress, Touched this week), a status mix bar with chips, and a sortable table (click a header; ▲ ▼). 50 rows at a time, **Load more**.
 - **+ New** creates **drafts only**: "Saved as a draft in ERPNext. Nothing is submitted." Required fields first; "Fill in: …" lists what's missing. Doctypes that need line items show "This needs line items (…), which are added in ERPNext. Create it in ERPNext ›".
-- Product templates, specs, maps, submittal mappings and Items are created in the Catalog Builder instead (+ New opens the Catalog tab). Without ilL Catalog Publisher you get a banner saying so.
+- Product templates, specs, maps, submittal mappings and Items are created in Catalog Studio instead (+ New opens the Catalog tab). Without ilL Catalog Publisher you get a banner saying so.
 - Generated and audit records (configured products, receipts, logs, publish jobs) are read-only.
 - Masters with an Active checkbox show Active / Inactive and get one-click **Activate / Deactivate**.
 
@@ -848,7 +848,7 @@ The **In progress** tile counts the amber rows among those loaded.
 > **URL:** `/command-center#wb/~ill` · **Highlight:** group cards; filter box; Settings card
 
 *What you see:*
-- "Workbench · ilLumenate" with the Editor badge and the explanation that templates, specs and maps are created in the Catalog Builder.
+- "Workbench · ilLumenate" with the Editor badge and the explanation that templates, specs and maps are created in Catalog Studio.
 - "Filter doctypes…" box (empty in this capture; type "spec" for the final image).
 - Group cards with totals: Product templates 6, Specifications 10, Attributes 28, Relationships & maps 11, each doctype with its record count.
 
@@ -869,9 +869,9 @@ The **In progress** tile counts the amber rows among those loaded.
 > **URL:** `/command-center#wb/Task`, click **+ New Task** · **Role:** training.lead · **State:** leave Subject blank and click Create draft; do not create
 > **Highlight:** "Saved as a draft in ERPNext. Nothing is submitted."; required fields with *; "N more fields"; "Fill in: Subject"
 
-> **SS-01-60** · + New on a Catalog Builder doctype without the Publisher role
+> **SS-01-60** · + New on a Catalog Studio doctype without the Publisher role
 > **URL:** `/command-center#wb/ilL-Fixture-Template`, click + New · **Role:** a user with Editor but not ilL Catalog Publisher (confirm which training user)
-> **Highlight:** the banner "… records are created in the Catalog Builder so every change is checked and logged. It needs the ilL Catalog Publisher role."
+> **Highlight:** the banner "… records are created in the Catalog Studio so every change is checked and logged. It needs the ilL Catalog Publisher role."
 
 > **SS-01-61** · Workbench list empty state and error state
 > **URL:** `/command-center#wb/Quotation`, search "zzzz" · **Role:** training.lead
@@ -940,22 +940,23 @@ The **In progress** tile counts the amber rows among those loaded.
 
 ## Lesson 1.12: The Catalog tab
 
-**Objective:** know that the Catalog Builder lives inside the Command Center for publishers, and what survives switching tabs.
+**Objective:** know that Catalog Studio lives inside the Command Center for publishers, and what survives switching tabs.
 
-- Shown only to **ilL Catalog Publisher** or **System Manager**. The builder page re-checks access on the server, so a hand-typed `#catalog` without the role falls back to Sales pipeline.
-- "Catalog Builder: Builds sync to ERPNext through Check → Import, with the same permissions and audit receipts as the standalone builder. Drafts are kept in this browser and carry over to full screen."
-- Toolbar: **Open full screen ↗**, **Import history** (`/app/ill-catalog-import`), **Reload builder** (asks first if a draft isn't imported: "Reload the builder? Your draft is kept in this browser, but undo history and the last Check are lost.").
-- The builder is created on your first visit and only hidden on other tabs, so the grid, undo history and a passing Check survive a trip to Inbox and back.
-- An amber dot on the Catalog tab means "Catalog draft not imported yet". Closing the browser tab then asks you to confirm.
-- After an import: a toast "Imported N records to ERPNext (receipt …)" and the Workbench counts refresh.
+- Shown only to **ilL Catalog Publisher** or **System Manager**. The Studio page re-checks access on the server, so a hand-typed `#catalog` without the role falls back to Sales pipeline.
+- "Catalog Studio: Open, edit and create any catalog record. Work saves itself as a changeset on the server (also in full screen and on other computers); Review & apply checks everything and saves it to ERPNext in one step, with an audit receipt."
+- Toolbar: **Open full screen ↗**, **Import history** (`/app/ill-catalog-import`, the run receipts), **Reload studio** (asks first while a change is still saving: "Reload the Studio? Changes from the last second may not be saved yet, and undo history is lost.").
+- The Studio is created on your first visit and only hidden on other tabs, so the open records and undo history survive a trip to Inbox and back.
+- An amber dot on the Catalog tab means "Catalog changes not saved yet" (for a moment after each edit). Closing the browser tab then asks you to confirm.
+- After an Apply: a toast "Applied <changeset> to ERPNext (receipt …)" and the Workbench counts refresh.
+- **Edit in Catalog Studio** in a Workbench record sheet, and **+ New** on a catalog doctype, open the record in this tab.
 - Full training: Module 11.
 
-> **SS-01-66** · Catalog tab with the builder loaded
-> **URL:** `/command-center#catalog` · **Role:** Catalog Publisher (Administrator if no training user has it) · **State:** builder loaded, no draft
-> **Highlight:** Open full screen ↗, Import history, Reload builder; the builder grid below
+> **SS-01-66** · Catalog tab with the Studio loaded
+> **URL:** `/command-center#catalog` · **Role:** Catalog Publisher (Administrator if no training user has it) · **State:** Studio loaded, no changeset open
+> **Highlight:** Open full screen ↗, Import history, Reload studio; the Studio below
 
-> **SS-01-67** · Catalog tab dot for an unimported draft
-> **URL:** `/command-center#catalog` · **Role:** Catalog Publisher · **State:** edit one cell in the builder; do not Check or Import
+> **SS-01-67** · Catalog tab dot while a change saves
+> **URL:** `/command-center#catalog` · **Role:** Catalog Publisher · **State:** edit one cell of a ZZTEST- record and capture at once; do not apply
 > **Highlight:** the amber dot on the Catalog tab and its tooltip
 
 ---
@@ -1020,7 +1021,7 @@ The Command Center sends no emails of its own. Notifications come from ERPNext's
 | "ilL Command Center API" server script (`ill_command_center`, the older feed) | Tickets, quotes, orders, shipping, finance figures, notes, the Tasks list | Viewer role only (gives finance to every Viewer: the known gap) |
 | "ilL Command Center Gateway" server script (`ill_cc_gateway`) | Workbench, side sheets, Executive values and Decisions, Review feed, Agenda, stage lanes, all saves | Viewer to read, Editor to write, Finance and System Manager per section; your ERPNext permissions |
 | App endpoints `purchasing_board`, `production_board`, `warehouse_flow` | Purchasing, Manufacturing and Shipping pages | Their own role checks (money by role) |
-| Catalog Builder (`/catalog-builder?embed=1`) | Catalog tab | ilL Catalog Publisher or System Manager |
+| Catalog Studio (`/catalog-studio?embed=1`) | Catalog tab | ilL Catalog Publisher or System Manager |
 
 ---
 
@@ -1064,13 +1065,13 @@ The Command Center sends no emails of its own. Notifications come from ERPNext's
 | Invoiced / Receivables tiles show a lock icon and "Needs the Command Center Finance role" | No Finance role | Ask Kevin, if your job needs it |
 | "Unavailable right now" on finance tiles; "Some counts are missing: …" | The Executive call failed | Executive's Refresh |
 | A Decisions card you expect is missing | Your ERPNext user can't read that doctype, or the field doesn't exist on this site | Expected; ask Kevin if you need that doctype |
-| Catalog tab missing | No ilL Catalog Publisher role | Ask Kevin; or use the standalone builder if you have access |
+| Catalog tab missing | No ilL Catalog Publisher role | Ask Kevin for the role |
 | "Not saved: You have view-only access. Ask Kevin for the Command Center Editor role." | Viewer only | Ask for Editor, or make the change in the desk if you have rights there |
 | "Not saved: Submitted, so only these can change here: … Not: …" | The field isn't allowed after submit | Amend the document in the desk |
 | "This document is cancelled and is read-only here." | Cancelled document | Work on the amended copy in the desk |
 | "Not editable from the Command Center: <fields>" | Read-only, hidden, higher-permission or system field | Edit in the desk |
 | "<doctype> records are generated or audit records, so they are read-only here." | Configured products, receipts, logs | They're made by the system; don't edit |
-| "Create <X> in the Catalog Builder so it's checked and logged." | + New on a catalog doctype | Use the Catalog tab (ilL Catalog Publisher) |
+| "Create <X> in Catalog Studio so it's checked and logged." | + New on a catalog doctype | Use the Catalog tab (ilL Catalog Publisher) |
 | "Give the new <X> a name." / "<doctype> is named automatically; leave the name out." | Naming rules of that doctype | Fill the Name box only when asked |
 | "Fill in: …" | Required fields empty on + New | Fill them |
 | "You don't have access to the Finance section." / "Your ERPNext user can't read <doctype>." | Section role or ERPNext permission missing | Ask Kevin |
@@ -1110,7 +1111,7 @@ The Command Center sends no emails of its own. Notifications come from ERPNext's
 - Assuming a saved view will be on your laptop too. It's per browser.
 - Leaving the header search filled in and then thinking records are missing.
 - Replying to customers from the Command Center. Replies go in Helpdesk.
-- Creating catalog records with + New instead of the Catalog Builder.
+- Creating catalog records with + New instead of Catalog Studio.
 - Ticking Discussed before typing the outcome: the timeline comment is written when Discussed is ticked (it's written again if you change the outcome later).
 
 ---

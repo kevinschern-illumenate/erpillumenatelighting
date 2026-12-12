@@ -10,16 +10,13 @@ test-results/
 playwright-report/
 frappe-semgrep-rules/
 
-# Generated fixture-builder CSVs and the Vercel-built configurator preview
+# Generated CSVs and the Vercel-built configurator preview
 output/
 tools/configurator_ui/dist-preview/
-tools/fixture_builder/templates/dgl_config.yaml
-tools/fixture_builder/templates/rsk_config.yaml
 tools/seed_imports/*.csv
 !tools/seed_imports/*_TEMPLATE.csv
 # Committed import files the tests compare against their generators.
 !tools/seed_imports/*_common.csv
-tools/fixture_builder/templates/scm_config.yaml
 
 # repowise local index and API keys (machine-specific, keeps the deploy image small)
 .repowise/

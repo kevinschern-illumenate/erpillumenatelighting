@@ -244,81 +244,35 @@ class CatalogBuilderReference(unittest.TestCase):
 
 
 class CatalogBuilderPage(unittest.TestCase):
-	def test_guest_redirects_to_login_with_return_path(self):
-		with catalog_service(PAGE, user="Guest") as (page, frappe):
-			frappe.local.request = SimpleNamespace(path="/catalog-builder", query_string=b"")
+	"""/catalog-builder is retired (Catalog Studio PDR, phase 4): it redirects to /catalog-studio."""
+
+	def redirect(self, form=None, **access):
+		with catalog_service(PAGE, **access) as (page, frappe):
+			frappe.form_dict.update(form or {})
 			with self.assertRaises(frappe.Redirect):
 				page.get_context({})
-			self.assertEqual(frappe.local.flags.redirect_location, "/login?redirect-to=/catalog-builder")
 			frappe.sessions.get_csrf_token.assert_not_called()
+			return frappe.local.flags.redirect_location
 
-	def test_non_catalog_users_are_refused(self):
-		for access in ({"roles": ["Dealer"]}, {"roles": []}, {"enabled": 0}, {"user_type": "Website User"}):
-			with self.subTest(access=access), catalog_service(PAGE, **access) as (page, frappe):
-				with self.assertRaises(PermissionError):
-					page.get_context({})
-				frappe.sessions.get_csrf_token.assert_not_called()
+	def test_everyone_goes_to_the_studio_which_checks_access_itself(self):
+		for access in ({}, {"user": "Guest"}, {"roles": ["Dealer"]}, {"roles": ["System Manager"]}):
+			with self.subTest(access=access):
+				self.assertEqual(self.redirect(**access), "/catalog-studio")
 
-	def test_staff_page_has_uncached_boot_options_and_versioned_assets(self):
-		for access in ({}, {"roles": ["System Manager"]}, {"user": "Administrator", "roles": []}):
-			with self.subTest(access=access), catalog_service(PAGE, **access) as (page, frappe):
-				self.assertEqual(
-					page.BUNDLE, REPO / "illumenate_lighting/public/catalog_builder/catalog-builder.js"
-				)
-				with tempfile.TemporaryDirectory() as directory:
-					bundle = Path(directory) / "bundle.js"
-					bundle.write_text("// test bundle", encoding="utf-8")
-					with patch.object(page, "BUNDLE", bundle):
-						context = page.get_context({})
-						self.assertEqual(context["asset_version"], int(bundle.stat().st_mtime))
-				self.assertEqual(page.no_cache, 1)
-				self.assertEqual(context["no_cache"], 1)
-				self.assertEqual(
-					context["assets"], "/assets/illumenate_lighting/catalog_builder/catalog-builder"
-				)
-				self.assertEqual(
-					context["mount_options"],
-					{
-						"csrfToken": "test-csrf",
-						"referenceUrl": "/api/method/" + API + ".reference",
-						"user": frappe.session.user,
-					},
-				)
+	def test_the_query_string_is_kept_so_old_embeds_still_embed(self):
+		self.assertEqual(self.redirect({"embed": "1"}), "/catalog-studio?embed=1")
+		self.assertEqual(
+			self.redirect({"embed": "1", "q": "A&B", "cmd": "x"}), "/catalog-studio?embed=1&q=A%26B"
+		)
 
-	def test_embed_flag_marks_the_page_embedded_for_the_command_center(self):
-		for value, expected in (("1", True), ("true", True), ("0", False), ("", False), (None, False)):
-			with self.subTest(embed=value), catalog_service(PAGE) as (page, frappe):
-				if value is not None:
-					frappe.form_dict["embed"] = value
-				context = page.get_context({})
-				self.assertIs(context["embedded"], expected)
-				self.assertEqual(context["mount_options"].get("embedded", False), expected)
-				self.assertEqual(context["no_cache"], 1)
-
-	def test_embed_does_not_widen_access(self):
-		for access in (
-			{"roles": ["Dealer"]},
-			{"roles": ["Sales User"]},
-			{"roles": ["Command Center Viewer"]},
-		):
-			with self.subTest(access=access), catalog_service(PAGE, **access) as (page, frappe):
-				frappe.form_dict["embed"] = "1"
-				with self.assertRaises(PermissionError):
-					page.get_context({})
-				frappe.sessions.get_csrf_token.assert_not_called()
-
-	def test_template_marks_the_body_only_when_embedded(self):
-		import jinja2
-
+	def test_template_is_a_plain_link_to_the_studio(self):
 		source = (REPO / "illumenate_lighting/templates/pages/catalog_builder.html").read_text(
 			encoding="utf-8"
 		)
-		template = jinja2.Environment(autoescape=True).from_string(source)
-		options = {"assets": "/a", "asset_version": 1, "mount_options": {"csrfToken": "t"}}
-		self.assertIn('<body class="embedded">', template.render(embedded=True, **options))
-		self.assertIn("<body>", template.render(embedded=False, **options))
+		self.assertIn('href="/catalog-studio"', source)
+		self.assertNotIn("<script", source)
 
-	def test_workspace_merge_preserves_site_edits_and_adds_one_builder_shortcut(self):
+	def test_workspace_merge_preserves_site_edits_and_adds_one_studio_shortcut(self):
 		shipped = json.loads(
 			(
 				REPO
@@ -335,8 +289,8 @@ class CatalogBuilderPage(unittest.TestCase):
 		self.assertEqual(merged["shortcuts"][0], site["shortcuts"][0])
 		self.assertEqual(json.loads(merged["content"])[0], json.loads(site["content"])[0])
 		self.assertEqual(
-			[row for row in merged["shortcuts"] if row["label"] == "Catalog Builder"],
-			[{"label": "Catalog Builder", "type": "URL", "url": "/catalog-builder"}],
+			[row for row in merged["shortcuts"] if row["label"] == "Catalog Studio"],
+			[{"label": "Catalog Studio", "type": "URL", "url": "/catalog-studio"}],
 		)
 		self.assertEqual(
 			[row for row in json.loads(merged["content"]) if row["id"] == "ill_catalog_builder"],
@@ -344,7 +298,35 @@ class CatalogBuilderPage(unittest.TestCase):
 				{
 					"id": "ill_catalog_builder",
 					"type": "shortcut",
-					"data": {"shortcut_name": "Catalog Builder", "col": 3},
+					"data": {"shortcut_name": "Catalog Studio", "col": 3},
 				}
 			],
 		)
+
+	def test_workspace_merge_moves_the_old_builder_shortcut_to_the_studio(self):
+		shipped = json.loads(
+			(
+				REPO
+				/ "illumenate_lighting/illumenate_lighting/workspace/illumenate_lighting/illumenate_lighting.json"
+			).read_text()
+		)
+		site = {
+			"shortcuts": [{"label": "Catalog Builder", "type": "URL", "url": "/catalog-builder"}],
+			"content": json.dumps(
+				[
+					{
+						"id": "ill_catalog_builder",
+						"type": "shortcut",
+						"data": {"shortcut_name": "Catalog Builder", "col": 3},
+					}
+				]
+			),
+		}
+		with load_service("illumenate_lighting.portal_workspace") as (workspace, _):
+			merged = workspace.merge_workspace(site, shipped)
+		labels = [row["label"] for row in merged["shortcuts"]]
+		self.assertNotIn("Catalog Builder", labels)
+		self.assertEqual(labels.count("Catalog Studio"), 1)
+		self.assertEqual(merged["shortcuts"][0]["url"], "/catalog-studio")
+		blocks = [block for block in json.loads(merged["content"]) if block["id"] == "ill_catalog_builder"]
+		self.assertEqual([block["data"]["shortcut_name"] for block in blocks], ["Catalog Studio"])

@@ -1,4 +1,4 @@
-"""Validate version 2 product YAML and export ordered ERPNext Data Import CSVs."""
+"""Validate version 2 product catalogs and order their records by dependency."""
 
 from __future__ import annotations
 
@@ -315,48 +315,3 @@ def prepare_catalog(config, schema=None, reference=None):
 		for deps in dependencies.values():
 			deps.difference_update(ready)
 	return records, batches, sorted(used_external)
-
-
-def csv_data(doctype, records, schema):
-	"""Frappe label headers and aligned child continuation rows, in metadata order."""
-	meta = schema["doctypes"][doctype]
-	columns = []
-	if any("name" in row for row in records):
-		columns.append((None, "name", "ID"))
-	for field in meta["fields"]:
-		key = field["fieldname"]
-		if field["fieldtype"] in TABLES:
-			children = [child for row in records for child in row.get(key, [])]
-			for child_field in schema["doctypes"][field["options"]]["fields"]:
-				child_key = child_field["fieldname"]
-				if any(child_key in child for child in children):
-					# A site's custom field label is unknown offline; Frappe also matches table.fieldname.
-					label = (
-						f"{key}.{child_key}"
-						if child_key.startswith("custom_")
-						else f"{child_field.get('label', child_key)} ({field.get('label', key)})"
-					)
-					columns.append((key, child_key, label))
-		elif any(key in row for row in records):
-			columns.append((None, key, key if key.startswith("custom_") else field.get("label", key)))
-	headers = []
-	for parent, key, label in columns:
-		headers.append((f"{parent}.{key}" if parent else key) if label in headers else label)
-	rows = []
-	for record in records:
-		count = max([1] + [len(record.get(parent, [])) for parent, _, _ in columns if parent])
-		for i in range(count):
-			row = []
-			for parent, key, _ in columns:
-				if parent:
-					children = record.get(parent, [])
-					value = children[i].get(key, "") if i < len(children) else ""
-				else:
-					value = record.get(key, "") if i == 0 else ""
-				if isinstance(value, bool):
-					value = int(value)
-				elif isinstance(value, (dict, list)):
-					value = json.dumps(value, ensure_ascii=False)
-				row.append(value)
-			rows.append(row)
-	return headers, rows

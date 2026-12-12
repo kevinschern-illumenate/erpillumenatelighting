@@ -1,16 +1,17 @@
-"""Catalog Builder starters made from real products on the site.
+"""Catalog Studio starter recipes made from real products on the site.
 
     python -m tools.catalog_expansion.starters --snapshot <fetch_live dir>
 
 Each starter is a complete product family copied from an active product (its Items, specs,
 relationships, templates and submittal mappings) and renamed to the built-in starter
-convention: product code ``DEMO``, series ``Example Series``. The Catalog Builder's New
-product dialog rewrites those for the new product, so a starter carries real engineering
+convention: product code ``DEMO``, series ``Example Series``. Catalog Studio's Recipes
+dialog rewrites those for the new product, so a starter carries real engineering
 values, option sets and field mappings to review rather than placeholders.
 
-Writes ``tools/fixture_builder/templates/starters/<id>.yaml``; run
-``python -m tools.fixture_builder.catalog_starters`` afterwards to refresh the builder's
-``catalog-starters.json``.
+Writes ``tools/catalog_recipes/starters/<id>.yaml``; run
+``python -m tools.catalog_recipes.starters`` afterwards to refresh
+``catalog_studio/builtin/starters.json``; a rerun of the ``catalog_studio_builtin_recipes`` patch
+loads it as built-in recipes.
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ from pathlib import Path
 
 from .common import SYSTEM, Snapshot, declare_externals, schema, write_yaml
 
-OUT = Path(__file__).resolve().parents[1] / "fixture_builder" / "templates" / "starters"
+OUT = Path(__file__).resolve().parents[1] / "catalog_recipes" / "starters"
 SERIES = "Example Series"
 CODE = "DEMO"
 
@@ -363,7 +364,7 @@ def build_starter(snapshot, starter, schema_):
 				row["template_name"] = f"{SERIES} {row['template_name']}"
 	return {
 		"_comment": (
-			f"Catalog Builder starter: {starter['label']}.\n"
+			f"Catalog Studio starter: {starter['label']}.\n"
 			"Copied from an active product by tools/catalog_expansion/starters.py and renamed to code DEMO and\n"
 			"series 'Example Series'. Review engineering values before importing a product made from it."
 		),

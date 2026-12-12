@@ -301,8 +301,11 @@ class Recipes(unittest.TestCase):
 		self.assertEqual(recipes.count(body), 2)
 
 	def test_builtin_rows_come_from_the_builder_library(self):
-		starters = json.loads((REPO / "tools/yaml_builder_ui/src/catalog-starters.json").read_text())
-		examples = json.loads((REPO / "tools/yaml_builder_ui/src/catalog-examples.json").read_text())
+		starters = json.loads(recipes.STARTERS.read_text())
+		examples = json.loads(recipes.EXAMPLES.read_text())
+		self.assertEqual(
+			recipes.STARTERS.parent, REPO / "illumenate_lighting/illumenate_lighting/catalog_studio/builtin"
+		)
 		rows = recipes.builtin_rows(starters, examples)
 		self.assertEqual(len(rows), len(starters) + len(examples))
 		sources = [row["source"] for row in rows]

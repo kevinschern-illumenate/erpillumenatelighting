@@ -1,7 +1,8 @@
 """Product authoring metadata, derived from the app's checked-in DocTypes.
 
-No Frappe runtime is needed. Rebuild the browser snapshot with
-``python -m tools.fixture_builder.catalog_schema`` after changing a DocType.
+No Frappe runtime is needed. Catalog Studio edits from the live site schema (catalog_studio/meta.py,
+which shares this module's DocType selection). The full offline schema serves the old Catalog
+Builder API's checks (kept for one release) and the built-in recipe sources in tools/catalog_recipes.
 """
 
 from __future__ import annotations

@@ -1,8 +1,8 @@
 # Catalog expansion
 
 Tools that find the products the price list sells but the site cannot configure, build
-version 2 catalogs for them from records already on the site, and import them through the
-Catalog Builder API. They also make the Catalog Builder's starter library.
+version 2 catalogs for them from records already on the site, for import into Catalog Studio.
+They also make Catalog Studio's starter recipes.
 
 The November 2026 run is committed in [`catalogs/`](catalogs/); [`catalogs/SUMMARY.md`](catalogs/SUMMARY.md)
 lists every template, the price basis and what was skipped. It added 136 templates and
@@ -18,21 +18,20 @@ python -m tools.catalog_expansion.fetch_live --site https://<site> --out /tmp/sn
 python -m tools.catalog_expansion.build --snapshot /tmp/snapshot \
     --price-list ilLumenate_Price_List_10-2026.xlsx --out tools/catalog_expansion/catalogs
 
-# 3. Validate locally (the committed reference snapshot can be stale, so skip it)
-python -m tools.fixture_builder --config tools/catalog_expansion/catalogs/fixture_ca01.yaml --output /tmp/csv --no-reference
+# 3. Import each catalog into Catalog Studio (Tools, Import a file), then Validate, review and Apply
 
-# 4. Server Check (always rolls back), then Import (only after a Passed Check)
-python -m tools.catalog_expansion.submit --site https://<site> tools/catalog_expansion/catalogs/*.yaml
-python -m tools.catalog_expansion.submit --site https://<site> --import tools/catalog_expansion/catalogs/*.yaml
-
-# 5. Dry-run quote every new fixture template (no ilL-Configured-Fixture is saved)
+# 4. Dry-run quote every new fixture template (no ilL-Configured-Fixture is saved)
 python -m tools.catalog_expansion.verify --site https://<site> tools/catalog_expansion/catalogs/fixture_*.yaml
 ```
 
 The API calls authenticate with whatever the HTTP client sends (an API key header, or an
 authenticating proxy). The user needs **ilL Catalog Publisher**. Records that already exist
-are declared as `external_links`, and an Import never updates them. Re-running the build
-after an import skips everything already imported.
+are declared as `external_links`; an imported catalog's records become new records in the
+changeset, and existing records are left alone. Re-running the build after an import skips
+everything already imported.
+
+`submit.py` checks and imports through the old Catalog Builder API. The builder is retired
+(Catalog Studio PDR, phase 4), and that API is kept for one release only.
 
 ## What the generator assumes
 
@@ -70,13 +69,14 @@ the site today.
 ## Starter library
 
 `starters.py` copies complete product families from the site and renames them to code
-`DEMO` and series `Example Series`. They are written to `tools/fixture_builder/templates/starters/`,
-and `python -m tools.fixture_builder.catalog_starters` validates them and refreshes
-`tools/yaml_builder_ui/src/catalog-starters.json`. The Catalog Builder's **New product**
-dialog lists them before the minimal examples:
+`DEMO` and series `Example Series`. They are written to `tools/catalog_recipes/starters/`,
+and `python -m tools.catalog_recipes.starters` validates them and refreshes
+`illumenate_lighting/illumenate_lighting/catalog_studio/builtin/starters.json`. To load them
+as built-in recipes (listed in Catalog Studio's **Recipes** dialog before the minimal
+examples), add a dated rerun line for `illumenate_lighting.patches.catalog_studio_builtin_recipes`
+to `patches.txt` and Migrate:
 
 ```bash
 python -m tools.catalog_expansion.starters --snapshot /tmp/snapshot
-python -m tools.fixture_builder.catalog_starters
-cd tools/yaml_builder_ui && npm test && npm run build:erp
+python -m tools.catalog_recipes.starters
 ```

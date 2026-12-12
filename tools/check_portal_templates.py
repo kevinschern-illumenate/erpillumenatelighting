@@ -1212,18 +1212,9 @@ assert "IllSystemDesigner.mount" in designer and "</script><b>" not in designer
 assert "Back to schedule" not in designer and "ill-sd-breadcrumb" not in designer
 assert 'ill-finder.js' in finder
 parser.feed(finder)
-catalog_builder = environment.get_template("templates/pages/catalog_builder.html").render(
-	assets="/assets/illumenate_lighting/catalog_builder/catalog-builder",
-	asset_version=123,
-	mount_options={
-		"csrfToken": "csrf",
-		"referenceUrl": "/api/reference",
-		"user": "</script><script>bad()</script>",
-	},
-)
-assert "catalog-builder.css?v=123" in catalog_builder and "catalog-builder.js?v=123" in catalog_builder
-assert "IllCatalogBuilder.mount(" in catalog_builder and "<script>bad()" not in catalog_builder
-assert "</body>" in catalog_builder
+# /catalog-builder is retired: a plain link to Catalog Studio for anyone the redirect misses.
+catalog_builder = environment.get_template("templates/pages/catalog_builder.html").render()
+assert 'href="/catalog-studio"' in catalog_builder and "<script" not in catalog_builder
 parser.feed(catalog_builder)
 catalog_studio = environment.get_template("templates/pages/catalog_studio.html").render(
 	assets="/assets/illumenate_lighting/catalog_studio/catalog-studio",

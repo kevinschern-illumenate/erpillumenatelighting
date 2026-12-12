@@ -20,11 +20,11 @@ from illumenate_lighting.illumenate_lighting.catalog_studio import ops
 DOCTYPE = "ilL-Catalog-Recipe"
 KINDS = ("Records", "Rows")
 MAX_RECORDS = 500
-REPO = Path(__file__).resolve().parents[3]
-# The Catalog Builder's starter library and minimal examples, loaded as built-in recipes. Phase 4
-# retires the builder; these files then move next to this module.
-STARTERS = REPO / "tools/yaml_builder_ui/src/catalog-starters.json"
-EXAMPLES = REPO / "tools/yaml_builder_ui/src/catalog-examples.json"
+# The starter library and minimal examples, loaded as built-in recipes. Rebuilt from
+# tools/catalog_recipes (python -m tools.catalog_recipes.starters / .examples).
+BUILTIN = Path(__file__).resolve().parent / "builtin"
+STARTERS = BUILTIN / "starters.json"
+EXAMPLES = BUILTIN / "examples.json"
 PRODUCT_LABELS = {
 	"fixture": "Linear fixture",
 	"tape": "LED tape",
