@@ -151,3 +151,23 @@ def schema(doctypes=None, user=None):
 					result[child] = doctype_dict(frappe.get_meta(child), levels)
 					pending.append(child)
 	return {"schema_version": 3, "source": "live", "doctypes": result, "skipped": skipped}
+
+
+def link_sources(target, doctypes, get_meta):
+	"""Where records of ``doctypes`` can link to ``target``: [(parent, child_table, field, label)].
+
+	``child_table`` is None for a field on the parent itself. Pure apart from ``get_meta``, so the
+	inspector's "Used by" list is tested without a site.
+	"""
+	sources = []
+	for parent in doctypes:
+		parent_meta = get_meta(parent)
+		for df in parent_meta.fields:
+			if df.fieldtype == "Link" and df.options == target:
+				sources.append((parent, None, df.fieldname, df.label or df.fieldname))
+			elif df.fieldtype in TABLES and df.options:
+				for child in get_meta(df.options).fields:
+					if child.fieldtype == "Link" and child.options == target:
+						label = f"{df.label or df.fieldname} / {child.label or child.fieldname}"
+						sources.append((parent, df.options, child.fieldname, label))
+	return sources

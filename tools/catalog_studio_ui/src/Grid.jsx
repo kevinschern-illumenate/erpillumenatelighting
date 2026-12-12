@@ -1,0 +1,348 @@
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FieldInput, shown } from './FieldInput.jsx';
+import { coerceCell, LONG_TEXT_TYPES, NUMERIC_TYPES, parseTSV, rangeBounds, toTSV } from './grid-model.js';
+import { same, status } from './changeset-model.js';
+import { columns as schemaColumns, identity, naming } from './schema-model.js';
+import { recordLevel } from './findings-model.js';
+
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const hasData = value => !(value === undefined || value === null || value === '' || (Array.isArray(value) && !value.length));
+const MARK = { new: '+', modified: '●', deactivating: '−', existing: '' };
+
+function width(column) {
+  if (column.kind === 'computed' || column.pinned) return 210;
+  if (column.kind === 'table') return 110;
+  if (column.fieldtype === 'Check') return 70;
+  if (NUMERIC_TYPES.has(column.fieldtype)) return 110;
+  if (LONG_TEXT_TYPES.has(column.fieldtype)) return 260;
+  return 170;
+}
+
+/** True when this cell of this record takes typing (and pasting). */
+export function cellEditable(entry, column, doctype, schema, readOnly) {
+  if (readOnly || column.readOnly || column.kind === 'computed' || column.kind === 'table') return false;
+  if (entry.kind === 'existing') {
+    // Renaming existing records rewrites links site-wide: phase 3 (D6), not a cell edit.
+    if (column.kind === 'name') return false;
+    const rule = naming(doctype, schema);
+    if (rule.kind === 'field' && rule.field === column.key) return false;
+  }
+  return true;
+}
+
+function cellText(entry, column, doctype, schema) {
+  if (column.kind === 'computed') return entry.kind === 'existing' ? entry.name : identity(doctype, entry.values, schema);
+  if (column.kind === 'name' && entry.kind === 'existing') return entry.name;
+  return shown(entry.values?.[column.key]);
+}
+
+const Row = memo(function Row({ entry, number, r, cols, doctype, schema, readOnly, range, active, checked, level, issues, onEdit, onCheck, onSelect, onTable }) {
+  const [left, right] = range;
+  const kind = status(entry);
+  return <tr className={`grid-row row-${kind}${active ? ' is-active' : ''}${checked ? ' is-checked' : ''}${level ? ` has-${level}` : ''}`}
+    onFocus={() => onSelect(entry.key)}>
+    <th scope="row" className="grid-rowhead">
+      <input type="checkbox" tabIndex={-1} aria-label={`Select row ${number}`} checked={checked} onChange={event => onCheck(entry.key, event.nativeEvent.shiftKey)} />
+      <button type="button" tabIndex={-1} className={`grid-mark mark-${level || kind}`} title={level === 'conflict' ? 'Changed in ERPNext since you opened it' : kind}
+        onClick={() => onSelect(entry.key, null, true)} aria-label={`Show row ${number} in the inspector`}>
+        {level === 'conflict' ? '!' : MARK[kind] || number}
+      </button>
+    </th>
+    {cols.map((column, c) => {
+      const value = entry.values?.[column.key];
+      const editable = cellEditable(entry, column, doctype, schema, readOnly);
+      const messages = issues?.cells.get(column.key) || [];
+      const conflict = issues?.conflicts?.[column.key];
+      const changed = entry.kind === 'existing' && column.kind === 'field' && !same(entry.base?.[column.key], value);
+      const classes = ['grid-cell'];
+      if (column.pinned) classes.push('is-pinned');
+      if (c >= left && c <= right) classes.push('is-selected');
+      if (changed) classes.push('is-changed');
+      if (conflict) classes.push('has-conflict');
+      else if (messages.some(item => item.level === 'error')) classes.push('has-error');
+      else if (messages.length) classes.push('has-warning');
+      if (!editable) classes.push('is-readonly');
+      const tips = [];
+      if (changed) tips.push(`Was: ${shown(entry.base?.[column.key]) || '(empty)'}`);
+      if (conflict) tips.push(`Changed in ERPNext to: ${shown(conflict.theirs) || '(empty)'}`);
+      tips.push(...messages.map(item => item.message));
+      let control;
+      if (column.kind === 'table') {
+        const size = Array.isArray(value) ? value.length : 0;
+        control = <button type="button" className="grid-table" onClick={() => onTable(entry.key, column.key)}
+          aria-label={`${column.label}, row ${number}: ${plural(size, 'row')}`}>{plural(size, 'row')} ▸</button>;
+      } else if (!editable) {
+        const text = cellText(entry, column, doctype, schema);
+        control = <span className="field-text" tabIndex={0} aria-label={`${column.label}, row ${number}`}>
+          {column.fieldtype === 'Check' ? (value ? '✓' : '') : text || (column.kind === 'computed' ? 'Set on save' : '')}</span>;
+      } else {
+        control = <FieldInput field={{ ...column, fieldname: column.key }} value={value} compact row={entry.values}
+          label={`${column.label}, row ${number}`} onChange={next => onEdit(entry.key, column.key, next)} />;
+      }
+      return <td key={column.key} data-r={r} data-c={c} className={classes.join(' ')} title={tips.join('\n') || undefined}>{control}</td>;
+    })}
+  </tr>;
+});
+
+/**
+ * The records of one DocType as a spreadsheet. Edits go to `onEdit(edits, change)` as
+ * [{key, field, value}]; pasted rows past the end become new records through `onAddRows`.
+ */
+export default function Grid({ doctype, entries, schema, index, readOnly, selectedKey, reveal, onSelect, onEdit, onAddRows, onBulk }) {
+  const wrap = useRef(null);
+  const all = useMemo(() => schemaColumns(doctype, schema), [doctype, schema]);
+  const [dataOnly, setDataOnly] = useState(() => all.length > 16);
+  const [columnFilter, setColumnFilter] = useState('');
+  const [rowFilter, setRowFilter] = useState('');
+  const [sel, setSel] = useState(null);
+  const [checked, setChecked] = useState(() => new Set());
+  const [message, setMessage] = useState('');
+  const [setter, setSetter] = useState(null);
+  const lastChecked = useRef(null);
+  const dragging = useRef(false);
+
+  useEffect(() => { setSel(null); setChecked(new Set()); setMessage(''); setSetter(null); }, [doctype]);
+  useEffect(() => {
+    const stop = () => { dragging.current = false; };
+    window.addEventListener('mouseup', stop);
+    return () => window.removeEventListener('mouseup', stop);
+  }, []);
+
+  useEffect(() => {
+    if (!reveal || !selectedKey) return;
+    const r = order.findIndex(i => entries[i].key === selectedKey);
+    if (r < 0 && rowFilter) { setRowFilter(''); return; }
+    wrap.current?.querySelector(`td[data-r="${r}"]`)?.scrollIntoView({ block: 'nearest' });
+  }, [reveal]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const needle = columnFilter.trim().toLowerCase();
+  const cols = useMemo(() => all.filter(column => column.pinned || (
+    (!needle || `${column.label} ${column.key}`.toLowerCase().includes(needle))
+    && (!dataOnly || column.reqd || entries.some(entry => hasData(entry.values?.[column.key])
+      || (entry.kind === 'existing' && !same(entry.base?.[column.key], entry.values?.[column.key])))))),
+  [all, needle, dataOnly, entries]);
+  const rowNeedle = rowFilter.trim().toLowerCase();
+  const order = useMemo(() => entries.map((_, i) => i).filter(i => !rowNeedle
+    || `${entries[i].name || ''} ${JSON.stringify(entries[i].values)}`.toLowerCase().includes(rowNeedle)), [entries, rowNeedle]);
+  const clamped = sel && order.length && cols.length ? {
+    ar: Math.min(sel.ar, order.length - 1), fr: Math.min(sel.fr, order.length - 1),
+    ac: Math.min(sel.ac, cols.length - 1), fc: Math.min(sel.fc, cols.length - 1),
+  } : null;
+  const bounds = rangeBounds(clamped);
+  const multi = Boolean(bounds && (bounds.top !== bounds.bottom || bounds.left !== bounds.right));
+  const checkedKeys = entries.filter(entry => checked.has(entry.key)).map(entry => entry.key);
+  const targetKeys = checkedKeys.length ? checkedKeys : bounds ? order.slice(bounds.top, bounds.bottom + 1).map(i => entries[i].key) : [];
+
+  function focusCell(r, c, select = true) {
+    const td = wrap.current?.querySelector(`td[data-r="${r}"][data-c="${c}"]`);
+    const control = td?.querySelector('input, select, textarea, button, [tabindex]');
+    if (!control) return;
+    control.focus({ preventScroll: true });
+    if (select && control.select && control.type !== 'checkbox') control.select();
+    td.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+  function move(r, c, extend = false) {
+    if (!order.length || !cols.length) return;
+    const row = Math.max(0, Math.min(order.length - 1, r));
+    const col = Math.max(0, Math.min(cols.length - 1, c));
+    setSel(extend && clamped ? { ...clamped, fr: row, fc: col } : { ar: row, ac: col, fr: row, fc: col });
+    focusCell(row, col, !extend);
+  }
+  const editableAt = (entry, column) => cellEditable(entry, column, doctype, schema, readOnly);
+
+  function applyMatrix(matrix) {
+    if (!bounds) return;
+    const single = matrix.length === 1 && matrix[0].length === 1;
+    const height = single ? bounds.bottom - bounds.top + 1 : matrix.length;
+    const widthCount = single ? bounds.right - bounds.left + 1 : Math.max(...matrix.map(line => line.length));
+    const edits = [];
+    const added = [];
+    let skipped = 0;
+    for (let r = 0; r < height; r += 1) {
+      const at = bounds.top + r;
+      const entry = at < order.length ? entries[order[at]] : null;
+      if (!entry && (readOnly || rowNeedle)) break;
+      const values = {};
+      for (let c = 0; c < widthCount; c += 1) {
+        const column = cols[bounds.left + c];
+        if (!column) break;
+        const text = single ? matrix[0][0] : matrix[r][c];
+        if (text === undefined) continue;
+        if (entry ? !editableAt(entry, column) : (column.kind === 'computed' || column.kind === 'table' || column.readOnly)) { skipped += 1; continue; }
+        const { ok, value } = coerceCell(column, text);
+        if (!ok) { skipped += 1; continue; }
+        if (entry) edits.push({ key: entry.key, field: column.key, value });
+        else values[column.key] = value;
+      }
+      if (!entry) added.push(values);
+    }
+    if (edits.length) onEdit(edits, { label: 'Paste' });
+    if (added.length) onAddRows(added);
+    setMessage(`Pasted ${plural(edits.length, 'cell')}${added.length ? ` and ${plural(added.length, 'new row')}` : ''}${skipped ? `; skipped ${skipped} read-only or unfit` : ''}.`);
+  }
+  function fillDown() {
+    if (!bounds) return;
+    const from = bounds.top === bounds.bottom ? bounds.top - 1 : bounds.top;
+    if (from < 0) return;
+    const source = entries[order[from]];
+    const edits = [];
+    for (let r = from + 1; r <= bounds.bottom; r += 1) {
+      const entry = entries[order[r]];
+      for (const column of cols.slice(bounds.left, bounds.right + 1)) {
+        if (editableAt(entry, column)) edits.push({ key: entry.key, field: column.key, value: structuredClone(source.values?.[column.key]) ?? '' });
+      }
+    }
+    if (edits.length) onEdit(edits, { label: 'Fill down' });
+    setMessage(`Filled ${plural(edits.length, 'cell')} down.`);
+  }
+  function clearSelection() {
+    if (!bounds) return;
+    const edits = [];
+    for (let r = bounds.top; r <= bounds.bottom; r += 1) {
+      const entry = entries[order[r]];
+      for (const column of cols.slice(bounds.left, bounds.right + 1)) if (editableAt(entry, column)) edits.push({ key: entry.key, field: column.key, value: '' });
+    }
+    if (edits.length) onEdit(edits, { label: 'Clear cells' });
+    setMessage(`Cleared ${plural(edits.length, 'cell')}.`);
+  }
+
+  function onKeyDown(event) {
+    const td = event.target.closest?.('td[data-r]');
+    if (!td || !wrap.current?.contains(td)) return;
+    const r = Number(td.dataset.r);
+    const c = Number(td.dataset.c);
+    const control = event.target;
+    const text = control.tagName === 'INPUT' && control.type === 'text';
+    const atStart = !text || (control.selectionStart === 0 && control.selectionEnd === 0);
+    const atEnd = !text || (control.selectionStart === control.value.length && control.selectionEnd === control.value.length);
+    const mod = event.ctrlKey || event.metaKey;
+    if (mod && event.key.toLowerCase() === 'd') { event.preventDefault(); fillDown(); return; }
+    if ((event.key === 'Delete' || event.key === 'Backspace') && multi) { event.preventDefault(); clearSelection(); return; }
+    if (event.key === 'Escape') { setSel({ ar: r, ac: c, fr: r, fc: c }); return; }
+    const moves = {
+      ArrowDown: [1, 0, true], ArrowUp: [-1, 0, true], ArrowLeft: [0, -1, atStart || event.shiftKey], ArrowRight: [0, 1, atEnd || event.shiftKey],
+      Enter: [event.shiftKey ? -1 : 1, 0, true],
+    }[event.key];
+    if (!moves || !moves[2] || mod || event.altKey) return;
+    if (control.tagName === 'SELECT' && event.key === 'Enter') return;
+    event.preventDefault();
+    const extend = event.shiftKey && event.key !== 'Enter';
+    const from = extend && clamped ? { r: clamped.fr, c: clamped.fc } : { r, c };
+    move(from.r + moves[0], from.c + moves[1], extend);
+  }
+  function onCopy(event) {
+    if (!multi) return;
+    event.preventDefault();
+    const matrix = [];
+    for (let r = bounds.top; r <= bounds.bottom; r += 1) {
+      matrix.push(cols.slice(bounds.left, bounds.right + 1).map(column => cellText(entries[order[r]], column, doctype, schema)));
+    }
+    event.clipboardData.setData('text/plain', toTSV(matrix));
+    setMessage(`Copied ${plural(matrix.length * (bounds.right - bounds.left + 1), 'cell')}.`);
+  }
+  function onPaste(event) {
+    const text = event.clipboardData?.getData('text/plain');
+    if (text === undefined || !bounds) return;
+    const matrix = parseTSV(text);
+    if (!multi && matrix.length === 1 && matrix[0].length === 1) return; // An ordinary paste into one cell.
+    event.preventDefault();
+    applyMatrix(matrix);
+  }
+  function onMouseDown(event) {
+    const td = event.target.closest?.('td[data-r]');
+    if (!td) return;
+    const r = Number(td.dataset.r);
+    const c = Number(td.dataset.c);
+    if (event.shiftKey && clamped) { event.preventDefault(); setSel({ ...clamped, fr: r, fc: c }); return; }
+    dragging.current = true;
+    setSel({ ar: r, ac: c, fr: r, fc: c });
+  }
+  function onMouseOver(event) {
+    if (!dragging.current || !clamped) return;
+    const td = event.target.closest?.('td[data-r]');
+    if (!td) return;
+    const r = Number(td.dataset.r);
+    const c = Number(td.dataset.c);
+    if (r !== clamped.fr || c !== clamped.fc) setSel({ ...clamped, fr: r, fc: c });
+  }
+  function toggleCheck(key, shift) {
+    const next = new Set(checked);
+    const on = !next.has(key);
+    const keys = order.map(i => entries[i].key);
+    const span = shift && lastChecked.current && keys.includes(lastChecked.current)
+      ? keys.slice(Math.min(keys.indexOf(lastChecked.current), keys.indexOf(key)), Math.max(keys.indexOf(lastChecked.current), keys.indexOf(key)) + 1)
+      : [key];
+    for (const item of span) (on ? next.add(item) : next.delete(item));
+    lastChecked.current = key;
+    setChecked(next);
+  }
+  function selectColumn(c) {
+    if (!order.length) return;
+    setSel({ ar: 0, ac: c, fr: order.length - 1, fc: c });
+    focusCell(0, c, false);
+  }
+  function applySetter(event) {
+    event.preventDefault();
+    const column = all.find(item => item.key === setter.field);
+    if (!column) return;
+    const keys = targetKeys.filter(key => editableAt(entries.find(entry => entry.key === key), column));
+    onEdit(keys.map(key => ({ key, field: column.key, value: setter.value ?? '' })), { label: `Set ${column.label}` });
+    setMessage(`Set ${column.label} on ${plural(keys.length, 'row')}.`);
+    setSetter(null);
+  }
+  const onCellEdit = useCallback((key, field, value) => onEdit([{ key, field, value }], { label: 'Edit cell', coalesce: `${key}.${field}` }), [onEdit]);
+  const onTable = useCallback((key, field) => onSelect(key, field, true), [onSelect]);
+  const settable = all.filter(column => column.kind === 'field' && !column.readOnly);
+  const allChecked = order.length > 0 && order.every(i => checked.has(entries[i].key));
+
+  return <div className="grid-wrap">
+    <div className="grid-tools">
+      <input type="search" className="grid-search" placeholder="Filter rows" aria-label="Filter rows" value={rowFilter} onChange={event => setRowFilter(event.target.value)} />
+      <input type="search" className="grid-search" placeholder="Find a column" aria-label="Find a column" value={columnFilter} onChange={event => setColumnFilter(event.target.value)} />
+      <label className="grid-toggle"><input type="checkbox" checked={dataOnly} onChange={event => setDataOnly(event.target.checked)} /> Only columns with data</label>
+      <span className="grid-tools-gap" />
+      {!readOnly && <button type="button" onClick={() => onAddRows([{}])}>+ New row</button>}
+      {!readOnly && <button type="button" disabled={!targetKeys.length} onClick={() => setSetter({ field: settable[0]?.key || '', value: '' })}>Set field{targetKeys.length ? ` (${targetKeys.length})` : ''}…</button>}
+      {checkedKeys.length > 0 && !readOnly && <>
+        <button type="button" onClick={() => onBulk('revert', checkedKeys)}>Revert</button>
+        <button type="button" onClick={() => onBulk('deactivate', checkedKeys)}>Deactivate</button>
+        <button type="button" onClick={() => { onBulk('remove', checkedKeys); setChecked(new Set()); }}>Remove from changeset</button>
+      </>}
+    </div>
+    {setter && <form className="grid-setter" onSubmit={applySetter}>
+      <label>Field <select value={setter.field} onChange={event => setSetter({ field: event.target.value, value: '' })}>
+        {settable.map(column => <option key={column.key} value={column.key}>{column.label}</option>)}
+      </select></label>
+      {(() => {
+        const column = settable.find(item => item.key === setter.field);
+        return column ? <label>Value <FieldInput field={{ ...column, fieldname: column.key }} value={setter.value} onChange={value => setSetter({ ...setter, value })} /></label> : null;
+      })()}
+      <button type="submit" className="primary">Set on {plural(targetKeys.length, 'row')}</button>
+      <button type="button" onClick={() => setSetter(null)}>Cancel</button>
+    </form>}
+    <div className="grid-scroll" ref={wrap} onKeyDown={onKeyDown} onCopy={onCopy} onPaste={onPaste} onMouseDown={onMouseDown} onMouseOver={onMouseOver}>
+      <table className="grid" aria-label={`${doctype} records`} aria-rowcount={order.length}>
+        <thead><tr>
+          <th className="grid-rowhead"><input type="checkbox" aria-label="Select all rows" checked={allChecked}
+            onChange={() => setChecked(allChecked ? new Set() : new Set(order.map(i => entries[i].key)))} /></th>
+          {cols.map((column, c) => <th key={column.key} style={{ minWidth: width(column), width: width(column) }} className={column.pinned ? 'is-pinned' : ''}
+            title={column.description || undefined}>
+            <button type="button" tabIndex={-1} onClick={() => selectColumn(c)}>{column.label}{column.reqd ? <span className="reqd">*</span> : null}</button>
+          </th>)}
+        </tr></thead>
+        <tbody>
+          {order.map((i, r) => {
+            const entry = entries[i];
+            const range = bounds && r >= bounds.top && r <= bounds.bottom ? [bounds.left, bounds.right] : [-1, -2];
+            return <Row key={entry.key} entry={entry} number={i + 1} r={r} cols={cols} doctype={doctype} schema={schema} readOnly={readOnly}
+              range={range} active={entry.key === selectedKey} checked={checked.has(entry.key)} level={recordLevel(index, entry.key)}
+              issues={index.byKey.get(entry.key)} onEdit={onCellEdit} onCheck={toggleCheck} onSelect={onSelect}
+              onTable={onTable} />;
+          })}
+        </tbody>
+      </table>
+      {!order.length && <p className="grid-empty">{entries.length ? 'No rows match the filter.' : 'No records yet.'}</p>}
+    </div>
+    <p className="grid-status" role="status">{message || (multi ? 'Ctrl+C copies, Ctrl+V pastes, Ctrl+D fills down, Delete clears.' : 'Paste blocks from Excel or Google Sheets; rows past the end become new records.')}</p>
+  </div>;
+}

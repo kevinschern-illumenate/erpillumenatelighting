@@ -20,5 +20,6 @@ import "./desk/webflow_alerts.js";
 import "./desk/purchasing_sender.js";
 import "./desk/svg_image_uploads.js";
 import "./desk/item_code_link_format.js";
+import "./desk/catalog_studio_links.js";
 
 import "./commercial_tasks.js";

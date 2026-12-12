@@ -1,0 +1,63 @@
+// The Studio's client for catalog_studio/api.py. GETs may be retried by the caller; POSTs never are,
+// because a lost response may follow a committed Apply.
+export const DEFAULT_BASE = '/api/method/illumenate_lighting.illumenate_lighting.catalog_studio.api.';
+const SESSION_MESSAGE = 'Your ERPNext session has expired or you lack access. Reload the page to log in again.';
+
+/** Frappe sends a list of JSON-encoded message objects. Never render these as HTML. */
+export function frappeMessage(data = {}) {
+  try {
+    const messages = JSON.parse(data._server_messages).map(entry => {
+      try { return JSON.parse(entry).message; } catch { return entry; }
+    }).filter(message => typeof message === 'string' && message);
+    if (messages.length) return messages.map(message => message.replace(/<[^>]*>/g, '')).join('\n');
+  } catch { /* Some HTTP errors have no Frappe body. */ }
+  return data.exception || data.exc_type || '';
+}
+
+export class StudioError extends Error {
+  constructor(status, message, sessionExpired = false) {
+    super(message);
+    this.name = 'StudioError';
+    this.status = status;
+    this.sessionExpired = sessionExpired;
+  }
+}
+
+const json = value => JSON.stringify(value);
+
+export function createApi({ csrfToken, base = DEFAULT_BASE, fetchImpl = (...args) => fetch(...args) }) {
+  async function call(method, { body, query, signal } = {}) {
+    const params = query ? new URLSearchParams(Object.entries(query).filter(([, value]) => value !== undefined && value !== null)) : null;
+    const url = base + method + (params && String(params) ? `?${params}` : '');
+    const response = await fetchImpl(url, body ? {
+      method: 'POST', credentials: 'same-origin', signal,
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-Frappe-CSRF-Token': csrfToken },
+      body: JSON.stringify(body),
+    } : { credentials: 'same-origin', signal, headers: { Accept: 'application/json' } });
+    const data = await response.json().catch(() => ({})) || {};
+    if (!response.ok) {
+      const sessionExpired = response.status === 401 || data.exc_type === 'CSRFTokenError'
+        || (response.status === 403 && !frappeMessage(data));
+      throw new StudioError(response.status, sessionExpired ? SESSION_MESSAGE : frappeMessage(data) || `ERPNext returned ${response.status}`, sessionExpired);
+    }
+    if (data.message === undefined) throw new StudioError(response.status, 'ERPNext returned an unreadable response.');
+    return data.message;
+  }
+  return {
+    doctypes: () => call('doctypes'),
+    schema: doctypes => call('schema', { query: { doctypes: json(doctypes) } }),
+    search: (doctype, { txt = '', filters, page = 0, pageLength = 20, signal } = {}) => call('search', {
+      query: { doctype, txt, filters: filters ? json(filters) : undefined, page, page_length: pageLength }, signal,
+    }),
+    omnisearch: (txt, { limit = 30, signal } = {}) => call('omnisearch', { query: { txt, limit }, signal }),
+    load: (doctype, names) => call('load', { body: { doctype, names } }),
+    references: (doctype, name) => call('references', { query: { doctype, name } }),
+    changesets: () => call('changesets'),
+    changeset: name => call('changeset', { query: { name } }),
+    createChangeset: ({ title, ops, ui }) => call('create_changeset', { body: { title, ops, ui } }),
+    saveChangeset: ({ name, revision, ops, ui, title }) => call('save_changeset', { body: { name, base_revision: revision, ops, ui, title } }),
+    discardChangeset: name => call('discard_changeset', { body: { name } }),
+    run: (name, mode, revision) => call('run', { body: { name, mode, revision } }),
+    history: () => call('history'),
+  };
+}

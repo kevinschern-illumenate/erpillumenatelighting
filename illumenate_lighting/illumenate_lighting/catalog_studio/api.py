@@ -188,6 +188,50 @@ def load(doctype, names=None, filters=None, limit=MAX_LOAD):
 	return {"doctype": doctype, "records": records, "truncated": truncated}
 
 
+REFERENCE_CAP = 50
+
+
+@frappe.whitelist(methods=["GET"])
+def references(doctype, name, limit=5):
+	"""Catalog records that link to ``doctype`` ``name``, for the inspector's Used by list.
+
+	Returns [{"doctype", "field", "label", "count", "more", "names"}]: ``count`` stops at
+	REFERENCE_CAP (``more`` is then true) and ``names`` lists the first ``limit``. Only DocTypes the
+	user can read are searched, through ``frappe.get_list``.
+	"""
+	require("catalog")
+	_authorable(doctype)
+	if not isinstance(name, str) or not name:
+		frappe.throw(_("name is required"))
+	limit = max(1, min(frappe.utils.cint(limit) or 5, 20))
+	readable = [dt for dt in meta.authorable_doctypes() if frappe.has_permission(dt, "read")]
+	found = []
+	for parent, child, field, label in meta.link_sources(doctype, readable, frappe.get_meta):
+		condition = [child, field, "=", name] if child else [field, "=", name]
+		names = frappe.get_list(
+			parent,
+			filters=[condition],
+			pluck="name",
+			distinct=True,
+			order_by="name asc",
+			limit_page_length=REFERENCE_CAP + 1,
+		)
+		if parent == doctype and not child:
+			names = [other for other in names if other != name]
+		if names:
+			found.append(
+				{
+					"doctype": parent,
+					"field": field,
+					"label": label,
+					"count": min(len(names), REFERENCE_CAP),
+					"more": len(names) > REFERENCE_CAP,
+					"names": names[:limit],
+				}
+			)
+	return sorted(found, key=lambda row: (-row["count"], row["doctype"], row["label"]))
+
+
 # ---------------------------------------------------------------- changesets
 
 
