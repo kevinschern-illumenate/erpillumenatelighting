@@ -10,15 +10,23 @@
   "title",
   "status",
   "revision",
+  "assigned_to",
   "column_counts",
   "op_count",
   "create_count",
   "update_count",
   "deactivate_count",
+  "rename_count",
+  "bulk_count",
   "section_applied",
   "last_receipt",
   "applied_on",
   "applied_by",
+  "column_revert",
+  "reverts",
+  "reverted_by",
+  "reverted_on",
+  "revert_notes",
   "section_payload",
   "ops_json",
   "media_json",
@@ -37,7 +45,7 @@
    "fieldname": "status",
    "fieldtype": "Select",
    "label": "Status",
-   "options": "Draft\nApplied\nFailed\nReverted",
+   "options": "Draft\nApplying\nApplied\nFailed\nReverted",
    "default": "Draft",
    "read_only": 1,
    "in_list_view": 1,
@@ -50,6 +58,14 @@
    "read_only": 1,
    "default": "0",
    "description": "Goes up by one on every save, so a stale editor cannot overwrite newer work."
+  },
+  {
+   "fieldname": "assigned_to",
+   "fieldtype": "Link",
+   "label": "Assigned To",
+   "options": "User",
+   "read_only": 1,
+   "in_standard_filter": 1
   },
   {
    "fieldname": "column_counts",
@@ -81,6 +97,19 @@
    "read_only": 1
   },
   {
+   "fieldname": "rename_count",
+   "fieldtype": "Int",
+   "label": "Renames",
+   "read_only": 1
+  },
+  {
+   "fieldname": "bulk_count",
+   "fieldtype": "Int",
+   "label": "Bulk Updates",
+   "read_only": 1,
+   "description": "\"Set field where…\" operations; each changes every record its filter matches."
+  },
+  {
    "fieldname": "section_applied",
    "fieldtype": "Section Break",
    "label": "Applied"
@@ -103,6 +132,37 @@
    "fieldtype": "Link",
    "label": "Applied By",
    "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_revert",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "reverts",
+   "fieldtype": "Link",
+   "label": "Reverts",
+   "options": "ilL-Catalog-Changeset",
+   "read_only": 1,
+   "description": "The applied changeset this one undoes."
+  },
+  {
+   "fieldname": "reverted_by",
+   "fieldtype": "Link",
+   "label": "Reverted By",
+   "options": "ilL-Catalog-Changeset",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reverted_on",
+   "fieldtype": "Datetime",
+   "label": "Reverted On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "revert_notes",
+   "fieldtype": "Small Text",
+   "label": "Revert Notes",
    "read_only": 1
   },
   {
@@ -142,7 +202,7 @@
   }
  ],
  "links": [],
- "modified": "2026-12-12 12:00:00.000000",
+ "modified": "2026-12-12 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "ilLumenate Lighting",
  "name": "ilL-Catalog-Changeset",

@@ -15,6 +15,7 @@ from illumenate_lighting.illumenate_lighting.catalog_studio import ops
 
 DOCTYPE = "ilL-Catalog-Changeset"
 LOCKED = ("Applied", "Reverted")
+UNDELETABLE = ("Applying", *LOCKED)
 
 
 class ilLCatalogChangeset(Document):
@@ -25,16 +26,22 @@ class ilLCatalogChangeset(Document):
 		self.create_count = counts["create"]
 		self.update_count = counts["update"]
 		self.deactivate_count = counts["deactivate"]
+		self.rename_count = counts["rename"]
+		self.bulk_count = counts["update_where"]
 		if not (self.title or "").strip():
 			self.title = ops.suggest_title(operations)
 		before = self.get_doc_before_save()
-		if before and before.status in LOCKED and not self.flags.from_studio_engine:
+		if before and before.status in UNDELETABLE and not self.flags.from_studio_engine:
 			if (before.ops_json or "") != (self.ops_json or ""):
+				if before.status == "Applying":
+					frappe.throw(_("This changeset is being applied. Wait for it to finish."))
 				frappe.throw(_("An applied changeset can't be edited. Start a new changeset instead."))
 
 	def on_trash(self):
 		if self.status in LOCKED:
 			frappe.throw(_("Applied changesets are the record of what changed and can't be deleted."))
+		if self.status in UNDELETABLE:
+			frappe.throw(_("This changeset is being applied. Wait for it to finish."))
 
 
 def _ops(text):

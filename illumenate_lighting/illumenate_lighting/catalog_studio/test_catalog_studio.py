@@ -215,3 +215,64 @@ class TestCatalogStudio(IntegrationTestCase):
 		self.assertEqual(result["status"], "Failed", result)
 		self.assertEqual(result["summary"]["media_errors"], 1, result)
 		self.assertFalse(frappe.db.exists("Brand", brand))
+
+	def test_revert_restores_an_update_and_marks_the_original_reverted(self):
+		brand = self.prefix + "-UNDO"
+		self.apply(
+			[
+				{
+					"id": "c",
+					"op": "create",
+					"doctype": "Brand",
+					"values": {"brand": brand, "description": "one"},
+				}
+			]
+		)
+		loaded = api.load("Brand", json.dumps([brand]))["records"][0]
+		edit = {
+			"id": "e",
+			"op": "update",
+			"doctype": "Brand",
+			"name": brand,
+			"base_modified": loaded["modified"],
+			"set": {"description": "two"},
+			"base": {"description": "one"},
+		}
+		name, result = self.apply([edit])
+		self.assertEqual(result["status"], "Applied", result)
+
+		inverse = api.revert(name)
+		self.assertEqual(inverse["reverts"], name)
+		self.assertEqual(inverse["ops"][0]["set"], {"description": "one"})
+		self.assertEqual(api.revert(name)["name"], inverse["name"], "an open revert is reused")
+		result = api.run(inverse["name"], "Apply", inverse["revision"])
+		self.assertEqual(result["status"], "Applied", result)
+		self.assertEqual(frappe.db.get_value("Brand", brand, "description"), "one")
+		self.assertEqual(
+			frappe.db.get_value(CHANGESET, name, ["status", "reverted_by"]), ("Reverted", inverse["name"])
+		)
+
+	def test_sharing_comments_and_also_edited_in(self):
+		brand = self.prefix + "-SHARE"
+		self.apply([{"id": "c", "op": "create", "doctype": "Brand", "values": {"brand": brand}}])
+		edit = {"id": "e", "op": "update", "doctype": "Brand", "name": brand, "set": {"description": "x"}}
+		mine, _revision = self.changeset([edit])
+		other = self.make_user("b")
+		frappe.set_user("Administrator")
+		frappe.db.commit()  # nosemgrep
+		frappe.set_user(other)
+		theirs, _revision = self.changeset([edit])
+		hint = api.overlaps(theirs)["records"][0]
+		self.assertEqual((hint["name"], hint["changesets"][0]["name"]), (brand, mine))
+		self.assertEqual(hint["changesets"][0]["title"], "", "not shared yet: no title")
+
+		frappe.set_user(self.user)
+		api.share(mine, other, write=0)
+		api.comment(mine, "Check the <b>description</b>")
+		frappe.set_user(other)
+		self.assertTrue(frappe.has_permission(CHANGESET, "read", doc=mine))
+		self.assertFalse(frappe.has_permission(CHANGESET, "write", doc=mine))
+		self.assertEqual(api.comments(mine)[0]["text"], "Check the <b>description</b>")
+		self.assertTrue(api.overlaps(theirs)["records"][0]["changesets"][0]["visible"])
+		with self.assertRaises(frappe.PermissionError):
+			api.share(mine, self.user)

@@ -164,6 +164,58 @@ uploads through Frappe's file handling.
 5. The media manifest is stored on the changeset (`media_json`) rather than as a separate upload. A
    changeset can hold images alone, with no record changes.
 
+## 0.3 Status: Phase 3 as built (2026-12-12)
+
+Phase 3 adds revert, background apply, renaming existing records, sharing and comments, and bulk "Set
+field where…". **Deploying it needs a Migrate**, because `ilL-Catalog-Changeset` gains:
+
+- the statuses Applying and Reverted;
+- the fields `assigned_to`, `rename_count`, `bulk_count`, `reverts`, `reverted_by`, `reverted_on` and
+  `revert_notes`.
+
+**Background applies need a worker on the `long` queue.** Check that the bench runs one. If none is
+running, a queued run stays at "Queued" and, after 30 minutes without progress, the Studio reports it as
+stale.
+
+| Req | What exists | Where |
+|---|---|---|
+| R18 | **Revert…** after an Apply, and from the Changesets list for Applied changesets. It builds a new Draft changeset holding the inverse of the apply receipt: new records are deactivated, updates are set back, deactivations are undone and renames are renamed back. The draft is reviewed and applied like any other changeset. Applying it marks the original Reverted, with `reverted_by` and `reverted_on`. Opening Revert twice reuses the open draft. Records that cannot be undone are listed in `revert_notes`, for example new records of a DocType with no Disabled or Active field. Receipts older than 90 days get a warning. | `catalog_studio/revert.py`, `api.revert`, `Power.jsx` (RevertDialog) |
+| R20 | Dry Run and Apply run in the background when the changeset holds more than 150 operations, counting bulk changes by their matched records, or when "in the background" is ticked. The changeset is Applying while the job runs, and is locked against edits and deletion. The Review shows a progress bar polled every second, and the Studio picks the run up again if the page is reloaded. The 500-operation cap now applies only to runs in the request; background runs take up to 5,000. | `engine.queue`, `engine.run_job`, `api.run_status`, `Power.jsx` (Progress) |
+| R19 / D6 | **Rename…** in the inspector of an existing record whose DocType allows renaming, offered to System Managers only and enforced on the server. Renames run first through `frappe.rename_doc` (no merge), so links in other records follow. An update to the same record in the same changeset applies to the new name. The grid marks the row ↦ OLD → NEW. | `ops.py` (`rename`), `engine._apply`, `Inspector.jsx` (Rename) |
+| R21 | **Share**: share a changeset with another publisher (read, or edit), optionally assigning it to them. Shared changesets open read-only for viewers. Comments on the changeset are listed in the same dialog. **Also edited in**: a banner and per-record hint when another open changeset touches the same records. Titles of changesets you cannot open are hidden. | `api.share`, `api.unshare`, `api.sharing`, `api.comments`, `api.comment`, `api.overlaps`, `Power.jsx` |
+| Bulk | **Tools → Set field where…**: pick a DocType, filters (field, operator, value) and fields to set. Preview lists the matching records with their current values. The change is stored as one `update_where` operation and expanded when the changeset is checked or applied. Records you also edit by hand keep your edit and are skipped by the bulk change, with a warning. If the match count differs from the count when the change was added, a warning says so. | `ops.py` (`update_where`), `engine._expand`, `api.where_preview`, `bulk-model.js`, `Power.jsx` (BulkDialog) |
+
+**Tests.**
+
+- 29 model tests (`npm test`).
+- The browser run now also covers:
+  - a bulk change applied in the background, with progress;
+  - Revert of that apply;
+  - Rename as a System Manager;
+  - the "also edited in" hint;
+  - share and comment.
+- 27 pure Python tests: inverse building, `update_where` checks and expansion, rename validation and
+  ordering, background sizing, and the API's sharing, revert and status rules.
+- Two site tests: revert restores an update and marks the original Reverted; sharing, comments and
+  "also edited in".
+
+**Not yet tried against a live site:** `frappe.rename_doc` on real catalog records, background jobs on
+the `long` worker, and bulk changes over thousands of records.
+
+**Deviations from this PDR.**
+
+1. The Studio bundle targets ES2022 so that it stays under the 350 KB budget (348.8 KB). Every
+   supported browser runs ES2022.
+2. Validate checks a bulk change on a sample of 25 matched records. Apply checks every record.
+3. Renames have no conflict check: `frappe.rename_doc` refuses a name that exists, and the Studio checks
+   that the new name is free and that nothing else in the changeset still links to the old name.
+4. Revert does not undo product images. Files attached by the apply stay attached, and the revert notes
+   say so.
+5. "Also edited in" hides the titles of changesets you cannot open. It says only that another changeset
+   touches the record.
+6. The progress endpoint is named `run_status` rather than `apply_status`, because it also reports
+   background Dry Runs and is read-only.
+
 ---
 
 ## 1. Summary
@@ -599,7 +651,7 @@ records it as a blocker.
 | `changeset_save(name, ops, ui, base_revision)` | POST | Autosave. Refuses when `base_revision` is stale (another tab saved) |
 | `validate(name)` | POST | Tier 2 on changed operations; stores `validation_json` |
 | `apply(name, revision, mode)` | POST | Tier 3. `mode` is DryRun or Apply. Returns the receipt and per-op results |
-| `apply_status(name)` | GET | Progress for background applies (R20) |
+| `run_status(name)` | GET | Progress for background applies (R20) |
 | `revert(name)` | POST | Creates the inverse changeset as a new Draft and returns its name |
 | `recipes()`, `recipe_run(name, params)` | GET/POST | Recipes → operations (`recipe_run` is pure and returns ops without saving) |
 | `upload(doctype, field)` | POST | Staged private upload → File name (R16) |
@@ -668,7 +720,7 @@ site-duplicate part of 4 need the server (tier 2).
 - No more "list every record of 65 DocTypes" on load (`live_reference`). Explorer counts come from
   `frappe.db.count` per DocType, cached for 60 s.
 - Apply: synchronous up to 150 operations (p90 today is 176 records). Larger applies run in the
-  background on the `long` queue, with `apply_status` polled every second.
+  background on the `long` queue, with `run_status` polled every second.
 
 ---
 

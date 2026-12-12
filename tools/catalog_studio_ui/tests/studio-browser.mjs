@@ -1,7 +1,9 @@
 // Drive the committed Catalog Studio bundle in a real browser against mock-erp.mjs: the PDR's
 // phase 1 flows (A: fix a value on several existing specs, B: one new spec without a template),
 // autosave and reopening on "another browser", a conflict, Excel paste and Apply; then phase 2's
-// tools: old drafts, recipes, find & replace, generate rows, uploads, media, Clone family and impact.
+// tools: old drafts, recipes, find & replace, generate rows, uploads, media, Clone family and impact;
+// then phase 3's: a bulk "Set field where…" applied in the background, revert, rename, sharing,
+// comments and the "also edited in" hint.
 // CI: npm ci --prefix tests/portal_e2e, then BROWSER_EXECUTABLE=... npm run test:browser.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -20,7 +22,7 @@ const assets = new URL('../../../illumenate_lighting/public/catalog_studio/', im
 const API = '/api/method/illumenate_lighting.illumenate_lighting.catalog_studio.api.';
 const PAGE = '<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="/assets/catalog-studio.css"></head>'
   + '<body class="studio-page"><div id="root"></div><script src="/assets/catalog-studio.js"></script>'
-  + `<script>IllCatalogStudio.mount("root", {csrfToken: "test-token", apiBase: "${API}", user: "studio@example.com"})</script></body></html>`;
+  + `<script>IllCatalogStudio.mount("root", {csrfToken: "test-token", apiBase: "${API}", user: "studio@example.com", manager: location.search.includes("manager=1")})</script></body></html>`;
 
 const erp = createMockErp();
 const browser = await chromium.launch({ executablePath: process.env.BROWSER_EXECUTABLE || undefined, args: ['--no-sandbox'] });
@@ -303,6 +305,100 @@ try {
   assert.equal(await review2.getByRole('link', { name: 'preview on the portal' }).first().getAttribute('href'), '/portal/products/tpl-60-channel');
   assert.ok(erp.db['ilL-Fixture-Template']['TPL-61'] && erp.db.Item['K3-ITEM'] && erp.db.Item['GEN-B']);
   await fourth.close();
+
+  // ================================================================ phase 3
+  const { context: fifth, page: p3 } = await open('/catalog-studio?manager=1');
+
+  // ---- Set field where…: disable every PS- Item without opening them, applied in the background.
+  await p3.getByRole('button', { name: 'Tools ▾' }).click();
+  await p3.getByRole('menuitem', { name: 'Set field where…' }).click();
+  const bulk = p3.getByRole('dialog', { name: 'Set field where…' });
+  await bulk.getByLabel('DocType').selectOption('Item');
+  await bulk.getByLabel('Filter 1 field').selectOption('item_code');
+  await bulk.getByLabel('Filter 1 operator').selectOption('like');
+  await bulk.getByLabel('Filter 1 value').fill('PS-%');
+  await bulk.getByLabel('Set 1 field').selectOption('disabled');
+  await bulk.getByLabel('Set 1 value').selectOption('1');
+  await bulk.getByRole('button', { name: 'Preview matches' }).click();
+  await bulk.getByText('3 records match').waitFor();
+  await shot(p3, 'bulk');
+  await bulk.getByRole('button', { name: 'Add: set on 3 records' }).click();
+  await until(() => {
+    const cs = Object.values(erp.changesets).at(-1);
+    return cs.ops.length === 1 && cs.ops[0].op === 'update_where' && cs.ops[0].expected === 3 && cs.ops[0].set.disabled === 1;
+  }, 'the bulk change saved');
+  const bulkName = Object.keys(erp.changesets).at(-1);
+  assert.deepEqual(erp.changesets[bulkName].ops[0].filters, [['item_code', 'like', 'PS-%']]);
+  await until(async () => /No problems/.test(await p3.locator('.check-state').textContent()), 'the bulk change checked');
+  await p3.getByRole('button', { name: /Review & apply \(1\)/ }).click();
+  const review3 = p3.getByRole('dialog', { name: 'Review and apply' });
+  await review3.getByText('Item where item_code like PS-%').waitFor();
+  await review3.getByLabel('in the background').check();
+  await review3.getByRole('button', { name: 'Apply 1 change' }).click();
+  await review3.getByText(/Apply in the background/).waitFor();
+  await shot(p3, 'progress');
+  await review3.getByText(/Applied:/).waitFor();
+  assert.equal(lastCall('run').body.background, 1);
+  assert.ok(erp.calls.filter(call => call.method === 'run_status').length >= 3, 'progress was polled');
+  assert.match(await review3.textContent(), /Set field where….*3 Item records.*3 updated/s);
+  assert.deepEqual(['PS-60', 'PS-100', 'PS-150'].map(name => erp.db.Item[name].record.disabled), [1, 1, 1]);
+
+  // ---- Revert: the inverse opens as a new changeset, applies, and marks the original reverted.
+  await review3.getByRole('button', { name: 'Revert…' }).click();
+  const revertDialog = p3.getByRole('dialog', { name: /^Revert / });
+  await revertDialog.getByText('Revert restores ERPNext records only.').waitFor();
+  await revertDialog.getByRole('button', { name: 'Create the revert changeset' }).click();
+  await p3.getByText(`This changeset reverts ${bulkName}`).waitFor();
+  await until(async () => (await p3.locator('tbody .grid-row').count()) === 3, 'the three reverted Items');
+  await until(async () => /No problems/.test(await p3.locator('.check-state').textContent()), 'the revert checked');
+  await p3.getByRole('button', { name: /Review & apply \(3\)/ }).click();
+  await review3.getByRole('button', { name: 'Apply 3 changes' }).click();
+  await review3.getByText(/Applied: 0 records created, 3 updated/).waitFor();
+  assert.deepEqual(['PS-60', 'PS-100', 'PS-150'].map(name => erp.db.Item[name].record.disabled), [undefined, undefined, undefined]);
+  assert.equal(erp.changesets[bulkName].status, 'Reverted');
+  await review3.getByRole('button', { name: 'Start a new changeset' }).click();
+
+  // ---- Rename an existing Item (System Managers): the grid shows old → new, Apply renames it.
+  await p3.getByRole('button', { name: 'Open Item records' }).click();
+  await p3.getByRole('dialog', { name: 'Open Item records' }).getByRole('button', { name: 'GEN-A' }).click();
+  const inspector3 = p3.getByRole('complementary', { name: 'Inspector' });
+  await inspector3.getByRole('button', { name: 'Rename…' }).click();
+  await inspector3.getByLabel('New name').fill('GEN-A2');
+  await inspector3.getByRole('button', { name: 'Rename', exact: true }).click();
+  await until(async () => /GEN-A → GEN-A2/.test(await p3.locator('tbody').textContent()), 'the rename in the grid');
+  await until(() => Object.values(erp.changesets).at(-1).ops.some(op => op.op === 'rename' && op.name === 'GEN-A' && op.new_name === 'GEN-A2'), 'the rename saved');
+  await until(async () => /No problems/.test(await p3.locator('.check-state').textContent()), 'the rename checked');
+  await p3.getByRole('button', { name: /Review & apply \(1\)/ }).click();
+  await review3.getByText('Rename', { exact: true }).waitFor();
+  await review3.getByRole('button', { name: 'Apply 1 change' }).click();
+  await review3.getByText(/1 renamed/).waitFor();
+  assert.ok(erp.db.Item['GEN-A2'] && !erp.db.Item['GEN-A']);
+  await review3.getByRole('button', { name: 'Start a new changeset' }).click();
+  await fifth.close();
+
+  // ---- Someone else's open changeset edits PS-100 too: the hint names it. Then share and comment.
+  erp.changesets['CS-2099-00001'] = { name: 'CS-2099-00001', title: 'Pat work', owner: 'pat@example.com', status: 'Draft', revision: 1,
+    ops: [{ id: 'x', op: 'update', doctype: 'Item', name: 'PS-100', set: { item_name: 'Pat' }, base: {} }] };
+  const { context: sixth, page: p4 } = await open('/catalog-studio');
+  await p4.getByRole('button', { name: 'Open Item records' }).click();
+  await p4.getByRole('dialog', { name: 'Open Item records' }).getByRole('button', { name: 'PS-100' }).click();
+  await cell(p4, 'Item Name, row 1').fill('Mine');
+  await p4.getByText(/1 record here is also edited in other open changesets \(CS-2099-00001\)/).waitFor();
+  const inspector4 = p4.getByRole('complementary', { name: 'Inspector' });
+  await inspector4.getByText(/Also edited in CS-2099-00001 by pat@example.com/).waitFor();
+  await p4.getByRole('button', { name: 'Share', exact: true }).click();
+  const share = p4.getByRole('dialog', { name: 'Share and discuss' });
+  await share.getByLabel('Publisher').selectOption('pat@example.com');
+  await share.getByLabel('assign to them').check();
+  await share.getByRole('button', { name: 'Share', exact: true }).click();
+  await share.getByText('can edit · assigned').waitFor();
+  await share.getByLabel('Comment').fill('Pat, check the item name please');
+  await share.getByRole('button', { name: 'Comment', exact: true }).click();
+  await share.getByText('Pat, check the item name please').waitFor();
+  await shot(p4, 'share');
+  const mine = Object.keys(erp.changesets).filter(name => name.startsWith('CS-2026')).at(-1);
+  assert.equal(erp.changesets[mine].assigned_to, 'pat@example.com');
+  await sixth.close();
 
   assert.deepEqual(errors, []);
   console.log('Catalog Studio browser flows passed.');

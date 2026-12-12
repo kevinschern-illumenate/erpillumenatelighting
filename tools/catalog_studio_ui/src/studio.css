@@ -245,3 +245,19 @@ span.changeset-title { padding: 5px 0; }
 .mark-media { color: var(--accent); }
 .dialog-tools { flex-wrap: wrap; align-items: center; }
 .dialog-tools > input:not([type="checkbox"]), .dialog-tools > select { width: auto; flex: 1 1 180px; }
+
+/* Phase 3: renames, bulk changes, background runs, sharing and the "also edited in" hint. */
+.row-renamed > .grid-rowhead, .review-item.row-renamed { border-left-color: var(--mod); }
+.mark-renamed { color: var(--mod) !important; }
+.chip-renamed, .chip-applying { background: var(--mod-soft); color: var(--mod); }
+.bulk-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0; }
+.bulk-row > input:not([type="checkbox"]), .bulk-row > select { width: auto; flex: 1 1 140px; }
+.bulk-preview { margin-top: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; }
+.share-list, .comments { list-style: none; padding: 0; margin: 6px 0; }
+.share-list li { display: flex; gap: 8px; align-items: baseline; padding: 3px 0; }
+.comments li { padding: 6px 0; border-bottom: 1px solid var(--line); }
+.comments p { margin: 2px 0 0; white-space: pre-wrap; }
+.dialog-body textarea { width: 100%; box-sizing: border-box; margin: 6px 0; font: inherit; }
+.also-edited { margin: 6px 12px; padding: 6px 8px; border-radius: 6px; background: var(--warn-soft); font-size: 12px; }
+.progress { display: flex; align-items: center; gap: 10px; flex: 1; }
+.progress progress { flex: 1; max-width: 320px; }

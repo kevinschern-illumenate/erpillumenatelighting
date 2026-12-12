@@ -16,7 +16,7 @@ export const SCHEMA = {
   ] },
   [CHILD]: { autoname: '', istable: 1, fields: [{ fieldname: 'protocol', label: 'Protocol', fieldtype: 'Data', reqd: 1 }] },
   UOM: { autoname: 'prompt', istable: 0, fields: [{ fieldname: 'uom_name', label: 'UOM Name', fieldtype: 'Data', reqd: 1 }, { fieldname: 'enabled', label: 'Enabled', fieldtype: 'Check', default: '1' }] },
-  Item: { autoname: 'field:item_code', istable: 0, fields: [{ fieldname: 'item_code', label: 'Item Code', fieldtype: 'Data', reqd: 1 }, { fieldname: 'item_name', label: 'Item Name', fieldtype: 'Data' },
+  Item: { autoname: 'field:item_code', istable: 0, allow_rename: 1, fields: [{ fieldname: 'item_code', label: 'Item Code', fieldtype: 'Data', reqd: 1 }, { fieldname: 'item_name', label: 'Item Name', fieldtype: 'Data' },
     { fieldname: 'image', label: 'Image', fieldtype: 'Attach Image' }, { fieldname: 'disabled', label: 'Disabled', fieldtype: 'Check' }] },
   [TEMPLATE]: { autoname: 'field:template_code', istable: 0, fields: [{ fieldname: 'template_code', label: 'Template Code', fieldtype: 'Data', reqd: 1 },
     { fieldname: 'template_name', label: 'Template Name', fieldtype: 'Data' }, { fieldname: 'driver', label: 'Driver', fieldtype: 'Link', options: DRIVER }, { fieldname: 'is_active', label: 'Is Active', fieldtype: 'Check', default: '1' }] },
@@ -24,6 +24,20 @@ export const SCHEMA = {
 const GROUPS = { [DRIVER]: 'Specs', UOM: 'Items', Item: 'Items', [TEMPLATE]: 'Templates' };
 const isEmpty = value => value === undefined || value === null || value === '' || (Array.isArray(value) && !value.length);
 const norm = value => JSON.stringify(isEmpty(value) ? null : value);
+const OFF = { [DRIVER]: ['is_active', 0], [TEMPLATE]: ['is_active', 0], Item: ['disabled', 1], UOM: ['enabled', 0] };
+
+/** The few filter operators the browser flows use, as frappe.get_list reads them. */
+function matches(name, record, filters) {
+  return filters.every(([field, operator, value]) => {
+    const actual = field === 'name' ? name : record[field];
+    if (operator === '=') return String(actual ?? '') === String(value);
+    if (operator === '!=') return String(actual ?? '') !== String(value);
+    if (operator === 'in') return value.map(String).includes(String(actual));
+    if (operator === 'like') return new RegExp(`^${String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/%/g, '.*')}$`, 'i').test(String(actual ?? ''));
+    if (operator === 'is') return value === 'set' ? !isEmpty(actual) : isEmpty(actual);
+    return true;
+  });
+}
 
 export function createMockErp() {
   let clock = 1;
@@ -49,10 +63,18 @@ export function createMockErp() {
   let seq = 0;
   const calls = [];
 
+  const count = (cs, kind) => cs.ops.filter(op => op.op === kind).length;
   const summary = cs => ({ name: cs.name, title: cs.title, status: cs.status, revision: cs.revision, op_count: cs.ops.length,
-    create_count: cs.ops.filter(op => op.op === 'create').length, update_count: cs.ops.filter(op => op.op === 'update').length,
-    deactivate_count: cs.ops.filter(op => op.op === 'deactivate').length, owner: 'studio@example.com', modified: stamp(), last_receipt: cs.last_receipt || null });
-  const detail = cs => ({ ...summary(cs), ops: cs.ops, ui: cs.ui, media: cs.media || { rows: [], zip: null }, validation: cs.validation || null, can_write: ['Draft', 'Failed'].includes(cs.status) });
+    create_count: count(cs, 'create'), update_count: count(cs, 'update'), deactivate_count: count(cs, 'deactivate'), rename_count: count(cs, 'rename'), bulk_count: count(cs, 'update_where'),
+    owner: cs.owner || 'studio@example.com', modified: stamp(), last_receipt: cs.last_receipt || null, reverts: cs.reverts || null, reverted_by: cs.reverted_by || null, assigned_to: cs.assigned_to || null });
+  const detail = cs => ({ ...summary(cs), ops: cs.ops, ui: cs.ui, media: cs.media || { rows: [], zip: null }, validation: cs.validation || null,
+    can_write: ['Draft', 'Failed'].includes(cs.status), can_share: true, revert_notes: '' });
+  const shares = {};
+  const comments = {};
+  /** Bulk changes become one update per matching record, as engine._expand does. */
+  const expand = cs => cs.ops.flatMap(op => (op.op !== 'update_where' ? [op]
+    : Object.keys(db[op.doctype]).filter(name => matches(name, db[op.doctype][name].record, op.filters)).sort()
+      .map(name => ({ id: `${op.id}:${name}`, op: 'update', doctype: op.doctype, name, set: op.set, base: {}, where: op.id }))));
   const recipeSummary = ({ body, ...row }) => row;
   const renameKit = (text, code) => String(text).replace(/KIT/g, code);
 
@@ -60,7 +82,7 @@ export function createMockErp() {
     const findings = [];
     const conflicts = {};
     const newItems = new Set(cs.ops.filter(op => op.op === 'create' && op.doctype === 'Item').map(op => op.values.item_code));
-    for (const op of cs.ops) {
+    for (const op of expand(cs)) {
       const meta = SCHEMA[op.doctype];
       if (op.op === 'create') {
         for (const field of meta.fields) if (field.reqd && isEmpty(op.values[field.fieldname])) findings.push({ op: op.id, field: field.fieldname, message: `${field.label} is required`, level: 'error' });
@@ -71,7 +93,8 @@ export function createMockErp() {
       }
       const live = db[op.doctype][op.name];
       if (!live) { findings.push({ op: op.id, field: '', message: `${op.doctype} ${op.name} no longer exists, or you can't read it`, level: 'error' }); continue; }
-      if (op.op !== 'update' || live.modified === op.base_modified) continue;
+      if (op.op === 'rename' && db[op.doctype][op.new_name]) findings.push({ op: op.id, field: '', message: `${op.doctype} ${op.new_name} already exists in ERPNext`, level: 'error' });
+      if (op.op !== 'update' || op.where || live.modified === op.base_modified) continue;
       for (const [field, mine] of Object.entries(op.set || {})) {
         const theirs = live.record[field];
         if (![norm(op.base?.[field]), norm(mine)].includes(norm(theirs))) {
@@ -85,22 +108,50 @@ export function createMockErp() {
 
   function apply(cs) {
     const results = [];
-    for (const op of cs.ops) {
+    const before = [];
+    const renamed = {};
+    const ops = expand(cs);
+    for (const op of [...ops.filter(item => item.op === 'rename'), ...ops.filter(item => item.op !== 'rename')]) {
       if (op.op === 'create') {
         const meta = SCHEMA[op.doctype];
         const name = meta.autoname.startsWith('field:') ? op.values[meta.autoname.slice(6)] : op.values.name;
         db[op.doctype][name] = { modified: stamp(), record: structuredClone(op.values) };
+        before.push({ id: op.id, op: 'create', doctype: op.doctype, name, modified_after: db[op.doctype][name].modified });
         results.push({ id: op.id, op: op.op, doctype: op.doctype, name, status: 'created', message: '', warnings: [] });
+      } else if (op.op === 'rename') {
+        db[op.doctype][op.new_name] = db[op.doctype][op.name];
+        delete db[op.doctype][op.name];
+        renamed[`${op.doctype}\n${op.name}`] = op.new_name;
+        before.push({ id: op.id, op: 'rename', doctype: op.doctype, name: op.new_name, old_name: op.name });
+        results.push({ id: op.id, op: op.op, doctype: op.doctype, name: op.new_name, old_name: op.name, status: 'renamed', message: '', warnings: [] });
       } else {
-        const live = db[op.doctype][op.name];
-        for (const [field, value] of Object.entries(op.set || {})) { if (isEmpty(value)) delete live.record[field]; else live.record[field] = value; }
+        const name = renamed[`${op.doctype}\n${op.name}`] || op.name;
+        const live = db[op.doctype][name];
+        const [offField, offValue] = OFF[op.doctype];
+        const changes = op.op === 'deactivate' ? { [offField]: offValue } : op.set || {};
+        const values = Object.fromEntries(Object.keys(changes).map(field => [field, live.record[field] ?? null]));
+        for (const [field, value] of Object.entries(changes)) { if (isEmpty(value)) delete live.record[field]; else live.record[field] = value; }
         for (const [field, table] of Object.entries(op.tables || {})) live.record[field] = table.rows.map((row, i) => ({ name: row.name || `new${i}`, ...row }));
-        if (op.op === 'deactivate') live.record.is_active = 0;
         live.modified = stamp();
-        results.push({ id: op.id, op: op.op, doctype: op.doctype, name: op.name, status: op.op === 'deactivate' ? 'deactivated' : 'updated', message: '', warnings: [] });
+        before.push({ id: op.id, op: op.op, doctype: op.doctype, name, values, tables: {}, modified_after: live.modified, after: { values: changes, tables: {} } });
+        results.push({ id: op.id, op: op.op, doctype: op.doctype, name, status: op.op === 'deactivate' ? 'deactivated' : 'updated', message: '', warnings: [], ...(op.where ? { where: op.where } : {}) });
       }
     }
+    cs.before = before;
     return results;
+  }
+
+  /** The inverse operations of an applied changeset, as revert.inverse builds them. */
+  function inverse(cs) {
+    let n = 0;
+    const id = () => `r${++n}`;
+    return (cs.before || []).flatMap(image => {
+      if (image.op === 'create') return OFF[image.doctype] ? [{ id: id(), op: 'deactivate', doctype: image.doctype, name: image.name, base_modified: image.modified_after }] : [];
+      if (image.op === 'rename') return [{ id: id(), op: 'rename', doctype: image.doctype, name: image.name, new_name: image.old_name }];
+      const after = image.op === 'deactivate' ? Object.fromEntries([OFF[image.doctype]]) : image.after.values;
+      return [{ id: id(), op: 'update', doctype: image.doctype, name: image.name, base_modified: image.modified_after,
+        set: Object.fromEntries(Object.entries(image.values).map(([field, value]) => [field, value ?? ''])), base: after }];
+    });
   }
 
   function run({ name, mode, revision }) {
@@ -114,10 +165,11 @@ export function createMockErp() {
     else if (mode === 'Apply') {
       const results = apply(cs);
       const count = status => results.filter(row => row.status === status).length;
-      response = { ...base, ok: true, status: 'Applied', stage: 'execute', results, summary: { ...base.summary, created: count('created'), updated: count('updated'), deactivated: count('deactivated') } };
+      response = { ...base, ok: true, status: 'Applied', stage: 'execute', results, summary: { ...base.summary, ops: results.length, created: count('created'), updated: count('updated'), deactivated: count('deactivated'), renamed: count('renamed') } };
       cs.status = 'Applied';
+      if (cs.reverts) Object.assign(changesets[cs.reverts], { status: 'Reverted', reverted_by: cs.name });
     } else {
-      response = { ...base, ok: true, status: 'Passed', stage: 'execute', results: cs.ops.map(op => ({ id: op.id, op: op.op, doctype: op.doctype, name: op.name || '', status: 'checked', message: '', warnings: [] })) };
+      response = { ...base, ok: true, status: 'Passed', stage: 'execute', results: expand(cs).map(op => ({ id: op.id, op: op.op, doctype: op.doctype, name: op.name || '', status: 'checked', message: '', warnings: [], ...(op.where ? { where: op.where } : {}) })) };
     }
     if (mode !== 'Validate') {
       response.receipt = `CIMP-${String(receipts.length + 1).padStart(4, '0')}`;
@@ -173,7 +225,70 @@ export function createMockErp() {
       return { ok: true, ...summary(cs) };
     },
     discard_changeset: ({ name }) => { delete changesets[name]; return { ok: true }; },
-    run,
+    run: body => {
+      const cs = changesets[body.name];
+      if (['Dry Run', 'Apply'].includes(body.mode) && (Number(body.background) || expand(cs).length > 150)) {
+        cs.job = { state: 'queued', mode: body.mode, revision: body.revision, done: 0, total: expand(cs).length, stage: 'queued', polls: 0 };
+        if (body.mode === 'Apply') cs.status = 'Applying';
+        return { ok: true, queued: true, status: 'Queued', mode: body.mode, changeset: cs.name, revision: cs.revision, job: cs.job, errors: [], findings: [], conflicts: {}, results: [], summary: {} };
+      }
+      return run(body);
+    },
+    run_status: ({ name }) => {
+      const cs = changesets[name];
+      const job = cs.job;
+      if (!job) return { name, status: cs.status, job: null, stale: false, response: null };
+      job.polls += 1;
+      if (job.polls < 3) Object.assign(job, { state: 'running', stage: 'execute', done: Math.min(job.total, job.polls) });
+      else if (!job.response) {
+        if (cs.status === 'Applying') cs.status = 'Draft';
+        job.response = run({ name, mode: job.mode, revision: job.revision });
+        Object.assign(job, { state: 'done', done: job.total });
+      }
+      const { response, ...rest } = job;
+      return { name, status: cs.status, job: rest, stale: false, response: job.state === 'done' ? response : null };
+    },
+    revert: ({ name }) => {
+      const open = Object.values(changesets).find(cs => cs.reverts === name && cs.status === 'Draft');
+      if (open) return { ...detail(open), existing: true, notes: [] };
+      seq += 1;
+      const made = `CS-2026-${String(seq).padStart(5, '0')}`;
+      changesets[made] = { name: made, title: `Revert ${name}: ${changesets[name].title}`, status: 'Draft', revision: 1, ops: inverse(changesets[name]), ui: {}, reverts: name };
+      return { ...detail(changesets[made]), existing: false, notes: [], data_only: 'Revert restores ERPNext records only.' };
+    },
+    where_preview: ({ doctype, filters, fields }) => {
+      const names = Object.keys(db[doctype]).filter(name => matches(name, db[doctype][name].record, filters)).sort();
+      return { doctype, count: names.length, more: false, limit: 5000,
+        sample: names.slice(0, 20).map(name => ({ name, ...Object.fromEntries(fields.map(field => [field, db[doctype][name].record[field] ?? null])) })) };
+    },
+    sharing: ({ name }) => ({ owner: 'studio@example.com', assigned_to: changesets[name].assigned_to || null, can_share: true,
+      shares: Object.entries(shares[name] || {}).map(([user, write]) => ({ user, write })),
+      publishers: [{ user: 'pat@example.com', full_name: 'Pat Publisher' }, { user: 'sam@example.com', full_name: 'Sam Specs' }] }),
+    share: ({ name, user, write, assign }) => {
+      (shares[name] ||= {})[user] = Boolean(Number(write) || Number(assign));
+      if (Number(assign)) changesets[name].assigned_to = user;
+      return handlers.sharing({ name });
+    },
+    unshare: ({ name, user }) => { delete (shares[name] || {})[user]; return handlers.sharing({ name }); },
+    comments: ({ name }) => comments[name] || [],
+    comment: ({ name, text }) => {
+      (comments[name] ||= []).push({ name: `C${(comments[name] || []).length + 1}`, by: 'Studio User', email: 'studio@example.com', text: text.trim(), at: stamp() });
+      return comments[name];
+    },
+    overlaps: ({ name }) => {
+      const keys = cs => new Set(cs.ops.filter(op => ['update', 'deactivate', 'rename'].includes(op.op)).map(op => `${op.doctype}\n${op.name}`));
+      const mine = keys(changesets[name]);
+      const records = new Map();
+      for (const other of Object.values(changesets)) {
+        if (other.name === name || !['Draft', 'Failed', 'Applying'].includes(other.status)) continue;
+        for (const key of keys(other)) {
+          if (!mine.has(key)) continue;
+          if (!records.has(key)) records.set(key, []);
+          records.get(key).push({ name: other.name, title: other.owner ? '' : other.title, owner: other.owner || 'Studio User', visible: !other.owner, modified: stamp() });
+        }
+      }
+      return { records: [...records].map(([key, list]) => ({ doctype: key.split('\n')[0], name: key.split('\n')[1], changesets: list })) };
+    },
     history: () => [...receipts].reverse(),
     impact: ({ name }) => ({ products: (changesets[name]?.ops || []).some(op => op.doctype === TEMPLATE || op.name === 'PS-60')
       ? [{ name: 'tpl-60-channel', product_name: 'TPL-60 Channel', slug: 'tpl-60-channel', active: true, published: true, sync_status: 'Synced', because: ['ilL-Spec-Driver PS-60'] }] : [] }),

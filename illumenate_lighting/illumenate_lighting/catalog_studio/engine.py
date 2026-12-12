@@ -10,6 +10,10 @@ deactivations, and before-images for revert.
 - Dry Run: the same, plus an ilL-Catalog-Import receipt.
 - Apply: the same in a site lock, committed only when every operation succeeded, plus a receipt.
 
+Renames run first (System Manager only, D6). A bulk ``update_where`` is expanded here into one
+update per matching record. Dry Runs and Applies over BACKGROUND_OVER operations, or on request,
+run in a background job (``queue``/``run_job``) that reports progress through the cache (R20).
+
 Every run uses the user's own permissions. Only the receipt and the changeset bookkeeping are
 written with ignore_permissions.
 """
@@ -34,7 +38,12 @@ AUDIT = "ilL-Catalog-Import"
 MODES = ("Validate", "Dry Run", "Apply")
 SAVEPOINT = "ill_studio_op"
 LOCK = "ill_catalog_studio_apply"
-DONE = {"create": "created", "update": "updated", "deactivate": "deactivated"}
+DONE = {"create": "created", "update": "updated", "deactivate": "deactivated", "rename": "renamed"}
+BACKGROUND_OVER = 150  # D10
+WHERE_SAMPLE = 25  # records of a bulk update checked as you type
+JOB_TIMEOUT = 3 * 3600
+JOB_SECONDS = 24 * 3600
+STALE_SECONDS = 30 * 60
 
 
 class SiteItems:
@@ -112,8 +121,11 @@ def existence(wanted):
 	return found
 
 
-def run(changeset, mode, revision=None):
-	"""Run a saved changeset. Authorization is the only raised error; every run returns a result."""
+def run(changeset, mode, revision=None, *, job=False, progress=None):
+	"""Run a saved changeset. Authorization is the only raised error; every run returns a result.
+
+	``job``: this is the background job for the changeset (see run_job); ``progress(done, total,
+	stage)`` is told how far the run got."""
 	require("catalog")
 	if mode not in MODES:
 		frappe.throw(_("Mode must be one of {0}").format(", ".join(MODES)))
@@ -127,6 +139,9 @@ def run(changeset, mode, revision=None):
 		"ops": [],
 		"before": [],
 		"new_files": [],
+		"job": job,
+		"progress": progress,
+		"renamed": {},
 	}
 	try:
 		try:
@@ -173,6 +188,13 @@ def _guarded(doc, mode, revision, log):
 		return _response(
 			log, "Refused", "shape", errors=["This changeset was already applied. Start a new one."]
 		)
+	if doc.status == "Applying" and not log["job"]:
+		return _response(
+			log,
+			"Refused",
+			"shape",
+			errors=["This changeset is being applied in the background. Wait for it to finish."],
+		)
 	if revision not in (None, "") and frappe.utils.cint(revision) != frappe.utils.cint(doc.revision):
 		return _response(
 			log,
@@ -191,12 +213,31 @@ def _guarded(doc, mode, revision, log):
 		return _response(log, "Refused", "shape", errors=["The changeset has no changes yet"])
 	log["ops"] = operations
 
-	log["stage"] = "validate"
 	schema = meta.schema({op["doctype"] for op in operations})
+	operations, where_findings, errors = _expand(operations, schema, mode, log)
+	if errors:
+		return _response(log, "Failed", "shape", errors=errors)
+	log["expanded"] = operations
+	if len(operations) > ops.MAX_OPS and not log["job"]:
+		return _response(
+			log,
+			"Refused",
+			"shape",
+			errors=[
+				f"{len(operations)} operations are too many to check as you type: use Dry Run, "
+				"which runs in the background"
+				if mode == "Validate"
+				else f"{len(operations)} operations run in the background: start it again from the Studio"
+			],
+		)
+
+	log["stage"] = "validate"
+	_progress(log, 0, len(operations), "validate")
 	current = _load(operations, schema)
 	findings, order = ops.validate(
 		operations, schema, current, existence(ops.wanted_names(operations, schema, current)), SiteItems()
 	)
+	findings = where_findings + _fold(findings, operations)
 	conflicts = {}
 	for op in operations:
 		key = (op["doctype"], op.get("name"))
@@ -214,10 +255,13 @@ def _guarded(doc, mode, revision, log):
 
 	log["stage"] = "permissions"
 	errors = []
+	manager = frappe.session.user == "Administrator" or "System Manager" in frappe.get_roles()
 	for op in operations:
 		if op["op"] == "create":
 			if not frappe.has_permission(op["doctype"], "create"):
 				errors.append(f"You cannot create {op['doctype']}")
+		elif op["op"] == "rename" and not manager:
+			errors.append("Only a System Manager can rename existing records")
 		elif not frappe.has_permission(op["doctype"], "write", doc=op["name"]):
 			errors.append(f"You cannot change {op['doctype']} {op['name']}")
 	if errors:
@@ -225,7 +269,8 @@ def _guarded(doc, mode, revision, log):
 
 	if mode == "Apply":
 		log["stage"] = "lock"
-		if frappe.db.sql("select get_lock(%s, 0)", _lock_name())[0][0] != 1:
+		wait = 120 if log["job"] else 0  # A background apply waits its turn.
+		if frappe.db.sql("select get_lock(%s, %s)", (_lock_name(), wait))[0][0] != 1:
 			return _response(
 				log, "Refused", "lock", errors=["Another changeset is being applied; try again shortly"]
 			)
@@ -252,6 +297,110 @@ def _guarded(doc, mode, revision, log):
 		frappe.db.commit()  # nosemgrep
 		status = "Applied"
 	return _response(log, status, log["stage"], errors=errors, results=results, media=planned)
+
+
+def _progress(log, done, total, stage="execute"):
+	if log.get("progress"):
+		with suppress(Exception):
+			log["progress"](done, total, stage)
+
+
+def _expand(operations, schema, mode, log):
+	"""Replace every update_where with one update per matching record.
+
+	Returns (operations, findings, errors). As you type (Validate) only WHERE_SAMPLE records of
+	each bulk update are checked; Dry Run and Apply check them all.
+	"""
+	result, findings, errors = [], [], []
+	explicit = ops.record_keys(operations)
+	log["where"] = {}
+	for op in operations:
+		if op["op"] != "update_where":
+			result.append(op)
+			continue
+		doctype = op["doctype"]
+		meta_ = schema["doctypes"].get(doctype)
+		if not meta_ or meta_.get("istable"):
+			errors.append(f"{op['id']}: {doctype} is not a catalog DocType you can edit here")
+			continue
+		fields = {field["fieldname"]: field for field in meta_["fields"]}
+		unknown = {row[0] for row in op["filters"] if row[0] != "name" and row[0] not in fields}
+		unknown |= {key for key in op["set"] if key not in fields or fields[key]["fieldtype"] in ops.TABLES}
+		if unknown:
+			errors.append(f"{op['id']}: unknown or table fields {', '.join(sorted(unknown))}")
+			continue
+		names = frappe.get_list(
+			doctype,
+			filters=[list(row) for row in op["filters"]],
+			pluck="name",
+			order_by="name asc",
+			limit_page_length=ops.MAX_WHERE + 1,
+		)
+		if len(names) > ops.MAX_WHERE:
+			errors.append(f"{op['id']}: matches more than {ops.MAX_WHERE} records; narrow the filter")
+			continue
+		kept = [name for name in names if (doctype, name) not in explicit]
+		info = {"count": len(names), "skipped": len(names) - len(kept), "expected": op.get("expected")}
+		if not names:
+			findings.append(ops.finding(op["id"], "No records match this filter", level="warning"))
+		if info["skipped"]:
+			findings.append(
+				ops.finding(
+					op["id"],
+					f"{info['skipped']} matching records are also edited elsewhere in this changeset; "
+					"those edits win",
+					level="warning",
+				)
+			)
+		if op.get("expected") is not None and op["expected"] != len(names):
+			findings.append(
+				ops.finding(
+					op["id"],
+					f"Now matches {len(names)} records (the preview showed {op['expected']})",
+					level="warning",
+				)
+			)
+		if mode == "Validate" and not log["job"] and len(kept) > WHERE_SAMPLE:
+			findings.append(
+				ops.finding(
+					op["id"],
+					f"Checked {WHERE_SAMPLE} of {len(kept)} matching records as you type; "
+					"Dry Run checks them all",
+					level="warning",
+				)
+			)
+			kept = kept[:WHERE_SAMPLE]
+		info["checked"] = len(kept)
+		log["where"][op["id"]] = info
+		result.extend(ops.expand(op, kept))
+	return result, findings, errors
+
+
+def _fold(findings, operations):
+	"""Findings of a bulk update's records, folded into one finding per message on the bulk op."""
+	parent_of = {op["id"]: op["where"] for op in operations if op.get("where")}
+	if not parent_of:
+		return findings
+	out, grouped = [], {}
+	for row in findings:
+		parent = parent_of.get(row["op"])
+		if not parent:
+			out.append(row)
+			continue
+		key = (parent, row["field"], row["message"], row["level"])
+		if key not in grouped:
+			grouped[key] = {**row, "op": parent, "records": []}
+			out.append(grouped[key])
+		grouped[key]["records"].append(row["op"][len(parent) + 1 :])
+	for row in grouped.values():
+		names = row["records"]
+		row["message"] += (
+			f" ({names[0]})"
+			if len(names) == 1
+			else f" ({len(names)} records, such as {', '.join(names[:3])})"
+		)
+		row["records"] = names[:20]
+	return out
 
 
 def _media_shape(doc, log):
@@ -309,7 +458,8 @@ def _load(operations, schema):
 
 def _execute(operations, schema, mode, log):
 	failed, results = set(), []
-	for op in operations:
+	for index, op in enumerate(operations):
+		_progress(log, index, len(operations))
 		doctype = op["doctype"]
 		result = {
 			"id": op["id"],
@@ -320,6 +470,8 @@ def _execute(operations, schema, mode, log):
 			"message": "",
 			"warnings": [],
 		}
+		if op.get("where"):
+			result["where"] = op["where"]
 		results.append(result)
 		if op["op"] == "create":
 			record = with_defaults(doctype, op["values"], schema)
@@ -329,6 +481,9 @@ def _execute(operations, schema, mode, log):
 			)
 		else:
 			key = (doctype, op["name"])
+			if op["op"] != "rename" and key in failed:
+				result["message"] = f"Depends on the rename of {doctype} {op['name']}, which failed"
+				continue
 			links = {
 				(target, value)
 				for table in [op.get("set", {}), {k: t["rows"] for k, t in op.get("tables", {}).items()}]
@@ -354,6 +509,7 @@ def _execute(operations, schema, mode, log):
 			elif status != "unchanged" and mode != "Apply":
 				status = "checked"
 			result.update(status=status, warnings=_messages())
+	_progress(log, len(operations), len(operations))
 	return results
 
 
@@ -375,11 +531,32 @@ def _apply(op, schema, result, log):
 		if published:
 			media.attach_published(published, fields, doctype, doc.name)
 		result["name"] = doc.name
-		log["before"].append({"id": op["id"], "op": "create", "doctype": doctype, "name": doc.name})
+		log["before"].append(
+			{
+				"id": op["id"],
+				"op": "create",
+				"doctype": doctype,
+				"name": doc.name,
+				"modified_after": str(doc.modified),
+			}
+		)
 		return "created"
 
+	if op["op"] == "rename":
+		new_name = frappe.rename_doc(doctype, op["name"], op["new_name"], merge=False, show_alert=False)
+		new_name = new_name if isinstance(new_name, str) and new_name else op["new_name"]
+		log["renamed"][doctype, op["name"]] = new_name
+		result.update(name=new_name, old_name=op["name"])
+		log["before"].append(
+			{"id": op["id"], "op": "rename", "doctype": doctype, "name": new_name, "old_name": op["name"]}
+		)
+		return "renamed"
+
 	# Lock the row so nobody saves it between the conflict check and this save.
-	doc = frappe.get_doc(doctype, op["name"], for_update=True)
+	name = log["renamed"].get((doctype, op["name"]), op["name"])
+	if name != op["name"]:
+		result["name"] = name
+	doc = frappe.get_doc(doctype, name, for_update=True)
 	live = ops.project(doctype, doc.as_dict(), schema)
 	if op["op"] == "update":
 		found = ops.conflicts(op, live, doc.modified)
@@ -417,17 +594,22 @@ def _apply(op, schema, result, log):
 		doc.set(field, value)
 	modified = str(doc.modified)
 	doc.save()
-	log["before"].append(
-		{
-			"id": op["id"],
-			"op": op["op"],
-			"doctype": doctype,
-			"name": doc.name,
-			"modified_before": modified,
-			"modified_after": str(doc.modified),
-			**before,
+	image = {
+		"id": op["id"],
+		"op": op["op"],
+		"doctype": doctype,
+		"name": doc.name,
+		"modified_before": modified,
+		"modified_after": str(doc.modified),
+		**before,
+	}
+	if op["op"] == "update":
+		saved = ops.project(doctype, doc.as_dict(), schema)
+		image["after"] = {
+			"values": {key: saved.get(key) for key in op.get("set", {})},
+			"tables": {key: saved.get(key, []) for key in op.get("tables", {})},
 		}
-	)
+	log["before"].append(image)
 	return DONE[op["op"]]
 
 
@@ -475,12 +657,14 @@ def _response(log, status, stage, *, errors=(), results=(), media=None):
 		"conflicts": log.get("conflicts", {}),
 		"results": results,
 		"media": media,
+		"where": log.get("where", {}),
 		"summary": {
 			**(media_manifest.summary(media) if media is not None else {}),
-			"ops": len(log.get("ops", [])),
+			"ops": len(log.get("expanded") or log.get("ops", [])),
 			"created": count("created") if status == "Applied" else 0,
 			"updated": count("updated") if status == "Applied" else 0,
 			"deactivated": count("deactivated") if status == "Applied" else 0,
+			"renamed": count("renamed") if status == "Applied" else 0,
 			"checked": count("checked"),
 			"unchanged": count("unchanged"),
 			"errors": len(errors)
@@ -520,6 +704,7 @@ def _record(doc, log, response):
 				),
 				"results_json": json.dumps(
 					{
+						"where": response.get("where"),
 						"findings": response["findings"],
 						"conflicts": response["conflicts"],
 						"results": response["results"],
@@ -532,7 +717,7 @@ def _record(doc, log, response):
 				"error_detail": log.get("error_detail"),
 				"record_count": summary["ops"],
 				"created_count": summary["created"],
-				"updated_count": summary["updated"],
+				"updated_count": summary["updated"] + summary["renamed"],
 				"deactivated_count": summary["deactivated"],
 				"error_count": summary["errors"],
 				"skipped_count": summary["skipped"],
@@ -564,6 +749,140 @@ def _record(doc, log, response):
 		values.update(
 			status="Applied", applied_on=frappe.utils.now_datetime(), applied_by=frappe.session.user
 		)
+		reverts = doc.get("reverts")
+		if isinstance(reverts, str) and reverts:
+			frappe.db.set_value(
+				CHANGESET,
+				reverts,
+				{"status": "Reverted", "reverted_by": doc.name, "reverted_on": frappe.utils.now_datetime()},
+				update_modified=False,
+			)
+	elif log.get("job") and doc.status == "Applying":
+		values["status"] = "Draft"  # A background apply that didn't apply leaves the changeset editable.
 	frappe.db.set_value(CHANGESET, doc.name, values, update_modified=response["status"] == "Applied")
 	# the run's record survives dry-run and failed-apply rollbacks.
 	frappe.db.commit()  # nosemgrep
+
+
+# ---------------------------------------------------------------- background runs (R20)
+
+
+def _job_key(changeset):
+	return f"ill_catalog_studio_job:{changeset}"
+
+
+def job_state(changeset):
+	"""The background run of a changeset: {state, mode, done, total, stage, beat, response}, or None."""
+	return frappe.cache().get_value(_job_key(changeset))
+
+
+def _job_set(changeset, replace=False, **values):
+	state = {} if replace else dict(job_state(changeset) or {})
+	state.update(values, beat=time.time())
+	frappe.cache().set_value(_job_key(changeset), state, expires_in_sec=JOB_SECONDS)
+	return state
+
+
+def stale(state):
+	"""True when a queued or running job has not reported for STALE_SECONDS (its worker died)."""
+	return not state or time.time() - float(state.get("beat") or 0) > STALE_SECONDS
+
+
+def size(doc):
+	"""How many records a run of the changeset touches, counting bulk updates by their preview."""
+	try:
+		operations = ops.parse(doc.ops_json)
+	except ops.ShapeError:
+		return 0
+	return sum(
+		(op.get("expected") if op.get("expected") is not None else BACKGROUND_OVER + 1)
+		if op["op"] == "update_where"
+		else 1
+		for op in operations
+	)
+
+
+def queue(changeset, mode, revision=None):
+	"""Start a Dry Run or Apply in the background. Returns a run response with ``queued``."""
+	require("catalog")
+	if mode not in ("Dry Run", "Apply"):
+		frappe.throw(_("Only Dry Run and Apply run in the background"))
+	doc = frappe.get_doc(CHANGESET, changeset)
+	doc.check_permission("write")
+	log = {"mode": mode, "changeset": doc.name, "revision": doc.revision}
+	state = job_state(doc.name)
+	if doc.status in ("Applied", "Reverted"):
+		return _response(
+			log, "Refused", "shape", errors=["This changeset was already applied. Start a new one."]
+		)
+	busy = doc.status == "Applying" or (state and state.get("state") in ("queued", "running"))
+	if busy and not stale(state):
+		return _response(
+			log, "Refused", "shape", errors=["This changeset is already running in the background"]
+		)
+	if revision not in (None, "") and frappe.utils.cint(revision) != frappe.utils.cint(doc.revision):
+		return _response(
+			log,
+			"Refused",
+			"shape",
+			errors=["The changeset changed since you opened it. Reload, then run it again."],
+		)
+	if mode == "Apply":
+		frappe.db.set_value(CHANGESET, doc.name, "status", "Applying", update_modified=False)
+	state = _job_set(
+		doc.name,
+		replace=True,
+		state="queued",
+		mode=mode,
+		done=0,
+		total=size(doc),
+		stage="queued",
+		user=frappe.session.user,
+		response=None,
+	)
+	frappe.enqueue(
+		"illumenate_lighting.illumenate_lighting.catalog_studio.engine.run_job",
+		queue="long",
+		timeout=JOB_TIMEOUT,
+		enqueue_after_commit=True,
+		changeset=doc.name,
+		mode=mode,
+		revision=doc.revision,
+	)
+	response = _response(log, "Queued", "queued")
+	response.update(ok=True, queued=True, job=state)
+	return response
+
+
+def run_job(changeset, mode, revision=None):
+	"""The background job: run() with progress, then the result in the job state."""
+	last = [0.0]
+
+	def progress(done, total, stage="execute"):
+		now = time.monotonic()
+		if done in (0, total) or now - last[0] >= 0.5:
+			last[0] = now
+			_job_set(changeset, state="running", done=done, total=total, stage=stage)
+
+	_job_set(changeset, state="running", stage="shape")
+	response = None
+	try:
+		response = run(changeset, mode, revision, job=True, progress=progress)
+	finally:
+		if not response or response.get("status") != "Applied":
+			with suppress(Exception):
+				if frappe.db.get_value(CHANGESET, changeset, "status") == "Applying":
+					frappe.db.set_value(CHANGESET, changeset, "status", "Draft", update_modified=False)
+					frappe.db.commit()  # nosemgrep
+		_job_set(
+			changeset,
+			state="done",
+			response=response
+			or _response(
+				{"mode": mode, "changeset": changeset, "revision": revision},
+				"Error",
+				"shape",
+				errors=["The background run stopped unexpectedly. Nothing was saved."],
+			),
+		)
+	return response

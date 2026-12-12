@@ -1,6 +1,6 @@
 // Find & replace and renames that keep links (PDR R15), over the Studio's workspace.
 // Ported from the Catalog Builder's rename-model.js. Differences: records are workspace entries, and
-// only *new* records can be renamed here (renaming an existing ERPNext record is phase 3, D6), but
+// only *new* records can be renamed here (an existing ERPNext record is renamed from the inspector, D6), but
 // links in every record, new or existing, follow a renamed new record.
 // Everything is pure and returns new state objects, so undo keeps snapshots.
 import { TABLE_TYPES } from './grid-model.js';
@@ -135,7 +135,7 @@ export function findReplace(state, schema, options) {
     const field = namingField(entry.doctype, schema);
     const record = entry.kind === 'existing' ? entry.name : identity(entry.doctype, entry.values, schema) || `New ${entry.doctype}`;
     textFields(entry.doctype, entry.values, schema, [], (meta, owner, value, keys) => {
-      // Names are renamed above (new records) or kept (existing records, phase 3).
+      // Names are renamed above (new records) or kept (existing records: use Rename… in the inspector).
       if (keys.length === 1 && (keys[0] === field || (entry.kind === 'existing' && keys[0] === naming(entry.doctype, schema).field))) return;
       const target = meta.fieldtype === 'Link' ? meta.options : meta.fieldtype === 'Dynamic Link' ? owner[meta.options] : null;
       if (target && renamed.has(key(target, value))) return; // The link follows the rename instead.

@@ -102,6 +102,7 @@ def doctype_dict(meta, writable_levels=None):
 		"istable": int(meta.get("istable") or 0),
 		"title_field": meta.get("title_field") or "",
 		"search_fields": meta.get("search_fields") or "",
+		"allow_rename": int(meta.get("allow_rename") or 0),
 		"fields": fields,
 	}
 
