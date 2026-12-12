@@ -53,6 +53,7 @@ export function review(state, schema) {
           ? { field, label: fieldLabel(schema, entry.doctype, field), before: show(before), after: tableSummary(before, after) }
           : { field, label: fieldLabel(schema, entry.doctype, field), before: show(before), after: show(after) });
       }
+      if (entry.rename) changes.unshift({ field: 'name', label: 'Record name', before: entry.name, after: entry.rename });
       if (kind === 'deactivating') {
         const off = deactivateField(entry.doctype, schema);
         if (off && !changes.some(change => change.field === off.fieldname)) {

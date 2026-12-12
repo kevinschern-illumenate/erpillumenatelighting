@@ -4,13 +4,23 @@ Reads use ``frappe.get_list`` and document permissions, so row and field permiss
 Changesets are saved with a revision check; runs go through ``engine.run``.
 """
 
+import html
 import json
 
 import frappe
 from frappe import _
 
-from illumenate_lighting.illumenate_lighting.catalog_studio import engine, graph, media, meta, recipes
+from illumenate_lighting.illumenate_lighting.catalog_studio import (
+	engine,
+	graph,
+	media,
+	meta,
+	recipes,
+)
 from illumenate_lighting.illumenate_lighting.catalog_studio import ops as op_model
+from illumenate_lighting.illumenate_lighting.catalog_studio import (
+	revert as revert_model,
+)
 from illumenate_lighting.illumenate_lighting.portal.staff import require
 
 CHANGESET = engine.CHANGESET
@@ -245,7 +255,12 @@ def _summary(doc):
 		"create_count": doc.create_count,
 		"update_count": doc.update_count,
 		"deactivate_count": doc.deactivate_count,
+		"rename_count": doc.get("rename_count") or 0,
+		"bulk_count": doc.get("bulk_count") or 0,
 		"owner": doc.owner,
+		"assigned_to": doc.get("assigned_to"),
+		"reverts": doc.get("reverts"),
+		"reverted_by": doc.get("reverted_by"),
 		"modified": str(doc.modified),
 		"last_receipt": doc.last_receipt,
 		"applied_on": str(doc.applied_on) if doc.applied_on else None,
@@ -261,6 +276,9 @@ def _detail(doc):
 		"media": media.parse_media(doc.get("media_json")),
 		"validation": _json(doc.validation_json, None),
 		"can_write": bool(doc.has_permission("write")) and doc.status in EDITABLE,
+		"can_share": _can_share(doc),
+		"revert_notes": doc.get("revert_notes") or "",
+		"job": engine.job_state(doc.name) if doc.status == "Applying" else None,
 	}
 
 
@@ -366,9 +384,394 @@ def discard_changeset(name):
 
 
 @frappe.whitelist(methods=["POST"])
-def run(name, mode="Validate", revision=None):
-	"""Validate, Dry Run or Apply a saved changeset (engine.run). Never retried by the client."""
+def run(name, mode="Validate", revision=None, background=0):
+	"""Validate, Dry Run or Apply a saved changeset (engine.run). Never retried by the client.
+
+	A Dry Run or Apply over engine.BACKGROUND_OVER records, or with ``background``, is queued
+	instead (D10, R20): the response has ``queued`` and ``run_status`` reports progress."""
+	require("catalog")
+	if mode in ("Dry Run", "Apply"):
+		doc = frappe.get_doc(CHANGESET, name)
+		doc.check_permission("write")
+		if frappe.utils.cint(background) or engine.size(doc) > engine.BACKGROUND_OVER:
+			return engine.queue(name, mode, revision)
 	return engine.run(name, mode, revision)
+
+
+@frappe.whitelist(methods=["GET"])
+def run_status(name):
+	"""How far a background run got: {status, job: {state, mode, done, total, stage}, stale,
+	response}. ``response`` is the run's result once ``job.state`` is done."""
+	require("catalog")
+	doc = frappe.get_doc(CHANGESET, name)
+	doc.check_permission("read")
+	state = engine.job_state(doc.name) or {}
+	running = state.get("state") in ("queued", "running") or doc.status == "Applying"
+	job = {key: value for key, value in state.items() if key != "response"}
+	return {
+		"name": doc.name,
+		"status": doc.status,
+		"job": job or None,
+		"stale": bool(running and engine.stale(state)),
+		"response": state.get("response") if state.get("state") == "done" else None,
+	}
+
+
+# ---------------------------------------------------------------- revert (R18)
+
+REVERT_DAYS = 90
+
+
+def _apply_receipt(doc):
+	if doc.last_receipt and frappe.db.get_value(AUDIT, doc.last_receipt, ["mode", "status"]) == (
+		"Apply",
+		"Applied",
+	):
+		return doc.last_receipt
+	found = frappe.get_all(
+		AUDIT,
+		filters={"changeset": doc.name, "mode": "Apply", "status": "Applied"},
+		pluck="name",
+		order_by="creation desc",
+		limit_page_length=1,
+	)
+	return found[0] if found else None
+
+
+@frappe.whitelist(methods=["POST"])
+def revert(name):
+	"""A new Draft that undoes an applied changeset (R18), built from its receipt's before-images.
+
+	Opening an existing open revert of the same changeset returns that one instead. Review it and
+	apply it like any other changeset; when it applies, the original is marked Reverted.
+	"""
+	require("catalog")
+	doc = frappe.get_doc(CHANGESET, name)
+	doc.check_permission("read")
+	if doc.status != "Applied":
+		frappe.throw(_("Only an applied changeset can be reverted"))
+	if not frappe.has_permission(CHANGESET, "create"):
+		frappe.throw(_("You cannot create changesets"), frappe.PermissionError)
+	open_ = frappe.get_list(
+		CHANGESET,
+		filters={"reverts": doc.name, "status": ["in", ["Draft", "Failed", "Applying"]]},
+		pluck="name",
+		limit_page_length=1,
+	)
+	if open_:
+		existing = frappe.get_doc(CHANGESET, open_[0])
+		return {
+			**_detail(existing),
+			"existing": True,
+			"notes": _notes(existing),
+			"data_only": revert_model.DATA_ONLY,
+		}
+	receipt_name = _apply_receipt(doc)
+	if not receipt_name:
+		frappe.throw(_("This changeset has no Apply receipt to revert from"))
+	receipt = frappe.get_doc(AUDIT, receipt_name)
+	before = _json(receipt.before_json, [])
+	stored = _json(receipt.catalog_json, {"ops": []})
+	original = stored.get("ops", []) if isinstance(stored, dict) else stored
+	doctypes = {image.get("doctype") for image in before if isinstance(image, dict)}
+	authorable = meta.authorable_doctypes()
+	schema_ = meta.schema([dt for dt in doctypes if dt in authorable])
+	operations, notes = revert_model.inverse(before, original, schema_)
+	if doc.applied_on and frappe.utils.date_diff(frappe.utils.nowdate(), doc.applied_on) > REVERT_DAYS:
+		notes.insert(
+			0,
+			f"Applied more than {REVERT_DAYS} days ago: records changed since show as conflicts to resolve",
+		)
+	if not operations:
+		frappe.throw(
+			_("Nothing to revert: {0}").format(
+				"; ".join(notes) or _("the changeset changed no records that can be undone here")
+			)
+		)
+	new = frappe.get_doc(
+		{
+			"doctype": CHANGESET,
+			"title": f"Revert {doc.name}: {doc.title or ''}".strip()[:140],
+			"status": "Draft",
+			"revision": 1,
+			"reverts": doc.name,
+			"revert_notes": "\n".join(notes),
+			"ops_json": _encode(operations),
+			"ui_json": json.dumps({}),
+		}
+	)
+	new.insert()
+	return {**_detail(new), "existing": False, "notes": notes, "data_only": revert_model.DATA_ONLY}
+
+
+def _notes(doc):
+	return [line for line in (doc.get("revert_notes") or "").splitlines() if line.strip()]
+
+
+# ---------------------------------------------------------------- bulk "Set field where…"
+
+WHERE_SAMPLE = 20
+
+
+@frappe.whitelist(methods=["POST"])
+def where_preview(doctype, filters=None, fields=None):
+	"""How many records a "Set field where…" filter matches, and the first few with the fields it
+	sets, as the user can read them. Saves nothing."""
+	require("catalog")
+	_authorable(doctype)
+	filters, fields = _json(filters, []), _json(fields, [])
+	problems = op_model.where_problems({"filters": filters, "set": dict.fromkeys(fields or ["name"], 1)})
+	if problems:
+		frappe.throw("; ".join(problems))
+	schema_ = meta.schema([doctype])
+	known = {field["fieldname"] for field in schema_["doctypes"][doctype]["fields"]} | {"name"}
+	unknown = sorted({row[0] for row in filters} - known | set(fields) - known)
+	if unknown:
+		frappe.throw(_("Unknown fields: {0}").format(", ".join(unknown)))
+	names = frappe.get_list(
+		doctype,
+		filters=[list(row) for row in filters],
+		pluck="name",
+		order_by="name asc",
+		limit_page_length=op_model.MAX_WHERE + 1,
+	)
+	readable = [field for field in fields if field != "name"][:6]
+	sample = frappe.get_list(
+		doctype,
+		filters=[list(row) for row in filters],
+		fields=["name", *readable],
+		order_by="name asc",
+		limit_page_length=WHERE_SAMPLE,
+	)
+	return {
+		"doctype": doctype,
+		"count": min(len(names), op_model.MAX_WHERE),
+		"more": len(names) > op_model.MAX_WHERE,
+		"limit": op_model.MAX_WHERE,
+		"sample": [{key: op_model.plain(value) for key, value in row.items()} for row in sample],
+	}
+
+
+# ---------------------------------------------------------------- sharing and comments (R21)
+
+PUBLISHER_ROLES = ("ilL Catalog Publisher", "System Manager")
+MAX_COMMENT = 2000
+
+
+def _manager():
+	return frappe.session.user == "Administrator" or "System Manager" in frappe.get_roles()
+
+
+def _can_share(doc):
+	return doc.owner == frappe.session.user or _manager()
+
+
+def _publishers():
+	users = set(
+		frappe.get_all(
+			"Has Role",
+			filters={"role": ["in", list(PUBLISHER_ROLES)], "parenttype": "User"},
+			pluck="parent",
+			limit_page_length=0,
+		)
+	)
+	users.discard("Administrator")
+	if not users:
+		return []
+	return frappe.get_all(
+		"User",
+		filters={"name": ["in", sorted(users)], "enabled": 1, "user_type": "System User"},
+		fields=["name", "full_name"],
+		order_by="full_name asc",
+		limit_page_length=0,
+	)
+
+
+@frappe.whitelist(methods=["GET"])
+def sharing(name):
+	"""Who can see or edit a changeset, who it is assigned to, and the publishers it can go to."""
+	require("catalog")
+	doc = frappe.get_doc(CHANGESET, name)
+	doc.check_permission("read")
+	shares = frappe.get_all(
+		"DocShare",
+		filters={"share_doctype": CHANGESET, "share_name": doc.name, "user": ["is", "set"]},
+		fields=["user", "read", "write"],
+		order_by="creation asc",
+	)
+	can_share = _can_share(doc)
+	return {
+		"owner": doc.owner,
+		"assigned_to": doc.get("assigned_to"),
+		"can_share": can_share,
+		"shares": [{"user": row.user, "write": bool(row.write)} for row in shares],
+		"publishers": [
+			{"user": row.name, "full_name": row.full_name or row.name}
+			for row in (_publishers() if can_share else [])
+			if row.name != doc.owner
+		],
+	}
+
+
+@frappe.whitelist(methods=["POST"])
+def share(name, user, write=1, assign=0):
+	"""Share a changeset with another publisher (D8). ``assign`` also makes it theirs to finish."""
+	require("catalog")
+	doc = frappe.get_doc(CHANGESET, name)
+	doc.check_permission("read")
+	if not _can_share(doc):
+		frappe.throw(_("Only the owner of a changeset can share it"), frappe.PermissionError)
+	if user == doc.owner:
+		frappe.throw(_("The owner can already edit this changeset"))
+	if user not in {row.name for row in _publishers()}:
+		frappe.throw(_("Share changesets with catalog publishers only"))
+	from frappe.share import add_docshare
+
+	assign = bool(frappe.utils.cint(assign))
+	add_docshare(
+		CHANGESET,
+		doc.name,
+		user,
+		read=1,
+		write=1 if assign or frappe.utils.cint(write) else 0,
+		share=0,
+		flags={"ignore_share_permission": True},
+		notify=1,
+	)
+	if assign:
+		frappe.db.set_value(CHANGESET, doc.name, "assigned_to", user, update_modified=False)
+	return sharing(doc.name)
+
+
+@frappe.whitelist(methods=["POST"])
+def unshare(name, user):
+	require("catalog")
+	doc = frappe.get_doc(CHANGESET, name)
+	doc.check_permission("read")
+	if not _can_share(doc):
+		frappe.throw(
+			_("Only the owner of a changeset can change who it is shared with"), frappe.PermissionError
+		)
+	from frappe.share import remove
+
+	remove(CHANGESET, doc.name, user, flags={"ignore_share_permission": True})
+	if doc.get("assigned_to") == user:
+		frappe.db.set_value(CHANGESET, doc.name, "assigned_to", None, update_modified=False)
+	return sharing(doc.name)
+
+
+def _plain_comment(content):
+	return html.unescape(frappe.utils.strip_html_tags(content or ""))
+
+
+@frappe.whitelist(methods=["GET"])
+def comments(name):
+	require("catalog")
+	doc = frappe.get_doc(CHANGESET, name)
+	doc.check_permission("read")
+	rows = frappe.get_all(
+		"Comment",
+		filters={"reference_doctype": CHANGESET, "reference_name": doc.name, "comment_type": "Comment"},
+		fields=["name", "comment_email", "comment_by", "content", "creation"],
+		order_by="creation asc",
+		limit_page_length=200,
+	)
+	return [
+		{
+			"name": row.name,
+			"by": row.comment_by or row.comment_email,
+			"email": row.comment_email,
+			"text": _plain_comment(row.content),
+			"at": str(row.creation),
+		}
+		for row in rows
+	]
+
+
+@frappe.whitelist(methods=["POST"])
+def comment(name, text):
+	"""Comment on a changeset anyone it is shared with can read."""
+	require("catalog")
+	doc = frappe.get_doc(CHANGESET, name)
+	doc.check_permission("read")
+	text = (text or "").strip()
+	if not text:
+		frappe.throw(_("Write a comment first"))
+	if len(text) > MAX_COMMENT:
+		frappe.throw(_("Keep comments under {0} characters").format(MAX_COMMENT))
+	doc.add_comment(
+		"Comment",
+		frappe.utils.escape_html(text),
+		comment_email=frappe.session.user,
+		comment_by=frappe.utils.get_fullname(frappe.session.user),
+	)
+	return comments(doc.name)
+
+
+OVERLAP_SCAN = 300
+
+
+@frappe.whitelist(methods=["GET"])
+def overlaps(name):
+	"""Records this changeset changes that other open changesets also change (R21).
+
+	Every open changeset is checked, including ones you can't open: those show only their name
+	and owner, never their title or contents."""
+	require("catalog")
+	doc = frappe.get_doc(CHANGESET, name)
+	doc.check_permission("read")
+	stored = _json(doc.ops_json, {"ops": []})
+	mine = op_model.record_keys(stored.get("ops", []) if isinstance(stored, dict) else stored)
+	if not mine:
+		return {"records": []}
+	others = frappe.get_all(
+		CHANGESET,
+		filters={"status": ["in", ["Draft", "Failed", "Applying"]], "name": ["!=", doc.name]},
+		fields=["name", "title", "owner", "ops_json", "modified"],
+		order_by="modified desc",
+		limit_page_length=OVERLAP_SCAN,
+	)
+	found = {}
+	for other in others:
+		stored = _json(other.ops_json, {"ops": []}) if other.ops_json else {"ops": []}
+		try:
+			keys = op_model.record_keys(stored.get("ops", []) if isinstance(stored, dict) else stored)
+		except (AttributeError, TypeError):
+			continue
+		for key in sorted(mine & keys):
+			found.setdefault(key, []).append(other)
+	if not found:
+		return {"records": []}
+	names = sorted({other.name for rows in found.values() for other in rows})
+	visible = set(
+		frappe.get_list(CHANGESET, filters={"name": ["in", names]}, pluck="name", limit_page_length=0)
+	)
+	people = {}
+
+	def person(user):
+		if user not in people:
+			people[user] = frappe.utils.get_fullname(user)
+		return people[user]
+
+	return {
+		"records": [
+			{
+				"doctype": doctype,
+				"name": record,
+				"changesets": [
+					{
+						"name": other.name,
+						"title": other.title if other.name in visible else "",
+						"owner": person(other.owner),
+						"visible": other.name in visible,
+						"modified": str(other.modified),
+					}
+					for other in rows
+				],
+			}
+			for (doctype, record), rows in sorted(found.items())
+		]
+	}
 
 
 @frappe.whitelist(methods=["GET"])

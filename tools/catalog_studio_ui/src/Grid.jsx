@@ -7,7 +7,7 @@ import { recordLevel } from './findings-model.js';
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const hasData = value => !(value === undefined || value === null || value === '' || (Array.isArray(value) && !value.length));
-const MARK = { new: '+', modified: '●', deactivating: '−', existing: '' };
+const MARK = { new: '+', modified: '●', deactivating: '−', renamed: '↦', existing: '' };
 
 function width(column) {
   if (column.kind === 'computed' || column.pinned) return 210;
@@ -22,7 +22,7 @@ function width(column) {
 export function cellEditable(entry, column, doctype, schema, readOnly) {
   if (readOnly || column.readOnly || column.kind === 'computed' || column.kind === 'table') return false;
   if (entry.kind === 'existing') {
-    // Renaming existing records rewrites links site-wide: phase 3 (D6), not a cell edit.
+    // Renaming rewrites links site-wide: the inspector's Rename… (D6), not a cell edit.
     if (column.kind === 'name') return false;
     const rule = naming(doctype, schema);
     if (rule.kind === 'field' && rule.field === column.key) return false;
@@ -31,8 +31,10 @@ export function cellEditable(entry, column, doctype, schema, readOnly) {
 }
 
 function cellText(entry, column, doctype, schema) {
-  if (column.kind === 'computed') return entry.kind === 'existing' ? entry.name : identity(doctype, entry.values, schema);
-  if (column.kind === 'name' && entry.kind === 'existing') return entry.name;
+  const named = entry.rename ? `${entry.name} → ${entry.rename}` : entry.name;
+  if (column.kind === 'computed') return entry.kind === 'existing' ? named : identity(doctype, entry.values, schema);
+  if (column.kind === 'name' && entry.kind === 'existing') return named;
+  if (entry.rename && column.key === naming(doctype, schema).field) return named;
   return shown(entry.values?.[column.key]);
 }
 

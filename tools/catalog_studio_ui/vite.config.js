@@ -17,6 +17,7 @@ export default defineConfig({
       formats: ['iife'],
       fileName: () => 'catalog-studio.js',
     },
+    target: 'es2022',
     cssCodeSplit: false,
     rollupOptions: { output: { assetFileNames: 'catalog-studio.[ext]' } },
   },

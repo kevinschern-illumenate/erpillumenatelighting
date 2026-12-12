@@ -152,7 +152,7 @@ export function OpenDialog({ api, doctype, canCreate, onOpen, onNew, onClose }) 
 }
 
 /** The user's changesets and recent receipts. */
-export function ChangesetsDialog({ api, current, onOpenChangeset, onNewChangeset, onClose }) {
+export function ChangesetsDialog({ api, current, onOpenChangeset, onNewChangeset, onRevert, onClose }) {
   const [rows, setRows] = useState(null);
   const [receipts, setReceipts] = useState([]);
   const [error, setError] = useState('');
@@ -180,11 +180,14 @@ export function ChangesetsDialog({ api, current, onOpenChangeset, onNewChangeset
           <tbody>{rows.map(row => <tr key={row.name} className={row.name === current ? 'is-checked' : ''}>
             <td><button type="button" className="link" onClick={() => onOpenChangeset(row.name)}>{row.title || row.name}</button> <span className="muted small">{row.name}</span></td>
             <td><span className={`chip chip-${String(row.status).toLowerCase()}`}>{row.status}</span></td>
-            <td>{[row.create_count && `+${row.create_count}`, row.update_count && `●${row.update_count}`, row.deactivate_count && `−${row.deactivate_count}`].filter(Boolean).join(' ') || '—'}</td>
-            <td className="muted small">{row.owner}</td>
+            <td>{[row.create_count && `+${row.create_count}`, row.update_count && `●${row.update_count}`, row.deactivate_count && `−${row.deactivate_count}`,
+              row.rename_count && `↦${row.rename_count}`, row.bulk_count && `⋯${row.bulk_count}`].filter(Boolean).join(' ') || '—'}
+              {row.reverts ? <span className="muted small"> reverts {row.reverts}</span> : null}</td>
+            <td className="muted small">{row.owner}{row.assigned_to ? <><br />→ {row.assigned_to}</> : null}</td>
             <td className="muted small">{String(row.modified || '').slice(0, 16)}</td>
             <td>{['Draft', 'Failed'].includes(row.status) && <button type="button" className={armed === row.name ? 'danger' : ''} onClick={() => discard(row.name)}>
-              {armed === row.name ? 'Click again to discard' : 'Discard'}</button>}</td>
+              {armed === row.name ? 'Click again to discard' : 'Discard'}</button>}
+              {row.status === 'Applied' && onRevert && <button type="button" onClick={() => onRevert(row)}>Revert…</button>}</td>
           </tr>)}</tbody>
         </table>}
         {receipts.length > 0 && <>

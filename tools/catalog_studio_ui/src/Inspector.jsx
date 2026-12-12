@@ -4,8 +4,25 @@ import { missingLink } from './findings-model.js';
 import { TABLE_TYPES } from './grid-model.js';
 import { changedFields, label as entryLabel, setValue, status } from './changeset-model.js';
 import { deactivateField, deskUrl, doctypeOf, editableField, naming, plainText } from './schema-model.js';
+import { AlsoEdited } from './Power.jsx';
 
-const STATUS_TEXT = { new: 'New record', modified: 'Modified', deactivating: 'Will be deactivated', existing: 'Unchanged' };
+const STATUS_TEXT = { new: 'New record', modified: 'Modified', deactivating: 'Will be deactivated', renamed: 'Will be renamed', existing: 'Unchanged' };
+
+/** Rename an existing record (System Managers, D6): ERPNext rewrites every link to it on Apply. */
+function Rename({ entry, onRename }) {
+  const [draft, setDraft] = useState(null);
+  if (draft === null) {
+    return <p className="muted small">{entry.rename ? <>Will be renamed to <b>{entry.rename}</b>. <button type="button" className="link" onClick={() => onRename(entry.key, '')}>Keep the old name</button></>
+      : <button type="button" className="link" onClick={() => setDraft(entry.name)}>Rename…</button>}</p>;
+  }
+  const done = () => { onRename(entry.key, draft); setDraft(null); };
+  return <div className="bulk-row">
+    <input aria-label="New name" value={draft} autoFocus onChange={event => setDraft(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') done(); if (event.key === 'Escape') setDraft(null); }} />
+    <button type="button" className="primary" disabled={!draft.trim() || draft.trim() === entry.name} onClick={done}>Rename</button>
+    <button type="button" onClick={() => setDraft(null)}>Cancel</button>
+    <span className="muted small">Every link to {entry.name} follows the new name when you apply.</span>
+  </div>;
+}
 
 function Messages({ items, onAddMissing, doctypes }) {
   if (!items?.length) return null;
@@ -86,7 +103,7 @@ function UsedBy({ api, doctype, name, onOpen }) {
  * The selected record as a form, with every field and its description, change markers, conflicts,
  * child tables, and the records it links to and is used by.
  */
-export default function Inspector({ entry, schema, findings, readOnly, api, focus, authorable, doctypes = [], onEdit, onRevertField, onRevertRecord, onDeactivate, onRemove, onReload, onResolve, onOpen, onAddMissing, onFamily = null }) {
+export default function Inspector({ entry, schema, findings, readOnly, api, focus, authorable, doctypes = [], onEdit, onRevertField, onRevertRecord, onDeactivate, onRemove, onReload, onResolve, onOpen, onAddMissing, onFamily = null, onRename = null, alsoEdited = null }) {
   const [showHidden, setShowHidden] = useState(false);
   if (!entry) {
     return <aside className="inspector is-empty" aria-label="Inspector"><p className="muted">Select a row to see all of its fields, what it links to and what uses it.</p></aside>;
@@ -120,8 +137,10 @@ export default function Inspector({ entry, schema, findings, readOnly, api, focu
       </div>
       {entry.kind === 'existing' && !off && <p className="muted small">This DocType has no Is Active, Disabled or Enabled field, so it can't be deactivated here.</p>}
     </header>
+    <AlsoEdited items={alsoEdited} />
     <Messages items={findings?.row} doctypes={doctypes} onAddMissing={readOnly ? null : onAddMissing} />
-    {entry.kind === 'existing' && rule.kind === 'field' && <p className="muted small">The name comes from {rule.field}; renaming existing records comes later (D6).</p>}
+    {entry.kind === 'existing' && (onRename && !readOnly ? <Rename entry={entry} onRename={onRename} />
+      : rule.kind === 'field' && <p className="muted small">The name comes from {rule.field}{onRename ? '' : '; a System Manager can rename it'}.</p>)}
     <div className="inspector-fields">
       {rule.kind === 'prompt' && <div className="field">
         <label>Record name<span className="reqd">*</span></label>

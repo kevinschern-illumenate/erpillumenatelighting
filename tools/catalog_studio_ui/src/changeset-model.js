@@ -1,7 +1,9 @@
 // The Studio's editor state and the changeset operations it saves (PDR 6.1, 7.2).
 //
 // The state is a list of entries, one per record in the workspace:
-//   { key, doctype, kind: 'existing' | 'new', name, modified, base, values, deactivate }
+//   { key, doctype, kind: 'existing' | 'new', name, modified, base, values, deactivate, rename? }
+// plus `bulk`: "Set field where…" changes, [{ key, doctype, filters, set, expected }], which the
+// server expands into one update per matching record.
 // `base` is the record as loaded from ERPNext (existing records only) and `values` is the record as
 // edited. Operations are derived from the difference, so reverting a cell is just setting it back.
 // Everything here is pure and returns new objects, so undo can keep snapshots.
@@ -11,7 +13,7 @@ import { blankValues, deactivateField, doctypeOf, identity } from './schema-mode
 export const UI_VERSION = 1;
 
 export function emptyState() {
-  return { seq: 0, records: [] };
+  return { seq: 0, records: [], bulk: [] };
 }
 
 const isRecord = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -125,8 +127,28 @@ export function revertField(state, key, field) {
 }
 
 export function revertRecord(state, key) {
-  return update(state, key, entry => (entry.kind === 'existing'
+  return update(state, key, ({ rename: _rename, ...entry }) => (entry.kind === 'existing'
     ? { ...entry, values: structuredClone(entry.base || {}), deactivate: false } : entry));
+}
+
+/** Rename an existing record to `name` (System Managers, D6); an empty name or the old one undoes it. */
+export function setRename(state, key, name) {
+  const next = String(name || '').trim();
+  return update(state, key, entry => {
+    if (entry.kind !== 'existing') return entry;
+    const { rename: _old, ...rest } = entry;
+    return next && next !== entry.name ? { ...rest, rename: next } : rest;
+  });
+}
+
+/** Add a "Set field where…" change. Returns { state, key }. */
+export function addBulk(state, { doctype, filters, set, expected }) {
+  const { seq, key } = nextKey(state);
+  return { state: { ...state, seq, bulk: [...(state.bulk || []), { key, doctype, filters, set, expected }] }, key };
+}
+
+export function removeBulk(state, key) {
+  return { ...state, bulk: (state.bulk || []).filter(item => item.key !== key) };
 }
 
 export function setDeactivate(state, key, on) {
@@ -145,18 +167,19 @@ export function changedFields(entry) {
   return [...keys].filter(key => !same(entry.base?.[key], entry.values?.[key])).sort();
 }
 
-/** 'new' | 'deactivating' | 'modified' | 'existing'. */
+/** 'new' | 'deactivating' | 'modified' | 'renamed' | 'existing'. */
 export function status(entry) {
   if (entry.kind === 'new') return 'new';
   if (entry.deactivate) return 'deactivating';
-  return changedFields(entry).length ? 'modified' : 'existing';
+  if (changedFields(entry).length) return 'modified';
+  return entry.rename ? 'renamed' : 'existing';
 }
 
 export const isChanged = entry => status(entry) !== 'existing';
 
 /** The name to show for a record: its ERPNext name, its future name, or "New <DocType>". */
 export function label(entry, schema) {
-  if (entry.kind === 'existing') return entry.name;
+  if (entry.kind === 'existing') return entry.rename ? `${entry.name} → ${entry.rename}` : entry.name;
   return identity(entry.doctype, entry.values, schema) || `New ${entry.doctype}`;
 }
 
@@ -167,6 +190,9 @@ export function toOps(state, schema) {
     if (entry.kind === 'new') {
       ops.push({ id: entry.key, op: 'create', doctype: entry.doctype, values: clean(entry.values) });
       continue;
+    }
+    if (entry.rename) {
+      ops.push({ id: `${entry.key}/rename`, op: 'rename', doctype: entry.doctype, name: entry.name, new_name: entry.rename, base_modified: entry.modified || undefined });
     }
     const changed = changedFields(entry);
     const off = entry.deactivate ? deactivateField(entry.doctype, schema) : null;
@@ -196,18 +222,23 @@ export function toOps(state, schema) {
     if (Object.keys(tables).length) op.tables = tables;
     ops.push(op);
   }
+  for (const item of state.bulk || []) {
+    ops.push({ id: item.key, op: 'update_where', doctype: item.doctype, filters: item.filters, set: item.set,
+      ...(Number.isInteger(item.expected) ? { expected: item.expected } : {}) });
+  }
   return ops;
 }
 
 export function counts(state) {
-  const result = { create: 0, update: 0, deactivate: 0, total: 0 };
+  const result = { create: 0, update: 0, deactivate: 0, rename: 0, bulk: (state.bulk || []).length, total: 0 };
   for (const entry of state.records) {
     const kind = status(entry);
     if (kind === 'new') result.create += 1;
     else if (kind === 'modified') result.update += 1;
     else if (kind === 'deactivating') result.deactivate += 1;
+    if (entry.kind === 'existing' && entry.rename) result.rename += 1;
   }
-  result.total = result.create + result.update + result.deactivate;
+  result.total = result.create + result.update + result.deactivate + result.rename + result.bulk;
   return result;
 }
 
@@ -254,7 +285,7 @@ export function rebase(state, key, live) {
  */
 export function serialize(state, extra = {}) {
   return {
-    v: UI_VERSION, seq: state.seq, ...extra,
+    v: UI_VERSION, seq: state.seq, ...extra, bulk: state.bulk || [],
     records: state.records.map(entry => (entry.kind === 'existing' && !isChanged(entry)
       ? { key: entry.key, doctype: entry.doctype, kind: 'existing', name: entry.name, reload: true }
       : entry)),
@@ -276,17 +307,28 @@ export function restore(ui, ops = []) {
       if (entry.reload) { want(entry.doctype, entry.name); records.push({ ...entry, base: null, values: null, pending: true }); continue; }
       records.push({ deactivate: false, ...entry });
     }
-    return { state: { seq: Number(ui.seq) || records.length, records }, reload, ui };
+    const bulk = Array.isArray(ui.bulk) ? ui.bulk.filter(item => item && typeof item.key === 'string') : [];
+    return { state: { seq: Number(ui.seq) || records.length + bulk.length, records, bulk }, reload, ui };
   }
   let state = emptyState();
   for (const op of ops || []) {
+    if (op.op === 'update_where') { state = addBulk(state, op).state; continue; }
     const { seq, key } = nextKey(state);
     if (op.op === 'create') {
-      state = { seq, records: [...state.records, { key, doctype: op.doctype, kind: 'new', name: null, modified: null, base: null, values: structuredClone(op.values || {}), deactivate: false }] };
-    } else {
-      want(op.doctype, op.name);
-      state = { seq, records: [...state.records, { key, doctype: op.doctype, kind: 'existing', name: op.name, modified: op.base_modified || null, base: null, values: null, deactivate: op.op === 'deactivate', pending: true, op }] };
+      state = { ...state, seq, records: [...state.records, { key, doctype: op.doctype, kind: 'new', name: null, modified: null, base: null, values: structuredClone(op.values || {}), deactivate: false }] };
+      continue;
     }
+    // A rename and an edit of the same record are one entry.
+    const prior = state.records.find(entry => entry.kind === 'existing' && entry.doctype === op.doctype && entry.name === op.name);
+    if (prior) {
+      if (op.op === 'rename') prior.rename = op.new_name;
+      else Object.assign(prior, { op, deactivate: op.op === 'deactivate', modified: op.base_modified || prior.modified });
+      continue;
+    }
+    want(op.doctype, op.name);
+    const entry = { key, doctype: op.doctype, kind: 'existing', name: op.name, modified: op.base_modified || null, base: null, values: null, deactivate: op.op === 'deactivate', pending: true };
+    if (op.op === 'rename') entry.rename = op.new_name; else entry.op = op;
+    state = { ...state, seq, records: [...state.records, entry] };
   }
   return { state, reload, ui: null };
 }

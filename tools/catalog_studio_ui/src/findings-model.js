@@ -12,6 +12,9 @@ export function missingLink(message, doctypes = []) {
   return doctype ? { doctype, name: match[1].slice(doctype.length + 1) } : null;
 }
 
+/** The record key of an operation id: "r3/rename" → "r3". */
+export const keyOf = id => String(id || '').split('/', 1)[0];
+
 /** "allowed_options[0].finish" → "allowed_options". */
 export const topField = path => String(path || '').split(/[[.]/, 1)[0];
 
@@ -42,20 +45,27 @@ export function indexFindings(local = [], run = null, keys = null) {
   if (run) {
     for (const message of run.errors || []) general.push({ message, level: 'error', source: 'server' });
     for (const item of run.findings || []) {
-      if (item.op) add(item.op, item.field, item.message, item.level || 'error', 'server');
+      if (item.op) add(keyOf(item.op), item.field, item.message, item.level || 'error', 'server');
       else general.push({ message: item.message, level: item.level || 'error', source: 'server' });
     }
-    for (const [key, fields] of Object.entries(run.conflicts || {})) {
+    for (const [id, fields] of Object.entries(run.conflicts || {})) {
+      const key = keyOf(id);
       if (keys && !keys.has(key)) continue;
       Object.assign(slot(key).conflicts, fields);
     }
     for (const result of run.results || []) {
-      if (keys && !keys.has(result.id)) continue;
-      const target = slot(result.id);
-      target.result = result;
-      if (['error', 'skipped'].includes(result.status) && result.message) add(result.id, '', result.message, 'error', 'server');
+      if (result.where) {
+        // A record a bulk change matched: only its problems show, on the bulk change.
+        if (['error', 'skipped', 'conflict'].includes(result.status) && result.message) add(result.where, '', `${result.name}: ${result.message}`, 'error', 'server');
+        continue;
+      }
+      const key = keyOf(result.id);
+      if (keys && !keys.has(key)) continue;
+      const target = slot(key);
+      if (!target.result || result.op !== 'rename') target.result = result;
+      if (['error', 'skipped'].includes(result.status) && result.message) add(key, '', result.message, 'error', 'server');
       if (result.status === 'conflict') Object.assign(target.conflicts, result.conflicts || {});
-      for (const warning of result.warnings || []) add(result.id, '', warning, 'warning', 'server');
+      for (const warning of result.warnings || []) add(key, '', warning, 'warning', 'server');
     }
   }
   let errors = general.filter(item => item.level === 'error').length;

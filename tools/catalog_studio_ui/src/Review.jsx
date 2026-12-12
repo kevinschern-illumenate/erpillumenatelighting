@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
 import { missingLink } from './findings-model.js';
 import { deskUrl } from './schema-model.js';
+import { Progress } from './Power.jsx';
+import { bulkResults, describeFilters } from './bulk-model.js';
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-const STATUS = { new: 'Create', modified: 'Update', deactivating: 'Deactivate' };
-const RESULT = { created: 'Created', updated: 'Updated', deactivated: 'Deactivated', checked: 'OK', unchanged: 'Already up to date', error: 'Failed', skipped: 'Skipped', conflict: 'Conflict' };
+const STATUS = { new: 'Create', modified: 'Update', deactivating: 'Deactivate', renamed: 'Rename' };
+const RESULT = { created: 'Created', updated: 'Updated', deactivated: 'Deactivated', renamed: 'Renamed', checked: 'OK', unchanged: 'Already up to date', error: 'Failed', skipped: 'Skipped', conflict: 'Conflict' };
 
 function AddMissing({ missing, onAdd }) {
   if (!missing) return null;
@@ -69,22 +71,31 @@ function Results({ response, onLocate }) {
   const { summary } = response;
   const applied = response.status === 'Applied';
   const headline = {
-    Applied: `Applied: ${plural(summary.created, 'record')} created, ${summary.updated} updated, ${summary.deactivated} deactivated.`,
+    Applied: `Applied: ${plural(summary.created, 'record')} created, ${summary.updated} updated, ${summary.deactivated} deactivated${summary.renamed ? `, ${summary.renamed} renamed` : ''}.`,
     Passed: `Dry run passed: every change saved cleanly and was rolled back. ${summary.unchanged ? `${summary.unchanged} already up to date.` : ''}`,
     Failed: 'Nothing was saved. Fix the problems below and try again.',
     'Rolled Back': 'Nothing was saved: at least one change failed, so the whole changeset was rolled back.',
     Refused: 'Not run.',
+    Error: 'Nothing was saved: the run stopped on an unexpected error.',
   }[response.status] || response.status;
+  const rows = (response.results || []).filter(row => !row.where);
+  const bulk = bulkResults(response.results);
   return <div className={`results results-${applied || response.status === 'Passed' ? 'ok' : 'bad'}`} role="status">
     <p><strong>{headline}</strong></p>
     {response.receipt && <p>Receipt: <a href={`/app/ill-catalog-import/${encodeURIComponent(response.receipt)}`} target="_blank" rel="noreferrer">{response.receipt}</a></p>}
     {response.errors?.length > 0 && <ul className="messages">{response.errors.map((message, i) => <li key={i} className="msg-error">{message}</li>)}</ul>}
-    {response.results?.length > 0 && <table className="pick-table">
+    {(rows.length > 0 || bulk.length > 0) && <table className="pick-table">
       <thead><tr><th>Result</th><th>Record</th><th>Message</th></tr></thead>
-      <tbody>{response.results.map(row => <tr key={row.id} className={`result-${row.status}`}>
+      <tbody>{rows.map(row => <tr key={row.id} className={`result-${row.status}`}>
         <td>{RESULT[row.status] || row.status}</td>
-        <td><button type="button" className="link" onClick={() => onLocate(row.id)}>{row.doctype} {row.name}</button></td>
+        <td><button type="button" className="link" onClick={() => onLocate(String(row.id).split('/')[0])}>{row.doctype} {row.old_name ? `${row.old_name} → ` : ''}{row.name}</button></td>
         <td>{row.message}{row.warnings?.length ? <span className="muted small"> {row.warnings.join(' · ')}</span> : null}</td>
+      </tr>)}
+      {bulk.map(group => <tr key={group.id} className={`result-${group.problems.length ? 'error' : 'updated'}`}>
+        <td>Set field where…</td>
+        <td>{plural(group.total, `${group.doctype} record`)}</td>
+        <td>{Object.entries(group.counts).map(([status, n]) => `${n} ${(RESULT[status] || status).toLowerCase()}`).join(', ')}
+          {group.problems.length ? <span className="muted small"> {group.problems.slice(0, 5).join(' · ')}</span> : null}</td>
       </tr>)}</tbody>
     </table>}
     <MediaResults rows={response.media} />
@@ -95,8 +106,9 @@ function Results({ response, onLocate }) {
  * Every change, old → new, then Dry run or Apply. Apply checks everything again on the server in the
  * same transaction that commits (D3), so there is no separate Check step.
  */
-export default function Review({ groups, counts, index, readOnly, changesetName, initial = null, mediaCount = 0, loadImpact = null, onRun, onLocate, onClose, onAfterApply, onAddMissing, doctypes = [] }) {
+export default function Review({ groups, counts, index, readOnly, changesetName, initial = null, mediaCount = 0, loadImpact = null, onRun, onLocate, onClose, onAfterApply, onAddMissing, doctypes = [], bulk = [], onRemoveBulk = null, progress = null, onRevert = null }) {
   const [busy, setBusy] = useState('');
+  const [background, setBackground] = useState(false);
   const [response, setResponse] = useState(initial);
   const [failure, setFailure] = useState('');
   const [impact, setImpact] = useState(null);
@@ -112,7 +124,7 @@ export default function Review({ groups, counts, index, readOnly, changesetName,
     setBusy(mode);
     setFailure('');
     try {
-      setResponse(await onRun(mode));
+      setResponse(await onRun(mode, { background }));
     } catch (error) {
       setFailure(error.message || String(error));
     } finally { setBusy(''); }
@@ -124,13 +136,16 @@ export default function Review({ groups, counts, index, readOnly, changesetName,
       ...target.row.filter(item => item.level === 'error').map(item => ({ key, message: item.message })),
       ...[...target.cells.entries()].flatMap(([field, items]) => items.filter(item => item.level === 'error').map(item => ({ key, field, message: `${item.path || field}: ${item.message}`, raw: item.message }))),
     ])];
-  const labels = new Map(groups.flatMap(group => group.items.map(item => [item.key, `${group.doctype} ${item.label}`])));
+  const labels = new Map([...groups.flatMap(group => group.items.map(item => [item.key, `${group.doctype} ${item.label}`])),
+    ...bulk.map(item => [item.key, `Set field where… on ${item.doctype}`])]);
   return <div className="dialog-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget && !busy) onClose(); }}>
     <div className="dialog dialog-wide" role="dialog" aria-modal="true" aria-label="Review and apply" onKeyDown={event => event.key === 'Escape' && !busy && onClose()}>
       <header><h2>{applied ? 'Applied to ERPNext' : 'Review and apply'}</h2><button type="button" className="icon" aria-label="Close" disabled={Boolean(busy)} onClick={onClose}>×</button></header>
       <div className="dialog-body">
         {!response && <p>{changesetName ? <span className="muted">{changesetName} · </span> : null}
-          {plural(counts.create, 'new record')}, {plural(counts.update, 'update')}, {plural(counts.deactivate, 'deactivation')}{mediaCount ? `, ${plural(mediaCount, 'product image')}` : ''}.</p>}
+          {plural(counts.create, 'new record')}, {plural(counts.update, 'update')}, {plural(counts.deactivate, 'deactivation')}
+          {counts.rename ? `, ${plural(counts.rename, 'rename')}` : ''}{counts.bulk ? `, ${plural(counts.bulk, 'bulk change')}` : ''}{mediaCount ? `, ${plural(mediaCount, 'product image')}` : ''}.</p>}
+        {busy && <Progress job={progress} />}
         {!applied && loadImpact && <Impact impact={impact} />}
         {problems.length > 0 && !applied && <div className="problems" role="alert">
           <strong>{plural(problems.length, 'problem')} to fix first</strong>
@@ -154,15 +169,31 @@ export default function Review({ groups, counts, index, readOnly, changesetName,
             </tr>)}</tbody></table>
           </div>)}
         </section>)}
-        {!groups.length && !applied && !mediaCount && <p className="muted">No changes yet.</p>}
+        {!applied && bulk.length > 0 && <section className="review-group">
+          <h3>Set field where… <span className="muted">{bulk.length}</span></h3>
+          {bulk.map(item => <div key={item.key} className="review-item row-modified">
+            <div className="review-head"><span className="chip chip-modified">Bulk update</span>
+              <span>{item.doctype} where {describeFilters(item.filters)}</span>
+              {Number.isInteger(item.expected) && <span className="muted small">{plural(item.expected, 'record')} matched when added</span>}
+              {onRemoveBulk && !readOnly && <button type="button" className="link" onClick={() => onRemoveBulk(item.key)}>Remove</button>}</div>
+            <table className="review-changes"><tbody>{Object.entries(item.set).map(([field, value]) => <tr key={field}>
+              <th>{field}</th><td className="arrow">→</td><td className="after">{value === '' ? '—' : String(value)}</td></tr>)}</tbody></table>
+            {index.byKey.get(item.key)?.row.map((finding, i) => <p key={i} className={`msg-${finding.level} small`}>{finding.message}</p>)}
+          </div>)}
+        </section>}
+        {!groups.length && !bulk.length && !applied && !mediaCount && <p className="muted">No changes yet.</p>}
       </div>
       <footer>
         {applied ? <>
+          {onRevert && <button type="button" onClick={onRevert}>Revert…</button>}
+          <span className="grid-tools-gap" />
           <button type="button" onClick={() => onAfterApply('continue')}>Keep working on these records</button>
           <button type="button" className="primary" onClick={() => onAfterApply('new')}>Start a new changeset</button>
         </> : <>
           <span className="muted small">{blocking ? 'Fix the problems above to apply.' : 'Apply checks everything again and saves all changes together, or none.'}</span>
           <span className="grid-tools-gap" />
+          <label className="grid-toggle" title="Large changesets (over 150 records) always run in the background">
+            <input type="checkbox" checked={background} disabled={readOnly || Boolean(busy)} onChange={event => setBackground(event.target.checked)} /> in the background</label>
           <button type="button" disabled={readOnly || Boolean(busy) || !total} onClick={() => run('Dry Run')}>{busy === 'Dry Run' ? 'Running…' : 'Dry run'}</button>
           <button type="button" className="primary" disabled={readOnly || Boolean(busy) || !total || blocking > 0} onClick={() => run('Apply')}>
             {busy === 'Apply' ? 'Applying…' : counts.total ? `Apply ${plural(counts.total, 'change')}${mediaCount ? ' and images' : ''}` : 'Attach images'}</button>

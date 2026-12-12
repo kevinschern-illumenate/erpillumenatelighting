@@ -7,6 +7,13 @@ An operation is one of (PDR 7.2):
 	 "set": {field: new}, "base": {field: loaded},
 	 "tables": {table: {"rows": [desired rows], "base": [loaded rows]}}}
 	{"id": "o3", "op": "deactivate", "doctype": DT, "name": N, "base_modified": "..."}
+	{"id": "o4", "op": "rename", "doctype": DT, "name": N, "new_name": M, "base_modified": "..."}
+	{"id": "o5", "op": "update_where", "doctype": DT, "filters": [[field, operator, value]],
+	 "set": {field: new}, "expected": 120}
+
+A rename can share its record with one update or deactivation (they apply to the renamed record).
+``update_where`` is expanded on the server into one update per matching record (``expand``); those
+updates carry ``"where": "o5"`` and set their values whatever the record held (no conflict check).
 
 Unlike the Catalog Builder, a changeset needs no product type and no template: any authorable
 record can be created on its own, and existing records can be edited.
@@ -24,9 +31,12 @@ from ..api.authoring_contract import record_issues
 from ..catalog_authoring.catalog import _record_errors, _variant_errors, identity, links, with_defaults
 from . import item_rules
 
-OPS = ("create", "update", "deactivate")
+OPS = ("create", "update", "deactivate", "rename", "update_where")
 TABLES = {"Table", "Table MultiSelect"}
-MAX_OPS = 500
+MAX_OPS = 500  # operations in a run in the request (more run in the background, PDR R20)
+MAX_SAVED = 5000  # operations a changeset can hold
+MAX_WHERE = 5000  # records one update_where may change
+WHERE_OPERATORS = ("=", "!=", "like", "not like", "in", "not in", ">", "<", ">=", "<=", "is")
 VERSION = 1
 ITEM = "Item"
 ITEM_ATTRIBUTE = "Item Attribute"
@@ -47,7 +57,7 @@ def finding(op_id, message, field="", level="error"):
 # ---------------------------------------------------------------- shape
 
 
-def parse(payload, limit=MAX_OPS):
+def parse(payload, limit=MAX_SAVED):
 	"""Return the operations list, or raise ShapeError listing every problem found."""
 	if isinstance(payload, str):
 		try:
@@ -62,7 +72,7 @@ def parse(payload, limit=MAX_OPS):
 		raise ShapeError(["ops must be a list of operations"])
 	if len(payload) > limit:
 		raise ShapeError([f"Split the changeset: {len(payload)} operations, limit {limit}"])
-	errors, ids, targets = [], set(), {}
+	errors, ids, targets, new_names = [], set(), {}, {}
 	for index, op in enumerate(payload):
 		where = f"ops[{index}]"
 		if not isinstance(op, dict):
@@ -86,16 +96,33 @@ def parse(payload, limit=MAX_OPS):
 			if not isinstance(op.get("values"), dict):
 				errors.append(f"{where}: values must be a record mapping")
 			continue
+		if kind == "update_where":
+			errors.extend(f"{where}: {problem}" for problem in where_problems(op))
+			continue
 		if not isinstance(op.get("name"), str) or not op["name"]:
 			errors.append(f"{where}: name is required")
 			continue
-		key = (op.get("doctype"), op["name"])
+		key = (op.get("doctype"), op["name"], kind == "rename")
 		if key in targets:
 			errors.append(f"{where}: {key[0]} {key[1]} is also changed by {targets[key]}; combine them")
 		targets[key] = where
 		if op.get("base_modified") is not None and not isinstance(op["base_modified"], str):
 			errors.append(f"{where}: base_modified must be text")
-		if kind == "update":
+		if kind == "rename":
+			new_name = op.get("new_name")
+			if not isinstance(new_name, str) or not new_name.strip():
+				errors.append(f"{where}: new_name is required")
+			elif new_name != new_name.strip():
+				errors.append(f"{where}: the new name can't start or end with a space")
+			elif new_name == op["name"]:
+				errors.append(f"{where}: the new name is the same as the old one")
+			elif (op["doctype"], new_name) in new_names:
+				errors.append(
+					f"{where}: {new_name} is also the new name in {new_names[op['doctype'], new_name]}"
+				)
+			else:
+				new_names[op["doctype"], new_name] = where
+		elif kind == "update":
 			changes, tables = op.get("set", {}), op.get("tables", {})
 			if not isinstance(changes, dict) or not isinstance(op.get("base", {}), dict):
 				errors.append(f"{where}: set and base must be field mappings")
@@ -109,6 +136,62 @@ def parse(payload, limit=MAX_OPS):
 	if errors:
 		raise ShapeError(errors)
 	return payload
+
+
+def where_problems(op):
+	"""Shape problems of an update_where operation (texts without the operation id)."""
+	problems = []
+	filters, changes = op.get("filters"), op.get("set")
+	if not isinstance(filters, list) or not filters:
+		problems.append("filters must be a non-empty list of [field, operator, value]")
+	else:
+		for index, row in enumerate(filters):
+			if not isinstance(row, (list, tuple)) or len(row) != 3 or not isinstance(row[0], str):
+				problems.append(f"filters[{index}] must be [field, operator, value]")
+			elif row[1] not in WHERE_OPERATORS:
+				problems.append(f"filters[{index}]: operator must be one of {', '.join(WHERE_OPERATORS)}")
+			elif row[1] == "is" and row[2] not in ("set", "not set"):
+				problems.append(f"filters[{index}]: 'is' takes set or not set")
+			elif row[1] in ("in", "not in") and not (
+				isinstance(row[2], list) and all(isinstance(value, (str, int, float)) for value in row[2])
+			):
+				problems.append(f"filters[{index}]: '{row[1]}' takes a list of values")
+			elif row[1] not in ("in", "not in") and not isinstance(row[2], (str, int, float)):
+				problems.append(f"filters[{index}]: the value must be text or a number")
+	if not isinstance(changes, dict) or not changes:
+		problems.append("set must name at least one field")
+	elif any(isinstance(value, (list, dict)) for value in changes.values()):
+		problems.append("set only takes plain values, not table rows")
+	if op.get("expected") is not None and (
+		not isinstance(op["expected"], int) or isinstance(op["expected"], bool) or op["expected"] < 0
+	):
+		problems.append("expected must be a count")
+	return problems
+
+
+def expand(op, names):
+	"""One update per record an update_where matched."""
+	return [
+		{
+			"id": f"{op['id']}:{name}",
+			"op": "update",
+			"doctype": op["doctype"],
+			"name": name,
+			"set": dict(op["set"]),
+			"base": {},
+			"where": op["id"],
+		}
+		for name in names
+	]
+
+
+def record_keys(ops):
+	"""{(doctype, name)} of existing records the operations change (bulk updates excluded)."""
+	return {
+		(op["doctype"], op["name"])
+		for op in ops
+		if isinstance(op, dict) and op.get("op") in ("update", "deactivate", "rename") and op.get("name")
+	}
 
 
 # ---------------------------------------------------------------- records
@@ -168,7 +251,7 @@ def norm_row(row):
 
 def touched(op, schema=None):
 	"""Top-level fields the operation writes."""
-	if op["op"] == "update":
+	if op["op"] in ("update", "update_where"):
 		return set(op.get("set", {})) | set(op.get("tables", {}))
 	if op["op"] == "deactivate" and schema is not None:
 		field = deactivate_field(schema["doctypes"][op["doctype"]])
@@ -208,7 +291,7 @@ def conflicts(op, current, current_modified):
 	When the record is unchanged since the load, or only other fields changed, there is no
 	conflict and the operation applies on top of the newer record (an automatic merge).
 	"""
-	if op.get("base_modified") and str(current_modified) == str(op["base_modified"]):
+	if op.get("where") or (op.get("base_modified") and str(current_modified) == str(op["base_modified"])):
 		return {}
 	found = {}
 	base = op.get("base", {})
@@ -277,6 +360,9 @@ def wanted_names(ops, schema, current):
 			if name := identity(op["doctype"], record, schema):
 				wanted[op["doctype"]].add(name)
 			fields = None
+		elif op["op"] == "rename":
+			wanted[op["doctype"]].add(op["new_name"])
+			continue
 		elif op["op"] == "update" and (op["doctype"], op["name"]) in current:
 			record = merged(op, current[op["doctype"], op["name"]]["record"])
 			fields = touched(op)
@@ -299,7 +385,7 @@ def validate(ops, schema, current, existing, item_lookup=None):
 	``item_lookup``: an item_rules lookup for the site's Items and Item Attributes (optional).
 	Returns (findings, order); ``order`` lists op ids and is only meaningful without errors.
 	"""
-	findings, creates, records, items, attributes = [], {}, {}, [], []
+	findings, creates, records, items, attributes, renamed = [], {}, {}, [], [], {}
 	for op in ops:
 		op_id, doctype = op["id"], op["doctype"]
 		meta = schema["doctypes"].get(doctype)
@@ -347,6 +433,13 @@ def validate(ops, schema, current, existing, item_lookup=None):
 					finding(op_id, f"{doctype} {op['name']} no longer exists, or you can't read it")
 				)
 				continue
+			if op["op"] == "rename":
+				if not meta.get("allow_rename"):
+					findings.append(finding(op_id, f"ERPNext doesn't allow renaming {doctype} records"))
+				elif op["new_name"] in existing.get(doctype, ()):
+					findings.append(finding(op_id, f"{doctype} {op['new_name']} already exists in ERPNext"))
+				renamed[key] = (op["new_name"], op_id)
+				continue
 			live = current[key]["record"]
 			if op["op"] == "deactivate":
 				field = deactivate_field(meta)
@@ -389,6 +482,11 @@ def validate(ops, schema, current, existing, item_lookup=None):
 		elif doctype == ITEM_ATTRIBUTE:
 			attributes.append(records[op_id][0])
 
+	for (doctype, _old), (new, op_id) in renamed.items():
+		if (doctype, new) in creates:
+			findings.append(finding(op_id, f"{new} is also created by {creates[doctype, new]}"))
+	new_names = {(doctype, new) for (doctype, _old), (new, _id) in renamed.items()}
+
 	dependencies = {}
 	for op in ops:
 		if op["id"] not in records:
@@ -407,6 +505,17 @@ def validate(ops, schema, current, existing, item_lookup=None):
 			elif (target, value) in creates:
 				if creates[target, value] != op["id"]:
 					dependencies[op["id"]].add(creates[target, value])
+			elif (target, value) in renamed:
+				findings.append(
+					finding(
+						op["id"],
+						f"{target} {value} is renamed to {renamed[target, value][0]} by this changeset: "
+						"link to the new name",
+						path,
+					)
+				)
+			elif (target, value) in new_names:
+				continue  # Renames run first.
 			elif value not in existing.get(target, ()):
 				findings.append(
 					finding(
@@ -439,9 +548,14 @@ def validate(ops, schema, current, existing, item_lookup=None):
 
 
 def _order(ops, dependencies):
-	"""Creates and updates in dependency order, then deactivations. Returns (order, cycle ids)."""
-	pending = {op["id"]: set(dependencies.get(op["id"], ())) for op in ops if op["op"] != "deactivate"}
-	order = []
+	"""Renames, then creates and updates in dependency order, then deactivations.
+	Returns (order, cycle ids)."""
+	pending = {
+		op["id"]: set(dependencies.get(op["id"], ()))
+		for op in ops
+		if op["op"] not in ("deactivate", "rename")
+	}
+	order = [op["id"] for op in ops if op["op"] == "rename"]
 	while pending:
 		ready = [op_id for op_id, deps in pending.items() if not deps & pending.keys()]
 		if not ready:
@@ -454,7 +568,7 @@ def _order(ops, dependencies):
 
 
 def counts(ops):
-	result = {"create": 0, "update": 0, "deactivate": 0}
+	result = dict.fromkeys(OPS, 0)
 	for op in ops:
 		if isinstance(op, dict) and op.get("op") in result:
 			result[op["op"]] += 1
@@ -475,12 +589,12 @@ def link_targets(doctype, record, schema, writes=None):
 
 def suggest_title(ops):
 	"""A short title from what the changeset does: 'New ilL-Spec-Driver, 3 Item edits'."""
-	groups = defaultdict(lambda: [0, 0, 0])
+	groups = defaultdict(lambda: [0] * len(OPS))
 	for op in ops:
 		if isinstance(op, dict) and op.get("op") in OPS and op.get("doctype"):
 			groups[op["doctype"]][OPS.index(op["op"])] += 1
 	parts = []
-	for doctype, (new, edits, off) in sorted(groups.items(), key=lambda entry: -sum(entry[1])):
+	for doctype, (new, edits, off, renames, bulk) in sorted(groups.items(), key=lambda entry: -sum(entry[1])):
 		short = doctype.removeprefix("ilL-")
 		if new:
 			parts.append(f"New {short}" if new == 1 else f"{new} new {short}")
@@ -488,6 +602,10 @@ def suggest_title(ops):
 			parts.append(f"{short} edit" if edits == 1 else f"{edits} {short} edits")
 		if off:
 			parts.append(f"Deactivate {short}" if off == 1 else f"Deactivate {off} {short}")
+		if renames:
+			parts.append(f"Rename {short}" if renames == 1 else f"Rename {renames} {short}")
+		if bulk:
+			parts.append(f"Set field on {short}")
 	if not parts:
 		return "Empty changeset"
 	title = ", ".join(parts[:3]) + (f" +{len(parts) - 3} more" if len(parts) > 3 else "")

@@ -109,7 +109,7 @@ test('deactivation is its own op, or folds into an update when the record is als
   assert.equal(op.op, 'update');
   assert.deepEqual(op.set, { max_wattage: 100, is_active: 0 });
   assert.deepEqual(op.base, { max_wattage: 96, is_active: 1 });
-  assert.deepEqual(cs.counts(state), { create: 0, update: 0, deactivate: 1, total: 1 });
+  assert.deepEqual(cs.counts(state), { create: 0, update: 0, deactivate: 1, rename: 0, bulk: 0, total: 1 });
   state = cs.revertRecord(state, key);
   assert.deepEqual(cs.toOps(state, schema), []);
 });
@@ -120,7 +120,7 @@ test('new records need no template: a lone driver spec is one create op without 
   ({ state, key } = cs.addNew(state, DRIVER, schema, { item: 'DRV-1', dimming: '' }));
   assert.deepEqual(cs.toOps(state, schema), [{ id: key, op: 'create', doctype: DRIVER, values: { is_active: 1, item: 'DRV-1' } }]);
   assert.equal(cs.label(cs.find(state, key), schema), 'DRV-1');
-  assert.deepEqual(cs.counts(state), { create: 1, update: 0, deactivate: 0, total: 1 });
+  assert.deepEqual(cs.counts(state), { create: 1, update: 0, deactivate: 0, rename: 0, bulk: 0, total: 1 });
   state = cs.remove(state, key);
   assert.equal(state.records.length, 0);
 });

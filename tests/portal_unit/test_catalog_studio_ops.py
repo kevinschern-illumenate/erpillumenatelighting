@@ -251,7 +251,10 @@ class Deactivate(unittest.TestCase):
 		self.assertEqual([f["op"] for f in errors], ["d3"])
 		self.assertIn(("d2", "warning"), {(f["op"], f["level"]) for f in findings})
 		self.assertEqual(ops.deactivate_field(SCHEMA["doctypes"]["Item"]), ("disabled", 1))
-		self.assertEqual(ops.counts(operations), {"create": 1, "update": 0, "deactivate": 3})
+		self.assertEqual(
+			ops.counts(operations),
+			{"create": 1, "update": 0, "deactivate": 3, "rename": 0, "update_where": 0},
+		)
 
 
 class SiteItems:

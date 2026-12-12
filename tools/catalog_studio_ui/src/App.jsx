@@ -13,6 +13,7 @@ import Grid from './Grid.jsx';
 import Inspector from './Inspector.jsx';
 import Review from './Review.jsx';
 import { ChangesetsDialog, Explorer, Omnibox, OpenDialog } from './Explorer.jsx';
+import { BulkDialog, Progress, RevertDialog, ShareDialog } from './Power.jsx';
 
 const SAVE_DELAY = 800;
 const CHECK_DELAY = 1500;
@@ -23,6 +24,8 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const time = at => (at ? new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '');
 const short = doctype => doctype.replace(/^ilL-/, '');
 const FAMILY_ROOT = doctype => doctype.endsWith('-Template') || doctype === 'ilL-Webflow-Product';
+const POLL_MS = 1000;
+const recordKey = (doctype, name) => `${doctype}\n${name}`;
 
 function chunks(list, size) {
   const out = [];
@@ -55,6 +58,10 @@ export default function App({ api, options = {}, win = window }) {
   const mediaRef = useRef(media);
   const [menu, setMenu] = useState(false);
   const [offerOld, setOfferOld] = useState(() => { try { return hasOldWork(win.localStorage); } catch { return false; } });
+  const [progress, setProgress] = useState(null);
+  const [overlaps, setOverlaps] = useState(() => new Map());
+  const overlapKeys = useRef('');
+  const runningRef = useRef(false);
   const dirty = useRef(false);
   const pendingTitle = useRef(null);
   const saveTimer = useRef(null);
@@ -73,6 +80,8 @@ export default function App({ api, options = {}, win = window }) {
       name: detail.name, title: detail.title ?? previous?.title ?? '', status: detail.status ?? previous?.status ?? 'Draft',
       revision: detail.revision ?? previous?.revision, can_write: detail.can_write ?? previous?.can_write ?? true,
       last_receipt: detail.last_receipt ?? previous?.last_receipt ?? null, owner: detail.owner ?? previous?.owner,
+      reverts: detail.reverts ?? previous?.reverts ?? null, reverted_by: detail.reverted_by ?? previous?.reverted_by ?? null,
+      assigned_to: detail.assigned_to ?? previous?.assigned_to ?? null,
     } : null;
     changesetRef.current = next;
     setChangesetRaw(next);
@@ -114,6 +123,19 @@ export default function App({ api, options = {}, win = window }) {
     }, CHECK_DELAY);
   }, [api]);
 
+  /** Other open changesets that change the same records (R21). A hint only: failures are quiet. */
+  const refreshOverlaps = useCallback(async (ops, force = false) => {
+    const cs = changesetRef.current;
+    const touched = (ops || []).filter(op => op.name).map(op => recordKey(op.doctype, op.name)).sort().join('|');
+    if (!cs || !touched) { overlapKeys.current = ''; setOverlaps(new Map()); return; }
+    if (!force && touched === overlapKeys.current) return;
+    overlapKeys.current = touched;
+    try {
+      const data = await api.overlaps(cs.name);
+      setOverlaps(new Map(data.records.map(row => [recordKey(row.doctype, row.name), row.changesets])));
+    } catch { /* The hint can wait for the next save. */ }
+  }, [api]);
+
   const save = useCallback(async () => {
     if (saving.current) { again.current = true; return saving.current; }
     clearTimeout(saveTimer.current);
@@ -145,6 +167,7 @@ export default function App({ api, options = {}, win = window }) {
         }
         setSaveInfo({ phase: 'saved', at: Date.now() });
         scheduleCheck(ops.length + mediaNow.rows.length);
+        refreshOverlaps(ops);
         return true;
       } catch (error) {
         dirty.current = true;
@@ -161,7 +184,7 @@ export default function App({ api, options = {}, win = window }) {
       if (ok && dirty.current) return save();
     }
     return ok;
-  }, [api, adoptChangeset, scheduleCheck]);
+  }, [api, adoptChangeset, scheduleCheck, refreshOverlaps]);
 
   const scheduleSave = useCallback(() => {
     clearTimeout(saveTimer.current);
@@ -225,6 +248,8 @@ export default function App({ api, options = {}, win = window }) {
     setSaveInfo({ phase: 'idle' });
     mediaRef.current = emptyMedia();
     setMediaRaw(mediaRef.current);
+    overlapKeys.current = '';
+    setOverlaps(new Map());
   }, []);
 
   const newChangeset = useCallback(() => {
@@ -367,12 +392,13 @@ export default function App({ api, options = {}, win = window }) {
       setActive(doctypesInUse.includes(detail.ui?.active) ? detail.ui.active : doctypesInUse[0] || null);
       if (detail.validation && detail.validation.revision === detail.revision) setRun(detail.validation);
       else if (detail.can_write) scheduleCheck(model.toOps(next, schemaRef.current).length + (detail.media?.rows?.length || 0));
+      refreshOverlaps(detail.ops, true);
       if (failed.length) say(`${plural(failed.length, 'record')} in this changeset no longer open: ${failed.map(row => row.name).slice(0, 5).join(', ')}`, 'warning');
       else say('');
     } catch (error) {
       say(error.message, 'error');
     } finally { setBusy(''); }
-  }, [api, save, ensureSchema, resetWorkspace, adoptChangeset, scheduleCheck]);
+  }, [api, save, ensureSchema, resetWorkspace, adoptChangeset, scheduleCheck, refreshOverlaps]);
 
   // ------------------------------------------------------------ editing
   const onEdit = useCallback((edits, opts = {}) => {
@@ -438,7 +464,19 @@ export default function App({ api, options = {}, win = window }) {
     commit(next, { record: false });
   }, [commit]);
 
-  const runMode = useCallback(async mode => {
+  /** Poll a background run every second until it is done (R20). */
+  const waitForJob = useCallback(async (name, alive = () => true) => {
+    while (alive()) {
+      const info = await api.runStatus(name);
+      if (info.response) return info.response;
+      if (info.stale) throw new Error('The background run stopped without finishing. Nothing was saved: run it again.');
+      setProgress(info.job);
+      await new Promise(resolve => win.setTimeout(resolve, POLL_MS));
+    }
+    return null;
+  }, [api, win]);
+
+  const runMode = useCallback(async (mode, { background = false } = {}) => {
     clearTimeout(checkTimer.current);
     if (dirty.current || pendingTitle.current !== null || saving.current) {
       await (saving.current || Promise.resolve());
@@ -446,14 +484,54 @@ export default function App({ api, options = {}, win = window }) {
     }
     const cs = changesetRef.current;
     if (!cs) throw new Error('Nothing to apply yet.');
-    const response = await api.run(cs.name, mode, cs.revision);
+    let response = await api.run(cs.name, mode, cs.revision, background);
+    if (response.queued) {
+      runningRef.current = true;
+      setProgress(response.job);
+      if (mode === 'Apply') adoptChangeset({ ...cs, status: 'Applying', can_write: false });
+      try {
+        response = await waitForJob(cs.name);
+      } finally { runningRef.current = false; setProgress(null); }
+      if (mode === 'Apply' && response.status !== 'Applied') adoptChangeset({ ...changesetRef.current, status: 'Draft', can_write: true });
+    }
     setRun(response);
     if (response.status === 'Applied') {
       adoptChangeset({ ...cs, status: 'Applied', can_write: false, last_receipt: response.receipt });
       notifyParent(win, { type: 'applied', changeset: cs.name, receipt: response.receipt });
     }
     return response;
-  }, [api, save, adoptChangeset, win]);
+  }, [api, save, adoptChangeset, win, waitForJob]);
+
+  // A changeset opened while it applies in the background: follow it, then show the result.
+  useEffect(() => {
+    if (changeset?.status !== 'Applying' || runningRef.current) return undefined;
+    let live = true;
+    const name = changeset.name;
+    (async () => {
+      try {
+        const response = await waitForJob(name, () => live);
+        if (!live || !response) return;
+        setProgress(null);
+        await openChangeset(name);
+        say(response.status === 'Applied' ? 'The background apply finished.' : `The background apply ended: ${response.status}. ${(response.errors || []).join(' ')}`, response.status === 'Applied' ? 'info' : 'warning');
+      } catch (error) { if (live) say(error.message, 'error'); }
+    })();
+    return () => { live = false; };
+  }, [changeset?.status, changeset?.name, waitForJob, openChangeset]);
+
+  const onRevertMade = useCallback(async made => {
+    setDialog(null);
+    await openChangeset(made.name);
+    const notes = made.notes || [];
+    say(`${made.existing ? 'Opened the revert changeset already started' : 'Made a revert changeset'}: review it, then apply.${notes.length ? ` ${notes.join(' · ')}` : ''}`, notes.length ? 'warning' : 'info');
+  }, [openChangeset]);
+
+  const onAddBulk = useCallback(bulk => {
+    setDialog(null);
+    if (ensureWritable()) say('Started a new changeset for the bulk change.');
+    change(current => model.addBulk(current, bulk).state);
+    say(`Added: set ${Object.keys(bulk.set).join(', ')} on ${plural(bulk.expected, `${short(bulk.doctype)} record`)}. It shows in Review & apply.`);
+  }, [change, ensureWritable]);
 
   const onReplace = useCallback(chosen => {
     setDialog(null);
@@ -498,7 +576,8 @@ export default function App({ api, options = {}, win = window }) {
     const existing = stateRef.current.records.filter(entry => entry.kind === 'existing').map(entry => ({ doctype: entry.doctype, name: entry.name }));
     newChangeset();
     if (choice === 'continue') {
-      const records = openList([...existing, ...results.filter(row => ['created', 'updated', 'deactivated', 'unchanged'].includes(row.status) && row.name)
+      const records = openList([...existing.filter(row => !results.some(result => result.old_name === row.name && result.doctype === row.doctype)),
+        ...results.filter(row => !row.where && ['created', 'updated', 'deactivated', 'renamed', 'unchanged'].includes(row.status) && row.name)
         .map(row => ({ doctype: row.doctype, name: row.name }))]);
       (async () => {
         for (const [doctype, names] of Object.entries(groupByDoctype(records))) await openRecords(doctype, names);
@@ -574,7 +653,7 @@ export default function App({ api, options = {}, win = window }) {
 
   // ------------------------------------------------------------ derived
   const local = useMemo(() => localFindings(state, schema), [state, schema]);
-  const keys = useMemo(() => new Set(state.records.map(entry => entry.key)), [state]);
+  const keys = useMemo(() => new Set([...state.records.map(entry => entry.key), ...(state.bulk || []).map(item => item.key)]), [state]);
   const index = useMemo(() => indexFindings(local, run, keys), [local, run, keys]);
   const counts = useMemo(() => model.counts(state), [state]);
   const summary = useMemo(() => model.doctypeSummary(state), [state]);
@@ -618,6 +697,8 @@ export default function App({ api, options = {}, win = window }) {
     error: `Not saved: ${saveInfo.message}`, stale: `Someone saved this changeset elsewhere${saveInfo.by ? ` (${saveInfo.by})` : ''}. Reload it to continue.`,
   }[saveInfo.phase];
   const reviewable = counts.total + (media.rows.length ? 1 : 0);
+  const canRename = Boolean(options.manager && selectedEntry?.kind === 'existing' && schema.doctypes[selectedEntry.doctype]?.allow_rename);
+  const status = changeset?.status;
   const checkText = !reviewable ? 'No changes yet'
     : checking ? 'Checking with ERPNext…'
       : run && changeset && run.revision === changeset.revision
@@ -640,6 +721,7 @@ export default function App({ api, options = {}, win = window }) {
           <span className={`save-state save-${saveInfo.phase}`} role="status">{saveText}</span>
           {saveInfo.phase === 'stale' && <button type="button" onClick={() => { dirty.current = false; openChangeset(changeset.name); }}>Reload</button>}
           {saveInfo.phase === 'error' && !saveInfo.session && <button type="button" onClick={() => save()}>Retry</button>}
+          {changeset && <button type="button" onClick={() => setDialog({ type: 'share' })} title="Share, assign or comment on this changeset">Share</button>}
           {saveInfo.session && <a href={`/login?redirect-to=${encodeURIComponent(win.location.pathname + win.location.search)}`}>Log in again</a>}
         </div>
         <Omnibox api={api} onOpen={openRecords} />
@@ -652,6 +734,7 @@ export default function App({ api, options = {}, win = window }) {
               <li><button type="button" role="menuitem" disabled={readOnly || !active || !schema.doctypes[active] || Boolean(schema.doctypes[active]?.istable)}
                 onClick={() => tool('generate', { doctype: active })}>Generate {active ? short(active) : ''} rows…</button></li>
               <li><button type="button" role="menuitem" disabled={readOnly || !state.records.length} onClick={() => tool('replace')}>Find &amp; replace…</button></li>
+              <li><button type="button" role="menuitem" disabled={readOnly} onClick={() => tool('bulk')}>Set field where…</button></li>
               <li><button type="button" role="menuitem" onClick={() => tool('media')}>Product images{media.rows.length ? ` (${media.rows.length})` : ''}…</button></li>
               <li><button type="button" role="menuitem" onClick={() => tool('files')}>Export / import a file…</button></li>
             </ul>}
@@ -662,9 +745,16 @@ export default function App({ api, options = {}, win = window }) {
             {readOnly ? 'Results' : `Review & apply${counts.total ? ` (${counts.total})` : ''}`}</button>
         </div>
       </header>
-      {readOnly && <div className="banner">This changeset was applied{changeset.last_receipt ? <> (receipt <a href={`/app/ill-catalog-import/${encodeURIComponent(changeset.last_receipt)}`} target="_blank" rel="noreferrer">{changeset.last_receipt}</a>)</> : null}. It can't change any more.
+      {readOnly && status === 'Applying' && <div className="banner banner-info"><Progress job={progress || { mode: 'Apply', stage: 'queued' }} /></div>}
+      {readOnly && ['Applied', 'Reverted'].includes(status) && <div className="banner">This changeset was {status === 'Reverted' ? 'applied, then reverted' : 'applied'}{changeset.last_receipt ? <> (receipt <a href={`/app/ill-catalog-import/${encodeURIComponent(changeset.last_receipt)}`} target="_blank" rel="noreferrer">{changeset.last_receipt}</a>)</> : null}{changeset.reverted_by ? <> by <button type="button" className="link" onClick={() => openChangeset(changeset.reverted_by)}>{changeset.reverted_by}</button></> : null}. It can't change any more.
         <button type="button" onClick={() => afterApply('continue')}>Keep working on these records</button>
+        {status === 'Applied' && <button type="button" onClick={() => setDialog({ type: 'revert', changeset })}>Revert…</button>}
         <button type="button" onClick={newChangeset}>Start a new changeset</button></div>}
+      {readOnly && !['Applying', 'Applied', 'Reverted'].includes(status) && <div className="banner">{changeset.owner} shared this changeset with you to view. Copy what you need into a new changeset to change it.
+        <button type="button" onClick={newChangeset}>Start a new changeset</button></div>}
+      {changeset?.reverts && !readOnly && <div className="banner banner-info">This changeset reverts <button type="button" className="link" onClick={() => openChangeset(changeset.reverts)}>{changeset.reverts}</button>. Revert restores ERPNext records only: attached media, website publishes and emails sent are not undone.</div>}
+      {overlaps.size > 0 && !readOnly && <div className="banner banner-warning">{plural(overlaps.size, 'record')} here {overlaps.size === 1 ? 'is' : 'are'} also edited in other open changesets
+        ({[...new Set([...overlaps.values()].flat().map(row => row.name))].slice(0, 3).join(', ')}). The inspector shows which.</div>}
       {notice && <div className={`banner banner-${notice.level}`} role="status">{notice.text}<button type="button" className="icon" aria-label="Dismiss" onClick={() => say('')}>×</button></div>}
       {busy && <div className="banner banner-info" role="status">{busy}</div>}
       {offerOld && !readOnly && <div className="banner banner-info">You have drafts or starters from the old Catalog Builder in this browser.
@@ -707,6 +797,8 @@ export default function App({ api, options = {}, win = window }) {
           onDeactivate={(key, on) => change(current => model.setDeactivate(current, key, on))}
           onRemove={key => change(current => model.remove(current, key))}
           onReload={onReload} onResolve={onResolve} onOpen={openRecords} onAddMissing={onAddMissing} doctypes={doctypeNames}
+          onRename={canRename ? (key, name) => change(current => model.setRename(current, key, name)) : null}
+          alsoEdited={selectedEntry?.kind === 'existing' ? overlaps.get(recordKey(selectedEntry.doctype, selectedEntry.name)) : null}
           onFamily={selectedEntry?.kind === 'existing' && FAMILY_ROOT(selectedEntry.doctype)
             ? action => (action === 'clone' ? tool('clone', { root: { doctype: selectedEntry.doctype, name: selectedEntry.name } }) : openFamily(selectedEntry.doctype, selectedEntry.name))
             : null} />
@@ -716,6 +808,8 @@ export default function App({ api, options = {}, win = window }) {
           <span className="mark-modified">● {counts.update} modified</span>
           <span className="mark-new">+ {counts.create} new</span>
           <span className="mark-deactivating">− {counts.deactivate} deactivated</span>
+          {counts.rename > 0 && <span className="mark-renamed">↦ {counts.rename} renamed</span>}
+          {counts.bulk > 0 && <span className="mark-modified">⋯ {plural(counts.bulk, 'bulk change')}</span>}
           {media.rows.length > 0 && <span className="mark-media">▣ {plural(media.rows.length, 'image')}</span>}
         </button>
         <span className={`check-state${index.errors ? ' has-errors' : ''}`}>{checkText}</span>
@@ -723,11 +817,17 @@ export default function App({ api, options = {}, win = window }) {
       {dialog?.type === 'open' && <OpenDialog api={api} doctype={dialog.doctype} canCreate={canCreate(dialog.doctype)}
         onOpen={openRecords} onNew={doctype => addRecords(doctype)} onClose={() => setDialog(null)} />}
       {dialog?.type === 'changesets' && <ChangesetsDialog api={api} current={changeset?.name} onOpenChangeset={openChangeset}
-        onNewChangeset={newChangeset} onClose={() => setDialog(null)} />}
+        onNewChangeset={newChangeset} onRevert={row => setDialog({ type: 'revert', changeset: row })} onClose={() => setDialog(null)} />}
+      {dialog?.type === 'revert' && <RevertDialog api={api} changeset={dialog.changeset} onOpen={onRevertMade} onClose={() => setDialog(null)} />}
+      {dialog?.type === 'share' && changeset && <ShareDialog api={api} name={changeset.name} onClose={() => setDialog(null)} />}
+      {dialog?.type === 'bulk' && <BulkDialog api={api} doctypes={doctypeNames} schema={schema} ensureSchema={ensureSchema} initialDoctype={active}
+        onAdd={onAddBulk} onClose={() => setDialog(null)} />}
       {dialog?.type === 'review' && <Review groups={review(state, schema)} counts={counts} index={index} readOnly={readOnly}
         changesetName={changeset?.title || changeset?.name} onRun={runMode} onLocate={locate} onClose={() => setDialog(null)}
         onAfterApply={afterApply} onAddMissing={onAddMissing} doctypes={doctypeNames} initial={readOnly ? run : null}
-        mediaCount={media.rows.length} loadImpact={reviewable ? loadImpact : null} />}
+        mediaCount={media.rows.length} loadImpact={reviewable ? loadImpact : null}
+        bulk={state.bulk || []} onRemoveBulk={key => change(current => model.removeBulk(current, key))} progress={progress}
+        onRevert={changesetRef.current && ['Applied'].includes(changesetRef.current.status) ? () => setDialog({ type: 'revert', changeset: changesetRef.current }) : null} />}
       {dialog?.type === 'recipes' && <RecipesDialog api={api} changeset={changeset?.name} hasNew={counts.create > 0} flush={save}
         onAdd={addMany} onClose={() => setDialog(null)} />}
       {dialog?.type === 'clone' && <CloneDialog api={api} root={dialog.root} onAdd={addMany} onClose={() => setDialog(null)} />}
