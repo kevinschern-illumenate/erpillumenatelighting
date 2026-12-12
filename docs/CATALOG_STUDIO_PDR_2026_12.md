@@ -1,6 +1,6 @@
 # Catalog Studio: PDR and Implementation Plan
 
-2026-12-12 · branch `claude/kind-albattani-s7u4uq` · status: **approved 2026-12-12 (D1–D10 as recommended); Phase 0 built, see section 0**
+2026-12-12 · branch `claude/kind-albattani-s7u4uq` · status: **approved 2026-12-12 (D1–D10 as recommended); Phases 0 and 1 built, see sections 0 and 0.1**
 
 Audience: Kevin, for the decisions in section 11. After that, the engineer or coding agent who builds it.
 Claims about the code were read at HEAD `aae64b4`. File paths are relative to the repository root.
@@ -56,7 +56,54 @@ answered. Still open: a timed `get_meta` run over all authorable DocTypes on a b
 6. Saves use a `revision` counter, not `modified`, to detect a stale editor. A stale save returns
    `{"stale": true}` instead of overwriting.
 
-**Next: Phase 1**, the Studio UI in `tools/catalog_studio_ui` at `/catalog-studio`.
+Phase 0 was deployed to production on 2026-12-12.
+
+## 0.1 Status: Phase 1 as built (2026-12-12)
+
+Phase 1 (WP 1.1–1.4) is the Studio itself, at `/catalog-studio`, for the same people as the builder
+(ilL Catalog Publisher and System Manager, D5). Deploying it is a normal deploy: `hooks.py` gains a
+route and the Desk bundle gains one script, so the site needs its assets built and a restart. There is
+no schema change, so no migrate step is needed beyond what a deploy runs anyway.
+
+| WP | What exists | Where |
+|---|---|---|
+| 1.1 | Page and staff guard (`?embed=1` for Command Center), explorer with record counts, omnibox (Ctrl+K), a tab per DocType, changes bar, autosave 0.8 s after the last edit, undo/redo (Ctrl+Z / Ctrl+Y), My changesets with recent runs and receipts | `templates/pages/catalog_studio.*`, `tools/catalog_studio_ui/src/App.jsx`, `Explorer.jsx` |
+| 1.2 | Grid with New / Modified / Existing / Deactivating rows, changed cells tinted with "Was:", cell and record revert, paste from Excel (extra rows become new records), fill down, "Set field…" over ticked rows, column filter. Inspector with every field, child tables, Links to and Used by | `Grid.jsx`, `Inspector.jsx`, `FieldInput.jsx`, `changeset-model.js` |
+| 1.3 | Tier 1 checks in the browser on every edit (required, numbers, options, length, duplicate names). Tier 2: the server's Validate runs 1.5 s after each save and its findings land on the cells. Review with before → after per record, Dry run, Apply, results with the receipt, conflict choice per field ("Use ERPNext's value" / "Keep mine") | `checks.js`, `findings-model.js`, `diff-model.js`, `Review.jsx` |
+| 1.4 | "Edit in Catalog Studio" on the form of any authorable record, and in the list's Actions menu for up to 100 ticked records | `public/js/desk/catalog_studio_links.js` |
+
+**Tests.** 17 model tests (`npm test`) and a browser run over the built bundle against an in-memory
+ERPNext (`npm run test:browser`), covering:
+
+- open records, bulk-set a field, paste from Excel and validate;
+- create a bare `ilL-Spec-Driver` (flow B);
+- reopen the changeset in a second browser;
+- a conflict, resolved with "Keep mine";
+- Used by;
+- add a missing Item straight from a link error;
+- apply 6 changes, keep working and open the applied changeset read-only.
+
+There are also 4 jsdom tests for the Desk links, 6 page tests (guard, embed, render, route, bundle
+size), plus `references` tests. CI checks that the committed bundle matches its source and runs the
+browser flows. **Not yet tried against a live Desk or site:** the form button, the list action and the
+acceptance runs on staging.
+
+**Deviations from this PDR.**
+
+1. The grid is new, not a port of `RecordGrid`. It reuses the builder's grid helpers (TSV paste,
+   number parsing, ranges) but follows the changeset model, where a row is a record that is new,
+   changed or unchanged.
+2. A new endpoint, `references(doctype, name)`, feeds Used by. It counts Link fields that point at the
+   record, including fields in child tables, up to 50 per DocType.
+3. A missing-link error ("Could not find Item: X") carries an "+ Add Item X" button that adds the
+   record to the same changeset, so one Apply creates both.
+4. The Desk entry points ship in the Desk bundle (on form refresh and on route change) rather than as
+   one `doctype_js` per DocType. That means one file and it covers custom DocTypes as they are added.
+5. A changeset opened after it was applied is read-only. Editing from it starts a new changeset, with
+   the same records reloaded from ERPNext.
+
+**Next: Phase 2:** recipes, family graph and clone, grid power, media, next steps, YAML import and
+Command Center embedding.
 
 ---
 

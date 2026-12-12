@@ -154,6 +154,7 @@ page_renderer = ["illumenate_lighting.illumenate_lighting.spec_sheet_route.SpecS
 # -------------------
 website_route_rules = [
 	{"from_route": "/catalog-builder", "to_route": "catalog_builder"},
+	{"from_route": "/catalog-studio", "to_route": "catalog_studio"},
 	# Command Center: an app page (templates/pages/command_center); the old Web Page record is unpublished.
 	{"from_route": "/command-center", "to_route": "command_center"},
 	# Kevin's Desk: private; the page answers 404 unless the desk owner opens the right link.

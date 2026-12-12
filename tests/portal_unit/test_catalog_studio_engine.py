@@ -363,6 +363,7 @@ class Endpoints(unittest.TestCase):
 			("save_changeset", ("CS-1", 1)),
 			("discard_changeset", ("CS-1",)),
 			("history", ()),
+			("references", ("Item", "X")),
 		]
 		with api(roles=["Dealer"]) as (service, frappe):
 			for method, args in calls:
@@ -451,6 +452,98 @@ class Endpoints(unittest.TestCase):
 			kwargs = frappe.get_all.call_args.kwargs
 			self.assertEqual(kwargs["filters"], {"changeset": ["is", "set"], "user": "publisher@example.com"})
 			self.assertEqual(kwargs["limit_page_length"], 100)
+
+
+def field(fieldname, fieldtype, options=None, label=None):
+	return SimpleNamespace(fieldname=fieldname, fieldtype=fieldtype, options=options, label=label)
+
+
+USED_BY_METAS = {
+	"ilL-Spec-Driver": [field("item", "Link", "Item", "Driver Item"), field("notes", "Data")],
+	"Item": [
+		field("variant_of", "Link", "Item", "Variant Of"),
+		field("uoms", "Table", "UOM Conversion Detail", "UOMs"),
+	],
+	"UOM Conversion Detail": [field("uom", "Link", "UOM", "UOM")],
+	"ilL-Fixture-Template": [field("allowed", "Table", "ilL-Child-Allowed", "Allowed Drivers")],
+	"ilL-Child-Allowed": [field("driver", "Link", "Item", "Driver")],
+}
+
+
+class UsedBy(unittest.TestCase):
+	def get_meta(self, doctype):
+		return SimpleNamespace(fields=USED_BY_METAS.get(doctype, []))
+
+	def test_link_sources_finds_fields_and_child_table_fields(self):
+		from illumenate_lighting.illumenate_lighting.catalog_studio import meta
+
+		self.assertEqual(
+			meta.link_sources("Item", ["ilL-Spec-Driver", "Item", "ilL-Fixture-Template"], self.get_meta),
+			[
+				("ilL-Spec-Driver", None, "item", "Driver Item"),
+				("Item", None, "variant_of", "Variant Of"),
+				("ilL-Fixture-Template", "ilL-Child-Allowed", "driver", "Allowed Drivers / Driver"),
+			],
+		)
+		self.assertEqual(
+			meta.link_sources("UOM", ["Item"], self.get_meta),
+			[("Item", "UOM Conversion Detail", "uom", "UOMs / UOM")],
+		)
+
+	def test_references_counts_readable_links_and_skips_the_record_itself(self):
+		authorable = ["ilL-Spec-Driver", "Item", "ilL-Fixture-Template", "ilL-Secret"]
+		with (
+			api() as (service, frappe),
+			patch.object(service.meta, "authorable_doctypes", return_value=authorable),
+		):
+			frappe.get_meta = MagicMock(side_effect=self.get_meta)
+			frappe.has_permission = MagicMock(
+				side_effect=lambda doctype, ptype="read", **kw: doctype != "ilL-Secret"
+			)
+			answers = {
+				"ilL-Spec-Driver": ["PS-60"],
+				"Item": ["PS-60", "PS-60-BK", "PS-60-WH"],
+				"ilL-Fixture-Template": [f"T{n:02}" for n in range(51)],
+			}
+			frappe.get_list = MagicMock(side_effect=lambda doctype, **kw: answers[doctype])
+			rows = service.references("Item", "PS-60", limit=2)
+			self.assertEqual(
+				rows,
+				[
+					{
+						"doctype": "ilL-Fixture-Template",
+						"field": "driver",
+						"label": "Allowed Drivers / Driver",
+						"count": 50,
+						"more": True,
+						"names": ["T00", "T01"],
+					},
+					{
+						"doctype": "Item",
+						"field": "variant_of",
+						"label": "Variant Of",
+						"count": 2,
+						"more": False,
+						"names": ["PS-60-BK", "PS-60-WH"],
+					},
+					{
+						"doctype": "ilL-Spec-Driver",
+						"field": "item",
+						"label": "Driver Item",
+						"count": 1,
+						"more": False,
+						"names": ["PS-60"],
+					},
+				],
+			)
+			filters = {call.args[0]: call.kwargs["filters"] for call in frappe.get_list.call_args_list}
+			self.assertEqual(filters["ilL-Fixture-Template"], [["ilL-Child-Allowed", "driver", "=", "PS-60"]])
+			self.assertEqual(filters["Item"], [["variant_of", "=", "PS-60"]])
+			self.assertNotIn("ilL-Secret", filters)
+			with self.assertRaises(ValueError):
+				service.references("User", "x")
+			with self.assertRaises(ValueError):
+				service.references("Item", "")
 
 
 if __name__ == "__main__":

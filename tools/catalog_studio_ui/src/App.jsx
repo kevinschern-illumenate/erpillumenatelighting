@@ -1,0 +1,607 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import * as model from './changeset-model.js';
+import { localFindings } from './checks.js';
+import { indexFindings, recordLevel } from './findings-model.js';
+import { review } from './diff-model.js';
+import { deactivateField, namedValues } from './schema-model.js';
+import { groupByDoctype, notifyParent, openList, parentMessage, startRequest } from './embed-bridge.js';
+import { LinkContext } from './FieldInput.jsx';
+import Grid from './Grid.jsx';
+import Inspector from './Inspector.jsx';
+import Review from './Review.jsx';
+import { ChangesetsDialog, Explorer, Omnibox, OpenDialog } from './Explorer.jsx';
+
+const SAVE_DELAY = 800;
+const CHECK_DELAY = 1500;
+const COALESCE_MS = 1500;
+const HISTORY = 100;
+const LOAD_CHUNK = 200;
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const time = at => (at ? new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '');
+const short = doctype => doctype.replace(/^ilL-/, '');
+
+function chunks(list, size) {
+  const out = [];
+  for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size));
+  return out;
+}
+
+/** The Studio. `api` is api.js's client; `win` is the window (a stand-in in tests). */
+export default function App({ api, options = {}, win = window }) {
+  const [schema, setSchema] = useState({ doctypes: {} });
+  const schemaRef = useRef(schema);
+  const [doctypes, setDoctypes] = useState(null);
+  const [doctypesError, setDoctypesError] = useState('');
+  const [state, setStateRaw] = useState(model.emptyState);
+  const stateRef = useRef(state);
+  const history = useRef({ past: [], future: [], coalesce: null, at: 0 });
+  const [changeset, setChangesetRaw] = useState(null);
+  const changesetRef = useRef(null);
+  const [saveInfo, setSaveInfo] = useState({ phase: 'idle' });
+  const [run, setRun] = useState(null);
+  const [checking, setChecking] = useState(false);
+  const [active, setActiveRaw] = useState(null);
+  const activeRef = useRef(null);
+  const [selected, setSelected] = useState(null);
+  const [dialog, setDialog] = useState(null);
+  const [notice, setNotice] = useState(null);
+  const [busy, setBusy] = useState('');
+  const [titleDraft, setTitleDraft] = useState(null);
+  const dirty = useRef(false);
+  const pendingTitle = useRef(null);
+  const saveTimer = useRef(null);
+  const checkTimer = useRef(null);
+  const saving = useRef(null);
+  const again = useRef(false);
+
+  const readOnly = Boolean(changeset && !changeset.can_write);
+  const setActive = doctype => { activeRef.current = doctype; setActiveRaw(doctype); };
+  const say = (text, level = 'info') => setNotice(text ? { text, level, at: Date.now() } : null);
+
+  // ------------------------------------------------------------ changeset and URL
+  const adoptChangeset = useCallback(detail => {
+    const previous = changesetRef.current;
+    const next = detail ? {
+      name: detail.name, title: detail.title ?? previous?.title ?? '', status: detail.status ?? previous?.status ?? 'Draft',
+      revision: detail.revision ?? previous?.revision, can_write: detail.can_write ?? previous?.can_write ?? true,
+      last_receipt: detail.last_receipt ?? previous?.last_receipt ?? null, owner: detail.owner ?? previous?.owner,
+    } : null;
+    changesetRef.current = next;
+    setChangesetRaw(next);
+    try {
+      const url = new URL(win.location.href);
+      if (next) url.searchParams.set('changeset', next.name); else url.searchParams.delete('changeset');
+      url.searchParams.delete('open');
+      url.searchParams.delete('new');
+      win.history.replaceState(win.history.state, '', url.toString());
+    } catch { /* The address bar is a convenience. */ }
+  }, [win]);
+
+  // ------------------------------------------------------------ schema
+  const ensureSchema = useCallback(async list => {
+    const missing = [...new Set(list)].filter(doctype => doctype && !schemaRef.current.doctypes[doctype]);
+    if (!missing.length) return schemaRef.current;
+    const data = await api.schema(missing);
+    const merged = { ...schemaRef.current, doctypes: { ...schemaRef.current.doctypes, ...data.doctypes } };
+    schemaRef.current = merged;
+    setSchema(merged);
+    if (data.skipped?.length) say(`Not a catalog DocType you can edit here: ${data.skipped.join(', ')}`, 'warning');
+    return merged;
+  }, [api]);
+
+  // ------------------------------------------------------------ saving and checking
+  const scheduleCheck = useCallback(opsCount => {
+    clearTimeout(checkTimer.current);
+    if (!opsCount) { setRun(null); return; }
+    checkTimer.current = setTimeout(async () => {
+      const cs = changesetRef.current;
+      if (!cs || !cs.can_write || dirty.current || saving.current) return; // A later save checks again.
+      setChecking(true);
+      try {
+        const response = await api.run(cs.name, 'Validate', cs.revision);
+        if (changesetRef.current?.name === cs.name && changesetRef.current.revision === response.revision) setRun(response);
+      } catch (error) {
+        if (error.sessionExpired) setSaveInfo({ phase: 'error', message: error.message, session: true });
+      } finally { setChecking(false); }
+    }, CHECK_DELAY);
+  }, [api]);
+
+  const save = useCallback(async () => {
+    if (saving.current) { again.current = true; return saving.current; }
+    clearTimeout(saveTimer.current);
+    const attempt = (async () => {
+      const cs = changesetRef.current;
+      if (!dirty.current && pendingTitle.current === null) return true;
+      if (cs && !cs.can_write) return false;
+      const current = stateRef.current;
+      const ops = model.toOps(current, schemaRef.current);
+      const ui = model.serialize(current, { active: activeRef.current });
+      const title = pendingTitle.current;
+      if (!cs && !ops.length) { dirty.current = false; setSaveInfo({ phase: 'idle' }); return true; } // Nothing worth keeping yet.
+      dirty.current = false;
+      pendingTitle.current = null;
+      setSaveInfo({ phase: 'saving' });
+      try {
+        if (!cs) {
+          adoptChangeset(await api.createChangeset({ title: title || undefined, ops, ui }));
+        } else {
+          const response = await api.saveChangeset({ name: cs.name, revision: cs.revision, ops, ui, title: title ?? undefined });
+          if (!response.ok) {
+            dirty.current = true;
+            pendingTitle.current = title;
+            setSaveInfo({ phase: 'stale', by: response.modified_by });
+            return false;
+          }
+          adoptChangeset({ ...cs, ...response, can_write: cs.can_write });
+        }
+        setSaveInfo({ phase: 'saved', at: Date.now() });
+        scheduleCheck(ops.length);
+        return true;
+      } catch (error) {
+        dirty.current = true;
+        if (pendingTitle.current === null) pendingTitle.current = title;
+        setSaveInfo({ phase: 'error', message: error.message, session: error.sessionExpired });
+        return false;
+      }
+    })();
+    saving.current = attempt;
+    const ok = await attempt;
+    saving.current = null;
+    if (again.current) {
+      again.current = false;
+      if (ok && dirty.current) return save();
+    }
+    return ok;
+  }, [api, adoptChangeset, scheduleCheck]);
+
+  const scheduleSave = useCallback(() => {
+    clearTimeout(saveTimer.current);
+    setSaveInfo(info => (info.phase === 'stale' ? info : { phase: 'pending' }));
+    saveTimer.current = setTimeout(() => { save(); }, SAVE_DELAY);
+  }, [save]);
+
+  /** Replace the workspace. `record` keeps an undo step; `coalesce` merges typing into one step. */
+  const commit = useCallback((next, { record = true, coalesce = null, markDirty = true } = {}) => {
+    if (next === stateRef.current) return;
+    const h = history.current;
+    if (record) {
+      const now = Date.now();
+      if (!(coalesce && h.coalesce === coalesce && now - h.at < COALESCE_MS)) {
+        h.past.push(stateRef.current);
+        if (h.past.length > HISTORY) h.past.shift();
+      }
+      h.future = [];
+      h.coalesce = coalesce;
+      h.at = now;
+    }
+    stateRef.current = next;
+    setStateRaw(next);
+    if (markDirty) { dirty.current = true; scheduleSave(); }
+  }, [scheduleSave]);
+
+  const change = useCallback((fn, opts) => commit(fn(stateRef.current), opts), [commit]);
+
+  const resetWorkspace = useCallback(next => {
+    clearTimeout(saveTimer.current);
+    clearTimeout(checkTimer.current);
+    dirty.current = false;
+    pendingTitle.current = null;
+    history.current = { past: [], future: [], coalesce: null, at: 0 };
+    stateRef.current = next;
+    setStateRaw(next);
+    setRun(null);
+    setSelected(null);
+    setTitleDraft(null);
+    setSaveInfo({ phase: 'idle' });
+  }, []);
+
+  const newChangeset = useCallback(() => {
+    resetWorkspace(model.emptyState());
+    adoptChangeset(null);
+    setActive(null);
+    setDialog(null);
+  }, [resetWorkspace, adoptChangeset]);
+
+  /** Before changing an applied (read-only) changeset, start a new one. Returns true if it did. */
+  const ensureWritable = useCallback(() => {
+    const cs = changesetRef.current;
+    if (!cs || cs.can_write) return false;
+    const old = cs.title || cs.name;
+    newChangeset();
+    say(`Started a new changeset: "${old}" can no longer be changed.`);
+    return true;
+  }, [newChangeset]);
+
+  // ------------------------------------------------------------ opening things
+  const openRecords = useCallback(async (doctype, names) => {
+    const list = openList((names || []).map(name => ({ doctype, name })));
+    setDialog(null);
+    if (!list.length) return;
+    ensureWritable();
+    setBusy(`Opening ${plural(list.length, `${short(doctype)} record`)}…`);
+    try {
+      await ensureSchema([doctype]);
+      const failed = [];
+      let firstKey = null;
+      for (const part of chunks(list.map(row => row.name), LOAD_CHUNK)) {
+        const response = await api.load(doctype, part);
+        change(current => {
+          const result = model.addExisting(current, doctype, response.records);
+          failed.push(...result.failed);
+          firstKey ||= result.added[0] || result.skipped[0] || null;
+          return result.state;
+        }, { coalesce: null });
+      }
+      setActive(doctype);
+      if (firstKey) setSelected({ key: firstKey });
+      if (failed.length) say(`${plural(failed.length, 'record')} could not be opened: ${failed.map(row => `${row.name} (${row.error})`).slice(0, 5).join('; ')}`, 'warning');
+    } catch (error) {
+      say(error.message, 'error');
+    } finally { setBusy(''); }
+  }, [api, change, ensureSchema, ensureWritable]);
+
+  const addRecords = useCallback(async (doctype, valuesList = [{}]) => {
+    setDialog(null);
+    ensureWritable();
+    try {
+      const current = await ensureSchema([doctype]);
+      let lastKey = null;
+      change(state0 => {
+        let next = state0;
+        for (const values of valuesList) {
+          const result = model.addNew(next, doctype, current, values);
+          next = result.state;
+          lastKey = result.key;
+        }
+        return next;
+      });
+      setActive(doctype);
+      if (lastKey) setSelected({ key: lastKey });
+    } catch (error) { say(error.message, 'error'); }
+  }, [change, ensureSchema, ensureWritable]);
+
+  /** "Item X not found": add X as a new record of that DocType, named so the link resolves. */
+  const onAddMissing = useCallback(async ({ doctype, name }) => {
+    const present = stateRef.current.records.find(entry => entry.kind === 'new' && entry.doctype === doctype && model.label(entry, schemaRef.current) === name);
+    if (present) { setDialog(null); setActive(doctype); setSelected({ key: present.key, nonce: Date.now() }); return; }
+    try {
+      const current = await ensureSchema([doctype]);
+      const values = namedValues(doctype, name, current);
+      if (!values || !current.doctypes[doctype]) { say(`Add ${doctype} ${name} in the Desk: the Studio can't name it in advance.`, 'warning'); return; }
+      await addRecords(doctype, [values]);
+      say(`Added ${doctype} ${name}. Fill in its required fields, then apply both together.`);
+    } catch (error) { say(error.message, 'error'); }
+  }, [ensureSchema, addRecords]);
+
+  const openChangeset = useCallback(async name => {
+    setDialog(null);
+    if (!name) return;
+    if (dirty.current) await save();
+    setBusy('Opening changeset…');
+    try {
+      const detail = await api.changeset(name);
+      const restored = model.restore(detail.ui, detail.ops);
+      await ensureSchema(restored.state.records.map(entry => entry.doctype));
+      let next = restored.state;
+      const failed = [];
+      for (const [doctype, names] of Object.entries(restored.reload)) {
+        for (const part of chunks(names, LOAD_CHUNK)) {
+          const response = await api.load(doctype, part);
+          const result = model.adoptLoaded(next, doctype, response.records);
+          next = result.state;
+          failed.push(...result.failed);
+        }
+      }
+      next = { ...next, records: next.records.filter(entry => !entry.pending) };
+      resetWorkspace(next);
+      adoptChangeset(detail);
+      const doctypesInUse = model.doctypeSummary(next).map(row => row.doctype);
+      setActive(doctypesInUse.includes(detail.ui?.active) ? detail.ui.active : doctypesInUse[0] || null);
+      if (detail.validation && detail.validation.revision === detail.revision) setRun(detail.validation);
+      else if (detail.can_write) scheduleCheck(model.toOps(next, schemaRef.current).length);
+      if (failed.length) say(`${plural(failed.length, 'record')} in this changeset no longer open: ${failed.map(row => row.name).slice(0, 5).join(', ')}`, 'warning');
+      else say('');
+    } catch (error) {
+      say(error.message, 'error');
+    } finally { setBusy(''); }
+  }, [api, save, ensureSchema, resetWorkspace, adoptChangeset, scheduleCheck]);
+
+  // ------------------------------------------------------------ editing
+  const onEdit = useCallback((edits, opts = {}) => {
+    if (changesetRef.current && !changesetRef.current.can_write) return;
+    change(current => model.edit(current, edits), { coalesce: opts.coalesce || null });
+  }, [change]);
+  const onAddRows = useCallback(valuesList => {
+    if (activeRef.current) addRecords(activeRef.current, valuesList);
+  }, [addRecords]);
+  const onSelect = useCallback((key, field = null, reveal = false) => {
+    setSelected(previous => (previous?.key === key && previous?.field === field && !reveal ? previous : { key, field, nonce: reveal ? Date.now() : previous?.nonce }));
+  }, []);
+  const onBulk = useCallback((action, keys) => {
+    if (action === 'revert') change(current => keys.reduce((next, key) => model.revertRecord(next, key), current));
+    if (action === 'remove') { change(current => model.remove(current, keys)); say(`Removed ${plural(keys.length, 'row')} from the changeset. Ctrl+Z brings them back.`); }
+    if (action === 'deactivate') {
+      let skipped = 0;
+      change(current => keys.reduce((next, key) => {
+        const entry = model.find(next, key);
+        if (entry?.kind !== 'existing' || !deactivateField(entry.doctype, schemaRef.current)) { skipped += 1; return next; }
+        return model.setDeactivate(next, key, true);
+      }, current));
+      if (skipped) say(`${plural(skipped, 'row')} skipped: only existing records with an Is Active, Disabled or Enabled field can be deactivated.`, 'warning');
+    }
+  }, [change]);
+  const onReload = useCallback(async key => {
+    const entry = model.find(stateRef.current, key);
+    if (!entry || entry.kind !== 'existing') return;
+    try {
+      const response = await api.load(entry.doctype, [entry.name]);
+      const live = response.records[0];
+      if (!live || live.error) { say(`${entry.name}: ${live?.error || 'could not be loaded'}`, 'error'); return; }
+      change(current => model.rebase(current, key, live));
+      setRun(previous => (previous ? { ...previous, conflicts: Object.fromEntries(Object.entries(previous.conflicts || {}).filter(([id]) => id !== key)) } : previous));
+      say(`Reloaded ${entry.name} from ERPNext; your edits are kept on top.`);
+    } catch (error) { say(error.message, 'error'); }
+  }, [api, change]);
+  const onResolve = useCallback((key, field, choice, theirs) => {
+    change(current => model.resolveConflict(current, key, field, choice, theirs));
+    setRun(previous => {
+      if (!previous) return previous;
+      const conflicts = { ...(previous.conflicts || {}) };
+      if (conflicts[key]) { const rest = { ...conflicts[key] }; delete rest[field]; conflicts[key] = rest; }
+      const results = (previous.results || []).map(row => (row.id === key && row.conflicts ? { ...row, conflicts: Object.fromEntries(Object.entries(row.conflicts).filter(([name]) => name !== field)) } : row));
+      return { ...previous, conflicts, results, findings: (previous.findings || []).filter(item => !(item.op === key && item.field === field && /Changed in ERPNext/.test(item.message))) };
+    });
+  }, [change]);
+
+  const undo = useCallback(() => {
+    const h = history.current;
+    if (!h.past.length || (changesetRef.current && !changesetRef.current.can_write)) return;
+    h.future.push(stateRef.current);
+    const previous = h.past.pop();
+    h.coalesce = null;
+    commit(previous, { record: false });
+  }, [commit]);
+  const redo = useCallback(() => {
+    const h = history.current;
+    if (!h.future.length || (changesetRef.current && !changesetRef.current.can_write)) return;
+    h.past.push(stateRef.current);
+    const next = h.future.pop();
+    h.coalesce = null;
+    commit(next, { record: false });
+  }, [commit]);
+
+  const runMode = useCallback(async mode => {
+    clearTimeout(checkTimer.current);
+    if (dirty.current || pendingTitle.current !== null || saving.current) {
+      await (saving.current || Promise.resolve());
+      if (!(await save())) throw new Error('The changeset could not be saved first. Check the message at the top and try again.');
+    }
+    const cs = changesetRef.current;
+    if (!cs) throw new Error('Nothing to apply yet.');
+    const response = await api.run(cs.name, mode, cs.revision);
+    setRun(response);
+    if (response.status === 'Applied') {
+      adoptChangeset({ ...cs, status: 'Applied', can_write: false, last_receipt: response.receipt });
+      notifyParent(win, { type: 'applied', changeset: cs.name, receipt: response.receipt });
+    }
+    return response;
+  }, [api, save, adoptChangeset, win]);
+
+  const afterApply = useCallback(choice => {
+    const results = run?.results || [];
+    const existing = stateRef.current.records.filter(entry => entry.kind === 'existing').map(entry => ({ doctype: entry.doctype, name: entry.name }));
+    newChangeset();
+    if (choice === 'continue') {
+      const records = openList([...existing, ...results.filter(row => ['created', 'updated', 'deactivated', 'unchanged'].includes(row.status) && row.name)
+        .map(row => ({ doctype: row.doctype, name: row.name }))]);
+      (async () => {
+        for (const [doctype, names] of Object.entries(groupByDoctype(records))) await openRecords(doctype, names);
+      })();
+    }
+  }, [run, newChangeset, openRecords]);
+
+  const linkSearch = useMemo(() => {
+    const unsupported = new Set();
+    return {
+      async search(target, txt, signal) {
+        const own = stateRef.current.records.filter(entry => entry.kind === 'new' && entry.doctype === target)
+          .map(entry => model.label(entry, schemaRef.current)).filter(name => name && !name.startsWith('New '));
+        if (unsupported.has(target)) return own;
+        try {
+          const data = await api.search(target, { txt, pageLength: 20, signal });
+          return [...new Set([...own, ...data.rows.map(row => row.name)])];
+        } catch (error) {
+          if (error.status && error.status !== 401) unsupported.add(target);
+          return own;
+        }
+      },
+    };
+  }, [api]);
+
+  // ------------------------------------------------------------ start, keys, frame
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    api.doctypes().then(setDoctypes, error => setDoctypesError(error.message));
+    const request = startRequest(win.location.search);
+    (async () => {
+      if (request.changeset) await openChangeset(request.changeset);
+      for (const [doctype, names] of Object.entries(groupByDoctype(request.open))) await openRecords(doctype, names);
+      if (request.create) await addRecords(request.create);
+    })();
+    notifyParent(win, { type: 'ready' });
+  }, [api, win, openChangeset, openRecords, addRecords]);
+
+  useEffect(() => {
+    const onKey = event => {
+      if (dialog) return;
+      const mod = event.ctrlKey || event.metaKey;
+      if (!mod) return;
+      const key = event.key.toLowerCase();
+      if (key === 'z' && !event.shiftKey) { event.preventDefault(); undo(); }
+      else if (key === 'y' || (key === 'z' && event.shiftKey)) { event.preventDefault(); redo(); }
+      else if (key === 's') { event.preventDefault(); save(); }
+    };
+    const onUnload = event => {
+      if (dirty.current || saving.current) { event.preventDefault(); event.returnValue = ''; }
+    };
+    const onMessage = event => {
+      const data = parentMessage(event, win);
+      if (!data) return;
+      if (data.type === 'open') for (const [doctype, names] of Object.entries(groupByDoctype(openList(data.records)))) openRecords(doctype, names);
+      if (data.type === 'new' && typeof data.doctype === 'string') addRecords(data.doctype);
+    };
+    win.addEventListener('keydown', onKey);
+    win.addEventListener('beforeunload', onUnload);
+    win.addEventListener('message', onMessage);
+    return () => {
+      win.removeEventListener('keydown', onKey);
+      win.removeEventListener('beforeunload', onUnload);
+      win.removeEventListener('message', onMessage);
+    };
+  }, [win, dialog, undo, redo, save, openRecords, addRecords]);
+
+  useEffect(() => {
+    notifyParent(win, { type: 'dirty', dirty: ['pending', 'saving', 'error', 'stale'].includes(saveInfo.phase) });
+  }, [win, saveInfo.phase]);
+
+  // ------------------------------------------------------------ derived
+  const local = useMemo(() => localFindings(state, schema), [state, schema]);
+  const keys = useMemo(() => new Set(state.records.map(entry => entry.key)), [state]);
+  const index = useMemo(() => indexFindings(local, run, keys), [local, run, keys]);
+  const counts = useMemo(() => model.counts(state), [state]);
+  const summary = useMemo(() => model.doctypeSummary(state), [state]);
+  const activeEntries = useMemo(() => state.records.filter(entry => entry.doctype === active && entry.values), [state, active]);
+  const selectedEntry = selected ? model.find(state, selected.key) : null;
+  const doctypeNames = useMemo(() => (doctypes || []).map(row => row.doctype), [doctypes]);
+  const authorable = useMemo(() => {
+    const names = new Set((doctypes || []).map(row => row.doctype));
+    return doctype => names.has(doctype);
+  }, [doctypes]);
+  const canCreate = doctype => Boolean((doctypes || []).find(row => row.doctype === doctype)?.can_create);
+  const RANK = { '': 0, warning: 1, error: 2, conflict: 3 };
+  const tabLevel = doctype => state.records.filter(entry => entry.doctype === doctype)
+    .map(entry => recordLevel(index, entry.key)).reduce((worst, level) => (RANK[level] > RANK[worst] ? level : worst), '');
+
+  useEffect(() => {
+    if (active && !summary.some(row => row.doctype === active)) setActive(summary[0]?.doctype || null);
+    if (!active && summary.length) setActive(summary[0].doctype);
+  }, [summary, active]);
+  useEffect(() => {
+    if (selected && !keys.has(selected.key)) setSelected(null);
+  }, [keys, selected]);
+
+  const locate = useCallback((key, field = null) => {
+    const entry = model.find(stateRef.current, key);
+    if (!entry) return;
+    setDialog(null);
+    setActive(entry.doctype);
+    setSelected({ key, field, nonce: Date.now() });
+  }, []);
+
+  const closeTab = doctype => {
+    const rows = stateRef.current.records.filter(entry => entry.doctype === doctype);
+    if (rows.some(model.isChanged)) { say(`Revert or apply the ${short(doctype)} changes before closing the tab.`, 'warning'); return; }
+    change(current => model.remove(current, rows.map(entry => entry.key)));
+  };
+
+  const saveText = {
+    idle: changeset ? '' : 'Not saved yet: the first change creates a changeset',
+    pending: 'Unsaved changes…', saving: 'Saving…', saved: `Saved ${time(saveInfo.at)}`,
+    error: `Not saved: ${saveInfo.message}`, stale: `Someone saved this changeset elsewhere${saveInfo.by ? ` (${saveInfo.by})` : ''}. Reload it to continue.`,
+  }[saveInfo.phase];
+  const checkText = !counts.total ? 'No changes yet'
+    : checking ? 'Checking with ERPNext…'
+      : run && changeset && run.revision === changeset.revision
+        ? `${index.errors ? `${plural(index.errors, 'problem')}` : '✓ No problems'}${index.warnings ? ` · ${plural(index.warnings, 'warning')}` : ''} · checked ${time(run.at || Date.now())}`
+        : index.errors ? `${plural(index.errors, 'problem')} found in the browser` : 'Will be checked after saving';
+
+  return <LinkContext.Provider value={linkSearch}>
+    <div className={`studio${options.embedded ? ' is-embedded' : ''}`}>
+      <header className="studio-top">
+        {!options.embedded && <a className="brand" href="/app" title="Back to the Desk">Catalog Studio</a>}
+        <div className="changeset-bar">
+          {changeset ? <input className="changeset-title" aria-label="Changeset title" value={titleDraft ?? changeset.title ?? ''} disabled={readOnly}
+            onChange={event => setTitleDraft(event.target.value)}
+            onBlur={() => {
+              if (titleDraft !== null && titleDraft !== changeset.title) { pendingTitle.current = titleDraft; setChangesetRaw({ ...changeset, title: titleDraft }); changesetRef.current = { ...changesetRef.current, title: titleDraft }; save(); }
+              setTitleDraft(null);
+            }} /> : <span className="changeset-title muted">New changeset</span>}
+          {changeset && <span className={`chip chip-${String(changeset.status).toLowerCase()}`}>{changeset.status}</span>}
+          <span className={`save-state save-${saveInfo.phase}`} role="status">{saveText}</span>
+          {saveInfo.phase === 'stale' && <button type="button" onClick={() => { dirty.current = false; openChangeset(changeset.name); }}>Reload</button>}
+          {saveInfo.phase === 'error' && !saveInfo.session && <button type="button" onClick={() => save()}>Retry</button>}
+          {saveInfo.session && <a href={`/login?redirect-to=${encodeURIComponent(win.location.pathname + win.location.search)}`}>Log in again</a>}
+        </div>
+        <Omnibox api={api} onOpen={openRecords} />
+        <div className="top-actions">
+          <button type="button" onClick={() => setDialog({ type: 'changesets' })}>Changesets</button>
+          <button type="button" onClick={undo} disabled={readOnly || !history.current.past.length} title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
+          <button type="button" onClick={redo} disabled={readOnly || !history.current.future.length} title="Redo (Ctrl+Y)" aria-label="Redo">↷</button>
+          <button type="button" className="primary" disabled={!counts.total && !readOnly} onClick={() => setDialog({ type: 'review' })}>
+            {readOnly ? 'Results' : `Review & apply${counts.total ? ` (${counts.total})` : ''}`}</button>
+        </div>
+      </header>
+      {readOnly && <div className="banner">This changeset was applied{changeset.last_receipt ? <> (receipt <a href={`/app/ill-catalog-import/${encodeURIComponent(changeset.last_receipt)}`} target="_blank" rel="noreferrer">{changeset.last_receipt}</a>)</> : null}. It can't change any more.
+        <button type="button" onClick={() => afterApply('continue')}>Keep working on these records</button>
+        <button type="button" onClick={newChangeset}>Start a new changeset</button></div>}
+      {notice && <div className={`banner banner-${notice.level}`} role="status">{notice.text}<button type="button" className="icon" aria-label="Dismiss" onClick={() => say('')}>×</button></div>}
+      {busy && <div className="banner banner-info" role="status">{busy}</div>}
+      <div className="studio-main">
+        <Explorer doctypes={doctypes} error={doctypesError} summary={summary} active={active}
+          onPick={doctype => setDialog({ type: 'open', doctype })} onNew={doctype => addRecords(doctype)} onTab={setActive} />
+        <section className="studio-center">
+          {summary.length > 0 && <div className="tabs" role="tablist">
+            {summary.map(row => {
+              const level = tabLevel(row.doctype);
+              return <div key={row.doctype} className={`tab${row.doctype === active ? ' is-active' : ''}`}>
+                <button type="button" role="tab" aria-selected={row.doctype === active} onClick={() => setActive(row.doctype)}>
+                  {short(row.doctype)} <span className="muted">{row.records}</span>
+                  {row.changes ? <span className="badge">{row.changes}</span> : null}{level ? <span className={`dot dot-${level}`} title={level} /> : null}
+                </button>
+                <button type="button" className="icon" aria-label={`Close ${row.doctype}`} onClick={() => closeTab(row.doctype)}>×</button>
+              </div>;
+            })}
+          </div>}
+          {active && schema.doctypes[active]
+            ? <Grid doctype={active} entries={activeEntries} schema={schema} index={index} readOnly={readOnly}
+              selectedKey={selected?.key} reveal={selected?.nonce} onSelect={onSelect} onEdit={onEdit} onAddRows={onAddRows} onBulk={onBulk} />
+            : <div className="empty">
+              <h2>Edit catalog records in ERPNext</h2>
+              <ol>
+                <li>Pick a DocType on the left (or search any record above) and open existing records, or press <b>+</b> to add a new one. No template needed.</li>
+                <li>Edit cells like a spreadsheet: paste from Excel, fill down, set a field on many rows. Your work saves itself as a changeset.</li>
+                <li>Every change is checked with ERPNext as you go. <b>Review &amp; apply</b> saves everything in one step, or nothing.</li>
+              </ol>
+              <button type="button" onClick={() => setDialog({ type: 'changesets' })}>Open a changeset</button>
+            </div>}
+          {index.general.length > 0 && <ul className="messages general">{index.general.map((item, i) => <li key={i} className={`msg-${item.level}`}>{item.message}</li>)}</ul>}
+        </section>
+        <Inspector entry={selectedEntry} schema={schema} findings={selectedEntry ? index.byKey.get(selectedEntry.key) : null} readOnly={readOnly}
+          api={api} focus={selected?.field} authorable={authorable} onEdit={onEdit}
+          onRevertField={(key, field) => change(current => model.revertField(current, key, field))}
+          onRevertRecord={key => change(current => model.revertRecord(current, key))}
+          onDeactivate={(key, on) => change(current => model.setDeactivate(current, key, on))}
+          onRemove={key => change(current => model.remove(current, key))}
+          onReload={onReload} onResolve={onResolve} onOpen={openRecords} onAddMissing={onAddMissing} doctypes={doctypeNames} />
+      </div>
+      <footer className="changes-bar">
+        <button type="button" className="link" disabled={!counts.total && !readOnly} onClick={() => setDialog({ type: 'review' })}>
+          <span className="mark-modified">● {counts.update} modified</span>
+          <span className="mark-new">+ {counts.create} new</span>
+          <span className="mark-deactivating">− {counts.deactivate} deactivated</span>
+        </button>
+        <span className={`check-state${index.errors ? ' has-errors' : ''}`}>{checkText}</span>
+      </footer>
+      {dialog?.type === 'open' && <OpenDialog api={api} doctype={dialog.doctype} canCreate={canCreate(dialog.doctype)}
+        onOpen={openRecords} onNew={doctype => addRecords(doctype)} onClose={() => setDialog(null)} />}
+      {dialog?.type === 'changesets' && <ChangesetsDialog api={api} current={changeset?.name} onOpenChangeset={openChangeset}
+        onNewChangeset={newChangeset} onClose={() => setDialog(null)} />}
+      {dialog?.type === 'review' && <Review groups={review(state, schema)} counts={counts} index={index} readOnly={readOnly}
+        changesetName={changeset?.title || changeset?.name} onRun={runMode} onLocate={locate} onClose={() => setDialog(null)}
+        onAfterApply={afterApply} onAddMissing={onAddMissing} doctypes={doctypeNames} initial={readOnly ? run : null} />}
+    </div>
+  </LinkContext.Provider>;
+
+}

@@ -1225,6 +1225,16 @@ assert "catalog-builder.css?v=123" in catalog_builder and "catalog-builder.js?v=
 assert "IllCatalogBuilder.mount(" in catalog_builder and "<script>bad()" not in catalog_builder
 assert "</body>" in catalog_builder
 parser.feed(catalog_builder)
+catalog_studio = environment.get_template("templates/pages/catalog_studio.html").render(
+	assets="/assets/illumenate_lighting/catalog_studio/catalog-studio",
+	asset_version=321,
+	embedded=True,
+	mount_options={"csrfToken": "csrf", "apiBase": "/api/method/x.", "user": "</script><script>bad()</script>"},
+)
+assert "catalog-studio.css?v=321" in catalog_studio and "catalog-studio.js?v=321" in catalog_studio
+assert "IllCatalogStudio.mount(" in catalog_studio and "<script>bad()" not in catalog_studio
+assert 'class="studio-page embedded"' in catalog_studio and "</body>" in catalog_studio
+parser.feed(catalog_studio)
 banner = environment.get_template("templates/includes/product_finder_banner.html").render(finder_banner=View(image=None, headline="Find <light>", text="Choose", cta="Start", resume=View(url="/portal/product-finder?session=T", percent=50)))
 assert "Resume (50% done)" in banner and "Find &lt;light&gt;" in banner
 (render_dir / "finder-banner.html").write_text(banner, encoding="utf8")
