@@ -136,6 +136,8 @@ def apply_service_permissions():
 		},
 		**{name: {"read", "select"} for name in ("Supplier", "Price List", "Currency")},
 		"ilL-Catalog-Import": {"read", "select", "report", "export"},
+		# Catalog Studio drafts; owner scoping is in the DocType's permission hooks.
+		"ilL-Catalog-Changeset": {"read", "select", "write", "create", "delete", "report", "export", "share"},
 	}
 	matrices["ilL Integration"].update(
 		{

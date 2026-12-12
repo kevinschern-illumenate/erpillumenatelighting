@@ -168,7 +168,7 @@ def main():
             "ilL-Label-Stock", "ilL-Label-Template", "ilL-Label-Print-Job", "ilL-Label-Print-Batch",
             "ilL-Reel", "ilL-Reel-Location", "ilL-Reel-Movement"]],
         ["ill_publishing", "Catalog & Webflow publishing", "", [
-            "ilL-Catalog-Import", "ilL-Product-Publication", "ilL-Publish-Job", "ilL-Item-Literature",
+            "ilL-Catalog-Import", "ilL-Catalog-Changeset", "ilL-Product-Publication", "ilL-Publish-Job", "ilL-Item-Literature",
             "ilL-Image-Derivative", "ilL-Webflow-Product", "ilL-Webflow-Category", "ilL-Webflow-Brand",
             "ilL-Webflow-Approval", "ilL-Webflow-Auto-Push",
             "ilL-Webflow-Gallery", "ilL-Gallery-Publication", "ilL-Gallery-Publish-Job",
@@ -199,6 +199,8 @@ def main():
         "ilL-Portal-Event", "ilL-Portal-Message", "ilL-Portal-Delivery", "ilL-Portal-Upload", "ilL-Publish-Job",
         "ilL-Export-Job", "ilL-QBO-Sync-Log", "ilL-Image-Derivative", "ilL-Webflow-Configurator-Cache",
         "ilL-Gallery-Publish-Job", "ilL-CAD-Import",
+        # Catalog Studio drafts: edited and applied in the Studio, so every change keeps its receipt
+        "ilL-Catalog-Changeset",
         # approvals are decided and auto pushes queued from the Webflow Product (plan 4.19)
         "ilL-Webflow-Approval", "ilL-Webflow-Auto-Push",
         # made by api/labels.py and api/reels.py; reel lengths change only through movements
