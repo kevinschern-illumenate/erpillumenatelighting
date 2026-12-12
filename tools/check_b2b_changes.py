@@ -22,7 +22,7 @@ SCOPES = (
 	"tools/check_b2b_changes.py",
 	"tools/build_publication_workflow.py",
 	"tools/check_portal_templates.py",
-	"tools/fixture_builder",
+	"tools/catalog_recipes",
 	"tools/validate_authoring_csv.py",
 	"tools/check_pdf_fidelity.py",
 	"tools/spec_sheets",

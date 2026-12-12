@@ -1,41 +1,24 @@
-"""Catalog Builder: the YAML builder for catalog staff, on this site."""
+"""/catalog-builder: retired (Catalog Studio PDR, phase 4). Old links and bookmarks open Catalog Studio.
 
-from pathlib import Path
+The redirect keeps the query string, so ``?embed=1`` from an old Command Center link still embeds.
+It is a temporary (302) redirect while the old ``api/catalog_builder.py`` endpoints remain, so a
+rollback is not undone by browsers that cached a permanent redirect. The Studio page checks sign-in
+and the catalog capability itself.
+"""
+
+from urllib.parse import urlencode
 
 import frappe
-from frappe import _
-
-from illumenate_lighting.illumenate_lighting.portal.web_guard import require_login
 
 no_cache = 1
-ASSETS = "/assets/illumenate_lighting/catalog_builder/catalog-builder"
-BUNDLE = Path(__file__).resolve().parents[2] / "public/catalog_builder/catalog-builder.js"
+TARGET = "/catalog-studio"
 
 
 def get_context(context):
-	from illumenate_lighting.illumenate_lighting.portal.staff import allowed
-
-	require_login()
-	if not allowed("catalog"):
-		frappe.throw(_("Catalog staff access is required"), frappe.PermissionError)
-	version = int(BUNDLE.stat().st_mtime) if BUNDLE.exists() else 0
-	# ?embed=1: shown inside the Command Center's Catalog tab, which supplies the page title.
-	embedded = str(frappe.form_dict.get("embed") or "").strip().lower() in ("1", "true", "yes")
-	mount_options = {
-		"csrfToken": frappe.sessions.get_csrf_token(),
-		"referenceUrl": "/api/method/illumenate_lighting.illumenate_lighting.api.catalog_builder.reference",
-		"user": frappe.session.user,
+	params = {
+		key: value
+		for key, value in (frappe.form_dict or {}).items()
+		if isinstance(value, str) and key != "cmd"
 	}
-	if embedded:
-		mount_options["embedded"] = True
-	context.update(
-		{
-			"title": "Catalog Builder",
-			"no_cache": 1,
-			"assets": ASSETS,
-			"asset_version": version,
-			"embedded": embedded,
-			"mount_options": mount_options,
-		}
-	)
-	return context
+	frappe.local.flags.redirect_location = TARGET + ("?" + urlencode(params) if params else "")
+	raise frappe.Redirect(302)

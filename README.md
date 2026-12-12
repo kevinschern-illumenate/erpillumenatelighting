@@ -30,11 +30,11 @@ Pre-commit is configured to use the following tools for checking and formatting 
 
 ### Local tests (no bench needed)
 
-From a clean checkout, install the test tools once and run the service and generator suites:
+From a clean checkout, install the test tools once and run the service and catalog recipe suites:
 
 ```bash
 python -m pip install -e ".[test]"
-python -B -m unittest discover -s tests/portal_unit && python -B -m unittest discover -s tools/fixture_builder/tests
+python -B -m unittest discover -s tests/portal_unit && python -B -m unittest discover -s tools/catalog_recipes/tests
 ```
 
 Browser DOM tests need Node.js: `npm ci --prefix tests/portal_ui && node --test tests/portal_ui/*.test.cjs`.

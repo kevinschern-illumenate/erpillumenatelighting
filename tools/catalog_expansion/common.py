@@ -7,7 +7,6 @@ from pathlib import Path
 
 import yaml
 
-SCHEMA_PATH = Path(__file__).resolve().parents[1] / "yaml_builder_ui" / "src" / "catalog-schema.json"
 TABLES = {"Table", "Table MultiSelect"}
 SYSTEM = {
 	"name",
@@ -53,7 +52,10 @@ class Snapshot:
 
 
 def schema():
-	return json.loads(SCHEMA_PATH.read_text())
+	"""The authoring schema, built from the repository DocType JSON (as Catalog Studio's import checks)."""
+	from illumenate_lighting.illumenate_lighting.catalog_authoring.schema import build_schema
+
+	return build_schema()
 
 
 def clean_child(row, keep=None):

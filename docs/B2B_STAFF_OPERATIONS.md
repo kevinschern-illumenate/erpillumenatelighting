@@ -11,7 +11,7 @@ Open **ilLumenate Lighting → Portal Operations** (`/app/ill-portal-operations`
 | ilL Operations | Read manufacturing drawing holds. Obtain a current technical approval before submitting the Work Order; this queue never releases work automatically. **Materials to order** lists submitted purchase Material Requests not yet fully ordered (also needs native Material Request read, e.g. Purchase User). |
 | ilL Integration | Publication and email failures. Inspect publication job errors before retrying. For email, distinguish failed queue creation from an existing Email Queue attempt. Never create a replacement email when delivery is uncertain. |
 | ilL Product Finder Manager | Maintain Finder questions, glossary, mappings and Settings; preview draft content and review product verification requests. |
-| ilL Catalog Publisher | Catalog Builder Check/Import, product/template/specification/compatibility/mapping authoring, catalog Items and pricing, and approved Item literature. Run Engineering preflight on templates and Channel preflight on products, then approve/stage and explicitly publish the inspected revision. |
+| ilL Catalog Publisher | Catalog Studio changesets (Review & apply, Revert), product/template/specification/compatibility/mapping authoring, catalog Items and pricing, and approved Item literature. Run Engineering preflight on templates and Channel preflight on products, then approve/stage and explicitly publish the inspected revision. |
 
 Sales Review, Order Approver, Support and Catalog Publisher share the **Sales inbox** queue (see [Shared sales inbox](#shared-sales-inbox)). Support, Sales Review and Order Approver also see **New customers to set up** (see [Won deals become customers](#won-deals-become-customers)). With native Purchase Invoice read they also see **Bills not in QuickBooks**, submitted supplier invoices that have not reached QuickBooks yet ([QuickBooks payables](QBO_PAYABLES_SYNC.md)).
 
@@ -182,38 +182,45 @@ A packet no longer fails on one bad line:
 - Missing or unmapped PDF fields are left blank.
 - Each of these is a warning, kept on the packet manifest and shown when the packet finishes. Read the warnings before sending the packet and fix the template or mapping in Desk.
 
-## Catalog Builder operations
+## Catalog Studio operations
 
-Open [Catalog Builder](https://illumenatelighting.v.frappe.cloud/catalog-builder), the
-**Catalog Builder** workspace shortcut, or the **Catalog** tab of the Command Center
-(`/command-center#catalog`, the same builder embedded, with **Open full screen**). The tab uses the
-same Check → Import, permissions and `ilL-Catalog-Import` receipts; drafts are kept in the browser and
-carry over between the tab and full screen. Use an enabled System User with **ilL Catalog
+Open [Catalog Studio](https://illumenatelighting.v.frappe.cloud/catalog-studio), the
+**Catalog Studio** workspace shortcut, **Edit in Catalog Studio** on a catalog record (form button,
+or Actions on ticked list rows), or the **Catalog** tab of the Command Center
+(`/command-center#catalog`, the same Studio embedded, with **Open full screen**). The old
+`/catalog-builder` address redirects here; the Catalog Builder, its standalone Vercel app and the
+CSV command-line tool were retired in phase 4 of the
+[Catalog Studio PDR](CATALOG_STUDIO_PDR_2026_12.md). Use an enabled System User with **ilL Catalog
 Publisher**; System Manager and Administrator can also use it. User assignments are
 explicit. Kevin Yong Min Schern is the owner's intended Publisher for staging and
 production; match the exact User account and record the assignment in the
 [rollout checklist](CATALOG_BUILDER_ROLLOUT.md) before granting it.
 
-1. Build a draft for one product family, using live link suggestions. Copy existing
-   records only when creating new names. The shipped examples contain placeholders;
-   resolve them against the live site and review engineering values.
-2. **Check in ERPNext**. It performs real validation and rolls back every catalog
-   insert. Resolve errors and skipped dependencies in the results table and inspect
-   warnings. Save YAML to retain a portable draft; browser storage is site-specific.
-3. **Import to ERPNext** after a passing Check. Confirm the DocType counts. The
-   draft must be unchanged, the Check must belong to this user, and it expires in
-   30 minutes. Import creates all records or rolls them all back; existing records
-   are never updated. Split catalogs above 500 parent records into dependency order.
-4. Open created records and **Open audit log** from the results. Verify the product
-   in its configurator, including relevant variants, components, physical dimensions,
-   and pricing. An import alone does not prove engineering readiness.
-5. Run **Readiness and Publication** separately. Complete Engineering and Channel
-   preflight, approve/stage, then publish the inspected revision using the
-   [publication runbook](B2B_PUBLICATION_RUNBOOK.md). Import does not publish.
-6. **Start a new draft** after success; importing the same names again reports
-   duplicates. Upload attachments manually and reference existing site file URLs.
+1. Open the records to change, or add new ones: **Recipes** for a whole product from a starter
+   or example, **Clone family…** on a template or website product, or **+** beside a DocType.
+   Every edit saves to a changeset (`ilL-Catalog-Changeset`) on the server and is checked
+   against ERPNext as you type. The shipped recipes carry example values; review engineering
+   values before applying.
+2. **Review & apply** lists every change, old → new, and flags published website products.
+   **Dry run** saves everything and rolls it back, writing a receipt. A field someone changed in
+   the Desk after you opened the record shows as a conflict to resolve.
+3. **Apply** checks everything again and saves all changes in one transaction, or none.
+   Records are created, updated, renamed (System Managers only) or deactivated, never deleted.
+   Changesets over 150 changes apply in the background on the `long` queue, with progress.
+4. Read the results and the receipt (`ilL-Catalog-Import`, Mode Apply). Verify the product in its
+   configurator, including relevant variants, components, physical dimensions and pricing. An
+   apply alone does not prove engineering readiness.
+5. Run **Readiness and Publication** separately from **Next steps**. Complete Engineering and
+   Channel preflight, approve/stage, then publish the inspected revision using the
+   [publication runbook](B2B_PUBLICATION_RUNBOOK.md). Apply does not publish.
+6. To undo an applied changeset, **Revert…** builds a new draft with the inverse changes; review
+   and apply it. It restores records only: attached images and website publishes stay.
 
-Extrusion kits are authored end to end in the builder: the kit draft lists its
+Changesets are private to their owner until shared (**Share**: view or edit, optionally assigned);
+System Managers see all. Use **Export / import a file…** to move a changeset as YAML, or to bring
+in a Catalog Builder catalog file.
+
+Extrusion kits are authored end to end in the Studio: the kit recipes include their
 maps, Kit Submittal Mappings and specs after the template, **Generate rows** has
 kit profile, lens, endcap and mounting map presets plus a preset that copies
 another template's submittal mappings, and a configurable Extrusion Kit product
@@ -221,20 +228,18 @@ must name its kit template. The kit template has its own **Image**, which leads
 the portal kit cards. ilL-Spec-Driver has a **Channel Code** beside Form Code, and
 Dimming Protocol offers TOUCH, APP, BLE, WIFI, ARTNET and SACN.
 
-If an import response is lost, inspect **Recent checks and imports** and refresh
-the live reference before trying again. Records may already have been committed;
-the browser never retries a POST automatically. A failed reference refresh or
-missing receipt after a reported successful import does not undo the import.
-Reload and log in again for session/CSRF failures. For a busy-site refusal, wait
-for the other run to finish, then Check again. Catalog Publishers cannot undo an
-import from the builder; an administrator reviews any necessary deletion.
+If an apply response is lost, open the changeset again: an applied changeset shows Applied with
+its receipt, and a background apply shows its progress. The browser never retries a POST
+automatically. Reload and log in again for session/CSRF failures. For a busy-site refusal
+("Another changeset is being applied"), wait for the other run to finish, then apply again.
 
 The catalog migration grants create/write/import on the schema's parent DocTypes:
 Item, Item Attribute, Item Group, UOM, Brand, Item Price; product Attributes,
 Specifications, relationship maps, submittal mappings, templates, and Webflow
 Product/Category. Supplier, Price List, and Currency are read/select only. Catalog
 Publishers receive read-only **ilL-Catalog-Import** receipts and cannot create, edit,
-or delete them in Desk; private tracebacks are System Manager-only. Permissions
+or delete them in Desk. They create and edit their own **ilL-Catalog-Changeset** and
+**ilL-Catalog-Recipe** records; private tracebacks are System Manager-only. Permissions
 on individual records and fields still apply. Confirm this matrix as a non-admin
 Publisher on staging after migration.
 

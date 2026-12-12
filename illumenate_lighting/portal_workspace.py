@@ -30,6 +30,13 @@ RETIRED_BLOCKS = {
 }
 RETIRED_CARDS = {"Driver & Controller Catalog"}
 
+# Shortcuts whose destination moved: a site row still holding the old label and URL takes the
+# new ones, and so does the content block that shows it, so the merge does not leave both.
+RENAMED_SHORTCUTS = {
+	# Catalog Studio PDR, phase 4: /catalog-builder redirects to /catalog-studio.
+	("Catalog Builder", "/catalog-builder"): {"label": "Catalog Studio", "url": "/catalog-studio"},
+}
+
 
 def _cards(links):
 	"""Split workspace links into (Card Break, [links]) groups; links before any card render nowhere."""
@@ -59,8 +66,29 @@ def _relayout(site, shipped):
 	return result
 
 
+def _rename_shortcuts(site):
+	"""Move site shortcuts listed in RENAMED_SHORTCUTS to their new label and URL."""
+	labels = {row.get("label") for row in site.get("shortcuts") or []}
+	renamed = {}
+	result = copy.deepcopy(site)
+	for row in result.get("shortcuts") or []:
+		change = RENAMED_SHORTCUTS.get((row.get("label"), row.get("url")))
+		if row.get("type") == "URL" and change and change["label"] not in labels:
+			renamed[row["label"]] = change["label"]
+			row.update(change)
+	if renamed:
+		blocks = json.loads(result.get("content") or "[]")
+		for block in blocks:
+			data = block.get("data") or {}
+			if block.get("type") == "shortcut" and data.get("shortcut_name") in renamed:
+				data["shortcut_name"] = renamed[data["shortcut_name"]]
+		result["content"] = json.dumps(blocks)
+	return result
+
+
 def merge_workspace(site, shipped):
 	"""Retain site rows/blocks and add shipped destinations by stable identity."""
+	site = _rename_shortcuts(site)
 	site_ids = {block.get("id") for block in json.loads(site.get("content") or "[]")}
 	if site_ids & RETIRED_BLOCKS:
 		site = _relayout(site, shipped)

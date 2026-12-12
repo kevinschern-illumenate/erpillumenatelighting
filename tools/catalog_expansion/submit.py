@@ -1,10 +1,13 @@
-"""Check (and optionally import) catalogs through the site's Catalog Builder API.
+"""Check (and optionally import) catalogs through the site's old Catalog Builder API.
+
+The Catalog Builder is retired (Catalog Studio PDR, phase 4) and its API stays for one release
+only. Import catalogs into Catalog Studio instead (Tools, Import a file), then review and apply.
 
     python -m tools.catalog_expansion.submit --site https://<site> catalogs/*.yaml          # Check only
     python -m tools.catalog_expansion.submit --site https://<site> --import catalogs/*.yaml # Check, then Import
 
 Check always rolls back. Import runs only after a Passed Check of the identical catalog and
-commits only when every insert succeeds (see tools/fixture_builder/CATALOG.md). Results are
+commits only when every insert succeeds. Results are
 appended to ``--log`` as JSON lines.
 """
 

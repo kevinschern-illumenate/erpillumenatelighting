@@ -1,5 +1,9 @@
 # Catalog Builder in ERPNext — implementation plan
 
+> **Retired (December 2026).** Catalog Studio replaced the Catalog Builder: `/catalog-builder` redirects to
+> `/catalog-studio`, and `tools/yaml_builder_ui`, its Vercel app and the `tools/fixture_builder` CSV tool were
+> removed. Kept as a record. See [the Catalog Studio PDR](CATALOG_STUDIO_PDR_2026_12.md), section 0.4.
+
 Status: **approved for implementation** (owner answers recorded 2026-10-05).
 Hand-off document for an engineer or coding agent with **no prior context**.
 
