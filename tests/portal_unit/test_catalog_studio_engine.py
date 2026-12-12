@@ -1,0 +1,457 @@
+"""Catalog Studio engine and endpoints against the Frappe test double (not Bench tests).
+
+Bench coverage of real saves lives in catalog_studio/test_catalog_studio.py.
+"""
+
+import json
+import re
+import unittest
+from contextlib import contextmanager
+from datetime import datetime
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+
+from test_catalog_builder import catalog_service
+
+from illumenate_lighting.illumenate_lighting.catalog_authoring.schema import build_schema
+
+ROOT = "illumenate_lighting.illumenate_lighting"
+ENGINE = ROOT + ".catalog_studio.engine"
+API = ROOT + ".catalog_studio.api"
+SCHEMA = build_schema()
+CHANGESET = "ilL-Catalog-Changeset"
+AUDIT = "ilL-Catalog-Import"
+
+
+class Child:
+	def __init__(self, name, **values):
+		self.name, self.idx, self.values = name, 0, values
+
+	def set(self, key, value):
+		self.values[key] = value
+
+	def as_dict(self):
+		return {"name": self.name, **self.values}
+
+
+class Doc:
+	"""A saved record: get/set/as_dict/save, a modified stamp, and optional failures."""
+
+	def __init__(self, doctype, name, values, modified="2026-12-01 10:00:00", fail=None, child_type=None):
+		self.doctype, self.name, self.values, self.modified, self.fail = (
+			doctype,
+			name,
+			dict(values),
+			modified,
+			fail,
+		)
+		self.meta = SimpleNamespace(get_field=lambda field: SimpleNamespace(options=child_type))
+		self.saved = 0
+
+	def get(self, key):
+		return self.values.get(key)
+
+	def set(self, key, value):
+		if isinstance(value, list):
+			value = [item if isinstance(item, Child) else Child(None, **item) for item in value]
+		self.values[key] = value
+
+	def as_dict(self):
+		values = {
+			key: [row.as_dict() for row in value] if isinstance(value, list) else value
+			for key, value in self.values.items()
+		}
+		return {**values, "name": self.name, "modified": self.modified, "owner": "someone"}
+
+	def check_permission(self, ptype):
+		return True
+
+	def save(self):
+		if self.fail:
+			raise ValueError(self.fail)
+		self.saved += 1
+		self.modified = "2026-12-12 09:00:00"
+
+
+@contextmanager
+def studio(ops, status="Draft", revision=3, site=None, **access):
+	with catalog_service(ENGINE, **access) as (engine, frappe):
+		state = SimpleNamespace(events=[], inserted=[], receipts=[], site=site or {}, set_values=[])
+		changeset = MagicMock(
+			name="changeset",
+			status=status,
+			revision=revision,
+			title="Test changeset",
+			ops_json=json.dumps({"version": 1, "ops": ops}),
+		)
+		changeset.name = "CS-2026-00001"
+		frappe.local.site = "test.local"
+		frappe.local.message_log = []
+		frappe.utils.now_datetime = lambda: datetime(2026, 12, 12, 9)
+		frappe.utils.strip_html_tags = lambda text: re.sub(r"<[^>]*>", "", text)
+		frappe.get_traceback = lambda: "private traceback"
+		frappe.db.sql.return_value = [[1]]
+		frappe.db.commit.side_effect = lambda: state.events.append("commit")
+		frappe.db.rollback.side_effect = lambda **kw: state.events.append(
+			"savepoint rollback" if kw else "rollback"
+		)
+		frappe.db.set_value.side_effect = lambda *args, **kwargs: state.set_values.append((args, kwargs))
+
+		def get_doc(*args, **kwargs):
+			if isinstance(args[0], dict):
+				data = args[0]
+				new = MagicMock()
+				new.name = data.get("item_code") or data.get("brand") or data.get("item") or "NEW-1"
+
+				def insert(**kw):
+					if data["doctype"] == AUDIT:
+						state.receipts.append(data)
+						new.name = "CAT-IMP-1"
+						return new
+					if data.get("fail"):
+						raise ValueError(data["fail"])
+					state.inserted.append(data)
+					state.events.append(f"insert {data['doctype']}")
+					return new
+
+				new.insert.side_effect = insert
+				return new
+			doctype, name = args[0], args[1]
+			if doctype == CHANGESET:
+				return changeset
+			if (doctype, name) not in state.site:
+				raise LookupError(f"{doctype} {name} not found")
+			return state.site[doctype, name]
+
+		frappe.get_doc.side_effect = get_doc
+		with (
+			patch.object(engine.meta, "schema", return_value=SCHEMA),
+			patch.object(engine, "existence", side_effect=lambda wanted: state.existing),
+			patch.object(
+				engine,
+				"SiteItems",
+				return_value=SimpleNamespace(
+					template=lambda code: None, attribute=lambda name: None, variants=lambda template: {}
+				),
+			),
+		):
+			state.existing = {"Item Group": {"Drivers"}, "UOM": {"Nos"}, "Item": {"DRV-1"}}
+			yield engine, frappe, state, changeset
+
+
+def create(op_id, doctype, values):
+	return {"id": op_id, "op": "create", "doctype": doctype, "values": values}
+
+
+def update(op_id, doctype, name, changes, base, modified="2026-12-01 10:00:00"):
+	return {
+		"id": op_id,
+		"op": "update",
+		"doctype": doctype,
+		"name": name,
+		"base_modified": modified,
+		"set": changes,
+		"base": base,
+	}
+
+
+ITEM = {"item_code": "DRV-60", "item_group": "Drivers", "stock_uom": "Nos"}
+SPEC = {"item": "DRV-60", "outputs_count": 1, "max_wattage": 60}
+
+
+def driver_site(**kwargs):
+	return {
+		("ilL-Spec-Driver", "DRV-1"): Doc(
+			"ilL-Spec-Driver", "DRV-1", {"item": "DRV-1", "max_wattage": 60}, **kwargs
+		)
+	}
+
+
+class EngineGuards(unittest.TestCase):
+	def test_unauthorized_users_cannot_run(self):
+		with studio([create("a", "Brand", {"brand": "X"})], roles=["Dealer"]) as (engine, frappe, state, _):
+			with self.assertRaises(PermissionError):
+				engine.run("CS-2026-00001", "Apply")
+			frappe.get_doc.assert_not_called()
+			self.assertEqual(state.events, [])
+
+	def test_applied_stale_empty_and_malformed_changesets_are_refused(self):
+		cases = [
+			({"status": "Applied"}, "already applied"),
+			({"revision": 4}, "changed since you opened it"),
+			({"ops": []}, "has no changes yet"),
+			({"ops": [{"id": "x", "op": "drop"}]}, "op must be one of"),
+		]
+		for overrides, expected in cases:
+			ops = overrides.pop("ops", [create("a", "Brand", {"brand": "X"})])
+			with self.subTest(expected=expected), studio(ops, **overrides) as (engine, frappe, state, _):
+				result = engine.run("CS-2026-00001", "Apply", revision=3)
+				self.assertEqual(result["status"], "Refused")
+				self.assertIn(expected, " ".join(result["errors"]))
+				self.assertEqual(state.inserted, [])
+				frappe.db.sql.assert_not_called()  # No lock taken.
+
+	def test_validation_findings_stop_before_any_save_or_lock(self):
+		with studio([create("spec", "ilL-Spec-Driver", {"item": "DRV-60"})]) as (engine, frappe, state, _):
+			result = engine.run("CS-2026-00001", "Apply")
+			self.assertEqual((result["status"], result["stage"]), ("Failed", "validate"))
+			fields = {f["field"] for f in result["findings"] if f["level"] == "error"}
+			self.assertIn("max_wattage", fields)
+			self.assertEqual(state.inserted, [])
+			frappe.db.sql.assert_not_called()
+			self.assertEqual(state.receipts[0]["status"], "Failed")
+
+	def test_missing_write_permission_is_reported_before_saves(self):
+		with studio(
+			[update("u", "ilL-Spec-Driver", "DRV-1", {"max_wattage": 75}, {"max_wattage": 60})],
+			site=driver_site(),
+		) as (engine, frappe, state, _):
+			frappe.has_permission = MagicMock(return_value=False)
+			result = engine.run("CS-2026-00001", "Dry Run")
+			self.assertEqual((result["status"], result["stage"]), ("Failed", "permissions"))
+			self.assertEqual(result["errors"], ["You cannot change ilL-Spec-Driver DRV-1"])
+			self.assertEqual(state.site["ilL-Spec-Driver", "DRV-1"].saved, 0)
+
+
+class EngineRuns(unittest.TestCase):
+	def test_standalone_spec_and_item_apply_in_order_and_commit_before_the_receipt(self):
+		ops = [create("spec", "ilL-Spec-Driver", SPEC), create("item", "Item", ITEM)]
+		with studio(ops) as (engine, frappe, state, _):
+			result = engine.run("CS-2026-00001", "Apply", revision=3)
+			self.assertTrue(result["ok"], result)
+			self.assertEqual(result["status"], "Applied")
+			self.assertEqual(state.events, ["insert Item", "insert ilL-Spec-Driver", "commit", "commit"])
+			self.assertEqual(result["summary"]["created"], 2)
+			self.assertEqual(state.receipts[0]["mode"], "Apply")
+			self.assertEqual(state.receipts[0]["changeset"], "CS-2026-00001")
+			args, kwargs = state.set_values[-1]
+			self.assertEqual(args[2]["status"], "Applied")
+			self.assertEqual(args[2]["last_receipt"], "CAT-IMP-1")
+			self.assertTrue(kwargs["update_modified"])
+			self.assertEqual(frappe.db.sql.call_args_list[-1].args[0], "select release_lock(%s)")
+
+	def test_dry_run_rolls_back_and_writes_a_receipt_validate_writes_none(self):
+		for mode, receipts in (("Dry Run", 1), ("Validate", 0)):
+			with (
+				self.subTest(mode=mode),
+				studio([create("item", "Item", ITEM)]) as (engine, frappe, state, _),
+			):
+				result = engine.run("CS-2026-00001", mode)
+				self.assertEqual(result["status"], "Passed")
+				self.assertEqual(result["results"][0]["status"], "checked")
+				self.assertEqual(state.events, ["insert Item", "rollback", "commit"])
+				self.assertEqual(len(state.receipts), receipts)
+				frappe.db.sql.assert_not_called()  # Only Apply takes the lock.
+				stored = json.loads(state.set_values[-1][0][2]["validation_json"])
+				self.assertEqual((stored["mode"], stored["revision"]), (mode, 3))
+
+	def test_update_saves_changed_fields_and_records_before_images(self):
+		site = driver_site()
+		with studio(
+			[update("u", "ilL-Spec-Driver", "DRV-1", {"max_wattage": 75}, {"max_wattage": 60})], site=site
+		) as (engine, frappe, state, _):
+			result = engine.run("CS-2026-00001", "Apply")
+			doc = site["ilL-Spec-Driver", "DRV-1"]
+			self.assertEqual(result["status"], "Applied", result)
+			self.assertEqual((doc.saved, doc.get("max_wattage")), (1, 75))
+			before = json.loads(state.receipts[0]["before_json"])[0]
+			self.assertEqual(before["values"], {"max_wattage": 60})
+			self.assertEqual(before["modified_before"], "2026-12-01 10:00:00")
+			self.assertEqual(before["modified_after"], "2026-12-12 09:00:00")
+			self.assertEqual(result["summary"]["updated"], 1)
+			self.assertIn(
+				("ilL-Spec-Driver", "DRV-1"),
+				{c.args[:2] for c in frappe.get_doc.call_args_list if len(c.args) > 1},
+			)
+			self.assertTrue(any(c.kwargs.get("for_update") for c in frappe.get_doc.call_args_list))
+
+	def test_a_change_made_elsewhere_to_another_field_merges(self):
+		site = driver_site(modified="2026-12-05 08:00:00")
+		site["ilL-Spec-Driver", "DRV-1"].values["outputs_count"] = 2
+		with studio(
+			[update("u", "ilL-Spec-Driver", "DRV-1", {"max_wattage": 75}, {"max_wattage": 60})], site=site
+		) as (engine, _frappe, _state, _):
+			result = engine.run("CS-2026-00001", "Apply")
+			self.assertEqual(result["status"], "Applied")
+			self.assertEqual(site["ilL-Spec-Driver", "DRV-1"].values["outputs_count"], 2)
+
+	def test_the_same_field_changed_elsewhere_is_a_conflict(self):
+		site = driver_site(modified="2026-12-05 08:00:00")
+		site["ilL-Spec-Driver", "DRV-1"].values["max_wattage"] = 90
+		with studio(
+			[update("u", "ilL-Spec-Driver", "DRV-1", {"max_wattage": 75}, {"max_wattage": 60})], site=site
+		) as (engine, _frappe, _state, _):
+			result = engine.run("CS-2026-00001", "Apply")
+			self.assertEqual((result["status"], result["stage"]), ("Failed", "validate"))
+			self.assertEqual(result["conflicts"]["u"]["max_wattage"], {"base": 60, "theirs": 90, "mine": 75})
+			self.assertEqual(site["ilL-Spec-Driver", "DRV-1"].saved, 0)
+
+	def test_failure_skips_dependants_and_rolls_back_the_apply(self):
+		ops = [
+			create("item", "Item", {**ITEM, "fail": "Item rejected"}),
+			create("spec", "ilL-Spec-Driver", SPEC),
+		]
+		with studio(ops) as (engine, _frappe, state, _):
+			with patch.object(
+				engine.ops, "validate", return_value=([], ["item", "spec"])
+			):  # Let the bad record reach the save.
+				result = engine.run("CS-2026-00001", "Apply")
+			statuses = {row["id"]: (row["status"], row["message"]) for row in result["results"]}
+			self.assertEqual(statuses["item"], ("error", "Item rejected"))
+			self.assertEqual(statuses["spec"], ("skipped", "Depends on Item DRV-60, which failed"))
+			self.assertEqual(result["status"], "Rolled Back")
+			self.assertIn("savepoint rollback", state.events)
+			self.assertEqual(state.events[-2:], ["rollback", "commit"])
+
+	def test_deactivate_sets_the_active_field(self):
+		site = {("Item", "OLD"): Doc("Item", "OLD", {"item_code": "OLD", "disabled": 0})}
+		with studio([{"id": "d", "op": "deactivate", "doctype": "Item", "name": "OLD"}], site=site) as (
+			engine,
+			_frappe,
+			_state,
+			_,
+		):
+			result = engine.run("CS-2026-00001", "Apply")
+			self.assertEqual(result["results"][0]["status"], "deactivated")
+			self.assertEqual(site["Item", "OLD"].values["disabled"], 1)
+
+	def test_child_rows_update_in_place_add_and_renumber(self):
+		with studio([]) as (engine, _frappe, _state, _):
+			first, second = (
+				Child("r1", attribute="CCT", attribute_value="2700"),
+				Child("r2", attribute="Finish"),
+			)
+			doc = Doc("Item", "V", {"attributes": [first, second]}, child_type="Item Variant Attribute")
+			engine._set_rows(
+				doc,
+				"attributes",
+				[{"name": "r2", "attribute": "Finish", "attribute_value": "Black"}, {"attribute": "Lens"}],
+				SCHEMA,
+			)
+			rows = doc.values["attributes"]
+			self.assertIs(rows[0], second)
+			self.assertEqual(second.values, {"attribute": "Finish", "attribute_value": "Black"})
+			self.assertEqual([(row.name, row.idx) for row in rows], [("r2", 1), (None, 2)])
+
+	def test_unexpected_failure_rolls_back_and_keeps_the_traceback_private(self):
+		with studio([create("item", "Item", ITEM)]) as (engine, _frappe, state, _):
+			with patch.object(engine, "_load", side_effect=RuntimeError("boom")):
+				result = engine.run("CS-2026-00001", "Dry Run")
+			self.assertEqual(result["status"], "Error")
+			self.assertNotIn("traceback", json.dumps(result))
+			self.assertEqual(state.receipts[0]["error_detail"], "private traceback")
+
+
+@contextmanager
+def api(**access):
+	with catalog_service(API, **access) as (service, frappe):
+		with patch.object(service.meta, "authorable_doctypes", return_value=["Item", "ilL-Spec-Driver"]):
+			yield service, frappe
+
+
+class Endpoints(unittest.TestCase):
+	def test_every_endpoint_requires_catalog_access(self):
+		calls = [
+			("doctypes", ()),
+			("schema", ()),
+			("search", ("Item",)),
+			("omnisearch", ("DRV",)),
+			("load", ("Item", '["X"]')),
+			("changesets", ()),
+			("changeset", ("CS-1",)),
+			("create_changeset", ()),
+			("save_changeset", ("CS-1", 1)),
+			("discard_changeset", ("CS-1",)),
+			("history", ()),
+		]
+		with api(roles=["Dealer"]) as (service, frappe):
+			for method, args in calls:
+				with self.subTest(method=method), self.assertRaises(PermissionError):
+					getattr(service, method)(*args)
+			frappe.get_doc.assert_not_called()
+			frappe.get_list = MagicMock()
+			self.assertEqual(service.run.whitelist_options, {"methods": ["POST"]})
+			self.assertEqual(service.search.whitelist_options, {"methods": ["GET"]})
+
+	def test_search_is_paged_permission_aware_and_rejects_other_doctypes(self):
+		with api() as (service, frappe):
+			doc_meta = MagicMock(title_field="item_name", search_fields="item_group, secret", fields=[])
+			doc_meta.has_field.side_effect = lambda name: name != "nope"
+			doc_meta.get_permitted_fieldnames.return_value = ["item_name", "item_group"]
+			frappe.get_meta = MagicMock(return_value=doc_meta)
+			frappe.get_list = MagicMock(return_value=[{"name": f"I{n}"} for n in range(6)])
+			result = service.search("Item", "dr", page=1, page_length=5)
+			self.assertEqual((len(result["rows"]), result["more"]), (5, True))
+			kwargs = frappe.get_list.call_args.kwargs
+			self.assertEqual(kwargs["fields"], ["name", "modified", "item_name", "item_group"])
+			self.assertEqual((kwargs["limit_start"], kwargs["limit_page_length"]), (5, 6))
+			self.assertIn(["Item", "name", "like", "%dr%"], kwargs["or_filters"])
+			with self.assertRaises(ValueError):
+				service.search("User")
+
+	def test_load_returns_modified_and_reports_unreadable_records(self):
+		with api() as (service, frappe):
+			readable = Doc("ilL-Spec-Driver", "DRV-1", {"item": "DRV-1", "max_wattage": 60})
+			readable.apply_fieldlevel_read_permissions = MagicMock()
+
+			def get_doc(doctype, name):
+				if name == "SECRET":
+					raise PermissionError("No read access")
+				return readable
+
+			frappe.get_doc.side_effect = get_doc
+			with patch.object(service.meta, "schema", return_value=SCHEMA):
+				result = service.load("ilL-Spec-Driver", json.dumps(["DRV-1", "SECRET"]))
+			self.assertEqual(
+				result["records"],
+				[
+					{
+						"name": "DRV-1",
+						"modified": "2026-12-01 10:00:00",
+						"record": {"item": "DRV-1", "max_wattage": 60},
+					},
+					{"name": "SECRET", "error": "No read access"},
+				],
+			)
+			readable.apply_fieldlevel_read_permissions.assert_called_once()
+			with self.assertRaisesRegex(ValueError, "Open up to 200"):
+				service.load("ilL-Spec-Driver", json.dumps([f"N{n}" for n in range(201)]))
+
+	def test_save_refuses_stale_revisions_and_applied_changesets(self):
+		with api() as (service, frappe):
+			doc = MagicMock(status="Draft", revision=4, modified_by="other@example.com")
+			frappe.get_doc.return_value = doc
+			self.assertEqual(
+				service.save_changeset("CS-1", 3, ops="[]"),
+				{"ok": False, "stale": True, "revision": 4, "modified_by": "other@example.com"},
+			)
+			doc.save.assert_not_called()
+			self.assertTrue(frappe.get_doc.call_args.kwargs["for_update"])
+			result = service.save_changeset(
+				"CS-1", 4, ops=[create("a", "Brand", {"brand": "X"})], title="Brands"
+			)
+			self.assertTrue(result["ok"])
+			self.assertEqual(doc.revision, 5)
+			self.assertEqual(json.loads(doc.ops_json)["ops"][0]["id"], "a")
+			doc.status = "Applied"
+			with self.assertRaisesRegex(ValueError, "was applied"):
+				service.save_changeset("CS-1", 5, ops="[]")
+
+	def test_save_refuses_malformed_operations(self):
+		with api() as (service, frappe):
+			frappe.get_doc.return_value = MagicMock(status="Draft", revision=1)
+			with self.assertRaisesRegex(ValueError, "op must be one of"):
+				service.save_changeset("CS-1", 1, ops=[{"id": "a", "op": "drop", "doctype": "Item"}])
+			frappe.get_doc.return_value.save.assert_not_called()
+
+	def test_history_only_lists_studio_receipts_and_own_runs_for_publishers(self):
+		with api() as (service, frappe):
+			frappe.get_all.return_value = []
+			service.history(500)
+			kwargs = frappe.get_all.call_args.kwargs
+			self.assertEqual(kwargs["filters"], {"changeset": ["is", "set"], "user": "publisher@example.com"})
+			self.assertEqual(kwargs["limit_page_length"], 100)
+
+
+if __name__ == "__main__":
+	unittest.main()

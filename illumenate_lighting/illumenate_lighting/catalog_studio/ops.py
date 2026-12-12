@@ -459,3 +459,36 @@ def counts(ops):
 		if isinstance(op, dict) and op.get("op") in result:
 			result[op["op"]] += 1
 	return result
+
+
+def link_targets(doctype, record, schema, writes=None):
+	"""{(DocType, name)} the record links to; with ``writes``, only links in those fields."""
+	found = set()
+	try:
+		for target, value, path in links(doctype, record, schema):
+			if target and (writes is None or _top(path) in writes):
+				found.add((target, value))
+	except (AttributeError, TypeError):
+		pass
+	return found
+
+
+def suggest_title(ops):
+	"""A short title from what the changeset does: 'New ilL-Spec-Driver, 3 Item edits'."""
+	groups = defaultdict(lambda: [0, 0, 0])
+	for op in ops:
+		if isinstance(op, dict) and op.get("op") in OPS and op.get("doctype"):
+			groups[op["doctype"]][OPS.index(op["op"])] += 1
+	parts = []
+	for doctype, (new, edits, off) in sorted(groups.items(), key=lambda entry: -sum(entry[1])):
+		short = doctype.removeprefix("ilL-")
+		if new:
+			parts.append(f"New {short}" if new == 1 else f"{new} new {short}")
+		if edits:
+			parts.append(f"{short} edit" if edits == 1 else f"{edits} {short} edits")
+		if off:
+			parts.append(f"Deactivate {short}" if off == 1 else f"Deactivate {off} {short}")
+	if not parts:
+		return "Empty changeset"
+	title = ", ".join(parts[:3]) + (f" +{len(parts) - 3} more" if len(parts) > 3 else "")
+	return title[:140]
