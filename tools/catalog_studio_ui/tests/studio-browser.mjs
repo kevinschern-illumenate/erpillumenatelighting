@@ -1,6 +1,7 @@
 // Drive the committed Catalog Studio bundle in a real browser against mock-erp.mjs: the PDR's
 // phase 1 flows (A: fix a value on several existing specs, B: one new spec without a template),
-// autosave and reopening on "another browser", a conflict, Excel paste and Apply.
+// autosave and reopening on "another browser", a conflict, Excel paste and Apply; then phase 2's
+// tools: old drafts, recipes, find & replace, generate rows, uploads, media, Clone family and impact.
 // CI: npm ci --prefix tests/portal_e2e, then BROWSER_EXECUTABLE=... npm run test:browser.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -25,14 +26,22 @@ const erp = createMockErp();
 const browser = await chromium.launch({ executablePath: process.env.BROWSER_EXECUTABLE || undefined, args: ['--no-sandbox'] });
 const errors = [];
 
-async function open(path = '/catalog-studio') {
+async function open(path = '/catalog-studio', { storage = null } = {}) {
   const context = await browser.newContext({ viewport: { width: 1500, height: 950 } });
+  if (storage) await context.addInitScript(items => { for (const [key, value] of Object.entries(items)) localStorage.setItem(key, value); }, storage);
   await context.route('http://studio.test/**', async route => {
     const url = new URL(route.request().url());
     if (url.pathname.startsWith(API)) {
       const method = url.pathname.slice(API.length);
       const request = route.request();
       if (request.method() === 'POST') assert.equal(request.headers()['x-frappe-csrf-token'], 'test-token');
+      if (method === 'upload') {
+        const form = request.postData() || '';
+        const changeset = /name="changeset"\r\n\r\n([^\r]+)/.exec(form)?.[1];
+        const file = /filename="([^"]+)"/.exec(form)?.[1];
+        erp.calls.push({ method, body: { changeset, file } });
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ message: { name: 'F1', file_url: `/private/files/${file}`, file_name: file, file_size: 3 } }) });
+      }
       const [status, body] = erp.handle(method, Object.fromEntries(url.searchParams), request.method() === 'POST' ? request.postDataJSON() : null);
       return route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
     }
@@ -60,6 +69,8 @@ async function until(check, label, timeout = 6000) {
 }
 const lastCall = method => erp.calls.filter(call => call.method === method).at(-1);
 const cell = (page, label) => page.getByLabel(label, { exact: true });
+// SHOTS=dir saves screenshots of the dialogs, to look at them.
+const shot = async (page, name) => { if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${name}.png` }); };
 
 try {
   // ---- Flow A: open three existing driver specs and set Max Wattage on all of them.
@@ -182,6 +193,116 @@ try {
   assert.equal(await applied.getByLabel('Driver Item, row 1', { exact: true }).count(), 1);
   assert.equal(await applied.locator('tbody input[aria-label="Max Wattage, row 1"]').count(), 0, 'no editable cells');
   await third.close();
+
+  // ================================================================ phase 2
+  const drafts = { 'illumenate-product-catalog-v2': JSON.stringify({ active: 'linear', drafts: { linear: { series_name: 'OLD', records: { Item: [{ item_code: 'OLD-1', item_name: 'Old draft item' }] } } } }),
+    'illumenate-catalog-starters-v1': JSON.stringify([{ label: 'My starter', productType: 'linear', code: 'OLD', catalog: { records: { Item: [{ item_code: 'OLD-2' }] } } }]) };
+  const { context: fourth, page: p2 } = await open('/catalog-studio', { storage: drafts });
+
+  // ---- The old builder's drafts, once: the starter becomes a recipe, the draft a changeset.
+  await p2.getByRole('button', { name: 'Import my browser drafts' }).click();
+  const filesDialog = p2.getByRole('dialog', { name: 'Files' });
+  await filesDialog.getByText('Starter: My starter').waitFor();
+  await shot(p2, 'files');
+  await filesDialog.getByRole('button', { name: 'Import selected' }).click();
+  await until(() => erp.calls.some(call => call.method === 'save_recipe' && call.body.recipe_name === 'My starter' && call.body.kind === 'Records'), 'the starter saved as a recipe');
+  await until(async () => (await p2.locator('tbody .grid-row').count()) === 1, 'the draft record opened');
+  assert.equal(await cell(p2, 'Item Code, row 1').inputValue(), 'OLD-1');
+  const imported = Object.keys(erp.changesets).at(-1);
+  assert.equal(await p2.getByRole('button', { name: 'Import my browser drafts' }).count(), 0, 'the offer is gone');
+  assert.ok(await p2.evaluate(() => Boolean(localStorage.getItem('illumenate-catalog-studio-imported-v1'))));
+
+  // ---- Start from a recipe: renamed records are added to the changeset.
+  await p2.getByRole('button', { name: 'Recipes' }).click();
+  const recipesDialog = p2.getByRole('dialog', { name: 'Recipes' });
+  await recipesDialog.getByRole('button', { name: /Driver kit/ }).click();
+  await recipesDialog.getByLabel('New code').fill('K2');
+  await recipesDialog.getByLabel(/New series/).fill('K2');
+  await recipesDialog.getByRole('button', { name: 'Preview' }).click();
+  await recipesDialog.getByText('2 new records').waitFor();
+  await shot(p2, 'recipes');
+  await recipesDialog.getByRole('button', { name: 'Add 2 records' }).click();
+  await until(() => {
+    const ops = erp.changesets[imported].ops;
+    return ops.some(op => op.doctype === 'Item' && op.values.item_code === 'K2-ITEM') && ops.some(op => op.doctype === 'ilL-Spec-Driver' && op.values.item === 'K2-ITEM');
+  }, 'the recipe records saved');
+
+  // ---- Find & replace renames the new Item, and the spec's link follows.
+  await p2.getByRole('button', { name: 'Tools ▾' }).click();
+  await p2.getByRole('menuitem', { name: 'Find & replace…' }).click();
+  const replaceDialog = p2.getByRole('dialog', { name: 'Find & replace' });
+  await replaceDialog.getByLabel('Find', { exact: true }).fill('K2-');
+  await replaceDialog.getByLabel('Replace with').fill('K3-');
+  await replaceDialog.getByRole('button', { name: 'Replace 2 values' }).click();
+  await until(() => {
+    const ops = erp.changesets[imported].ops;
+    return ops.some(op => op.doctype === 'Item' && op.values.item_code === 'K3-ITEM') && ops.some(op => op.doctype === 'ilL-Spec-Driver' && op.values.item === 'K3-ITEM')
+      && !ops.some(op => JSON.stringify(op).includes('K2-'));
+  }, 'the rename with its link');
+
+  // ---- Generate rows: one Item per axis value.
+  await p2.getByRole('tab', { name: /^Item/ }).click();
+  await p2.getByRole('button', { name: 'Tools ▾' }).click();
+  await p2.getByRole('menuitem', { name: /Generate Item rows/ }).click();
+  const generate = p2.getByRole('dialog', { name: 'Generate Item rows' });
+  await generate.getByLabel('Axis 1 values').fill('A\nB');
+  await generate.getByLabel('Item Code').fill('GEN-{value}');
+  await generate.getByLabel('Item Name').fill('Generated {value}');
+  await shot(p2, 'generate');
+  await generate.getByRole('button', { name: 'Add 2 rows' }).click();
+  await until(() => erp.changesets[imported].ops.filter(op => /^GEN-[AB]$/.test(op.values?.item_code || '')).length === 2, 'two generated Items');
+
+  // ---- Upload an image into an Attach Image field from the inspector.
+  await p2.locator('tbody .grid-row').nth(0).locator('.grid-mark').click();
+  const inspector2 = p2.getByRole('complementary', { name: 'Inspector' });
+  await inspector2.getByLabel('Upload Image').setInputFiles({ name: 'old-1.png', mimeType: 'image/png', buffer: Buffer.from([137, 80, 78]) });
+  await until(() => erp.changesets[imported].ops.some(op => op.values?.image === '/private/files/old-1.png'), 'the uploaded file in the record');
+  assert.equal(lastCall('upload').body.changeset, imported);
+
+  // ---- Product images: a manifest row saved with the changeset.
+  await p2.getByRole('button', { name: 'Tools ▾' }).click();
+  await p2.getByRole('menuitem', { name: /Product images/ }).click();
+  const mediaDialog = p2.getByRole('dialog', { name: 'Product images' });
+  await mediaDialog.getByLabel('Product (slug), row 1').fill('tpl-60-channel');
+  await mediaDialog.getByLabel('Role, row 1').selectOption('hero');
+  await mediaDialog.getByLabel('File (URL or path in the ZIP), row 1').fill('/files/hero.png');
+  await mediaDialog.getByRole('button', { name: 'Done' }).click();
+  await until(() => erp.changesets[imported].media?.rows?.[0]?.product_slug === 'tpl-60-channel', 'the media row saved');
+  assert.match(await p2.locator('.changes-bar').textContent(), /1 image/);
+
+  // ---- Clone family: TPL-60 → TPL-61, linking the original driver instead of copying it.
+  await p2.getByRole('button', { name: 'Open ilL-Fixture-Template records' }).click();
+  await p2.getByRole('dialog', { name: 'Open ilL-Fixture-Template records' }).getByRole('button', { name: 'TPL-60' }).click();
+  await inspector2.getByRole('button', { name: 'Clone family…' }).click();
+  const clone = p2.getByRole('dialog', { name: 'Clone family of TPL-60' });
+  await clone.getByLabel('Find 1').fill('60');
+  await clone.getByLabel('Replace 1').fill('61');
+  await clone.getByRole('button', { name: 'Plan the copy' }).click();
+  await clone.getByRole('button', { name: 'Add 2 copies' }).waitFor();
+  await clone.getByLabel('Action for PS-60').selectOption('link');
+  await shot(p2, 'clone');
+  await clone.getByRole('button', { name: 'Add 1 copy' }).click();
+  await until(() => erp.changesets[imported].ops.some(op => op.op === 'create' && op.values.template_code === 'TPL-61' && op.values.driver === 'PS-60'), 'the cloned template');
+  // ---- Open family brings in the template's driver.
+  await p2.getByRole('tab', { name: /Fixture-Template/ }).click();
+  await p2.locator('tbody .grid-row').nth(0).locator('.grid-mark').click();
+  await inspector2.getByRole('button', { name: 'Open family' }).click();
+  await until(async () => (await p2.getByRole('tab', { name: /Spec-Driver/ }).count()) === 1, 'the family driver opened');
+
+  // ---- Review shows the published product, Apply attaches the images and shows next steps.
+  await until(async () => /No problems/.test(await p2.locator('.check-state').textContent()), 'a clean phase 2 check');
+  await p2.getByRole('button', { name: /Review & apply/ }).click();
+  const review2 = p2.getByRole('dialog', { name: 'Review and apply' });
+  await review2.getByText(/1 published product on the website changes/).waitFor();
+  assert.match(await review2.textContent(), /1 product image/);
+  await shot(p2, 'review');
+  await review2.getByRole('button', { name: /Apply \d+ changes and images/ }).click();
+  await review2.getByText(/Applied:/).waitFor();
+  await review2.getByText('Next steps').waitFor();
+  await shot(p2, 'applied');
+  assert.equal(await review2.getByRole('link', { name: 'preview on the portal' }).first().getAttribute('href'), '/portal/products/tpl-60-channel');
+  assert.ok(erp.db['ilL-Fixture-Template']['TPL-61'] && erp.db.Item['K3-ITEM'] && erp.db.Item['GEN-B']);
+  await fourth.close();
 
   assert.deepEqual(errors, []);
   console.log('Catalog Studio browser flows passed.');

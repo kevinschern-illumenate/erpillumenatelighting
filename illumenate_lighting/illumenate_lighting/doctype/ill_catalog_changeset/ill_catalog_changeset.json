@@ -21,6 +21,7 @@
   "applied_by",
   "section_payload",
   "ops_json",
+  "media_json",
   "ui_json",
   "validation_json"
  ],
@@ -118,6 +119,14 @@
    "read_only": 1
   },
   {
+   "fieldname": "media_json",
+   "fieldtype": "Code",
+   "label": "Media Manifest",
+   "options": "JSON",
+   "read_only": 1,
+   "description": "Bulk media rows (product, role, file) attached after the records on Apply."
+  },
+  {
    "fieldname": "ui_json",
    "fieldtype": "Code",
    "label": "Editor State",
@@ -133,7 +142,7 @@
   }
  ],
  "links": [],
- "modified": "2026-12-12 00:00:00.000000",
+ "modified": "2026-12-12 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "ilLumenate Lighting",
  "name": "ilL-Catalog-Changeset",

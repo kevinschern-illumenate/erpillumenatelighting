@@ -23,9 +23,10 @@ from contextlib import suppress
 import frappe
 from frappe import _
 
+from illumenate_lighting.illumenate_lighting.api import media_manifest
 from illumenate_lighting.illumenate_lighting.api.catalog_builder import _error_text, _messages
 from illumenate_lighting.illumenate_lighting.catalog_authoring.catalog import identity, with_defaults
-from illumenate_lighting.illumenate_lighting.catalog_studio import meta, ops
+from illumenate_lighting.illumenate_lighting.catalog_studio import media, meta, ops
 from illumenate_lighting.illumenate_lighting.portal.staff import require
 
 CHANGESET = "ilL-Catalog-Changeset"
@@ -119,12 +120,20 @@ def run(changeset, mode, revision=None):
 	doc = frappe.get_doc(CHANGESET, changeset)
 	doc.check_permission("write")
 	started = time.monotonic()
-	log = {"mode": mode, "changeset": doc.name, "revision": doc.revision, "ops": [], "before": []}
+	log = {
+		"mode": mode,
+		"changeset": doc.name,
+		"revision": doc.revision,
+		"ops": [],
+		"before": [],
+		"new_files": [],
+	}
 	try:
 		try:
 			response = _guarded(doc, mode, revision, log)
 		except Exception:
 			frappe.db.rollback()
+			media_manifest.remove_new_files(log["new_files"])
 			log["error_detail"] = frappe.get_traceback()
 			response = _response(
 				log,
@@ -150,6 +159,9 @@ def run(changeset, mode, revision=None):
 			)
 		return response
 	finally:
+		if log.get("zip_source") is not None:
+			with suppress(Exception):
+				log["zip_source"].close()
 		if log.get("locked"):
 			with suppress(Exception):
 				frappe.db.sql("select release_lock(%s)", _lock_name())
@@ -172,7 +184,10 @@ def _guarded(doc, mode, revision, log):
 		operations = ops.parse(doc.ops_json)
 	except ops.ShapeError as error:
 		return _response(log, "Refused", "shape", errors=error.errors)
-	if not operations:
+	refused = _media_shape(doc, log)
+	if refused:
+		return refused
+	if not operations and not log.get("media_rows"):
 		return _response(log, "Refused", "shape", errors=["The changeset has no changes yet"])
 	log["ops"] = operations
 
@@ -217,17 +232,59 @@ def _guarded(doc, mode, revision, log):
 		log["locked"] = True
 
 	log["stage"] = "execute"
+	if mode == "Apply":
+		log["staged"] = media.staged(doc.name)
 	by_id = {op["id"]: op for op in operations}
 	results = _execute([by_id[op_id] for op_id in order], schema, mode, log)
 	failed = any(row["status"] in {"error", "skipped", "conflict"} for row in results)
+	errors, planned = [], None
+	if log.get("media_rows") and not failed:
+		log["stage"] = "media"
+		errors, planned = _media_stage(mode, log)
+		failed = bool(errors) or any(row["status"] == "error" for row in planned or [])
 	if mode != "Apply" or failed:
 		frappe.db.rollback()
+		if mode == "Apply":
+			media_manifest.remove_new_files(log["new_files"])
 		status = ("Failed" if failed else "Passed") if mode != "Apply" else "Rolled Back"
 	else:
-		# commit every operation together, before the receipt.
+		# commit every operation and the media together, before the receipt.
 		frappe.db.commit()  # nosemgrep
 		status = "Applied"
-	return _response(log, status, "execute", results=results)
+	return _response(log, status, log["stage"], errors=errors, results=results, media=planned)
+
+
+def _media_shape(doc, log):
+	"""Read the changeset's media manifest before any lock or write. Returns a refusal or None."""
+	spec = media.parse_media(doc.get("media_json"))
+	if not spec["rows"]:
+		return None
+	try:
+		rows = media_manifest.parse_manifest(spec["rows"])
+		zip_source = media_manifest.ZipSource(spec["zip"]) if spec["zip"] else None
+		log["zip_source"] = zip_source
+		if zip_source:
+			zip_source.identity()
+	except media_manifest.ManifestError as error:
+		return _response(log, "Refused", "shape", errors=[f"Media: {error}"])
+	log["media_rows"] = rows
+	return None
+
+
+def _media_stage(mode, log):
+	"""Plan every manifest row; on Apply attach the files. Returns (errors, planned rows)."""
+	try:
+		planned = media_manifest.plan(log["media_rows"], log.get("zip_source"))
+	except media_manifest.ManifestError as error:
+		return [f"Media: {error}"], None
+	if mode != "Apply" or any(row["status"] == "error" for row in planned):
+		return [], planned
+	frappe.local.message_log = []
+	try:
+		media_manifest.apply(planned, log["new_files"])
+	except Exception as error:
+		return [f"Attaching media failed, so nothing was saved: {_error_text(error)}"], planned
+	return [], planned
 
 
 def _load(operations, schema):
@@ -303,9 +360,20 @@ def _execute(operations, schema, mode, log):
 def _apply(op, schema, result, log):
 	"""Run one operation; returns its status. Raises on a failed save."""
 	doctype = op["doctype"]
+	staged = log.get("staged") or {}
 	if op["op"] == "create":
-		doc = frappe.get_doc({**op["values"], "doctype": doctype})
+		values, published, fields = op["values"], {}, {}
+		if staged:
+			fields = media.staged_urls(doctype, values, schema, staged)
+			if fields:
+				published = media.publish(fields, staged, log["new_files"])
+				values = media.replace_urls(
+					doctype, values, schema, {url: pub[0] for url, pub in published.items()}
+				)
+		doc = frappe.get_doc({**values, "doctype": doctype})
 		doc.insert()
+		if published:
+			media.attach_published(published, fields, doctype, doc.name)
 		result["name"] = doc.name
 		log["before"].append({"id": op["id"], "op": "create", "doctype": doctype, "name": doc.name})
 		return "created"
@@ -325,10 +393,22 @@ def _apply(op, schema, result, log):
 			"values": {key: live.get(key) for key in op.get("set", {})},
 			"tables": {key: live.get(key, []) for key in op.get("tables", {})},
 		}
-		for key, value in op.get("set", {}).items():
-			doc.set(key, None if value in ("", []) else value)
-		for key, table in op.get("tables", {}).items():
-			_set_rows(doc, key, table["rows"], schema)
+		changes = {**op.get("set", {}), **{key: table["rows"] for key, table in op.get("tables", {}).items()}}
+		published, fields = {}, {}
+		if staged:
+			fields = media.staged_urls(doctype, changes, schema, staged)
+			if fields:
+				published = media.publish(fields, staged, log["new_files"])
+				changes = media.replace_urls(
+					doctype, changes, schema, {url: pub[0] for url, pub in published.items()}
+				)
+		for key in op.get("set", {}):
+			value = changes.get(key)
+			doc.set(key, None if value in ("", [], None) else value)
+		for key in op.get("tables", {}):
+			_set_rows(doc, key, changes.get(key) or [], schema)
+		if published:
+			media.attach_published(published, fields, doctype, doc.name)
 	else:
 		field, value = ops.deactivate_field(schema["doctypes"][doctype])
 		if ops.norm(doc.get(field)) == ops.norm(value):
@@ -375,8 +455,9 @@ def _lock_name():
 	return f"{LOCK}:{frappe.local.site}"
 
 
-def _response(log, status, stage, *, errors=(), results=()):
+def _response(log, status, stage, *, errors=(), results=(), media=None):
 	results, findings = list(results), list(log.get("findings", []))
+	media = [media_manifest.public_result(row) for row in media] if media is not None else None
 
 	def count(value):
 		return sum(row["status"] == value for row in results)
@@ -393,7 +474,9 @@ def _response(log, status, stage, *, errors=(), results=()):
 		"findings": findings,
 		"conflicts": log.get("conflicts", {}),
 		"results": results,
+		"media": media,
 		"summary": {
+			**(media_manifest.summary(media) if media is not None else {}),
 			"ops": len(log.get("ops", [])),
 			"created": count("created") if status == "Applied" else 0,
 			"updated": count("updated") if status == "Applied" else 0,
@@ -403,7 +486,8 @@ def _response(log, status, stage, *, errors=(), results=()):
 			"errors": len(errors)
 			+ sum(row["level"] == "error" for row in findings)
 			+ count("error")
-			+ count("conflict"),
+			+ count("conflict")
+			+ sum(row["status"] == "error" for row in media or []),
 			"skipped": count("skipped"),
 			"warnings": sum(row["level"] == "warning" for row in findings)
 			+ sum(len(row["warnings"]) for row in results),
@@ -439,6 +523,7 @@ def _record(doc, log, response):
 						"findings": response["findings"],
 						"conflicts": response["conflicts"],
 						"results": response["results"],
+						"media": response.get("media"),
 					},
 					indent=1,
 					default=str,
@@ -467,6 +552,7 @@ def _record(doc, log, response):
 				"findings": response["findings"],
 				"conflicts": response["conflicts"],
 				"results": response["results"],
+				"media": response.get("media"),
 				"errors": response["errors"],
 			},
 			default=str,

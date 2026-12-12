@@ -213,6 +213,81 @@ class EngineGuards(unittest.TestCase):
 			self.assertEqual(state.site["ilL-Spec-Driver", "DRV-1"].saved, 0)
 
 
+MEDIA_ROWS = ({"product_slug": "ca01", "role": "featured", "file_url_or_zip_path": "/files/a.jpg"},)
+
+
+class EngineMedia(unittest.TestCase):
+	def media_run(self, mode, planned_status="ok", apply_error=None, ops=None):
+		with studio(ops or []) as (engine, _frappe, state, changeset):
+			changeset.get = lambda key: (
+				json.dumps({"rows": list(MEDIA_ROWS)}) if key == "media_json" else None
+			)
+			planned = [{"row": 1, "status": planned_status, "message": "", "_actions": [1]}]
+			calls = []
+
+			def apply(rows, new_files):
+				calls.append(rows)
+				new_files.append("/tmp/new.jpg")
+				if apply_error:
+					raise ValueError(apply_error)
+
+			with (
+				patch.object(engine.media_manifest, "parse_manifest", side_effect=lambda rows: rows),
+				patch.object(engine.media_manifest, "plan", return_value=planned),
+				patch.object(engine.media_manifest, "apply", side_effect=apply),
+				patch.object(engine.media_manifest, "remove_new_files") as removed,
+				patch.object(engine.media, "staged", return_value={}),
+			):
+				result = engine.run("CS-2026-00001", mode)
+			return result, state, calls, removed
+
+	def test_a_media_only_changeset_checks_then_attaches_on_apply(self):
+		result, state, calls, _removed = self.media_run("Validate")
+		self.assertEqual((result["status"], result["stage"]), ("Passed", "media"))
+		self.assertEqual(result["media"], [{"row": 1, "status": "ok", "message": ""}])
+		self.assertEqual(calls, [])
+		result, state, calls, _removed = self.media_run("Apply")
+		self.assertEqual(result["status"], "Applied", result)
+		self.assertEqual(len(calls), 1)
+		self.assertIn("commit", state.events)
+
+	def test_a_media_error_or_attach_failure_rolls_everything_back(self):
+		result, state, calls, _removed = self.media_run(
+			"Apply", planned_status="error", ops=[create("item", "Item", ITEM)]
+		)
+		self.assertEqual(result["status"], "Rolled Back")
+		self.assertEqual(calls, [])
+		self.assertIn("rollback", state.events)
+		result, state, calls, removed = self.media_run("Apply", apply_error="disk full")
+		self.assertEqual(result["status"], "Rolled Back")
+		self.assertIn("Attaching media failed", result["errors"][0])
+		removed.assert_called_once_with(["/tmp/new.jpg"])
+
+	def test_staged_uploads_are_published_on_apply_only(self):
+		values = {**ITEM, "image": "/private/files/drv.png"}
+		for mode, published in (("Dry Run", False), ("Apply", True)):
+			with (
+				self.subTest(mode=mode),
+				studio([create("item", "Item", values)]) as (engine, _frappe, state, _),
+			):
+				with (
+					patch.object(engine.media, "staged", return_value={"/private/files/drv.png": "F1"}),
+					patch.object(
+						engine.media,
+						"publish",
+						return_value={"/private/files/drv.png": ("/files/drv.png", "F2")},
+					) as publish,
+					patch.object(engine.media, "attach_published") as attach,
+				):
+					result = engine.run("CS-2026-00001", mode)
+				self.assertTrue(result["ok"], result)
+				self.assertEqual(
+					state.inserted[0]["image"], "/files/drv.png" if published else "/private/files/drv.png"
+				)
+				self.assertEqual(publish.called, published)
+				self.assertEqual(attach.called, published)
+
+
 class EngineRuns(unittest.TestCase):
 	def test_standalone_spec_and_item_apply_in_order_and_commit_before_the_receipt(self):
 		ops = [create("spec", "ilL-Spec-Driver", SPEC), create("item", "Item", ITEM)]
@@ -364,6 +439,15 @@ class Endpoints(unittest.TestCase):
 			("discard_changeset", ("CS-1",)),
 			("history", ()),
 			("references", ("Item", "X")),
+			("recipe_list", ()),
+			("recipe", ("RCP-1",)),
+			("recipe_run", ("RCP-1",)),
+			("save_recipe", ("R",)),
+			("delete_recipe", ("RCP-1",)),
+			("family", ("ilL-Fixture-Template", "CA01")),
+			("clone_plan", ("ilL-Fixture-Template", "CA01")),
+			("upload", ("CS-1",)),
+			("impact", ("CS-1",)),
 		]
 		with api(roles=["Dealer"]) as (service, frappe):
 			for method, args in calls:

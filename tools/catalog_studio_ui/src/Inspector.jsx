@@ -86,7 +86,7 @@ function UsedBy({ api, doctype, name, onOpen }) {
  * The selected record as a form, with every field and its description, change markers, conflicts,
  * child tables, and the records it links to and is used by.
  */
-export default function Inspector({ entry, schema, findings, readOnly, api, focus, authorable, doctypes = [], onEdit, onRevertField, onRevertRecord, onDeactivate, onRemove, onReload, onResolve, onOpen, onAddMissing }) {
+export default function Inspector({ entry, schema, findings, readOnly, api, focus, authorable, doctypes = [], onEdit, onRevertField, onRevertRecord, onDeactivate, onRemove, onReload, onResolve, onOpen, onAddMissing, onFamily = null }) {
   const [showHidden, setShowHidden] = useState(false);
   if (!entry) {
     return <aside className="inspector is-empty" aria-label="Inspector"><p className="muted">Select a row to see all of its fields, what it links to and what uses it.</p></aside>;
@@ -110,6 +110,8 @@ export default function Inspector({ entry, schema, findings, readOnly, api, focu
       <span className={`chip chip-${kind}`}>{STATUS_TEXT[kind]}</span>
       <div className="inspector-actions">
         {entry.kind === 'existing' && <a href={deskUrl(entry.doctype, entry.name)} target="_blank" rel="noreferrer">Open in Desk ↗</a>}
+        {onFamily && <button type="button" onClick={() => onFamily('open')} title="Open the template or product with its specs, Items, maps and attributes">Open family</button>}
+        {onFamily && <button type="button" onClick={() => onFamily('clone')} title="Copy the whole family under new names, as new records">Clone family…</button>}
         {entry.kind === 'existing' && !readOnly && <button type="button" onClick={() => onReload(entry.key)} title="Load the latest version from ERPNext and keep your edits on top">Reload from ERPNext</button>}
         {kind !== 'existing' && kind !== 'new' && !readOnly && <button type="button" onClick={() => onRevertRecord(entry.key)}>Revert all changes</button>}
         {entry.kind === 'existing' && off && !readOnly && <button type="button" onClick={() => onDeactivate(entry.key, !entry.deactivate)}>

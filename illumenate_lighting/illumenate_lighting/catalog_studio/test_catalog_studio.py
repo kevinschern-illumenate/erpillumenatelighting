@@ -8,11 +8,12 @@ import json
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from illumenate_lighting.illumenate_lighting.catalog_studio import api
+from illumenate_lighting.illumenate_lighting.catalog_studio import api, recipes
 from illumenate_lighting.portal_staff_permissions import apply_staff_permissions
 
 CHANGESET = "ilL-Catalog-Changeset"
 AUDIT = "ilL-Catalog-Import"
+RECIPE = "ilL-Catalog-Recipe"
 
 
 class TestCatalogStudio(IntegrationTestCase):
@@ -56,6 +57,7 @@ class TestCatalogStudio(IntegrationTestCase):
 		for user in self.users:
 			frappe.db.delete(AUDIT, {"user": user})
 			frappe.db.delete(CHANGESET, {"owner": user})
+			frappe.db.delete(RECIPE, {"owner": user})
 			frappe.delete_doc("User", user, ignore_permissions=True, force=True)
 		# endpoint commits require durable removal of unique test data.
 		frappe.db.commit()  # nosemgrep
@@ -155,3 +157,61 @@ class TestCatalogStudio(IntegrationTestCase):
 		self.assertTrue(frappe.has_permission(CHANGESET, "write", doc=name))
 		api.discard_changeset(name)
 		self.assertFalse(frappe.db.exists(CHANGESET, name))
+
+	def test_recipes_are_private_unless_shared_and_built_ins_read_only(self):
+		frappe.set_user("Administrator")
+		recipes.sync_builtin()
+		frappe.db.commit()  # nosemgrep
+		frappe.set_user(self.user)
+		body = {"records": {"Brand": [{"brand": self.prefix + "-RCP"}]}, "external_links": {}}
+		mine = api.save_recipe(self.prefix + " recipe", body=json.dumps(body), code=self.prefix)
+		self.assertEqual(mine["record_count"], 1)
+		self.assertIn(mine["name"], [row["name"] for row in api.recipe_list(kind="Records")])
+		builtin = frappe.get_all(RECIPE, filters={"builtin": 1}, pluck="name", limit=1)
+		if builtin:
+			self.assertTrue(frappe.has_permission(RECIPE, "read", doc=builtin[0]))
+			self.assertFalse(frappe.has_permission(RECIPE, "write", doc=builtin[0]))
+
+		other = self.make_user("r")
+		frappe.set_user("Administrator")
+		frappe.db.commit()  # nosemgrep
+		frappe.set_user(other)
+		self.assertFalse(frappe.has_permission(RECIPE, "read", doc=mine["name"]))
+		self.assertNotIn(mine["name"], [row["name"] for row in api.recipe_list()])
+
+		frappe.set_user(self.user)
+		api.save_recipe(self.prefix + " recipe", body=json.dumps(body), shared=1, name=mine["name"])
+		frappe.db.commit()  # nosemgrep
+		frappe.set_user(other)
+		self.assertTrue(frappe.has_permission(RECIPE, "read", doc=mine["name"]))
+		self.assertFalse(frappe.has_permission(RECIPE, "write", doc=mine["name"]))
+
+		frappe.set_user(self.user)
+		made = api.recipe_run(mine["name"], code=self.prefix + "X", series=self.prefix + "X")
+		self.assertEqual(made["records"], [{"doctype": "Brand", "values": {"brand": self.prefix + "X-RCP"}}])
+		api.delete_recipe(mine["name"])
+		self.assertFalse(frappe.db.exists(RECIPE, mine["name"]))
+
+	def test_a_changeset_saves_as_a_recipe_and_media_rows_round_trip(self):
+		brand = self.prefix + "-SAVE"
+		name, _revision = self.changeset(
+			[{"id": "b", "op": "create", "doctype": "Brand", "values": {"brand": brand}}]
+		)
+		saved = api.save_recipe(self.prefix + " from changeset", changeset=name, code=self.prefix)
+		self.assertEqual(saved["record_count"], 1)
+		self.assertEqual(api.recipe(saved["name"])["body"]["records"], {"Brand": [{"brand": brand}]})
+		rows = [
+			{
+				"product_slug": "nowhere-" + self.prefix.lower(),
+				"role": "hero",
+				"file_url_or_zip_path": "/files/x.png",
+			}
+		]
+		detail = api.changeset(name)
+		api.save_changeset(name, detail["revision"], media_rows=json.dumps({"rows": rows}))
+		self.assertEqual(api.changeset(name)["media"], {"rows": rows, "zip": None})
+		# The product does not exist: the media plan fails the check and nothing is saved.
+		result = api.run(name, "Validate")
+		self.assertEqual(result["status"], "Failed", result)
+		self.assertEqual(result["summary"]["media_errors"], 1, result)
+		self.assertFalse(frappe.db.exists("Brand", brand))

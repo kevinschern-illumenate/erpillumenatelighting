@@ -4,7 +4,7 @@
    v7: Pipeline restructure: Design stage before Quotes, portal requests inside their stages
        (Requests tab retired), Service after Shipping, Inbox as a help desk portal.
    v8: Purchasing desk (flow strip, lanes for requests / quotes / POs / shipments / bills, landed cost) from
-       the app endpoint purchasing_board.get_board; Catalog tab (the Catalog Builder embedded, kept alive across
+       the app endpoint purchasing_board.get_board; Catalog tab (Catalog Studio embedded, kept alive across
        tabs); Workbench ilLumenate area (every app doctype, grouped), child tables, builder hand-off.
    v9: Manufacturing "Flow" tab (sales orders → work orders → picks → shipping, with the warehouse's to-do list) and the
        Shipping pick list, from the app endpoint warehouse_flow.get_flow. The workbook views stay as reports.

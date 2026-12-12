@@ -203,7 +203,7 @@ CAT="ilL Catalog Publisher"; SM="System Manager"
 ok("catalog tab: publisher allowed", run("a@x",V+[CAT],{"action":"config","lite":1})["catalog"]["allowed"] is True)
 ok("catalog tab: system manager allowed", run("a@x",V+[SM],{"action":"config","lite":1})["catalog"]["allowed"] is True)
 ok("catalog tab: plain viewer not allowed", run("a@x",V,{"action":"config","lite":1})["catalog"]["allowed"] is False)
-lite=run("a@x",V,{"action":"config","lite":1}); ok("config lite has no doctypes", "doctypes" not in lite and lite["catalog"]["url"]=="/catalog-builder")
+lite=run("a@x",V,{"action":"config","lite":1}); ok("config lite has no doctypes", "doctypes" not in lite and lite["catalog"]["url"]=="/catalog-studio")
 META["ilL-Attribute-CCT"]={"title_field":"label","fields":[F("cct_name"),F("label"),F("kelvin","Int",in_list_view=1),F("is_active","Check"),F("notes","Small Text",in_list_view=1),F("secret","Data",permlevel=1)]}
 META["ilL-Spec-Driver"]={"fields":[F("item","Link",in_list_view=1),F("max_wattage","Float",in_list_view=1)]}
 META["ilL-Attribute-LED Package"]={"autoname":"prompt","fields":[F("code"),F("is_active","Check")]}

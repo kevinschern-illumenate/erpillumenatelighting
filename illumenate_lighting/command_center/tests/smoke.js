@@ -76,8 +76,8 @@ const agendaReply = b => { const v = b.values || {};
   throw new Error('unknown ' + b.action); };
 const gwReply = b => {
   calls.push(b.action); gwBodies.push(b);
-  if (b.action === 'config' && b.lite) return { user:'k', can_edit:true, today:TODAY, catalog:{ allowed:catOK, url:'/catalog-builder' }, sections:[] };
-  if (b.action === 'config') return { user:'k', can_edit:true, today:TODAY, catalog:{ allowed:catOK, url:'/catalog-builder' }, settings:[{doctype:'ilL-Purchasing-Settings',url:'/app/ill-purchasing-settings'}], sections:[{key:'quotes',label:'Quotes',locked:false,needs:''},{key:'projects',label:'Projects & tasks',locked:false,needs:''},{key:'finance',label:'Finance',locked:!finOK,needs:'Command Center Finance'},{key:'ill_templates',label:'Product templates',locked:false,needs:'',area:'ill'},{key:'ill_attributes',label:'Attributes',locked:false,needs:'',area:'ill'},{key:'ill_specs',label:'Specifications',locked:false,needs:'',area:'ill'},{key:'ill_logs',label:'Logs & system (read-only)',locked:true,needs:'System Manager',area:'ill'}], doctypes:{ ...ILLDT, Quotation:{section:'quotes',can_create:false,columns:[{fieldname:'name',label:'ID',type:'Data'},{fieldname:'status',label:'Status',type:'Select'},{fieldname:'grand_total',label:'Total',type:'Currency'}]}, ToDo:{section:'projects',can_create:true,columns:[{fieldname:'name',label:'ID',type:'Data'}]}, 'Sales Order':{section:'quotes',can_create:false,columns:[{fieldname:'name',label:'ID',type:'Data'},{fieldname:'customer',label:'Customer',type:'Link'},{fieldname:'status',label:'Status',type:'Select'}]}, Task:{section:'projects',can_create:true,columns:[{fieldname:'name',label:'ID',type:'Data'},{fieldname:'status',label:'Status',type:'Select'}]},
+  if (b.action === 'config' && b.lite) return { user:'k', can_edit:true, today:TODAY, catalog:{ allowed:catOK, url:'/catalog-studio' }, sections:[] };
+  if (b.action === 'config') return { user:'k', can_edit:true, today:TODAY, catalog:{ allowed:catOK, url:'/catalog-studio' }, settings:[{doctype:'ilL-Purchasing-Settings',url:'/app/ill-purchasing-settings'}], sections:[{key:'quotes',label:'Quotes',locked:false,needs:''},{key:'projects',label:'Projects & tasks',locked:false,needs:''},{key:'finance',label:'Finance',locked:!finOK,needs:'Command Center Finance'},{key:'ill_templates',label:'Product templates',locked:false,needs:'',area:'ill'},{key:'ill_attributes',label:'Attributes',locked:false,needs:'',area:'ill'},{key:'ill_specs',label:'Specifications',locked:false,needs:'',area:'ill'},{key:'ill_logs',label:'Logs & system (read-only)',locked:true,needs:'System Manager',area:'ill'}], doctypes:{ ...ILLDT, Quotation:{section:'quotes',can_create:false,columns:[{fieldname:'name',label:'ID',type:'Data'},{fieldname:'status',label:'Status',type:'Select'},{fieldname:'grand_total',label:'Total',type:'Currency'}]}, ToDo:{section:'projects',can_create:true,columns:[{fieldname:'name',label:'ID',type:'Data'}]}, 'Sales Order':{section:'quotes',can_create:false,columns:[{fieldname:'name',label:'ID',type:'Data'},{fieldname:'customer',label:'Customer',type:'Link'},{fieldname:'status',label:'Status',type:'Select'}]}, Task:{section:'projects',can_create:true,columns:[{fieldname:'name',label:'ID',type:'Data'},{fieldname:'status',label:'Status',type:'Select'}]},
     'Work Order':{section:'manufacturing',can_create:false,columns:[{fieldname:'name',label:'ID',type:'Data'},{fieldname:'status',label:'Status',type:'Select'}]}, 'Pick List':{section:'shipping',can_create:false,columns:[{fieldname:'name',label:'ID',type:'Data'}]} } };
   if (b.action === 'counts' && b.area === 'ill') { counted.push(b.section); return { counts: Object.fromEntries(Object.keys(ILLDT).filter(d => ILLDT[d].sections.includes(b.section)).map(d => [d, 7])) }; }
   if (b.action === 'counts') return { counts:{ Quotation:3, Task:null } };
@@ -593,7 +593,7 @@ const closeAll = () => { const x = w.document.querySelector('#ccsheet2 [data-clo
   // ---- v8: Catalog tab ----
   await go('catalog'); await sleep(200);
   const host = w.document.querySelector('#cccatalog'), frame = host && host.querySelector('iframe');
-  check('catalog: toolbar, iframe outside #ccmain', /Open full screen/.test(txt()) && /Import history/.test(txt()) && frame && frame.getAttribute('src') === '/catalog-builder?embed=1' && !w.document.querySelector('#ccmain').contains(host));
+  check('catalog: toolbar, iframe outside #ccmain', /Open full screen/.test(txt()) && /Import history/.test(txt()) && frame && frame.getAttribute('src') === '/catalog-studio?embed=1' && !w.document.querySelector('#ccmain').contains(host));
   await go('inbox'); await sleep(150);
   check('catalog: hidden (not destroyed) on other tabs', host.style.display === 'none' && w.document.querySelector('#cccatalog iframe') === frame);
   await go('catalog'); await sleep(150);
@@ -601,12 +601,14 @@ const closeAll = () => { const x = w.document.querySelector('#ccsheet2 [data-clo
   const sent = []; frame.contentWindow.postMessage = (m, o) => sent.push([m, o]);
   const toastT = () => w.document.querySelector('#cctoast').textContent;
   const post = (data, origin) => w.dispatchEvent(new w.MessageEvent('message', { data, origin: origin || 'https://x.test', source: frame.contentWindow }));
-  post({ source: 'ill-catalog-builder', type: 'imported', name: 'CAT-IMP-2026-00009', created: 4 }, 'https://evil.test'); await sleep(20);
+  post({ source: 'ill-catalog-studio', type: 'applied', changeset: 'CS-2026-00009', receipt: 'CAT-IMP-2026-00009' }, 'https://evil.test'); await sleep(20);
   check('catalog: messages from another origin ignored', !/CAT-IMP-2026-00009/.test(toastT()));
   post({ source: 'ill-catalog-builder', type: 'dirty', dirty: true }); await sleep(20);
+  check('catalog: messages from the retired builder ignored', !w.document.querySelector('#ccnav a[href="#catalog"] .dot'));
+  post({ source: 'ill-catalog-studio', type: 'dirty', dirty: true }); await sleep(20);
   check('catalog: dirty dot on the tab', !!w.document.querySelector('#ccnav a[href="#catalog"] .dot'));
-  post({ source: 'ill-catalog-builder', type: 'imported', name: 'CAT-IMP-2026-00009', created: 4 }); await sleep(20);
-  check('catalog: import toast, dirty cleared', /Imported 4 records/.test(toastT()) && /CAT-IMP-2026-00009/.test(toastT()) && !w.document.querySelector('#ccnav a[href="#catalog"] .dot'));
+  post({ source: 'ill-catalog-studio', type: 'applied', changeset: 'CS-2026-00009', receipt: 'CAT-IMP-2026-00009' }); await sleep(20);
+  check('catalog: applied toast, dirty cleared', /Applied CS-2026-00009/.test(toastT()) && /CAT-IMP-2026-00009/.test(toastT()) && !w.document.querySelector('#ccnav a[href="#catalog"] .dot'));
   // ---- v8: Workbench ilLumenate area ----
   await go('wb/~ill'); await sleep(300);
   check('wb ilL: area switch and groups, logs locked', /Workbench · ilLumenate/.test(txt()) && /Attributes/.test(txt()) && /Product templates/.test(txt()) && /Logs & system/.test(txt()) && /Locked/.test(txt()) && !!w.document.querySelector('.wb-area .on[data-wbarea="ill"]'));
@@ -627,8 +629,8 @@ const closeAll = () => { const x = w.document.querySelector('#ccsheet2 [data-clo
   w.document.querySelector('[data-wbopen]').click(); await sleep(250);
   check('wb ilL: child tables read-only with "more" link', /Child tables/.test(sheet().textContent) && /Allowed finishes 30/.test(sheet().textContent.replace(/\s+/g, ' ')) && /\+ 5 more/.test(sheet().textContent) && /No rows/.test(sheet().textContent));
   sheet().querySelector('#wbbuilder').click(); await sleep(150);
-  check('wb → builder: Edit in Catalog Builder switches tab and queues until ready', w.location.hash === '#catalog' && sent.length === 0);
-  post({ source: 'ill-catalog-builder', type: 'ready' }); await sleep(20);
+  check('wb → studio: Edit in Catalog Studio switches tab and queues until ready', w.location.hash === '#catalog' && sent.length === 0);
+  post({ source: 'ill-catalog-studio', type: 'ready' }); await sleep(20);
   check('wb → builder: queued open message sent after ready, to this origin', sent.length === 1 && sent[0][0].source === 'ill-command-center' && sent[0][0].type === 'open' && sent[0][0].records[0].doctype === 'ilL-Fixture-Template' && sent[0][1] === 'https://x.test');
   await go('wb/ilL-Fixture-Template'); await sleep(250);
   w.document.querySelector('#wbnew').click(); await sleep(150);

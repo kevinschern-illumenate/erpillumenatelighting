@@ -197,3 +197,51 @@ span.changeset-title { padding: 5px 0; }
 
 .is-embedded .studio-top { padding: 6px 10px; }
 @media (max-width: 1100px) { .studio-main { grid-template-columns: 190px minmax(0, 1fr) 300px; } .omnibox { width: 200px; } }
+
+/* ---- Phase 2 tools: recipes, clone, generate, find & replace, media, files ---- */
+.menu { position: relative; }
+.menu-list { position: absolute; z-index: 40; right: 0; top: 100%; margin: 4px 0 0; padding: 4px; list-style: none; min-width: 220px;
+  background: var(--paper); border: 1px solid var(--line-strong); border-radius: 6px; box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+.menu-list button { display: block; width: 100%; text-align: left; border: 0 !important; }
+.segmented { display: inline-flex; gap: 0; }
+.segmented button { border-radius: 0; }
+.segmented button:first-child { border-radius: 6px 0 0 6px; }
+.segmented button:last-child { border-radius: 0 6px 6px 0; }
+.segmented button.is-active { background: var(--accent-soft); font-weight: 600; }
+.split { display: grid; grid-template-columns: minmax(220px, 1fr) 2fr; gap: 16px; }
+.split-list { border-right: 1px solid var(--line); padding-right: 12px; max-height: 60vh; overflow: auto; }
+.split-list section + section { margin-top: 10px; }
+.pick-list { list-style: none; margin: 0 0 8px; padding: 0; }
+.pick-list li { display: flex; align-items: center; gap: 4px; }
+.pick-item { flex: 1; display: flex; justify-content: space-between; gap: 8px; border: 0 !important; text-align: left; white-space: normal !important; }
+.pick-item.is-active { background: var(--accent-soft) !important; font-weight: 600; }
+.form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px 12px; margin: 8px 0; }
+.form-grid label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
+.form-grid label.wide { grid-column: 1 / -1; }
+.studio label.check { display: inline-flex; flex-direction: row; align-items: center; gap: 5px; color: var(--ink); white-space: nowrap; }
+.count-list { display: flex; flex-wrap: wrap; gap: 4px 14px; list-style: none; margin: 4px 0 8px; padding: 0; }
+.preview, .missing { margin-top: 10px; }
+.rules td { padding: 2px 4px; }
+.axes { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-start; margin-bottom: 10px; }
+.axis { display: grid; gap: 4px; width: 200px; position: relative; padding: 6px; border: 1px solid var(--line); border-radius: 6px; }
+.axis .icon { position: absolute; right: 2px; top: 2px; }
+.file-button { display: inline-flex; align-items: center; gap: 4px; padding: 5px 10px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--paper); cursor: pointer; white-space: nowrap; }
+.file-button.icon { padding: 3px 7px; }
+.file-button input[type="file"] { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
+.file-button:focus-within { outline: 2px solid var(--accent); }
+.attach-input { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; width: 100%; }
+.attach-input > input { flex: 1; }
+.attach-preview { display: block; flex-basis: 100%; max-width: 220px; max-height: 140px; object-fit: contain; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); }
+.cell-with-button { display: flex; gap: 2px; align-items: center; }
+.media-table td { padding: 2px 4px; }
+.media-table tr.has-error td { background: var(--err-soft); }
+.impact { margin: 8px 0 12px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
+.impact.impact-live { border-color: var(--mod); background: var(--mod-soft); }
+.impact ul { margin: 6px 0 0; padding-left: 18px; }
+.impact .chip { margin-left: 4px; }
+.next-steps { margin-top: 12px; padding: 8px 10px; border: 1px solid var(--new); border-radius: 6px; background: var(--new-soft); }
+.next-steps ul { margin: 4px 0 0; padding-left: 18px; }
+.msg-ok { color: var(--new); }
+.mark-media { color: var(--accent); }
+.dialog-tools { flex-wrap: wrap; align-items: center; }
+.dialog-tools > input:not([type="checkbox"]), .dialog-tools > select { width: auto; flex: 1 1 180px; }
