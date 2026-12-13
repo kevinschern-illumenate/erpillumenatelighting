@@ -464,3 +464,13 @@ label.stack { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6p
 .shortcuts { border-collapse: collapse; width: 100%; margin-bottom: 10px; }
 .shortcuts th { text-align: left; font-weight: normal; padding: 3px 12px 3px 0; white-space: nowrap; vertical-align: top; }
 .shortcuts kbd { font: var(--fs-grid, 12px) ui-monospace, SFMono-Regular, Menlo, monospace; background: #f3efe6; border: 1px solid var(--line-strong); border-radius: 4px; padding: 1px 5px; }
+
+/* Saved views and the frozen column (speed PDR D4, D7); one field across DocTypes (D6). */
+.menu-list .view-item { display: flex; align-items: center; }
+.menu-list .view-item > button[role="menuitem"] { flex: 1; }
+.menu-list .view-item > .icon { flex: none; width: auto; padding: 2px 8px; }
+.view-save { display: flex; gap: 6px; }
+.view-save input { flex: 1; min-width: 0; }
+.across-doctypes { border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; margin: 6px 0; display: grid; gap: 4px; }
+.across-doctypes .check-row { display: flex; align-items: center; gap: 4px; }
+.across-value > input[type="checkbox"] { align-self: flex-start; width: auto; }

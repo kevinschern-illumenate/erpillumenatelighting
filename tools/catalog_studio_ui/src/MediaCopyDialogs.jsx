@@ -172,14 +172,14 @@ export function TextDialog({ entry, field, peers, schema, readOnly = false, onSa
  * Fill a column from a pattern (D5, H3): `{series} {sublabel} {package_name}` per row. Linked records
  * the pattern reads ({series.series_name}) are loaded first. Rows where a token is empty are left out.
  */
-export function FillDialog({ api, doctype, keys, entries, schema, ensureSchema, lookupLocal, onApply, onClose }) {
+export function FillDialog({ api, doctype, keys, entries, schema, ensureSchema, lookupLocal, onApply, onClose, initialField = '', initialPattern = '' }) {
   const targets = useMemo(() => {
     const chosen = new Set(keys);
     return entries.filter(entry => entry.doctype === doctype && entry.values && (!keys.length || chosen.has(entry.key)));
   }, [entries, doctype, keys]);
   const columns = useMemo(() => fillColumns(doctype, schema).filter(column => !['Table', 'Table MultiSelect', 'Attach', 'Attach Image', 'Check'].includes(column.fieldtype)), [doctype, schema]);
-  const [field, setField] = useState(() => (columns.find(column => ['product_name', 'short_description', 'template_name', 'display_name'].includes(column.key)) || columns[0])?.key || '');
-  const [pattern, setPattern] = useState('');
+  const [field, setField] = useState(() => (columns.find(column => column.key === initialField) || columns.find(column => ['product_name', 'short_description', 'template_name', 'display_name'].includes(column.key)) || columns[0])?.key || '');
+  const [pattern, setPattern] = useState(initialPattern || '');
   const [loaded, setLoaded] = useState({});
   const [error, setError] = useState('');
   const fetched = useRef(new Set());

@@ -53,6 +53,7 @@ const FilesDialog = later(loadTools, 'FilesDialog');
 const CopyTableDialog = later(loadTables, 'CopyTableDialog');
 const PickRowsDialog = later(loadTables, 'PickRowsDialog');
 const TableAcrossDialog = later(loadTables, 'TableAcrossDialog');
+const FieldAcrossDialog = later(loadTables, 'FieldAcrossDialog');
 const loadSets = () => import('./SetDialogs.jsx');
 const ApplySetDialog = later(loadSets, 'ApplySetDialog');
 const SaveSetDialog = later(loadSets, 'SaveSetDialog');
@@ -551,7 +552,7 @@ export default function App({ api, options = {}, win = window }) {
     if (kind === 'compare') setDialog({ type: 'compare', doctype, keys: payload.keys });
     if (kind === 'related') setDialog({ type: 'related', doctype, keys: payload.keys });
     if (kind === 'status') setDialog({ type: 'status', doctype, keys: payload.keys });
-    if (kind === 'fill') setDialog({ type: 'fill', doctype, keys: payload.keys });
+    if (kind === 'fill') setDialog({ type: 'fill', doctype, keys: payload.keys, field: payload.field, pattern: payload.pattern });
   }, [addRecords]);
   // Retire family (LC1): open every record of the plan, then retire them in one undoable change.
   const onRetire = useCallback(async ({ records, rename, label }) => {
@@ -607,6 +608,10 @@ export default function App({ api, options = {}, win = window }) {
   const onSets = useCallback((action, key) => {
     const entry = model.find(stateRef.current, key);
     if (entry) setDialog({ type: action === 'save' ? 'set-save' : 'set-apply', doctype: entry.doctype, keys: [key] });
+  }, []);
+  const onViews = useCallback(list => {
+    const doctype = activeRef.current;
+    setPrefs(previous => ({ ...previous, views: { ...previous.views, [doctype]: list } }));
   }, []);
   const onTableApply = useCallback((edits, label, skipped = 0) => {
     setDialog(null);
@@ -994,7 +999,11 @@ export default function App({ api, options = {}, win = window }) {
     }
     if (dialog?.type === 'fill') {
       return <FillDialog api={api} doctype={dialog.doctype} keys={dialog.keys} entries={state.records} schema={schema}
+        initialField={dialog.field} initialPattern={dialog.pattern}
         ensureSchema={ensureSchema} lookupLocal={lookupLocal} onApply={onTableApply} onClose={close} />;
+    }
+    if (dialog?.type === 'field-across') {
+      return <FieldAcrossDialog entries={state.records} schema={schema} initialField={dialog.field} onApply={onTableApply} onClose={close} />;
     }
     if (dialog?.type === 'table-across') {
       return <TableAcrossDialog doctype={dialog.doctype} table={dialog.table} keys={dialog.keys} entries={state.records}
@@ -1014,11 +1023,14 @@ export default function App({ api, options = {}, win = window }) {
   const stepAt = selectedEntry ? stepList.findIndex(entry => entry.key === selectedEntry.key) : -1;
   const closeDrawer = () => setDrawer(false);
   const saveShort = { idle: changeset ? '' : 'Not saved yet', pending: 'Unsaved', saving: 'Saving…', saved: 'Saved', error: 'Not saved', stale: 'Out of date' }[saveInfo.phase];
+  const acrossReady = new Set(state.records.filter(entry => entry.values && !schema.doctypes[entry.doctype]?.istable).map(entry => entry.doctype)).size > 1;
   const toolItems = <>
     <MenuItem disabled={readOnly || !active || !schema.doctypes[active] || Boolean(schema.doctypes[active]?.istable)}
       onClick={() => tool('generate', { doctype: active })}>Generate {active ? short(active) : ''} rows…</MenuItem>
     <MenuItem disabled={readOnly || !state.records.length} onClick={() => tool('replace')}>Find &amp; replace…</MenuItem>
     <MenuItem disabled={readOnly} onClick={() => tool('bulk')}>Set field where…</MenuItem>
+    <MenuItem disabled={readOnly || !acrossReady} onClick={() => tool('field-across')}
+      title={acrossReady ? undefined : 'Open records of two or more DocTypes first'}>Set a field across DocTypes…</MenuItem>
     <MenuItem disabled={readOnly || !state.records.length} onClick={() => tool('match-files')}>Match files to records…</MenuItem>
     <MenuItem onClick={() => tool('media')}>Product images{media.rows.length ? ` (${media.rows.length})` : ''}…</MenuItem>
     <MenuItem onClick={() => tool('files')}>Export / import a file…</MenuItem>
@@ -1044,6 +1056,7 @@ export default function App({ api, options = {}, win = window }) {
     if (active && schema.doctypes[active] && !schema.doctypes[active].istable) add('generate', `Generate ${short(active)} rows…`, 'Tool', () => tool('generate', { doctype: active }), locked);
     add('replace', 'Find & replace…', 'Tool', () => tool('replace'), { keywords: 'rename', ...locked });
     add('bulk', 'Set field where…', 'Tool', () => tool('bulk'), { keywords: 'bulk filter', ...locked });
+    if (acrossReady) add('field-across', 'Set a field across DocTypes…', 'Tool', () => tool('field-across'), { keywords: 'is_active bulk every all', ...locked });
     add('match-files', 'Match files to records…', 'Tool', () => tool('match-files'), { keywords: 'images upload zip', ...locked });
     add('media', 'Product images…', 'Tool', () => tool('media'), { keywords: 'media gallery' });
     add('files', 'Export / import a file…', 'Tool', () => tool('files'), { keywords: 'yaml excel csv' });
@@ -1192,7 +1205,8 @@ export default function App({ api, options = {}, win = window }) {
           </div>}
           {active && schema.doctypes[active]
             ? <Grid doctype={active} entries={activeEntries} schema={schema} index={index} readOnly={readOnly}
-              mode={mode} touch={touch} selectedKey={selected?.key} reveal={selected?.nonce} onSelect={onSelect} onEdit={onEdit} onAddRows={onAddRows} onBulk={onBulk} onTool={readOnly ? null : onGridTool} />
+              mode={mode} touch={touch} selectedKey={selected?.key} reveal={selected?.nonce} onSelect={onSelect} onEdit={onEdit} onAddRows={onAddRows} onBulk={onBulk} onTool={readOnly ? null : onGridTool}
+              views={prefs.views?.[active] || []} onViews={onViews} />
             : <div className="empty">
               <h2>Edit catalog records in ERPNext</h2>
               <ol>

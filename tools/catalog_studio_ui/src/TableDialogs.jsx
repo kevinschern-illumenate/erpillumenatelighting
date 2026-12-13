@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Dialog } from './Dialog.jsx';
 import { SheetTable } from './SheetTable.jsx';
+import { FieldInput } from './FieldInput.jsx';
+import { acrossEdits, sharedFields } from './views-model.js';
 import { label as entryLabel } from './changeset-model.js';
 import { TABLE_TYPES } from './grid-model.js';
 import { doctypeOf, editableField } from './schema-model.js';
@@ -211,5 +213,55 @@ export function TableAcrossDialog({ doctype, table, keys, entries, schema, onApp
       : <SheetTable rows={rows} cols={cols} onChange={setRows} label={field?.label || table} lead={lead}
         blank={i => ({ [RECORD]: (rows[i] || rows[rows.length - 1])?.[RECORD] || chosen[0]?.key })} />}
     <p className="muted small">New rows take the record of the row next to them. Change a row's record in the first column.</p>
+  </Dialog>;
+}
+
+/**
+ * D6: one field set on the open records of several DocTypes at once, like is_active on a
+ * family's template, Webflow product and items. Each DocType can be left out.
+ */
+export function FieldAcrossDialog({ entries, schema, initialField = '', onApply, onClose }) {
+  const counts = useMemo(() => {
+    const out = {};
+    for (const entry of entries) if (entry.values) out[entry.doctype] = (out[entry.doctype] || 0) + 1;
+    return out;
+  }, [entries]);
+  const fields = useMemo(() => sharedFields(schema, Object.keys(counts)), [schema, counts]);
+  const [field, setField] = useState(() => (fields.find(item => item.fieldname === initialField) || fields.find(item => item.fieldname === 'is_active') || fields[0])?.fieldname || '');
+  const meta = fields.find(item => item.fieldname === field);
+  const blank = item => (item?.fieldtype === 'Check' ? 1 : '');
+  const [value, setValue] = useState(() => blank(meta));
+  const [left, setLeft] = useState(() => new Set());
+  const doctypes = (meta?.doctypes || []).filter(doctype => !left.has(doctype));
+  const plan = useMemo(() => acrossEdits(entries, field, value, doctypes), [entries, field, value, doctypes.join('\n')]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pick = next => { setField(next); setValue(blank(fields.find(item => item.fieldname === next))); setLeft(new Set()); };
+  const toggle = doctype => setLeft(previous => {
+    const next = new Set(previous);
+    if (next.has(doctype)) next.delete(doctype); else next.add(doctype);
+    return next;
+  });
+  const label = meta ? `Set ${meta.label} across ${plural(plan.edits.length, 'record')}` : '';
+
+  return <Dialog title="Set a field across DocTypes" onClose={onClose} wide={false}
+    footer={<>
+      <span className="muted small">{meta ? `${plural(plan.edits.length, 'record')} will change${plan.same ? `; ${plan.same} already set` : ''}` : ''}</span>
+      <button type="button" onClick={onClose}>Cancel</button>
+      <button type="button" className="primary" disabled={!plan.edits.length || value === '' || value === null} onClick={() => onApply(plan.edits, label)}>
+        Set on {plural(plan.edits.length, 'record')}</button>
+    </>}>
+    {!fields.length ? <p className="muted">The open DocTypes share no field a person can set. Open records of two or more DocTypes first.</p> : <>
+      <label className="stack">Field <select aria-label="Field" value={field} onChange={event => pick(event.target.value)}>
+        {fields.map(item => <option key={item.fieldname} value={item.fieldname}>{item.label} ({item.fieldname}) · {plural(item.doctypes.length, 'DocType')}</option>)}
+      </select></label>
+      {meta && <label className="stack across-value">Value <FieldInput field={{ ...meta, label: meta.label }} value={value} onChange={setValue} label="Value" /></label>}
+      {meta && <fieldset className="across-doctypes">
+        <legend>On the open records of</legend>
+        {meta.doctypes.map(doctype => <label key={doctype} className="check-row">
+          <input type="checkbox" checked={!left.has(doctype)} onChange={() => toggle(doctype)} />
+          {' '}{doctype.replace(/^ilL-/, '')} <span className="muted">· {plural(counts[doctype] || 0, 'record')}{plan.byDoctype[doctype] ? `, ${plan.byDoctype[doctype]} to change` : ''}</span>
+        </label>)}
+      </fieldset>}
+      <p className="muted small">Only records open in this changeset change. Ctrl+Z undoes it.</p>
+    </>}
   </Dialog>;
 }

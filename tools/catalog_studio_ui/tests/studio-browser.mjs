@@ -587,6 +587,54 @@ try {
   await p5.getByRole('button', { name: 'Recent: ilL-Fixture-Template' }).waitFor();
   await p5.getByRole('button', { name: 'Pin ilL-Fixture-Template' }).first().click();
   await p5.getByRole('button', { name: 'Pinned: ilL-Fixture-Template' }).waitFor();
+  // ---- Speed PDR D4, D7: freeze another column, keep the columns shown as a view, bring it back.
+  await p5.getByRole('tab', { name: /Fixture-Template/ }).click();
+  const pinnedHead = async () => (await p5.locator('table.grid thead th.is-pinned').allTextContents()).join('|');
+  await p5.getByRole('button', { name: 'Views' }).click();
+  await p5.getByLabel('Frozen column').selectOption({ label: 'Template Name' });
+  await until(async () => (await pinnedHead()).startsWith('Template Name'), 'Template Name is frozen');
+  await p5.getByLabel('Find a column').fill('is active');
+  const headCount = async () => p5.locator('table.grid thead th:not(.grid-rowhead)').count();
+  await until(async () => (await headCount()) === 2, 'the frozen column and Is Active');
+  await p5.getByRole('button', { name: 'Views' }).click();
+  await p5.getByLabel('View name').fill('Active only');
+  await p5.getByRole('button', { name: 'Save view' }).click();
+  await p5.getByText('Saved the view Active only. Views ▾ brings it back on this device.').waitFor();
+  const stored = await p5.evaluate(() => JSON.parse(localStorage.getItem('ill-catalog-studio-layout')).views['ilL-Fixture-Template']);
+  assert.deepEqual(stored.map(view => [view.name, view.columns, view.frozen]), [['Active only', ['is_active'], 'template_name']]);
+  await shot(p5, 'saved-view');
+  await p5.getByRole('button', { name: 'Views' }).click();
+  await p5.getByRole('menuitem', { name: 'Show every column again' }).click();
+  await until(async () => (await headCount()) > 2 && !(await pinnedHead()).startsWith('Template Name'), 'every column again');
+  await p5.getByRole('button', { name: 'Views' }).click();
+  await p5.getByRole('menuitem', { name: 'Active only' }).click();
+  await until(async () => (await headCount()) === 2 && (await pinnedHead()).startsWith('Template Name'), 'the view is back');
+  await p5.getByRole('button', { name: 'Views' }).click();
+  await p5.getByRole('menuitem', { name: 'Show every column again' }).click();
+  // ---- Speed PDR D5: "={pattern}" typed in a cell opens the pattern fill; the cell keeps its value.
+  // Not the row filter: the typed "=" text would hide the row it filters on.
+  const nameLabel = await p5.locator('input[aria-label^="Template Name, row"]').evaluateAll(list => list.find(input => input.value === 'TPL-60 Channel')?.getAttribute('aria-label'));
+  const nameCell = cell(p5, nameLabel);
+  await nameCell.fill('={template_code} Special');
+  await nameCell.press('Enter');
+  const fillFromCell = p5.getByRole('dialog', { name: /^Fill a column from a pattern/ });
+  assert.equal(await fillFromCell.getByLabel('Pattern').inputValue(), '{template_code} Special');
+  assert.equal(await fillFromCell.getByLabel('Column').inputValue(), 'template_name');
+  await fillFromCell.getByText('TPL-60 Special').waitFor();
+  await fillFromCell.getByRole('button', { name: 'Cancel' }).click();
+  await until(async () => (await nameCell.inputValue()) === 'TPL-60 Channel', 'the cell keeps its value');
+  // ---- Speed PDR D6: one field across the open DocTypes.
+  await p5.getByRole('button', { name: 'Tools ▾' }).click();
+  await p5.getByRole('menuitem', { name: 'Set a field across DocTypes…' }).click();
+  const fieldAcross = p5.getByRole('dialog', { name: 'Set a field across DocTypes' });
+  assert.equal(await fieldAcross.getByLabel('Field').inputValue(), 'is_active');
+  await fieldAcross.getByText('0 records will change; 17 already set').waitFor();
+  await fieldAcross.getByRole('checkbox', { name: /^Fixture-Template/ }).uncheck();
+  await fieldAcross.getByRole('checkbox', { name: /^Rel-Driver-Eligibility/ }).waitFor();
+  await fieldAcross.getByRole('checkbox', { name: 'Value' }).uncheck();
+  await fieldAcross.getByText('14 records will change').waitFor();
+  await shot(p5, 'field-across');
+  await fieldAcross.getByRole('button', { name: 'Cancel' }).click();
   // ---- Speed PDR S5: sort and group (D1), compare and make like (CM1, CM2), open related (D3).
   await p5.getByRole('tab', { name: /Spec-Driver/ }).click();
   await until(async () => (await p5.locator('tbody .grid-row').count()) === 4, 'four drivers');

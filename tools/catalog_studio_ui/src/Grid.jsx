@@ -6,6 +6,7 @@ import { same, status } from './changeset-model.js';
 import { columns as schemaColumns, deactivateField, doctypeOf, identity, naming } from './schema-model.js';
 import { recordLevel } from './findings-model.js';
 import { groupRuns, sortOrder } from './compare-model.js';
+import { arrangeColumns, cellPattern, dropView, frozenKey, saveView, viewFrom } from './views-model.js';
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const hasData = value => !(value === undefined || value === null || value === '' || (Array.isArray(value) && !value.length));
@@ -97,9 +98,12 @@ const Row = memo(function Row({ entry, number, r, cols, doctype, schema, readOnl
  * The records of one DocType as a spreadsheet. Edits go to `onEdit(edits, change)` as
  * [{key, field, value}]; pasted rows past the end become new records through `onAddRows`.
  */
-export default function Grid({ doctype, entries, schema, index, readOnly, selectedKey, reveal, onSelect, onEdit, onAddRows, onBulk, onTool = null, mode = 'wide', touch = false }) {
+export default function Grid({ doctype, entries, schema, index, readOnly, selectedKey, reveal, onSelect, onEdit, onAddRows, onBulk, onTool = null, mode = 'wide', touch = false, views = [], onViews = null }) {
   const wrap = useRef(null);
-  const all = useMemo(() => schemaColumns(doctype, schema), [doctype, schema]);
+  const own = useMemo(() => schemaColumns(doctype, schema), [doctype, schema]);
+  // D7: the column that stays on the left is the DocType's own unless a person picks another.
+  const [frozen, setFrozen] = useState(null);
+  const all = useMemo(() => arrangeColumns(own, frozen), [own, frozen]);
   const [dataOnly, setDataOnly] = useState(() => all.length > 16);
   const [columnFilter, setColumnFilter] = useState('');
   const [rowFilter, setRowFilter] = useState('');
@@ -109,10 +113,18 @@ export default function Grid({ doctype, entries, schema, index, readOnly, select
   const [setter, setSetter] = useState(null);
   const [sort, setSort] = useState(null);
   const [group, setGroup] = useState('');
+  // D4: a saved view picks the columns (by key), the frozen column, sort, group and row filter.
+  const [keys, setKeys] = useState(null);
+  const [viewName, setViewName] = useState('');
+  const [viewDraft, setViewDraft] = useState('');
   const lastChecked = useRef(null);
   const dragging = useRef(false);
+  const before = useRef(null);
 
-  useEffect(() => { setSel(null); setChecked(new Set()); setMessage(''); setSetter(null); setSort(null); setGroup(''); }, [doctype]);
+  useEffect(() => {
+    setSel(null); setChecked(new Set()); setMessage(''); setSetter(null); setSort(null); setGroup('');
+    setKeys(null); setFrozen(null); setViewName(''); setViewDraft('');
+  }, [doctype]);
   useEffect(() => {
     const stop = () => { dragging.current = false; };
     window.addEventListener('mouseup', stop);
@@ -131,14 +143,15 @@ export default function Grid({ doctype, entries, schema, index, readOnly, select
   const lastCols = useRef([]);
   const cols = useMemo(() => {
     const next = all.filter(column => column.pinned || (
-      (!needle || `${column.label} ${column.key}`.toLowerCase().includes(needle))
+      (!keys || keys.includes(column.key))
+      && (!needle || `${column.label} ${column.key}`.toLowerCase().includes(needle))
       && (!dataOnly || column.reqd || entries.some(entry => hasData(entry.values?.[column.key])
         || (entry.kind === 'existing' && !same(entry.base?.[column.key], entry.values?.[column.key]))))));
     const previous = lastCols.current;
     const kept = next.length === previous.length && next.every((column, i) => column === previous[i]) ? previous : next;
     lastCols.current = kept;
     return kept;
-  }, [all, needle, dataOnly, entries]);
+  }, [all, needle, dataOnly, entries, keys]);
   const rowNeedle = rowFilter.trim().toLowerCase();
   const valueOf = (i, key) => {
     const entry = entries[i];
@@ -277,6 +290,7 @@ export default function Grid({ doctype, entries, schema, index, readOnly, select
     if (mod && event.key.toLowerCase() === 'd') { event.preventDefault(); fillDown(); return; }
     if ((event.key === 'Delete' || event.key === 'Backspace') && multi) { event.preventDefault(); clearSelection(); return; }
     if (event.key === 'Escape') { setSel({ ar: r, ac: c, fr: r, fc: c }); return; }
+    if (event.key === 'Enter' && !mod && !event.shiftKey && fillFromCell(r, c, control)) { event.preventDefault(); return; }
     const moves = {
       ArrowDown: [1, 0, true], ArrowUp: [-1, 0, true], ArrowLeft: [0, -1, atStart || event.shiftKey], ArrowRight: [0, 1, atEnd || event.shiftKey],
       Enter: [event.shiftKey ? -1 : 1, 0, true],
@@ -287,6 +301,28 @@ export default function Grid({ doctype, entries, schema, index, readOnly, select
     const extend = event.shiftKey && event.key !== 'Enter';
     const from = extend && clamped ? { r: clamped.fr, c: clamped.fc } : { r, c };
     move(from.r + moves[0], from.c + moves[1], extend);
+  }
+  // D5: "={series} {sublabel}" typed in a cell opens the pattern fill for this column, with the
+  // ticked rows, else the selected rows, else every row shown. The cell keeps its old value.
+  function fillFromCell(r, c, control) {
+    if (readOnly || !onTool || !['INPUT', 'TEXTAREA'].includes(control.tagName)) return false;
+    const pattern = cellPattern(control.value);
+    const column = cols[c];
+    const entry = entries[order[r]];
+    if (!pattern || !entry || column?.kind !== 'field') return false;
+    const was = before.current?.key === entry.key && before.current.field === column.key ? before.current.value : entry.base?.[column.key];
+    onEdit([{ key: entry.key, field: column.key, value: structuredClone(was) ?? '' }], { label: 'Edit cell', coalesce: `${entry.key}.${column.key}` });
+    const rows = checkedKeys.length ? checkedKeys : targetKeys.length > 1 ? targetKeys : shownKeys;
+    onTool('fill', { keys: rows, field: column.key, pattern });
+    return true;
+  }
+  function onCellFocus(event) {
+    const td = event.target.closest?.('td[data-r]');
+    if (!td) return;
+    const entry = entries[order[Number(td.dataset.r)]];
+    const column = cols[Number(td.dataset.c)];
+    if (!entry || !column || (before.current?.key === entry.key && before.current.field === column.key)) return;
+    before.current = { key: entry.key, field: column.key, value: structuredClone(entry.values?.[column.key]) };
   }
   function onCopy(event) {
     if (!multi) return;
@@ -382,6 +418,48 @@ export default function Grid({ doctype, entries, schema, index, readOnly, select
   const allChecked = order.length > 0 && order.every(i => checked.has(entries[i].key));
   const tables = (doctypeOf(schema, doctype)?.fields || []).filter(field => TABLE_TYPES.has(field.fieldtype) && !field.read_only);
   const shownKeys = order.map(i => entries[i].key);
+  const ownFrozen = frozenKey(own, null);
+  function applyView(view) {
+    setKeys(view.columns); setFrozen(view.frozen); setSort(view.sort); setGroup(view.group); setRowFilter(view.filter);
+    setColumnFilter(''); setDataOnly(false); setViewName(view.name); setSel(null);
+    setMessage(`Showing the view ${view.name}.`);
+  }
+  function resetView() {
+    setKeys(null); setFrozen(null); setSort(null); setGroup(''); setRowFilter(''); setColumnFilter(''); setViewName('');
+    setDataOnly(own.length > 16); setMessage('');
+  }
+  function storeView(event) {
+    event.preventDefault();
+    const view = viewFrom(viewDraft, { all, shown: cols.map(column => column.key), frozen, sort, group, filter: rowFilter });
+    if (!view || !onViews) return;
+    onViews(saveView(views, view));
+    setKeys(view.columns); setColumnFilter(''); setDataOnly(false); setViewName(view.name); setViewDraft('');
+    setMessage(`Saved the view ${view.name}. Views ▾ brings it back on this device.`);
+  }
+  const shownCount = cols.filter(column => !column.pinned).length;
+  const viewMenu = <Menu label={`${viewName ? `View: ${viewName}` : `Views${frozen ? ' •' : ''}`} ▾`} ariaLabel="Views" className="views-menu">
+    {views.map(view => <li key={view.name} className="view-item">
+      <button type="button" role="menuitem" aria-current={view.name === viewName ? 'true' : undefined} onClick={() => applyView(view)}>
+        {view.name === viewName ? '✓ ' : ''}{view.name}</button>
+      {onViews && <button type="button" className="icon" data-keep aria-label={`Delete the view ${view.name}`} title="Delete this view"
+        onClick={() => { onViews(dropView(views, view.name)); if (viewName === view.name) setViewName(''); }}>×</button>}
+    </li>)}
+    {views.length > 0 && <MenuSeparator />}
+    {onViews && <li className="menu-form" data-keep>
+      <form className="view-save" onSubmit={storeView}>
+        <input aria-label="View name" placeholder="Name this view" value={viewDraft} maxLength={60} onChange={event => setViewDraft(event.target.value)} />
+        <button type="submit" disabled={!viewDraft.trim()}>Save view</button>
+      </form>
+      <p className="muted small">Keeps the {plural(shownCount, 'column')} shown, the frozen column, the sort, the grouping and the row filter.</p>
+    </li>}
+    <li className="menu-form" data-keep>
+      <label className="grid-group-by">Frozen column <select aria-label="Frozen column" value={frozenKey(own, frozen)}
+        onChange={event => setFrozen(event.target.value === ownFrozen ? null : event.target.value)}>
+        {own.filter(column => column.kind !== 'table').map(column => <option key={column.key} value={column.key}>{column.label}</option>)}
+      </select></label>
+    </li>
+    {(keys || frozen || viewName) && <MenuItem onClick={resetView}>Show every column again</MenuItem>}
+  </Menu>;
   const groupPicker = <label className="grid-group-by">Group by <select aria-label="Group by" value={group} onChange={event => setGroup(event.target.value)}>
     <option value="">—</option>
     {groupable.map(column => <option key={column.key} value={column.key}>{column.label}</option>)}
@@ -403,6 +481,7 @@ export default function Grid({ doctype, entries, schema, index, readOnly, select
           <p className="muted small">Paste blocks from Excel or Google Sheets; rows past the end become new records.</p>
         </li>
       </Menu>}
+      {viewMenu}
       <span className="grid-tools-gap" />
       {!readOnly && <button type="button" onClick={() => onAddRows([{}])}>+ New row</button>}
       {!readOnly && onTool && <Menu label="Rows ▾" ariaLabel="Row tools" className="rows-menu">
@@ -450,7 +529,7 @@ export default function Grid({ doctype, entries, schema, index, readOnly, select
       <button type="submit" className="primary">Set on {plural(targetKeys.length, 'row')}</button>
       <button type="button" onClick={() => setSetter(null)}>Cancel</button>
     </form>}
-    <div className="grid-scroll" ref={wrap} onKeyDown={onKeyDown} onCopy={onCopy} onPaste={onPaste} onMouseDown={onMouseDown} onMouseOver={onMouseOver}>
+    <div className="grid-scroll" ref={wrap} onKeyDown={onKeyDown} onFocus={onCellFocus} onCopy={onCopy} onPaste={onPaste} onMouseDown={onMouseDown} onMouseOver={onMouseOver}>
       <table className="grid" aria-label={`${doctype} records`} aria-rowcount={order.length}>
         <thead><tr>
           <th className="grid-rowhead"><input type="checkbox" aria-label="Select all rows" checked={allChecked}
