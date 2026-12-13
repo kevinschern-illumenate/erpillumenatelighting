@@ -10,7 +10,7 @@ import { emptyMedia } from './media-model.js';
 import { cleanUsage, emptyUsage, noteUsage } from './usage-model.js';
 import { pushRecent, togglePin, typing } from './palette-model.js';
 import { hasOldWork } from './file-model.js';
-import { LinkContext, PickFileContext, UploadContext } from './FieldInput.jsx';
+import { JsonListContext, LinkContext, PickFileContext, UploadContext } from './FieldInput.jsx';
 import { applyReplace } from './rename-model.js';
 import Grid from './Grid.jsx';
 import Inspector from './Inspector.jsx';
@@ -54,6 +54,7 @@ const CopyTableDialog = later(loadTables, 'CopyTableDialog');
 const PickRowsDialog = later(loadTables, 'PickRowsDialog');
 const TableAcrossDialog = later(loadTables, 'TableAcrossDialog');
 const FieldAcrossDialog = later(loadTables, 'FieldAcrossDialog');
+const JsonListDialog = later(loadTables, 'JsonListDialog');
 const loadSets = () => import('./SetDialogs.jsx');
 const ApplySetDialog = later(loadSets, 'ApplySetDialog');
 const SaveSetDialog = later(loadSets, 'SaveSetDialog');
@@ -768,6 +769,7 @@ export default function App({ api, options = {}, win = window }) {
   const upload = useCallback(async file => api.upload(await ensureChangeset(), file), [api, ensureChangeset]);
   // Reuse a file already on the site (G2): the dialog resolves the Attach input's promise.
   const pickFile = useCallback(field => new Promise(resolve => setDialog({ type: 'pick-file', field, resolve })), []);
+  const editJsonList = useCallback((field, value) => new Promise(resolve => setDialog({ type: 'json-list', field, value, resolve })), []);
 
   const afterApply = useCallback(choice => {
     const results = run?.results || [];
@@ -986,6 +988,10 @@ export default function App({ api, options = {}, win = window }) {
       return <MatchFilesDialog entries={state.records} schema={schema} upload={readOnly ? null : upload} win={win}
         onApply={(edits, label, opts = {}) => { if (!opts.keepOpen) close(); onEdit(edits, { label }); say(`${label}. Ctrl+Z undoes it.`); }} onClose={close} />;
     }
+    if (dialog?.type === 'json-list') {
+      const finish = value => { dialog.resolve(value); close(); };
+      return <JsonListDialog field={dialog.field} value={dialog.value} onSave={finish} onClose={() => finish(null)} />;
+    }
     if (dialog?.type === 'pick-file') {
       const finish = url => { dialog.resolve(url); close(); };
       return <PickFileDialog api={api} field={dialog.field} onPick={finish} onClose={() => finish(null)} />;
@@ -1120,7 +1126,7 @@ export default function App({ api, options = {}, win = window }) {
   ].filter(Boolean);
   const shownBanners = allBanners || banners.length <= 2 ? banners : banners.slice(0, 2);
 
-  return <LinkContext.Provider value={linkSearch}><UploadContext.Provider value={readOnly ? null : upload}><PickFileContext.Provider value={readOnly ? null : pickFile}>
+  return <LinkContext.Provider value={linkSearch}><UploadContext.Provider value={readOnly ? null : upload}><PickFileContext.Provider value={readOnly ? null : pickFile}><JsonListContext.Provider value={readOnly ? null : editJsonList}>
     <div ref={rootRef} className={`studio is-${mode}${touch ? ' is-touch' : ''}${keyboard ? ' is-keyboard' : ''}${options.embedded ? ' is-embedded' : ''}`}
       style={{ ...sizeVars(fontSize, touch), ...(keyboard ? { height: `${keyboard}px` } : {}) }}>
       <header className="studio-top">
@@ -1268,7 +1274,7 @@ export default function App({ api, options = {}, win = window }) {
       {dialog?.type === 'review' && <Review groups={review(state, schema)} counts={counts} index={index} readOnly={readOnly}
         changesetName={changeset?.title || changeset?.name} onRun={runMode} onLocate={locate} onClose={() => setDialog(null)}
         onAfterApply={afterApply} onAddMissing={onAddMissing} doctypes={doctypeNames} initial={readOnly ? run : null}
-        mediaCount={media.rows.length} loadImpact={reviewable ? loadImpact : null} after={usageRef.current.after}
+        mediaCount={media.rows.length} loadImpact={reviewable ? loadImpact : null} after={usageRef.current.after} onFollowUp={api.followUp}
         bulk={state.bulk || []} onRemoveBulk={key => change(current => model.removeBulk(current, key))} progress={progress}
         onRevert={changesetRef.current && ['Applied'].includes(changesetRef.current.status) ? () => setDialog({ type: 'revert', changeset: changesetRef.current }) : null} />}
       {dialog?.type === 'recipes' && <RecipesDialog api={api} changeset={changeset?.name} hasNew={counts.create > 0} flush={save} initialRecipe={dialog.initialRecipe}
@@ -1287,6 +1293,6 @@ export default function App({ api, options = {}, win = window }) {
       {tableDialogs()}
       </Suspense>
     </div>
-  </PickFileContext.Provider></UploadContext.Provider></LinkContext.Provider>;
+  </JsonListContext.Provider></PickFileContext.Provider></UploadContext.Provider></LinkContext.Provider>;
 
 }

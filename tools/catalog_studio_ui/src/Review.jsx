@@ -47,7 +47,49 @@ function Impact({ impact }) {
 
 /** After Apply: the usual next steps for what was created or changed (PDR 7.9), and the after-steps
  * of the recipes the changeset was made with (C5). */
-export function NextSteps({ results = [], impact, after = [] }) {
+const FIXTURE = 'ilL-Fixture-Template';
+const FOLLOW_UP_CAP = 50;
+
+/**
+ * J2: run a template's own rebuild from here, on the templates this changeset touched: Apply
+ * Calculations (specifications, compatible power supplies, the Webflow Product) and, for fixture
+ * templates, filling the Part Number Builder.
+ */
+function FollowUps({ templates, onFollowUp }) {
+  const [state, setState] = useState({});
+  const fixtures = templates.filter(row => row.doctype === FIXTURE);
+  async function run(action, rows) {
+    setState(previous => ({ ...previous, [action]: { busy: true } }));
+    const groups = {};
+    for (const row of rows.slice(0, FOLLOW_UP_CAP)) (groups[row.doctype] ||= []).push(row.name);
+    const done = [];
+    const failed = [];
+    try {
+      for (const [doctype, names] of Object.entries(groups)) {
+        const result = await onFollowUp(action, doctype, names);
+        done.push(...result.done);
+        failed.push(...result.failed);
+      }
+      setState(previous => ({ ...previous, [action]: { done, failed } }));
+    } catch (error) { setState(previous => ({ ...previous, [action]: { error: error.message } })); }
+  }
+  const line = (action, label, rows) => {
+    const at = state[action] || {};
+    return <li className="follow-up">
+      <button type="button" disabled={at.busy || Boolean(at.done)} onClick={() => run(action, rows)}>
+        {at.busy ? 'Working…' : `${label} (${plural(Math.min(rows.length, FOLLOW_UP_CAP), 'template')})`}</button>
+      {rows.length > FOLLOW_UP_CAP && <span className="muted small"> The first {FOLLOW_UP_CAP}; run the rest from Desk.</span>}
+      {at.done && <span className="small" role="status"> Done on {plural(at.done.length, 'template')}.{at.failed.length ? ` Not done: ${at.failed.map(item => `${item.name} (${item.error})`).join(', ')}.` : ''}</span>}
+      {at.error && <span className="msg-error small"> {at.error}</span>}
+    </li>;
+  };
+  return <>
+    {line('calculations', 'Refresh compatible power supplies and specs', templates)}
+    {fixtures.length > 0 && line('part_numbers', 'Rebuild part number builder', fixtures)}
+  </>;
+}
+
+export function NextSteps({ results = [], impact, after = [], onFollowUp = null }) {
   const done = results.filter(row => ['created', 'updated', 'deactivated'].includes(row.status) && row.name);
   const templates = done.filter(row => isTemplate(row.doctype));
   const products = new Map(done.filter(row => row.doctype === PRODUCT).map(row => [row.name, row.name]));
@@ -60,6 +102,7 @@ export function NextSteps({ results = [], impact, after = [] }) {
         <b>{item.label}</b> <span className="muted small">recipe</span>:
         <ul>{item.steps.map(step => <li key={step}><label><input type="checkbox" /> {step}</label></li>)}</ul>
       </li>)}
+      {onFollowUp && templates.length > 0 && <FollowUps templates={templates} onFollowUp={onFollowUp} />}
       {templates.map(row => <li key={`${row.doctype}:${row.name}`}>
         <b>{row.name}</b> <span className="muted small">{row.doctype}</span>:{' '}
         <a href={deskUrl(row.doctype, row.name)} target="_blank" rel="noreferrer">open the template</a> to <i>Generate Spec</i> and check <i>Readiness and Publication</i>.
@@ -121,7 +164,7 @@ function Results({ response, onLocate }) {
  * Every change, old → new, then Dry run or Apply. Apply checks everything again on the server in the
  * same transaction that commits (D3), so there is no separate Check step.
  */
-export default function Review({ groups, counts, index, readOnly, changesetName, initial = null, after = [], mediaCount = 0, loadImpact = null, onRun, onLocate, onClose, onAfterApply, onAddMissing, doctypes = [], bulk = [], onRemoveBulk = null, progress = null, onRevert = null }) {
+export default function Review({ groups, counts, index, readOnly, changesetName, initial = null, after = [], mediaCount = 0, loadImpact = null, onRun, onLocate, onClose, onAfterApply, onAddMissing, doctypes = [], bulk = [], onRemoveBulk = null, progress = null, onRevert = null, onFollowUp = null }) {
   const [busy, setBusy] = useState('');
   const [background, setBackground] = useState(false);
   const [response, setResponse] = useState(initial);
@@ -171,7 +214,7 @@ export default function Review({ groups, counts, index, readOnly, changesetName,
             <AddMissing missing={onAddMissing && !readOnly ? missingLink(item.raw || item.message, doctypes) : null} onAdd={onAddMissing} /></li>)}</ul>
         </div>}
         {response && <Results response={response} onLocate={onLocate} />}
-        {applied && <NextSteps results={response.results} impact={impact} after={after} />}
+        {applied && <NextSteps results={response.results} impact={impact} after={after} onFollowUp={onFollowUp} />}
         {failure && <p className="msg-error" role="alert">{failure}</p>}
         {!applied && groups.map(group => <section key={group.doctype} className="review-group">
           <h3>{group.doctype} <span className="muted">{group.items.length}</span></h3>

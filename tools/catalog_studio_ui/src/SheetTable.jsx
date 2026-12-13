@@ -4,12 +4,14 @@ import { Menu, MenuItem, MenuSeparator } from './Layout.jsx';
 import { parseTSV, rangeBounds, toTSV } from './grid-model.js';
 import { clearRange, copyRange, duplicateRows, fillDown, insertRows, moveRow, pasteRows, removeRows } from './sheet-model.js';
 import { setValue } from './changeset-model.js';
+import { keepLocked } from './cells-model.js';
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-const SheetRow = memo(function SheetRow({ row, i, total, cols, lead, readOnly, range, messages, label, onCell, onRow, onFocusCell }) {
+const SheetRow = memo(function SheetRow({ row, i, total, cols, lead, readOnly, locked, range, messages, label, onCell, onRow, onFocusCell }) {
   const [left, right] = range;
-  return <tr className={row.name ? '' : 'row-new'}>
+  const reason = locked ? locked(row) : '';
+  return <tr className={`${row.name ? '' : 'row-new'}${reason ? ' is-calculated' : ''}`} title={reason || undefined}>
     <td className="muted sheet-num">{i + 1}</td>
     {lead && <td className="sheet-lead">{lead.render(row, i)}</td>}
     {cols.map((column, c) => {
@@ -17,11 +19,12 @@ const SheetRow = memo(function SheetRow({ row, i, total, cols, lead, readOnly, r
       const found = messages?.filter(message => message.field === path) || [];
       return <td key={column.key} data-r={i} data-c={c} className={`${found.length ? 'has-error' : ''}${c >= left && c <= right ? ' in-range' : ''}`}
         title={found.map(message => message.message).join('\n') || undefined} onFocus={event => onFocusCell(i, c, event)}>
-        <FieldInput field={{ ...column, fieldname: column.key }} value={row[column.key]} row={row} compact readOnly={readOnly || column.readOnly}
+        <FieldInput field={{ ...column, fieldname: column.key }} value={row[column.key]} row={row} compact readOnly={readOnly || column.readOnly || Boolean(reason)}
           label={`${column.label}, ${label} row ${i + 1}`} onChange={value => onCell(i, column.key, value)} />
       </td>;
     })}
-    {!readOnly && <td className="sheet-actions">
+    {!readOnly && reason && <td className="sheet-actions"><span className="muted small" aria-label={reason}>calc</span></td>}
+    {!readOnly && !reason && <td className="sheet-actions">
       <Menu label="⋯" ariaLabel={`Row ${i + 1} actions`} className="row-menu">
         <MenuItem onClick={() => onRow('above', i)}>Insert row above</MenuItem>
         <MenuItem onClick={() => onRow('below', i)}>Insert row below</MenuItem>
@@ -45,7 +48,7 @@ const NO_RANGE = [-1, -2];
  * moves or removes it. `lead` adds a first column (the record, when one table spans many records).
  * `issues` are [{ index, field, message }].
  */
-export function SheetTable({ rows, cols, readOnly = false, onChange, issues = [], label = 'table', lead = null, blank = () => ({}), tools = null }) {
+export function SheetTable({ rows, cols, readOnly = false, onChange, issues = [], label = 'table', lead = null, blank = () => ({}), tools = null, locked = null }) {
   const [sel, setSel] = useState(null);
   const [many, setMany] = useState('5');
   const shift = useRef(false);
@@ -84,8 +87,8 @@ export function SheetTable({ rows, cols, readOnly = false, onChange, issues = []
     if (!sel) return;
     const mod = event.ctrlKey || event.metaKey;
     const tag = event.target.tagName;
-    if (mod && event.key.toLowerCase() === 'd' && !readOnly) { event.preventDefault(); commit(fillDown(list, cols, sel)); return; }
-    if ((event.key === 'Delete' || event.key === 'Backspace') && multi && !readOnly) { event.preventDefault(); commit(clearRange(list, cols, sel)); return; }
+    if (mod && event.key.toLowerCase() === 'd' && !readOnly) { event.preventDefault(); commit(keepLocked(list, fillDown(list, cols, sel), locked)); return; }
+    if ((event.key === 'Delete' || event.key === 'Backspace') && multi && !readOnly) { event.preventDefault(); commit(keepLocked(list, clearRange(list, cols, sel), locked)); return; }
     const vertical = event.key === 'ArrowDown' || event.key === 'ArrowUp' || (event.key === 'Enter' && tag !== 'TEXTAREA' && tag !== 'SELECT' && tag !== 'BUTTON');
     if (vertical && !mod && tag !== 'TEXTAREA') {
       const down = event.key !== 'ArrowUp';
@@ -107,7 +110,7 @@ export function SheetTable({ rows, cols, readOnly = false, onChange, issues = []
     if (!multi && !/[\t\n]/.test(text.replace(/\n$/, ''))) return; // One value: the cell takes it.
     event.preventDefault();
     const { rows: next, changed } = pasteRows(list, cols, { r: b.top, c: b.left }, parseTSV(text), blank);
-    if (changed) commit(next);
+    if (changed) commit(keepLocked(list, next, locked));
   };
   const addMany = () => {
     const count = Math.max(1, Math.min(200, Number.parseInt(many, 10) || 1));
@@ -121,7 +124,7 @@ export function SheetTable({ rows, cols, readOnly = false, onChange, issues = []
       <table className="sheet-table" aria-label={label}>
         <thead><tr><th>#</th>{lead && <th>{lead.header}</th>}{cols.map(column => <th key={column.key}>{column.label}{column.reqd ? <span className="reqd">*</span> : null}</th>)}
           {!readOnly && <th />}</tr></thead>
-        <tbody>{list.map((row, i) => <SheetRow key={i} row={row} i={i} total={list.length} cols={cols} lead={lead} readOnly={readOnly}
+        <tbody>{list.map((row, i) => <SheetRow key={i} row={row} i={i} total={list.length} cols={cols} lead={lead} readOnly={readOnly} locked={locked}
           range={b && i >= b.top && i <= b.bottom ? [b.left, b.right] : NO_RANGE} messages={byRow.get(i)} label={label}
           onCell={onCell} onRow={onRow} onFocusCell={onFocusCell} />)}</tbody>
       </table>

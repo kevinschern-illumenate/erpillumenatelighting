@@ -33,7 +33,8 @@ export const SCHEMA = {
     { fieldname: 'fixture_template', label: 'Fixture Template', fieldtype: 'Dynamic Link', options: 'template_type', reqd: 1 },
     { fieldname: 'driver_spec', label: 'Driver Spec', fieldtype: 'Link', options: DRIVER, reqd: 1 },
     { fieldname: 'is_allowed', label: 'Is Allowed', fieldtype: 'Check', default: '1' }, { fieldname: 'is_active', label: 'Is Active', fieldtype: 'Check', default: '1' }] },
-  [ALLOWED]: { autoname: '', istable: 1, fields: [{ fieldname: 'driver', label: 'Driver', fieldtype: 'Link', options: DRIVER, reqd: 1 }, { fieldname: 'note', label: 'Note', fieldtype: 'Data' }] },
+  [ALLOWED]: { autoname: '', istable: 1, fields: [{ fieldname: 'driver', label: 'Driver', fieldtype: 'Link', options: DRIVER, reqd: 1 }, { fieldname: 'note', label: 'Note', fieldtype: 'Data' },
+    { fieldname: 'values_json', label: 'Values JSON', fieldtype: 'Long Text' }] },
 };
 const GROUPS = { [DRIVER]: 'Specs', UOM: 'Items', Item: 'Items', [TEMPLATE]: 'Templates', [ELIGIBLE]: 'Relationships' };
 const isEmpty = value => value === undefined || value === null || value === '' || (Array.isArray(value) && !value.length);
@@ -355,6 +356,7 @@ export function createMockErp() {
       }
       return found.length ? [{ doctype: parent, field: df.fieldname, label: df.label, count: found.length, more: false, names: found }] : [];
     })),
+    follow_up: ({ action, doctype, names = [] }) => ({ done: names.filter(name => db[doctype]?.[name]), failed: names.filter(name => !db[doctype]?.[name]).map(name => ({ name, error: 'not found' })), action }),
     retire_impact: ({ templates = [], item_pattern: pattern = '' }) => ({
       items: pattern ? Object.keys(db.Item).filter(name => name.includes(pattern)) : [], more_items: false,
       uses: templates.length ? [{ doctype: 'Quotation', count: 1, more: false, names: ['SAL-QTN-2026-00001'] }] : [] }),

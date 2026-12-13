@@ -304,6 +304,12 @@ try {
   await review2.getByRole('button', { name: /Apply \d+ changes and images/ }).click();
   await review2.getByText(/Applied:/).waitFor();
   await review2.getByText('Next steps').waitFor();
+  // ---- Speed PDR J2: run the templates' own rebuilds from Next steps.
+  await review2.getByRole('button', { name: /^Refresh compatible power supplies and specs \(\d+ templates?\)$/ }).click();
+  await review2.getByText(/^ ?Done on \d+ templates?\.$/).first().waitFor();
+  await review2.getByRole('button', { name: /^Rebuild part number builder/ }).click();
+  await until(() => erp.calls.filter(call => call.method === 'follow_up').map(call => call.body.action).join() === 'calculations,part_numbers', 'both follow-ups ran');
+  assert.ok(erp.calls.find(call => call.method === 'follow_up').body.names.includes('TPL-61'));
   await shot(p2, 'applied');
   assert.equal(await review2.getByRole('link', { name: 'preview on the portal' }).first().getAttribute('href'), '/portal/products/tpl-60-channel');
   assert.ok(erp.db['ilL-Fixture-Template']['TPL-61'] && erp.db.Item['K3-ITEM'] && erp.db.Item['GEN-B']);
@@ -623,6 +629,19 @@ try {
   await fillFromCell.getByText('TPL-60 Special').waitFor();
   await fillFromCell.getByRole('button', { name: 'Cancel' }).click();
   await until(async () => (await nameCell.inputValue()) === 'TPL-60 Channel', 'the cell keeps its value');
+  // ---- Speed PDR A5: a JSON list in a child cell, edited as rows.
+  await cell(p5, nameLabel).click();
+  await inspector5.getByRole('button', { name: 'Edit Values JSON, Allowed Drivers row 1 as rows' }).click();
+  const jsonRows = p5.getByRole('dialog', { name: 'Values JSON as rows' });
+  await jsonRows.getByRole('button', { name: '+ Add row' }).click();
+  await cell(jsonRows, 'value, Values JSON row 1').fill('A');
+  await cell(jsonRows, 'label, Values JSON row 1').fill('Amber');
+  await shot(p5, 'json-rows');
+  await jsonRows.getByRole('button', { name: 'Use these rows' }).click();
+  await until(async () => JSON.stringify(JSON.parse(await cell(inspector5, 'Values JSON, Allowed Drivers row 1').inputValue())) === '[{"value":"A","label":"Amber"}]', 'the list is written back');
+  // ---- Speed PDR A6: a table cell previews its rows on hover.
+  const preview = await p5.locator('table.grid button.grid-table').first().getAttribute('title');
+  assert.match(preview, /^1\. PS-100/);
   // ---- Speed PDR D6: one field across the open DocTypes.
   await p5.getByRole('button', { name: 'Tools ▾' }).click();
   await p5.getByRole('menuitem', { name: 'Set a field across DocTypes…' }).click();

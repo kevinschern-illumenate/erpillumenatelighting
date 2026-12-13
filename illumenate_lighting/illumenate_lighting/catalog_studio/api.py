@@ -1374,3 +1374,66 @@ def impact(name):
 			for row in sorted(rows, key=lambda row: (not row.webflow_item_id, row.name))
 		]
 	}
+
+
+# ---------------------------------------------------------------- follow-ups (speed PDR J2)
+
+FOLLOW_UP_CAP = 50
+TEMPLATE_KINDS = ("ilL-Fixture-Template", "ilL-Tape-Neon-Template", "ilL-LED-Sheet-Template")
+FOLLOW_UPS = {
+	# Fill the empty sections of the Part Number Builder (Desk: the template's button).
+	"part_numbers": ("ilL-Fixture-Template",),
+	# Apply Calculations: save the template, which rebuilds its specifications and compatible
+	# power supplies, and saves its Webflow Product.
+	"calculations": TEMPLATE_KINDS,
+}
+
+
+def _run_follow_up(action, doctype, name):
+	if action == "part_numbers":
+		from illumenate_lighting.illumenate_lighting.doctype.ill_fixture_template.ill_fixture_template import (
+			populate_part_number_builder,
+		)
+
+		populate_part_number_builder(name)
+	else:
+		from illumenate_lighting.illumenate_lighting.template_listing import apply_calculations
+
+		apply_calculations(doctype, name)
+
+
+@frappe.whitelist(methods=["POST"])
+def follow_up(action, doctype, names):
+	"""Run a template's own rebuild on templates a changeset touched, after it is applied (J2).
+
+	``action`` is "part_numbers" or "calculations". Each template needs write permission; one that
+	fails is rolled back alone and reported. At most 50 at a time. Returns {"done", "failed"}.
+	"""
+	require("catalog")
+	allowed = FOLLOW_UPS.get(action)
+	if not allowed:
+		frappe.throw(_("Unknown follow-up: {0}").format(action))
+	if doctype not in allowed:
+		frappe.throw(_("{0} can't be run on {1}").format(action, doctype))
+	names = _json(names, [])
+	if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
+		frappe.throw(_("names must be a list of record names"))
+	names = list(dict.fromkeys(name for name in names if name))
+	if len(names) > FOLLOW_UP_CAP:
+		frappe.throw(_("Run this on at most {0} records at a time").format(FOLLOW_UP_CAP))
+	done, failed = [], []
+	for name in names:
+		if not frappe.db.exists(doctype, name):
+			failed.append({"name": name, "error": _("not found")})
+			continue
+		if not frappe.has_permission(doctype, "write", doc=name):
+			failed.append({"name": name, "error": _("you can't edit it")})
+			continue
+		frappe.db.savepoint("catalog_follow_up")
+		try:
+			_run_follow_up(action, doctype, name)
+			done.append(name)
+		except Exception as error:
+			frappe.db.rollback(save_point="catalog_follow_up")
+			failed.append({"name": name, "error": str(error) or type(error).__name__})
+	return {"done": done, "failed": failed}

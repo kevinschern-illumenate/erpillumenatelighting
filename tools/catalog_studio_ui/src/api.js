@@ -58,6 +58,7 @@ export function createApi({ csrfToken, base = DEFAULT_BASE, fetchImpl = (...args
     references: (doctype, name) => call('references', { query: { doctype, name } }),
     files: (txt, images = false) => call('files', { query: { txt, images: images ? 1 : 0 } }),
     related: (doctype, names) => call('related', { body: { doctype, names } }),
+    followUp: (action, doctype, names) => call('follow_up', { body: { action, doctype, names } }),
     retireImpact: ({ templates, itemPattern, items }) => call('retire_impact', { body: { templates, item_pattern: itemPattern, items } }),
     changesets: () => call('changesets'),
     changeset: name => call('changeset', { query: { name } }),

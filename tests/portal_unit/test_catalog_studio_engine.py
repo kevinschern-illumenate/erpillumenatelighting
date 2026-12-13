@@ -461,6 +461,7 @@ class Endpoints(unittest.TestCase):
 			("upload", ("CS-1",)),
 			("files", ("spec",)),
 			("impact", ("CS-1",)),
+			("follow_up", ("calculations", "ilL-Fixture-Template", '["T"]')),
 		]
 		with api(roles=["Dealer"]) as (service, frappe):
 			for method, args in calls:
@@ -714,6 +715,44 @@ class UsedBy(unittest.TestCase):
 			for pattern in ("RA", "RA%01", "R_01"):
 				with self.assertRaises(ValueError):
 					service.retire_impact("[]", pattern)
+
+	def test_follow_up_runs_each_template_alone_and_reports_failures(self):
+		with api() as (service, frappe):
+			frappe.db.exists = MagicMock(side_effect=lambda doctype, name: name != "GONE")
+			frappe.has_permission = MagicMock(side_effect=lambda doctype, ptype, doc=None: doc != "LOCKED")
+			frappe.db.savepoint = MagicMock()
+			frappe.db.rollback = MagicMock()
+			ran = []
+
+			def run(action, doctype, name):
+				if name == "BAD":
+					raise RuntimeError("no series")
+				ran.append((action, doctype, name))
+
+			with patch.object(service, "_run_follow_up", side_effect=run):
+				result = service.follow_up(
+					"calculations", "ilL-Tape-Neon-Template", '["T1", "GONE", "LOCKED", "BAD", "T1", ""]'
+				)
+			self.assertEqual(result["done"], ["T1"])
+			self.assertEqual(
+				result["failed"],
+				[
+					{"name": "GONE", "error": "not found"},
+					{"name": "LOCKED", "error": "you can't edit it"},
+					{"name": "BAD", "error": "no series"},
+				],
+			)
+			self.assertEqual(ran, [("calculations", "ilL-Tape-Neon-Template", "T1")])
+			frappe.db.rollback.assert_called_once_with(save_point="catalog_follow_up")
+			self.assertEqual(service.follow_up.whitelist_options, {"methods": ["POST"]})
+			for args in (
+				("rebuild", "ilL-Fixture-Template", "[]"),
+				("part_numbers", "ilL-Tape-Neon-Template", "[]"),
+				("calculations", "ilL-Fixture-Template", "[1]"),
+				("calculations", "ilL-Fixture-Template", json.dumps([f"T{n}" for n in range(51)])),
+			):
+				with self.subTest(args=args), self.assertRaises(ValueError):
+					service.follow_up(*args)
 
 	def test_files_lists_public_files_once_per_url(self):
 		with api() as (service, frappe):

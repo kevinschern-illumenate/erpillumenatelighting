@@ -5,6 +5,7 @@ import { Dialog } from './Dialog.jsx';
 import { SheetTable } from './SheetTable.jsx';
 import { FieldInput } from './FieldInput.jsx';
 import { acrossEdits, sharedFields } from './views-model.js';
+import { jsonColumnType, readJsonList, writeJsonList } from './cells-model.js';
 import { label as entryLabel } from './changeset-model.js';
 import { TABLE_TYPES } from './grid-model.js';
 import { doctypeOf, editableField } from './schema-model.js';
@@ -262,6 +263,41 @@ export function FieldAcrossDialog({ entries, schema, initialField = '', onApply,
         </label>)}
       </fieldset>}
       <p className="muted small">Only records open in this changeset change. Ctrl+Z undoes it.</p>
+    </>}
+  </Dialog>;
+}
+
+/**
+ * A5: a JSON list in one cell (allowed_values_json, attribute_options_json) edited as rows:
+ * value, label, code, is default, and any other keys the list already has. A cell that isn't a
+ * flat list says why and keeps the text editor.
+ */
+export function JsonListDialog({ field, value, onSave, onClose }) {
+  const parsed = useMemo(() => readJsonList(value), [value]);
+  const [rows, setRows] = useState(() => (parsed.ok ? parsed.rows : []));
+  const [extra, setExtra] = useState('');
+  const [columns, setColumns] = useState(() => (parsed.ok ? parsed.columns : []));
+  const cols = useMemo(() => columns.map(key => ({ key, label: key.replace(/_/g, ' '), fieldtype: jsonColumnType(parsed.ok ? parsed.rows : [], key) })), [columns, parsed]);
+  const name = field.label || field.fieldname;
+  const addColumn = event => {
+    event.preventDefault();
+    const key = extra.trim().toLowerCase().replace(/[^a-z0-9_]+/g, '_');
+    if (key && !columns.includes(key)) setColumns([...columns, key]);
+    setExtra('');
+  };
+  return <Dialog title={`${name} as rows`} onClose={onClose}
+    footer={<>
+      <span className="muted small">{parsed.ok ? `${plural(rows.length, 'row')}; empty rows are left out` : ''}</span>
+      <button type="button" onClick={onClose}>Cancel</button>
+      <button type="button" className="primary" disabled={!parsed.ok} onClick={() => onSave(writeJsonList(rows, columns, value, parsed.plain))}>Use these rows</button>
+    </>}>
+    {!parsed.ok ? <p className="msg-error">{parsed.error}</p> : <>
+      <SheetTable rows={rows} cols={cols} onChange={setRows} label={name} />
+      {!parsed.plain && <form className="view-save json-add" onSubmit={addColumn}>
+        <input aria-label="New key" placeholder="Add a key, like sort_order" value={extra} onChange={event => setExtra(event.target.value)} />
+        <button type="submit" disabled={!extra.trim()}>Add key</button>
+      </form>}
+      <p className="muted small">Saved back as JSON in the cell. A Webflow product that calculates its configurator may rebuild this list when it is saved.</p>
     </>}
   </Dialog>;
 }

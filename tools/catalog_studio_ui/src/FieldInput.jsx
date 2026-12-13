@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useId, useRef, useState } from 'react';
 import { LONG_TEXT_TYPES, NUMERIC_TYPES, parseNumber } from './grid-model.js';
+import { isJsonList } from './cells-model.js';
 
 /**
  * Link suggestions for every Link input: `search(target, txt, signal)` resolves to names (ERPNext
@@ -14,6 +15,8 @@ export const LinkContext = createContext({ search: async () => [] });
 export const UploadContext = createContext(null);
 /** Pick a public file already on the site (speed PDR G2): `pick(field)` resolves to a file URL or null. */
 export const PickFileContext = createContext(null);
+/** Edit a JSON list cell as rows (speed PDR A5): `edit(field, value)` resolves to the new value or null. */
+export const JsonListContext = createContext(null);
 const ATTACH_TYPES = new Set(['Attach', 'Attach Image']);
 const IMAGE = /\.(png|jpe?g|gif|webp|svg|avif)$/i;
 
@@ -40,9 +43,23 @@ function AttachInput({ field, value, onChange, compact, ...props }) {
     </label>}
     {upload && pick && <button type="button" className="icon" title="Use a file already on the site" aria-label={`Use an existing file for ${field.label || field.fieldname}`}
       onClick={async () => { const url = await pick(field); if (url) onChange(url); }}>⌕</button>}
-    {!compact && text && IMAGE.test(text) && text.startsWith('/') && <img className="attach-preview" src={text} alt="" loading="lazy" />}
+    {text && IMAGE.test(text) && /^(\/|https:\/\/)/.test(text) && <img className={compact ? 'attach-thumb' : 'attach-preview'} src={text} alt="" loading="lazy" />}
     {!compact && text.startsWith('/private/') && <span className="muted small">Uploaded with this changeset; made public when you apply.</span>}
     {state.phase === 'error' && <span className="msg-error small">{state.message}</span>}
+  </span>;
+}
+
+/** A JSON list as text, with a button that edits it as rows (A5). */
+function JsonListInput({ field, value, compact, onChange, aria, ...props }) {
+  const edit = useContext(JsonListContext);
+  const text = shown(value);
+  const input = compact
+    ? <input {...props} type="text" aria-label={aria} value={text} onChange={event => onChange(event.target.value)} />
+    : <textarea {...props} aria-label={aria} rows={4} value={text} spellCheck={false} onChange={event => onChange(event.target.value)} />;
+  if (!edit) return input;
+  return <span className={`json-input${compact ? ' is-compact' : ''}`}>{input}
+    <button type="button" className="icon" title="Edit as rows" aria-label={`Edit ${aria} as rows`}
+      onClick={async () => { const next = await edit(field, value); if (next !== null && next !== undefined) onChange(next); }}>☰</button>
   </span>;
 }
 
@@ -120,6 +137,7 @@ export function FieldInput({ field, value, onChange, readOnly = false, compact =
   if (ATTACH_TYPES.has(field.fieldtype)) {
     return <AttachInput {...props} aria-label={aria} field={field} value={value} compact={compact} onChange={onChange} />;
   }
+  if (isJsonList(field)) return <JsonListInput {...props} aria={aria} field={field} value={value} compact={compact} onChange={onChange} />;
   if (LONG_TEXT_TYPES.has(field.fieldtype) && !compact) {
     return <textarea {...props} aria-label={aria} rows={field.fieldtype === 'Small Text' ? 2 : 4} value={shown(value)}
       onChange={event => onChange(event.target.value)} />;

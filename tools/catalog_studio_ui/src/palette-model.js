@@ -45,6 +45,6 @@ export const SHORTCUTS = [
     ['Arrows, Enter, Tab', 'Move between cells'], ['Shift+click, Shift+arrows', 'Select a block'],
     ['Ctrl/Cmd+C / V', 'Copy and paste blocks (from Excel or Google Sheets too)'], ['Ctrl/Cmd+D', 'Fill down'],
     ['Delete', 'Clear the selected cells'], ['Ctrl/Cmd+Shift+D', 'Duplicate the selected rows as new records'],
-    ['=pattern Enter', 'Typed in a cell: fill the column from a pattern, for example =CH-{family}-BK (== keeps a plain =)'],
+    ['=pattern Enter', 'Typed in a cell: fill the column from a pattern, for example =CH-{family}-BK (text with no {field} is kept as typed)'],
   ]],
 ];

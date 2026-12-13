@@ -474,3 +474,13 @@ label.stack { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6p
 .across-doctypes { border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; margin: 6px 0; display: grid; gap: 4px; }
 .across-doctypes .check-row { display: flex; align-items: center; gap: 4px; }
 .across-value > input[type="checkbox"] { align-self: flex-start; width: auto; }
+
+/* Cells with more in them (speed PDR A5, A6, G3, J1). */
+.json-input { display: flex; gap: 4px; align-items: flex-start; }
+.json-input > input, .json-input > textarea { flex: 1; min-width: 0; }
+.json-input .icon { flex: none; }
+.attach-input .attach-thumb { width: 22px; height: 22px; object-fit: cover; border-radius: 3px; border: 1px solid var(--line); flex: none; background: #fff; }
+.sheet-table tr.is-calculated td { background: var(--bg); color: var(--muted); }
+.calc-note { margin: 2px 0 6px; }
+.grid-table.is-calculated { color: var(--muted); font-style: italic; }
+.json-add { margin-top: 8px; max-width: 360px; }

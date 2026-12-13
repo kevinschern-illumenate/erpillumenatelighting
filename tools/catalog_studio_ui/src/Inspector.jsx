@@ -9,6 +9,7 @@ import { Menu } from './Layout.jsx';
 import { conditionMet } from './depends-model.js';
 import { chipCounts, CHIPS, fieldMatches, groupSections, isShort, sectionOf } from './inspector-model.js';
 import { SheetTable } from './SheetTable.jsx';
+import { CALCULATED_TABLES, calculatedRow } from './cells-model.js';
 import { copyTable, pickableLinks, sheetColumns } from './sheet-model.js';
 import { SIBLING_FIELDS, siblingHints } from './compare-model.js';
 
@@ -52,19 +53,25 @@ const ChildTable = memo(function ChildTable({ record, field, rows, schema, readO
   const ref = useRef(null);
   useEffect(() => { if (highlight) ref.current?.scrollIntoView({ block: 'nearest' }); }, [highlight]);
   if (!child) return <p className="muted">The {field.options} table is not in the schema.</p>;
+  // J1: a table the controller fills is shown, not edited; calculated rows are greyed and kept.
+  const calculated = CALCULATED_TABLES[field.fieldname] || '';
+  const lockRow = child.fields.some(item => item.fieldname === 'is_calculated') ? calculatedRow : null;
+  const anyLocked = lockRow && Array.isArray(rows) && rows.some(row => lockRow(row));
   const cols = sheetColumns(child.fields.filter(item => !item.hidden && !TABLE_TYPES.has(item.fieldtype)))
-    .map(column => ({ ...column, readOnly: column.readOnly || !editableField(child.fields.find(item => item.fieldname === column.key)) }));
+    .map(column => ({ ...column, readOnly: column.readOnly || column.key === 'is_calculated' || !editableField(child.fields.find(item => item.fieldname === column.key)) }));
   const messages = issues || [];
   // Findings name child cells as table[i].field.
   const cells = messages.map(message => /\[(\d+)\]\.(.+)$/.exec(message.path || ''))
     .map((match, i) => (match ? { index: Number(match[1]), field: match[2], message: messages[i].message } : null)).filter(Boolean);
   const links = pickableLinks(child.fields).filter(link => !doctypes || doctypes.includes(link.options));
-  const tools = onTool && !readOnly ? <>
+  const tools = onTool && !readOnly && !calculated ? <>
     <button type="button" onClick={() => onTool('copy', record, field.fieldname)}>Copy from…</button>
     {links.length > 0 && <button type="button" onClick={() => onTool('pick', record, field.fieldname)}>Pick {links[0].label || links[0].fieldname} rows…</button>}
   </> : null;
   return <div className={`child-table${highlight ? ' is-highlighted' : ''}`} ref={ref}>
-    <SheetTable rows={rows} cols={cols} readOnly={readOnly} onChange={onChange} issues={cells} label={field.label || field.fieldname} tools={tools} />
+    {calculated && <p className="muted small calc-note">{calculated}</p>}
+    {anyLocked && !readOnly && <p className="muted small calc-note">Grey rows are calculated and rebuilt when the template is saved; add a row to override one.</p>}
+    <SheetTable rows={rows} cols={cols} readOnly={readOnly || Boolean(calculated)} onChange={onChange} issues={cells} label={field.label || field.fieldname} tools={tools} locked={lockRow} />
     <Messages items={messages.filter(message => !/\[\d+\]\./.test(message.path || ''))} />
   </div>;
 }, (before, after) => before.record === after.record && before.field === after.field && before.rows === after.rows

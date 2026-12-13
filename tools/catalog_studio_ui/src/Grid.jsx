@@ -6,6 +6,7 @@ import { same, status } from './changeset-model.js';
 import { columns as schemaColumns, deactivateField, doctypeOf, identity, naming } from './schema-model.js';
 import { recordLevel } from './findings-model.js';
 import { groupRuns, sortOrder } from './compare-model.js';
+import { CALCULATED_TABLES, tablePreview } from './cells-model.js';
 import { arrangeColumns, cellPattern, dropView, frozenKey, saveView, viewFrom } from './views-model.js';
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -79,7 +80,9 @@ const Row = memo(function Row({ entry, number, r, cols, doctype, schema, readOnl
       let control;
       if (column.kind === 'table') {
         const size = Array.isArray(value) ? value.length : 0;
-        control = <button type="button" className="grid-table" onClick={() => onTable(entry.key, column.key)}
+        // A6: hover shows the first rows; Edit (the click) opens them in the inspector.
+        control = <button type="button" className={`grid-table${CALCULATED_TABLES[column.key] ? ' is-calculated' : ''}`} onClick={() => onTable(entry.key, column.key)}
+          title={`${tablePreview(value)}\n\n${CALCULATED_TABLES[column.key] || 'Click to edit in the record.'}`}
           aria-label={`${column.label}, row ${number}: ${plural(size, 'row')}`}>{plural(size, 'row')} ▸</button>;
       } else if (!editable) {
         const text = cellText(entry, column, doctype, schema);
@@ -416,7 +419,7 @@ export default function Grid({ doctype, entries, schema, index, readOnly, select
     setTipAt({ top: inner.bottom - outer.top + box.scrollTop + 2, left: Math.max(0, inner.left - outer.left + box.scrollLeft) });
   }, [tip?.r, tip?.c, tip?.entry.key, Boolean(tip)]); // eslint-disable-line react-hooks/exhaustive-deps
   const allChecked = order.length > 0 && order.every(i => checked.has(entries[i].key));
-  const tables = (doctypeOf(schema, doctype)?.fields || []).filter(field => TABLE_TYPES.has(field.fieldtype) && !field.read_only);
+  const tables = (doctypeOf(schema, doctype)?.fields || []).filter(field => TABLE_TYPES.has(field.fieldtype) && !field.read_only && !CALCULATED_TABLES[field.fieldname]);
   const shownKeys = order.map(i => entries[i].key);
   const ownFrozen = frozenKey(own, null);
   function applyView(view) {
