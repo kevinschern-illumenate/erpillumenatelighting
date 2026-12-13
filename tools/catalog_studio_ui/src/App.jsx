@@ -47,6 +47,9 @@ const FilesDialog = later(loadTools, 'FilesDialog');
 const CopyTableDialog = later(loadTables, 'CopyTableDialog');
 const PickRowsDialog = later(loadTables, 'PickRowsDialog');
 const TableAcrossDialog = later(loadTables, 'TableAcrossDialog');
+const loadSets = () => import('./SetDialogs.jsx');
+const ApplySetDialog = later(loadSets, 'ApplySetDialog');
+const SaveSetDialog = later(loadSets, 'SaveSetDialog');
 
 function chunks(list, size) {
   const out = [];
@@ -489,8 +492,13 @@ export default function App({ api, options = {}, win = window }) {
       say(`Duplicated ${plural(list.length, 'row')} as new records${prompt ? '; give each a name before applying' : ''}.`);
     }
     if (kind === 'across') setDialog({ type: 'table-across', doctype, table: payload.table, keys: payload.keys });
+    if (kind === 'set') setDialog({ type: 'set-apply', doctype, keys: payload.keys });
     if (kind === 'copy') setDialog({ type: 'table-copy', doctype, table: payload.table, targets: payload.keys || payload.targets });
   }, [addRecords]);
+  const onSets = useCallback((action, key) => {
+    const entry = model.find(stateRef.current, key);
+    if (entry) setDialog({ type: action === 'save' ? 'set-save' : 'set-apply', doctype: entry.doctype, keys: [key] });
+  }, []);
   const onTableApply = useCallback((edits, label, skipped = 0) => {
     setDialog(null);
     if (!edits.length) return;
@@ -828,6 +836,16 @@ export default function App({ api, options = {}, win = window }) {
       return <PickRowsDialog api={api} doctype={dialog.doctype} table={dialog.table} targetKey={dialog.targets[0]} entries={state.records}
         schema={schema} ensureSchema={ensureSchema} doctypes={doctypeNames} onApply={onTableApply} onClose={close} />;
     }
+    if (dialog?.type === 'set-apply') {
+      return <ApplySetDialog api={api} doctype={dialog.doctype} keys={dialog.keys} entries={state.records} schema={schema}
+        onEdit={(edits, opts) => { onEdit(edits, opts); say(`${opts.label}: ${plural(edits.length, 'record')} changed. Ctrl+Z undoes it.`); }}
+        onAddRecords={addMany} onClose={close} />;
+    }
+    if (dialog?.type === 'set-save') {
+      const entry = model.find(state, dialog.keys[0]);
+      return entry ? <SaveSetDialog api={api} entry={entry} schema={schema} entries={state.records} ensureSchema={ensureSchema}
+        onSaved={row => { close(); say(`Saved the set ${row.recipe_name}. Apply it from Rows ▾ or Apply a set….`); }} onClose={close} /> : null;
+    }
     if (dialog?.type === 'table-across') {
       return <TableAcrossDialog doctype={dialog.doctype} table={dialog.table} keys={dialog.keys} entries={state.records}
         schema={schema} onApply={onTableApply} onClose={close} />;
@@ -988,7 +1006,7 @@ export default function App({ api, options = {}, win = window }) {
           onDeactivate={(key, on) => change(current => model.setDeactivate(current, key, on))}
           onRemove={key => change(current => model.remove(current, key))}
           onReload={onReload} onResolve={onResolve} onOpen={openRecords} onAddMissing={onAddMissing} doctypes={doctypeNames}
-          onTableTool={readOnly ? null : onTableTool}
+          onTableTool={readOnly ? null : onTableTool} onSets={onSets}
           onRename={canRename ? (key, name) => change(current => model.setRename(current, key, name)) : null}
           alsoEdited={selectedEntry?.kind === 'existing' ? overlaps.get(recordKey(selectedEntry.doctype, selectedEntry.name)) : null}
           onFamily={selectedEntry?.kind === 'existing' && FAMILY_ROOT(selectedEntry.doctype)

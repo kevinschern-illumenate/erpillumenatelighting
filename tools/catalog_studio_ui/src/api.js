@@ -76,6 +76,8 @@ export function createApi({ csrfToken, base = DEFAULT_BASE, fetchImpl = (...args
     recipeRun: ({ name, code, series, productName, picks }) => call('recipe_run', { body: { name, code, series, product_name: productName, picks } }),
     saveRecipe: recipe => call('save_recipe', { body: recipe }),
     deleteRecipe: name => call('delete_recipe', { body: { name } }),
+    setSources: doctype => call('set_sources', { query: { doctype } }),
+    relatedRows: (doctype, field, names, fields) => call('related_rows', { body: { doctype, field, names, fields } }),
     family: (doctype, name) => call('family', { query: { doctype, name } }),
     clonePlan: ({ doctype, name, rules, matchCase, renameText, modes }) => call('clone_plan', {
       body: { doctype, name, rules, match_case: matchCase ? 1 : 0, rename_text: renameText ? 1 : 0, modes },

@@ -475,6 +475,32 @@ try {
   await pick.getByRole('button', { name: 'Add 2 rows' }).click();
   await until(async () => (await cell(inspector5, 'Driver, Allowed Drivers row 2').inputValue()) === 'PS-60', 'picked rows');
   assert.equal(await cell(inspector5, 'Driver, Allowed Drivers row 1').inputValue(), 'PS-100');
+  // ---- Speed PDR S2: apply a standard set to the template, then save its allowed drivers as a set.
+  await inspector5.getByRole('button', { name: 'Apply a set…' }).click();
+  const applySet = p5.getByRole('dialog', { name: 'Apply a set to 1 Fixture-Template' });
+  await applySet.getByText('2 rows to add; 1 already there').waitFor();
+  await shot(p5, 'apply-set');
+  await applySet.getByRole('button', { name: 'Add 2 rows' }).click();
+  await until(async () => (await p5.getByRole('tab', { name: /Rel-Driver-Eligibility/ }).getAttribute('aria-selected')) === 'true'
+    && (await p5.locator('tbody .grid-row').count()) === 2, 'two eligibility rows');
+  await until(() => {
+    const ops = erp.changesets[Object.keys(erp.changesets).filter(name => name.startsWith('CS-2026')).at(-1)]?.ops || [];
+    const made = ops.filter(op => op.op === 'create' && op.doctype === 'ilL-Rel-Driver-Eligibility').map(op => op.values);
+    return made.length === 2 && made.every(values => values.fixture_template === 'TPL-60' && values.template_type === 'ilL-Fixture-Template')
+      && made.map(values => values.driver_spec).sort().join() === 'PS-100,PS-150';
+  }, 'the set rows autosaved, bound to TPL-60');
+  await p5.getByRole('tab', { name: /Fixture-Template/ }).click();
+  await cell(p5, 'Template Name, row 1').click();
+  await inspector5.getByRole('button', { name: 'Save rows as a set…' }).click();
+  const saveSet = p5.getByRole('dialog', { name: 'Save rows as a set' });
+  await saveSet.getByText(/2 rows\. Rows are told apart by driver/).waitFor();
+  await saveSet.getByLabel('Set name').fill('Allowed drivers: 4.4 W');
+  await saveSet.getByRole('button', { name: 'Save set' }).click();
+  await until(() => {
+    const saved = erp.calls.filter(call => call.method === 'save_recipe').at(-1)?.body;
+    return saved?.kind === 'Set' && saved.body.shape === 'table' && saved.body.table === 'allowed_drivers'
+      && saved.body.rows.map(row => row.driver).join() === 'PS-100,PS-60' && saved.recipe_name === 'Allowed drivers: 4.4 W';
+  }, 'the table saved as a set');
   await seventh.close();
 
   // ---- Tablet PDR, iPad portrait (820 px): one pane at a time, DocTypes in a drawer.

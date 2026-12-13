@@ -109,7 +109,7 @@ function UsedBy({ api, doctype, name, onOpen }) {
  * by their `depends_on` condition (TD4) and two columns of short fields when the panel is wide.
  * In the medium and narrow layouts the header is compact and the record actions sit in a ⋯ menu.
  */
-export default function Inspector({ entry, schema, findings, readOnly, api, focus, authorable, doctypes = [], onEdit, onRevertField, onRevertRecord, onDeactivate, onRemove, onReload, onResolve, onOpen, onAddMissing, onFamily = null, onRename = null, alsoEdited = null, onTableTool = null,
+export default function Inspector({ entry, schema, findings, readOnly, api, focus, authorable, doctypes = [], onEdit, onRevertField, onRevertRecord, onDeactivate, onRemove, onReload, onResolve, onOpen, onAddMissing, onFamily = null, onRename = null, alsoEdited = null, onTableTool = null, onSets = null,
   mode = 'wide', wide = false, onBack = null, onStep = null, stepAt = -1, stepTotal = 0, prefs = null, onPrefs = null }) {
   const [showHidden, setShowHidden] = useState(false);
   const [needle, setNeedle] = useState('');
@@ -188,6 +188,8 @@ export default function Inspector({ entry, schema, findings, readOnly, api, focu
   const actions = [
     onFamily && <button key="family" type="button" onClick={() => onFamily('open')} title="Open the template or product with its specs, Items, maps and attributes">Open family</button>,
     onFamily && <button key="clone" type="button" onClick={() => onFamily('clone')} title="Copy the whole family under new names, as new records">Clone family…</button>,
+    onSets && !readOnly && <button key="apply-set" type="button" onClick={() => onSets('apply', entry.key)} title="Add a standard set of rows (a driver list, an endcap pattern…) to this record">Apply a set…</button>,
+    onSets && <button key="save-set" type="button" onClick={() => onSets('save', entry.key)} title="Save this record's rows as a set to apply to other records">Save rows as a set…</button>,
     entry.kind === 'existing' && !readOnly && <button key="reload" type="button" onClick={() => onReload(entry.key)} title="Load the latest version from ERPNext and keep your edits on top">Reload from ERPNext</button>,
     kind !== 'existing' && kind !== 'new' && !readOnly && <button key="revert" type="button" onClick={() => onRevertRecord(entry.key)}>Revert all changes</button>,
     entry.kind === 'existing' && off && !readOnly && <button key="deactivate" type="button" onClick={() => onDeactivate(entry.key, !entry.deactivate)}>

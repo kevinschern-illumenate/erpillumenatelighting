@@ -135,3 +135,4 @@ illumenate_lighting.patches.catalog_builder_permissions #2026-12-12 rerun for il
 illumenate_lighting.patches.catalog_builder_permissions #2026-12-12 rerun for ilL-Catalog-Recipe
 illumenate_lighting.patches.catalog_studio_builtin_recipes
 illumenate_lighting.patches.catalog_studio_builtin_recipes #2026-12-13 rerun: recipes without submittal mappings
+illumenate_lighting.patches.catalog_studio_seed_sets

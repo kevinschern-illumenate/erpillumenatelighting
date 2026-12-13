@@ -1,0 +1,56 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { defaultKeys, familyOf, familySegment, planSet, setFromRecords, setFromTable, setKeys, usesFamily } from '../src/set-model.js';
+
+const driverList = { shape: 'records', doctype: 'Elig', bind: 'fixture_template', type_field: 'template_type', for: 'Tpl', keys: ['driver_spec'],
+  rows: [{ driver_spec: 'PS-30', is_allowed: 1 }, { driver_spec: 'PS-60', is_allowed: 1 }] };
+const endcaps = { shape: 'records', doctype: 'Endcap', bind: 'fixture_template', for: 'Tpl', keys: ['endcap_style', 'endcap_color'],
+  tokens: { family: { segment: 1 } }, rows: [{ endcap_style: 'Solid', endcap_color: 'BK', endcap_item: 'EC-{family}-BK-NO' }] };
+
+test('a records set creates bound rows and skips the ones a target has', () => {
+  const plan = planSet(driverList, [{ key: 'k1', name: 'ILL-A-SW' }, { key: 'k2', name: 'ILL-B-SW' }, { key: 'k3', name: '' }],
+    { existing: [{ fixture_template: 'ILL-A-SW', driver_spec: 'PS-30' }] });
+  assert.deepEqual(plan.creates, [
+    { doctype: 'Elig', values: { driver_spec: 'PS-60', is_allowed: 1, fixture_template: 'ILL-A-SW', template_type: 'Tpl' } },
+    { doctype: 'Elig', values: { driver_spec: 'PS-30', is_allowed: 1, fixture_template: 'ILL-B-SW', template_type: 'Tpl' } },
+    { doctype: 'Elig', values: { driver_spec: 'PS-60', is_allowed: 1, fixture_template: 'ILL-B-SW', template_type: 'Tpl' } },
+  ]);
+  assert.equal(plan.skipped, 1);
+  assert.deepEqual(plan.unnamed, ['k3']);
+});
+
+test('{family} comes from each name, or one code for all', () => {
+  assert.equal(familyOf(endcaps, 'ILL-BN01-DW'), 'BN01');
+  assert.ok(usesFamily(endcaps));
+  assert.ok(!usesFamily(driverList));
+  const own = planSet(endcaps, [{ key: 'k', name: 'ILL-BN01-DW' }]);
+  assert.equal(own.creates[0].values.endcap_item, 'EC-BN01-BK-NO');
+  const given = planSet(endcaps, [{ key: 'k', name: 'ILL-BN01-DW' }], { family: 'RA01' });
+  assert.equal(given.creates[0].values.endcap_item, 'EC-RA01-BK-NO');
+  const none = planSet(endcaps, [{ key: 'k', name: 'SHORT' }]);
+  assert.deepEqual(none.missingFamily, ['SHORT']);
+  assert.equal(none.creates.length, 0);
+});
+
+test('a table set appends the rows a record does not have', () => {
+  const certs = { shape: 'table', doctype: 'Tpl', table: 'certifications', for: 'Tpl', keys: ['certification'], rows: [{ certification: 'Dry' }, { certification: 'Damp' }] };
+  const plan = planSet(certs, [{ key: 'k', name: 'T1', rows: [{ name: 'c1', certification: 'Dry' }] }, { key: 'k2', name: 'T2', rows: [{ certification: 'Dry' }, { certification: 'Damp' }] }]);
+  assert.deepEqual(plan.edits, [{ key: 'k', field: 'certifications', value: [{ name: 'c1', certification: 'Dry' }, { certification: 'Damp' }] }]);
+  assert.equal(plan.skipped, 3);
+});
+
+test('keys default to every field the rows use', () => {
+  assert.deepEqual(setKeys({ rows: [{ a: 1 }, { b: 2 }] }), ['a', 'b']);
+  assert.deepEqual(defaultKeys([{ fieldname: 'fixture_template', fieldtype: 'Dynamic Link', reqd: 1 }, { fieldname: 'driver_spec', fieldtype: 'Link', reqd: 1 }, { fieldname: 'note', fieldtype: 'Data' }], ['fixture_template']), ['driver_spec']);
+  assert.deepEqual(defaultKeys([{ fieldname: 'certification', fieldtype: 'Link' }, { fieldname: 'badge', fieldtype: 'Attach Image' }]), ['certification']);
+});
+
+test('save as set leaves out the binding and turns the family code into {family}', () => {
+  const rows = [{ name: 'X1', fixture_template: 'ILL-BN01-DW', template_type: 'Tpl', endcap_style: 'Solid', endcap_item: 'EC-BN01-BK-NO', power_feed_type: null }];
+  const body = setFromRecords({ doctype: 'Endcap', bind: 'fixture_template', type_field: 'template_type' }, { doctype: 'Tpl', name: 'ILL-BN01-DW' }, rows, ['endcap_style']);
+  assert.deepEqual(body, { shape: 'records', doctype: 'Endcap', bind: 'fixture_template', type_field: 'template_type', for: 'Tpl', keys: ['endcap_style'],
+    rows: [{ endcap_style: 'Solid', endcap_item: 'EC-{family}-BK-NO' }], tokens: { family: { segment: 1 } } });
+  assert.equal(familySegment('ILL-BN01-DW', [{ x: 'PS-30W' }]), null);
+  assert.deepEqual(setFromTable('Tpl', 'feed_lengths', [{ name: 'f1', parent: 'T', idx: 1, code: '2F', step: 2, label: '' }]),
+    { shape: 'table', doctype: 'Tpl', table: 'feed_lengths', for: 'Tpl', keys: [], rows: [{ code: '2F', step: 2 }] });
+});

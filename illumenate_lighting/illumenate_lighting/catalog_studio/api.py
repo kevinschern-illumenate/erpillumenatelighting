@@ -16,6 +16,7 @@ from illumenate_lighting.illumenate_lighting.catalog_studio import (
 	media,
 	meta,
 	recipes,
+	sets,
 )
 from illumenate_lighting.illumenate_lighting.catalog_studio import ops as op_model
 from illumenate_lighting.illumenate_lighting.catalog_studio import (
@@ -899,7 +900,7 @@ def save_recipe(
 	changeset's new records (``changeset``) instead of a ``body``."""
 	require("catalog")
 	if kind not in recipes.KINDS:
-		frappe.throw(_("Kind must be Records or Rows"))
+		frappe.throw(_("Kind must be Records, Rows or Set"))
 	if changeset:
 		source = frappe.get_doc(CHANGESET, changeset)
 		source.check_permission("read")
@@ -941,6 +942,45 @@ def delete_recipe(name):
 	doc.check_permission("delete")
 	frappe.delete_doc(RECIPE, doc.name)
 	return {"ok": True}
+
+
+# ---------------------------------------------------------------- standard sets (speed PDR B)
+
+MAX_RELATED = 5000
+
+
+@frappe.whitelist(methods=["GET"])
+def set_sources(doctype):
+	"""Relationship DocTypes whose records bind to ``doctype``, for Save as set (B2)."""
+	require("catalog")
+	_authorable(doctype)
+	readable = [dt for dt in meta.authorable_doctypes() if frappe.has_permission(dt, "read")]
+	return sets.sources(doctype, readable, frappe.get_meta)
+
+
+@frappe.whitelist(methods=["POST"])
+def related_rows(doctype, field, names, fields=None):
+	"""Records of ``doctype`` whose ``field`` is one of ``names``, with ``fields``: the rows a set
+	would add to, so Apply set skips rows that exist (B1)."""
+	require("catalog")
+	_authorable(doctype)
+	names = _json(names, [])
+	if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
+		frappe.throw(_("names must be a list of record names"))
+	known = {df.fieldname for df in frappe.get_meta(doctype).fields}
+	wanted = [f for f in (_json(fields, None) or []) if isinstance(f, str) and f in known]
+	if field not in known:
+		frappe.throw(_("{0} has no field {1}").format(doctype, field))
+	if not names:
+		return {"rows": [], "truncated": False}
+	rows = frappe.get_list(
+		doctype,
+		filters=[[field, "in", names]],
+		fields=list(dict.fromkeys(["name", field, *wanted])),
+		order_by="name asc",
+		limit_page_length=MAX_RELATED + 1,
+	)
+	return {"rows": rows[:MAX_RELATED], "truncated": len(rows) > MAX_RELATED}
 
 
 # ---------------------------------------------------------------- families (WP 2.2)

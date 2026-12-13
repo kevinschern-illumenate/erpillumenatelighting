@@ -371,6 +371,8 @@ export default function Grid({ doctype, entries, schema, index, readOnly, select
       {!readOnly && onTool && <Menu label="Rows ▾" ariaLabel="Row tools" className="rows-menu">
         <MenuItem disabled={!targetKeys.length} title="Ctrl/Cmd+Shift+D" onClick={() => onTool('duplicate', { keys: targetKeys })}>
           Duplicate {targetKeys.length ? plural(targetKeys.length, 'row') : 'selected rows'}</MenuItem>
+        <MenuItem disabled={!targetKeys.length} onClick={() => onTool('set', { keys: targetKeys })}>
+          Apply a set to {targetKeys.length ? plural(targetKeys.length, 'row') : 'selected rows'}…</MenuItem>
         <MenuItem onClick={() => onAddRows(Array.from({ length: 5 }, () => ({})))}>Add 5 new rows</MenuItem>
         <MenuItem onClick={() => onAddRows(Array.from({ length: 10 }, () => ({})))}>Add 10 new rows</MenuItem>
         {tables.length > 0 && <MenuSeparator />}

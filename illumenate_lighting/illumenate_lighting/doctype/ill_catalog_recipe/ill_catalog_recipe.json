@@ -39,11 +39,11 @@
    "fieldname": "kind",
    "fieldtype": "Select",
    "label": "Kind",
-   "options": "Records\nRows",
+   "options": "Records\nRows\nSet",
    "default": "Records",
    "in_list_view": 1,
    "in_standard_filter": 1,
-   "description": "Records: new records for a product, renamed with its code, series and name. Rows: a Generate rows pattern for one DocType."
+   "description": "Records: new records for a product, renamed with its code, series and name. Rows: a Generate rows pattern for one DocType. Set: a standard set of rows applied to many records (speed PDR B)."
   },
   {
    "fieldname": "product_type",
@@ -140,7 +140,7 @@
   }
  ],
  "links": [],
- "modified": "2026-12-12 00:00:00.000000",
+ "modified": "2026-12-13 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "ilLumenate Lighting",
  "name": "ilL-Catalog-Recipe",

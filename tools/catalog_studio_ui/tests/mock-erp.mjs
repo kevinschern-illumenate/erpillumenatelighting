@@ -5,6 +5,7 @@ const DRIVER = 'ilL-Spec-Driver';
 const CHILD = 'ilL-Child-Driver-Input-Protocol';
 const TEMPLATE = 'ilL-Fixture-Template';
 const ALLOWED = 'ilL-Child-Template-Allowed-Driver';
+const ELIGIBLE = 'ilL-Rel-Driver-Eligibility';
 
 export const SCHEMA = {
   [DRIVER]: { autoname: 'field:item', istable: 0, title_field: '', fields: [
@@ -23,12 +24,17 @@ export const SCHEMA = {
   [TEMPLATE]: { autoname: 'field:template_code', istable: 0, fields: [{ fieldname: 'template_code', label: 'Template Code', fieldtype: 'Data', reqd: 1 },
     { fieldname: 'template_name', label: 'Template Name', fieldtype: 'Data' }, { fieldname: 'driver', label: 'Driver', fieldtype: 'Link', options: DRIVER }, { fieldname: 'is_active', label: 'Is Active', fieldtype: 'Check', default: '1' },
     { fieldname: 'allowed_drivers', label: 'Allowed Drivers', fieldtype: 'Table', options: ALLOWED }] },
+  [ELIGIBLE]: { autoname: 'format:{template_type}-{fixture_template}-{driver_spec}', istable: 0, fields: [
+    { fieldname: 'template_type', label: 'Template Type', fieldtype: 'Select', options: `${TEMPLATE}\nilL-Tape-Neon-Template`, reqd: 1 },
+    { fieldname: 'fixture_template', label: 'Fixture Template', fieldtype: 'Dynamic Link', options: 'template_type', reqd: 1 },
+    { fieldname: 'driver_spec', label: 'Driver Spec', fieldtype: 'Link', options: DRIVER, reqd: 1 },
+    { fieldname: 'is_allowed', label: 'Is Allowed', fieldtype: 'Check', default: '1' }, { fieldname: 'is_active', label: 'Is Active', fieldtype: 'Check', default: '1' }] },
   [ALLOWED]: { autoname: '', istable: 1, fields: [{ fieldname: 'driver', label: 'Driver', fieldtype: 'Link', options: DRIVER, reqd: 1 }, { fieldname: 'note', label: 'Note', fieldtype: 'Data' }] },
 };
-const GROUPS = { [DRIVER]: 'Specs', UOM: 'Items', Item: 'Items', [TEMPLATE]: 'Templates' };
+const GROUPS = { [DRIVER]: 'Specs', UOM: 'Items', Item: 'Items', [TEMPLATE]: 'Templates', [ELIGIBLE]: 'Relationships' };
 const isEmpty = value => value === undefined || value === null || value === '' || (Array.isArray(value) && !value.length);
 const norm = value => JSON.stringify(isEmpty(value) ? null : value);
-const OFF = { [DRIVER]: ['is_active', 0], [TEMPLATE]: ['is_active', 0], Item: ['disabled', 1], UOM: ['enabled', 0] };
+const OFF = { [DRIVER]: ['is_active', 0], [TEMPLATE]: ['is_active', 0], Item: ['disabled', 1], UOM: ['enabled', 0], [ELIGIBLE]: ['is_active', 0] };
 
 /** The few filter operators the browser flows use, as frappe.get_list reads them. */
 function matches(name, record, filters) {
@@ -56,12 +62,17 @@ export function createMockErp() {
       'PS-150': { modified: stamp(), record: { item_code: 'PS-150' } }, 'DRV-NEW': { modified: stamp(), record: { item_code: 'DRV-NEW' } } },
     UOM: {},
     [TEMPLATE]: { 'TPL-60': { modified: stamp(), record: { template_code: 'TPL-60', template_name: 'TPL-60 Channel', driver: 'PS-60', is_active: 1 } } },
+    [ELIGIBLE]: { [`${TEMPLATE}-TPL-60-PS-60`]: { modified: stamp(), record: { template_type: TEMPLATE, fixture_template: 'TPL-60', driver_spec: 'PS-60', is_allowed: 1, is_active: 1 } } },
   };
   const recipes = {
     'RCP-00001': { name: 'RCP-00001', recipe_name: 'Driver kit', kind: 'Records', builtin: 1, shared: 1, product_type: 'Drivers', record_count: 2, code: 'KIT', series: 'KIT', product_name: '', prefix: '', can_write: false,
       body: { records: { Item: [{ item_code: 'KIT-ITEM' }], [DRIVER]: [{ item: 'KIT-ITEM', max_wattage: 30 }] }, external_links: {} } },
+    'RCP-00002': { name: 'RCP-00002', recipe_name: 'Driver list 1: PS-100, PS-150, PS-60', kind: 'Set', builtin: 1, shared: 1, product_type: 'Driver list', record_count: 3,
+      target_doctype: TEMPLATE, description: 'Seeded from production: the 3 rows 80 records share. Rename it to say what it is.', can_write: false,
+      body: { shape: 'records', doctype: ELIGIBLE, bind: 'fixture_template', type_field: 'template_type', for: TEMPLATE, keys: ['driver_spec'],
+        rows: [{ driver_spec: 'PS-100', is_allowed: 1 }, { driver_spec: 'PS-150', is_allowed: 1 }, { driver_spec: 'PS-60', is_allowed: 1 }] } },
   };
-  let recipeSeq = 1;
+  let recipeSeq = 2;
   const changesets = {};
   const receipts = [];
   let seq = 0;
@@ -299,6 +310,9 @@ export function createMockErp() {
       ? [{ name: 'tpl-60-channel', product_name: 'TPL-60 Channel', slug: 'tpl-60-channel', active: true, published: true, sync_status: 'Synced', because: ['ilL-Spec-Driver PS-60'] }] : [] }),
     recipe_list: ({ kind, doctype }) => Object.values(recipes).filter(row => (!kind || row.kind === kind) && (!doctype || row.target_doctype === doctype)).map(recipeSummary),
     recipe: ({ name }) => recipes[name],
+    set_sources: ({ doctype }) => (doctype === TEMPLATE ? [{ doctype: ELIGIBLE, bind: 'fixture_template', type_field: 'template_type' }] : []),
+    related_rows: ({ doctype, field, names }) => ({ truncated: false, rows: Object.entries(db[doctype] || {})
+      .filter(([, row]) => names.includes(row.record[field])).map(([name, row]) => ({ name, ...row.record })) }),
     recipe_run: ({ name, code, series }) => {
       if (!String(series || '').trim()) throw Object.assign(new Error('Enter the new series'), { status: 417 });
       const recipe = recipes[name];
@@ -311,7 +325,7 @@ export function createMockErp() {
       const name = `RCP-${String(recipeSeq).padStart(5, '0')}`;
       const made = changeset ? { records: changesets[changeset].ops.filter(op => op.op === 'create').reduce((out, op) => ({ ...out, [op.doctype]: [...(out[op.doctype] || []), op.values] }), {}) } : body;
       recipes[name] = { name, recipe_name: recipeName, kind, builtin: 0, shared: 0, can_write: true, record_count: Object.values(made.records || {}).flat().length,
-        target_doctype: kind === 'Rows' ? made.doctype : '', product_type: '', code: '', series: '', product_name: '', prefix: '', body: made };
+        target_doctype: kind === 'Rows' ? made.doctype : kind === 'Set' ? made.for : '', product_type: '', code: '', series: '', product_name: '', prefix: '', body: made };
       return recipeSummary(recipes[name]);
     },
     delete_recipe: ({ name }) => { delete recipes[name]; return { ok: true }; },
