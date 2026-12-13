@@ -3,7 +3,8 @@
 // autosave and reopening on "another browser", a conflict, Excel paste and Apply; then phase 2's
 // tools: old drafts, recipes, find & replace, generate rows, uploads, media, Clone family and impact;
 // then phase 3's: a bulk "Set field where…" applied in the background, revert, rename, sharing,
-// comments and the "also edited in" hint.
+// comments and the "also edited in" hint; then the tablet PDR: an iPad in portrait (narrow: Grid/Record
+// switch, drawer, sections, hidden fields, stepper) and landscape (medium: rail, splitter, text size).
 // CI: npm ci --prefix tests/portal_e2e, then BROWSER_EXECUTABLE=... npm run test:browser.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -20,7 +21,7 @@ function playwright() {
 const { chromium } = playwright();
 const assets = new URL('../../../illumenate_lighting/public/catalog_studio/', import.meta.url);
 const API = '/api/method/illumenate_lighting.illumenate_lighting.catalog_studio.api.';
-const PAGE = '<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="/assets/catalog-studio.css"></head>'
+const PAGE = '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/assets/catalog-studio.css"></head>'
   + '<body class="studio-page"><div id="root"></div><script src="/assets/catalog-studio.js"></script>'
   + `<script>IllCatalogStudio.mount("root", {csrfToken: "test-token", apiBase: "${API}", user: "studio@example.com", manager: location.search.includes("manager=1")})</script></body></html>`;
 
@@ -28,8 +29,10 @@ const erp = createMockErp();
 const browser = await chromium.launch({ executablePath: process.env.BROWSER_EXECUTABLE || undefined, args: ['--no-sandbox'] });
 const errors = [];
 
-async function open(path = '/catalog-studio', { storage = null } = {}) {
-  const context = await browser.newContext({ viewport: { width: 1500, height: 950 } });
+// An iPad: touch, a coarse pointer and the viewport in CSS pixels.
+const ipad = (width, height) => ({ viewport: { width, height }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
+async function open(path = '/catalog-studio', { storage = null, device = { viewport: { width: 1500, height: 950 } } } = {}) {
+  const context = await browser.newContext(device);
   if (storage) await context.addInitScript(items => { for (const [key, value] of Object.entries(items)) localStorage.setItem(key, value); }, storage);
   await context.route('http://studio.test/**', async route => {
     const url = new URL(route.request().url());
@@ -399,6 +402,80 @@ try {
   const mine = Object.keys(erp.changesets).filter(name => name.startsWith('CS-2026')).at(-1);
   assert.equal(erp.changesets[mine].assigned_to, 'pat@example.com');
   await sixth.close();
+
+  // ---- Tablet PDR, iPad portrait (820 px): one pane at a time, DocTypes in a drawer.
+  const { context: tablet, page: pad } = await open('/catalog-studio', { device: ipad(820, 1180) });
+  const studio = pad.locator('.studio');
+  await until(async () => /\bis-narrow\b/.test(await studio.getAttribute('class')), 'narrow mode');
+  assert.match(await studio.getAttribute('class'), /\bis-touch\b/);
+  assert.equal(await studio.evaluate(el => getComputedStyle(el).getPropertyValue('--fs').trim()), '15px', 'touch starts at 15 px text');
+  const topBar = await pad.locator('.studio-top').boundingBox();
+  assert.ok(topBar.height <= 64, `one-row top bar, got ${topBar.height}`);
+  await pad.getByRole('button', { name: 'Show DocTypes' }).click();
+  const drawer = pad.getByRole('dialog', { name: 'DocTypes' });
+  await drawer.getByRole('button', { name: 'Open ilL-Spec-Driver records' }).click();
+  await pad.getByRole('dialog', { name: 'Open ilL-Spec-Driver records' }).getByRole('button', { name: 'Open all matching (up to 200)' }).click();
+  await until(async () => (await pad.locator('tbody .grid-row').count()) >= 3, 'rows on the iPad');
+  await until(async () => !(await drawer.count()), 'the drawer closes');
+  assert.equal(await pad.getByRole('complementary', { name: 'Inspector' }).count(), 0, 'grid view shows the grid alone');
+  await pad.getByRole('button', { name: 'Show row 1' }).click();
+  const padInspector = pad.getByRole('complementary', { name: 'Inspector' });
+  await padInspector.waitFor();
+  assert.equal(await pad.locator('.grid-scroll').count(), 0, 'record view shows the record alone');
+  const padBox = await padInspector.boundingBox();
+  assert.ok(padBox.width >= 800, `the record gets the full width, got ${padBox.width}`);
+  for (const name of ['Electrical', 'Controls']) await padInspector.getByRole('button', { name: new RegExp(`^${name}`) }).waitFor();
+  await padInspector.getByText('1 of', { exact: false }).waitFor();
+  await padInspector.getByRole('button', { name: 'Next record' }).click();
+  await padInspector.getByText(/^2 of \d+$/).waitFor();
+  // depends_on: DALI Address shows only when Dimming is DALI.
+  assert.equal(await padInspector.getByLabel('DALI Address', { exact: true }).count(), 0);
+  await padInspector.getByText(/Show hidden fields \(1\)/).waitFor();
+  await padInspector.getByLabel('Dimming', { exact: true }).selectOption('DALI');
+  await padInspector.getByLabel('DALI Address', { exact: true }).waitFor();
+  // Sections fold, and a chip narrows the fields to the changed one.
+  const electrical = padInspector.getByRole('button', { name: /^Electrical/ });
+  await electrical.click();
+  assert.equal(await electrical.getAttribute('aria-expanded'), 'false');
+  assert.equal(await padInspector.getByLabel('Max Wattage', { exact: true }).count(), 0, 'a folded section hides its fields');
+  await electrical.click();
+  await padInspector.getByRole('button', { name: /^Changed 1$/ }).click();
+  assert.equal(await padInspector.getByLabel('Max Wattage', { exact: true }).count(), 0);
+  await padInspector.getByLabel('Dimming', { exact: true }).waitFor();
+  await padInspector.getByRole('button', { name: 'All', exact: true }).click();
+  await padInspector.getByRole('button', { name: 'Record actions' }).click();
+  await pad.locator('.record-actions').getByRole('button', { name: 'Reload from ERPNext' }).waitFor();
+  await pad.keyboard.press('Escape');
+  await padInspector.getByRole('button', { name: '‹ Grid' }).click();
+  await pad.locator('.grid-scroll').waitFor();
+  await shot(pad, 'ipad-portrait');
+  await tablet.close();
+
+  // ---- iPad landscape (1180 px): a rail, the grid and a 420 px Inspector; drag it wider; Aa.
+  const { context: wideTablet, page: land } = await open('/catalog-studio', { device: ipad(1180, 820) });
+  await until(async () => /\bis-medium\b/.test(await land.locator('.studio').getAttribute('class')), 'medium mode');
+  await land.locator('.explorer-rail').getByRole('button', { name: 'Show DocTypes' }).click();
+  await land.getByRole('dialog', { name: 'DocTypes' }).getByRole('button', { name: 'Open ilL-Spec-Driver records' }).click();
+  await land.getByRole('dialog', { name: 'Open ilL-Spec-Driver records' }).getByRole('button', { name: 'Open all matching (up to 200)' }).click();
+  await until(async () => (await land.locator('tbody .grid-row').count()) >= 3, 'rows in landscape');
+  await land.getByRole('button', { name: 'Show row 1' }).click();
+  const landInspector = land.getByRole('complementary', { name: 'Inspector' });
+  await landInspector.waitFor();
+  const before = await landInspector.boundingBox();
+  assert.ok(Math.abs(before.width - 420) <= 2, `420 px Inspector, got ${before.width}`);
+  assert.ok((await land.locator('.grid-scroll').boundingBox()).width >= 600, 'the grid keeps room beside it');
+  const splitter = land.getByRole('separator', { name: 'Resize the inspector' });
+  await splitter.focus();
+  await land.keyboard.press('ArrowLeft');
+  await until(async () => Math.abs((await landInspector.boundingBox()).width - 440) <= 2, 'a wider Inspector');
+  await land.getByRole('button', { name: 'More' }).click();
+  await land.getByRole('button', { name: 'Larger text' }).click();
+  await until(async () => (await land.locator('.studio').evaluate(el => getComputedStyle(el).getPropertyValue('--fs').trim())) === '16px', 'larger text');
+  const prefs = JSON.parse(await land.evaluate(() => localStorage.getItem('ill-catalog-studio-layout')));
+  assert.equal(prefs.font, 16);
+  assert.equal(prefs.inspectorWidth.medium, 440);
+  await shot(land, 'ipad-landscape');
+  await wideTablet.close();
 
   assert.deepEqual(errors, []);
   console.log('Catalog Studio browser flows passed.');

@@ -4,7 +4,11 @@ const GROUPS = ['Specs', 'Templates', 'Attributes', 'Maps', 'Items', 'Webflow', 
 const short = doctype => doctype.replace(/^ilL-/, '');
 
 /** Every authorable DocType, grouped, with live counts. Clicking one opens its record list. */
-export function Explorer({ doctypes, summary, active, error, onPick, onNew, onTab }) {
+/**
+ * `onHide` adds a « button that collapses the Explorer to a rail (wide layout) or closes the drawer
+ * (medium and narrow layouts, tablet PDR 4.1).
+ */
+export function Explorer({ doctypes, summary, active, error, onPick, onNew, onTab, onHide = null, hideLabel = 'Hide DocTypes' }) {
   const [filter, setFilter] = useState('');
   const [closed, setClosed] = useState(() => new Set());
   const needle = filter.trim().toLowerCase();
@@ -17,6 +21,8 @@ export function Explorer({ doctypes, summary, active, error, onPick, onNew, onTa
     return next;
   });
   return <nav className="explorer" aria-label="Explorer">
+    {onHide && <div className="explorer-head"><span className="muted small">DocTypes</span>
+      <button type="button" className="icon" aria-label={hideLabel} title={hideLabel} onClick={onHide}>«</button></div>}
     {summary.length > 0 && <section>
       <h3>In this changeset</h3>
       <ul>{summary.map(row => <li key={row.doctype}>
@@ -41,7 +47,7 @@ export function Explorer({ doctypes, summary, active, error, onPick, onNew, onTa
 }
 
 /** Search names across every authorable DocType; Enter or a click opens the record. */
-export function Omnibox({ api, onOpen }) {
+export function Omnibox({ api, onOpen, autoFocus = false, onDone = null }) {
   const [txt, setTxt] = useState('');
   const [results, setResults] = useState([]);
   const [open, setOpen] = useState(false);
@@ -61,16 +67,16 @@ export function Omnibox({ api, onOpen }) {
       }).catch(() => {});
     }, 250);
   };
-  const choose = row => { onOpen(row.doctype, [row.name]); setOpen(false); setTxt(''); setResults([]); };
+  const choose = row => { onOpen(row.doctype, [row.name]); setOpen(false); setTxt(''); setResults([]); onDone?.(); };
   return <div className="omnibox" onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}>
-    <input type="search" placeholder="⌕ Search any record…" aria-label="Search any record" value={txt} role="combobox" aria-expanded={open}
+    <input type="search" placeholder="⌕ Search any record…" aria-label="Search any record" value={txt} role="combobox" aria-expanded={open} autoFocus={autoFocus}
       onChange={event => { setTxt(event.target.value); search(event.target.value); }}
       onFocus={() => results.length && setOpen(true)}
       onKeyDown={event => {
         if (event.key === 'ArrowDown') { event.preventDefault(); setCursor(Math.min(results.length - 1, cursor + 1)); }
         else if (event.key === 'ArrowUp') { event.preventDefault(); setCursor(Math.max(0, cursor - 1)); }
         else if (event.key === 'Enter' && results[cursor]) { event.preventDefault(); choose(results[cursor]); }
-        else if (event.key === 'Escape') setOpen(false);
+        else if (event.key === 'Escape') { setOpen(false); onDone?.(); }
       }} />
     {open && txt.trim().length >= 2 && <ul className="omnibox-results" role="listbox">
       {results.length ? results.map((row, i) => <li key={`${row.doctype}:${row.name}`} role="option" aria-selected={i === cursor}>

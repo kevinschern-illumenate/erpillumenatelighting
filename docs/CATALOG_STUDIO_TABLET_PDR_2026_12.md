@@ -1,6 +1,6 @@
 # Catalog Studio on iPad: layout, responsive design and quality of life (PDR)
 
-Status: proposed, 2026-12-13. Follows `CATALOG_STUDIO_PDR_2026_12.md` (phases 0 to 4 shipped).
+Status: implemented (T1–T5), 2026-12-13, with the recommended decision on TD1–TD6. See §9. Follows `CATALOG_STUDIO_PDR_2026_12.md` (phases 0 to 4 shipped).
 Scope: the Studio page (`/catalog-studio`, `tools/catalog_studio_ui`) and its Command Center embed.
 Nothing here changes how changesets are saved, checked or applied.
 
@@ -314,3 +314,22 @@ Migrate). T4 also changes `meta.py`, which is still a normal deploy with no Migr
 T1 → T2 → T3 → T4. Each phase is independently deployable. After T1 and T2, iPad landscape is
 comfortable and portrait is workable. T3 makes portrait, iPad mini and Split View first-class.
 T4 is the biggest win for long records on any device.
+
+## 9. Implementation notes
+
+All four phases shipped together, with the recommendation taken on every decision: (a) on TD1 to TD6.
+
+- **Code.** `layout-model.js` (modes, sizes, splitter clamp, device preferences), `depends-model.js`
+  (a `depends_on` reader that returns "unknown" for anything it can't fully parse, so the field shows),
+  `inspector-model.js` (sections, chips, field matching) and `Layout.jsx` (menus, text size,
+  splitter, drawer), all with unit tests in `tests/tablet.test.js`. `meta.py` adds `section` and `tab`
+  to each field from the DocType's Section and Tab Breaks; schema version 4 (additive).
+- **One change from §4.2.** On a touch screen the grid toolbar uses **Columns ▾** in wide mode too:
+  on an iPad Pro 13" landscape the inline controls wrapped the toolbar to two rows (91 px → 49 px).
+- **Bundle.** 369.8 KB against the new 380 KB budget (TD5).
+- **Checks.** `tests/studio-browser.mjs` adds iPad portrait (820×1180) and landscape (1180×820) with
+  touch emulation: narrow and medium modes, the one-row top bar, the drawer, the Grid/Record switch,
+  full-width Record view, sections fold, `depends_on` hide and reveal, chips, the stepper, record
+  actions in **⋯**, a 420 px Inspector widened by the splitter, and Text size saved to the device.
+  The desktop flows are unchanged and pass. The typing-latency probe from `47ac1e8` shows no long
+  tasks while typing, including across the autosave.

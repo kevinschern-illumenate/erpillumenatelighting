@@ -1,6 +1,7 @@
 # Catalog Studio: PDR and Implementation Plan
 
 2026-12-12 · branch `claude/kind-albattani-s7u4uq` · status: **approved 2026-12-12 (D1–D10 as recommended); Phases 0 and 1 built, see sections 0 and 0.1**
+Tablet and iPad layout: `CATALOG_STUDIO_TABLET_PDR_2026_12.md` (implemented 2026-12-13).
 
 Audience: Kevin, for the decisions in section 11. After that, the engineer or coding agent who builds it.
 Claims about the code were read at HEAD `aae64b4`. File paths are relative to the repository root.

@@ -1,10 +1,13 @@
-import { memo, useEffect, useRef, useState } from 'react';
+import { Fragment, memo, useEffect, useRef, useState } from 'react';
 import { FieldInput, shown } from './FieldInput.jsx';
 import { missingLink } from './findings-model.js';
 import { TABLE_TYPES } from './grid-model.js';
 import { changedFields, label as entryLabel, setValue, status } from './changeset-model.js';
 import { deactivateField, deskUrl, doctypeOf, editableField, naming, plainText } from './schema-model.js';
 import { AlsoEdited } from './Power.jsx';
+import { Menu } from './Layout.jsx';
+import { conditionMet } from './depends-model.js';
+import { chipCounts, CHIPS, fieldMatches, groupSections, isShort, sectionOf } from './inspector-model.js';
 
 const STATUS_TEXT = { new: 'New record', modified: 'Modified', deactivating: 'Will be deactivated', renamed: 'Will be renamed', existing: 'Unchanged' };
 
@@ -110,74 +113,184 @@ function UsedBy({ api, doctype, name, onOpen }) {
  * The selected record as a form, with every field and its description, change markers, conflicts,
  * child tables, and the records it links to and is used by.
  */
-export default function Inspector({ entry, schema, findings, readOnly, api, focus, authorable, doctypes = [], onEdit, onRevertField, onRevertRecord, onDeactivate, onRemove, onReload, onResolve, onOpen, onAddMissing, onFamily = null, onRename = null, alsoEdited = null }) {
+/**
+ * The selected record, field by field (tablet PDR 4.3): fields grouped by their Desk sections
+ * (collapsible, remembered per DocType), a find-a-field box, filter chips, a jump menu, fields hidden
+ * by their `depends_on` condition (TD4) and two columns of short fields when the panel is wide.
+ * In the medium and narrow layouts the header is compact and the record actions sit in a ⋯ menu.
+ */
+export default function Inspector({ entry, schema, findings, readOnly, api, focus, authorable, doctypes = [], onEdit, onRevertField, onRevertRecord, onDeactivate, onRemove, onReload, onResolve, onOpen, onAddMissing, onFamily = null, onRename = null, alsoEdited = null,
+  mode = 'wide', wide = false, onBack = null, onStep = null, stepAt = -1, stepTotal = 0, prefs = null, onPrefs = null }) {
   const [showHidden, setShowHidden] = useState(false);
+  const [needle, setNeedle] = useState('');
+  const [opened, setOpened] = useState(() => new Set());
+  const scroller = useRef(null);
+  const meta = entry ? doctypeOf(schema, entry.doctype) : null;
+  const doctype = entry?.doctype;
+
+  // Sections holding a problem, or the field the review pointed at, open by themselves.
+  useEffect(() => {
+    if (!meta) return;
+    const keys = new Set();
+    for (const field of meta.fields) {
+      if (findings?.cells?.get(field.fieldname)?.length || findings?.conflicts?.[field.fieldname] || field.fieldname === focus) keys.add(sectionOf(field));
+    }
+    setOpened(keys);
+    if (focus && entry) win().requestAnimationFrame(() => document.getElementById(`fw-${entry.key}-${focus}`)?.scrollIntoView({ block: 'nearest' }));
+  }, [entry?.key, focus, meta]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const nav = <>
+    {onBack && <button type="button" className="back-button" onClick={onBack}>‹ Grid</button>}
+  </>;
   if (!entry) {
-    return <aside className="inspector is-empty" aria-label="Inspector"><p className="muted">Select a row to see all of its fields, what it links to and what uses it.</p></aside>;
+    return <aside className="inspector is-empty" aria-label="Inspector">{nav}
+      <p className="muted">{onBack ? 'Pick a row in the grid' : 'Select a row'} to see all of its fields, what it links to and what uses it.</p></aside>;
   }
-  const meta = doctypeOf(schema, entry.doctype);
-  if (!meta || !entry.values) return <aside className="inspector" aria-label="Inspector"><p className="muted">Loading {entry.doctype}…</p></aside>;
+  if (!meta || !entry.values) return <aside className="inspector" aria-label="Inspector">{nav}<p className="muted">Loading {entry.doctype}…</p></aside>;
+  const compact = mode !== 'wide';
   const kind = status(entry);
   const changed = new Set(changedFields(entry));
   const off = deactivateField(entry.doctype, schema);
   const rule = naming(entry.doctype, schema);
   const conflicts = findings?.conflicts || {};
-  const fields = meta.fields.filter(field => showHidden || !field.hidden);
+  const problems = new Set([...(findings?.cells?.keys() || []), ...Object.keys(conflicts)]);
+  const facts = { changed, problems };
+  const chip = prefs?.filters?.[doctype] || 'all';
+  const collapsed = new Set(prefs?.sections?.[doctype] || []);
+  // Hidden: Desk-hidden fields and fields whose condition is false, unless they hold a change or a problem.
+  const kept = field => changed.has(field.fieldname) || problems.has(field.fieldname);
+  const visible = field => (!field.hidden && conditionMet(field, entry.values)) || kept(field);
+  const fields = meta.fields.filter(field => showHidden || visible(field));
+  const hiddenCount = meta.fields.length - meta.fields.filter(visible).length;
+  const lowered = needle.trim().toLowerCase();
+  const filtering = chip !== 'all' || Boolean(lowered);
+  const matching = fields.filter(field => fieldMatches(field, { chip, needle: lowered, values: entry.values, facts }));
+  const sections = groupSections(fields);
+  const headed = sections.length > 1;
+  const sectionIndex = new Map(sections.map((group, i) => [group.key, i]));
+  const counts = chipCounts(fields, entry.values, facts);
   const links = meta.fields.filter(field => field.fieldtype === 'Link' && entry.values[field.fieldname]);
   const editField = (field, value) => onEdit([{ key: entry.key, field, value }], { label: `Edit ${field}`, coalesce: `${entry.key}.${field}` });
   const locked = field => readOnly || !editableField(field) || (entry.kind === 'existing' && rule.kind === 'field' && rule.field === field.fieldname);
+  const setChip = next => onPrefs?.(previous => ({ ...previous, filters: { ...previous.filters, [doctype]: next } }));
+  const setCollapsed = (key, on) => onPrefs?.(previous => {
+    const list = (previous.sections[doctype] || []).filter(item => item !== key);
+    return { ...previous, sections: { ...previous.sections, [doctype]: on ? [...list, key] : list } };
+  });
+  const toggleSection = (key, open) => {
+    setCollapsed(key, open);
+    setOpened(previous => { const next = new Set(previous); next.delete(key); return next; });
+  };
+  const jump = key => {
+    setNeedle('');
+    if (chip !== 'all') setChip('all');
+    if (collapsed.has(key)) setCollapsed(key, false);
+    setOpened(previous => new Set(previous).add(key));
+    win().setTimeout(() => {
+      const box = scroller.current;
+      const target = document.getElementById(`sec-${entry.key}-${sectionIndex.get(key)}`);
+      if (!box || !target) return;
+      const head = box.querySelector('.inspector-head');
+      box.scrollTop += target.getBoundingClientRect().top - box.getBoundingClientRect().top - (head?.offsetHeight || 0);
+    }, 30);
+  };
 
-  return <aside className="inspector" aria-label="Inspector">
+  const actions = [
+    onFamily && <button key="family" type="button" onClick={() => onFamily('open')} title="Open the template or product with its specs, Items, maps and attributes">Open family</button>,
+    onFamily && <button key="clone" type="button" onClick={() => onFamily('clone')} title="Copy the whole family under new names, as new records">Clone family…</button>,
+    entry.kind === 'existing' && !readOnly && <button key="reload" type="button" onClick={() => onReload(entry.key)} title="Load the latest version from ERPNext and keep your edits on top">Reload from ERPNext</button>,
+    kind !== 'existing' && kind !== 'new' && !readOnly && <button key="revert" type="button" onClick={() => onRevertRecord(entry.key)}>Revert all changes</button>,
+    entry.kind === 'existing' && off && !readOnly && <button key="deactivate" type="button" onClick={() => onDeactivate(entry.key, !entry.deactivate)}>
+      {entry.deactivate ? 'Keep active' : 'Deactivate'}</button>,
+    !readOnly && <button key="close" type="button" onClick={() => onRemove(entry.key)}>{entry.kind === 'new' ? 'Delete this new row' : kind === 'existing' ? 'Close' : 'Discard changes and close'}</button>,
+  ].filter(Boolean);
+  const desk = entry.kind === 'existing' && <a href={deskUrl(entry.doctype, entry.name)} target="_blank" rel="noreferrer">Open in Desk ↗</a>;
+
+  const renderField = field => {
+    const value = entry.values[field.fieldname];
+    const isTable = TABLE_TYPES.has(field.fieldtype);
+    const isChanged = changed.has(field.fieldname);
+    const conflict = conflicts[field.fieldname];
+    const cell = findings?.cells.get(field.fieldname) || [];
+    const hidden = field.hidden || !conditionMet(field, entry.values);
+    const short = wide && isShort(field) && !conflict;
+    return <div key={field.fieldname} id={`fw-${entry.key}-${field.fieldname}`}
+      className={`field${short ? ' field-short' : ''}${field.fieldtype === 'Check' ? ' field-check' : ''}${isChanged ? ' is-changed' : ''}${conflict ? ' has-conflict' : ''}${hidden ? ' is-hidden' : ''}`}>
+      <label htmlFor={`f-${entry.key}-${field.fieldname}`}>{field.label || field.fieldname}{field.reqd ? <span className="reqd">*</span> : null}
+        <span className="muted small"> {field.fieldtype}{field.options && field.fieldtype === 'Link' ? ` → ${field.options}` : ''}</span></label>
+      {isTable
+        ? <ChildTable record={entry.key} field={field} rows={value} schema={schema} readOnly={locked(field)} issues={cell} highlight={focus === field.fieldname}
+          onChange={rows => onEdit([{ key: entry.key, field: field.fieldname, value: rows }], { label: `Edit ${field.label}` })} />
+        : <FieldInput id={`f-${entry.key}-${field.fieldname}`} field={field} value={value} row={entry.values} readOnly={locked(field)}
+          onChange={next => editField(field.fieldname, next)} />}
+      {field.description && <p className="field-help">{plainText(field.description)}</p>}
+      {isChanged && entry.kind === 'existing' && <p className="field-was">
+        Was: <code>{isTable ? `${(entry.base?.[field.fieldname] || []).length} rows` : shown(entry.base?.[field.fieldname]) || '(empty)'}</code>
+        {!readOnly && <button type="button" className="link" onClick={() => onRevertField(entry.key, field.fieldname)}>Revert</button>}</p>}
+      {conflict && <Conflict field={field.fieldname} conflict={conflict} readOnly={readOnly} onResolve={(fieldname, choice, theirs) => onResolve(entry.key, fieldname, choice, theirs)} />}
+      {!isTable && <Messages items={cell} doctypes={doctypes} onAddMissing={readOnly ? null : onAddMissing} />}
+    </div>;
+  };
+  const tally = list => {
+    const nChanged = list.filter(field => changed.has(field.fieldname)).length;
+    const nProblems = list.filter(field => problems.has(field.fieldname)).length;
+    return <span className="section-counts">
+      {nChanged ? <span className="mark-modified" title={`${nChanged} changed`}>● {nChanged}</span> : null}
+      {nProblems ? <span className="mark-error" title={`${nProblems} with problems`}>! {nProblems}</span> : null}
+      <span className="muted">{list.length}</span></span>;
+  };
+
+  return <aside className={`inspector${compact ? ' is-compact' : ''}`} aria-label="Inspector" ref={scroller}>
     <header className="inspector-head">
-      <div className="muted">{entry.doctype}</div>
+      <div className="inspector-nav">
+        {nav}
+        <span className="muted inspector-doctype">{entry.doctype}</span>
+        {onStep && stepTotal > 1 && <span className="stepper">
+          <button type="button" className="icon" aria-label="Previous record" title="Previous record (Ctrl/Cmd+↑)" disabled={stepAt <= 0} onClick={() => onStep(-1)}>‹</button>
+          <span className="muted small">{stepAt + 1} of {stepTotal}</span>
+          <button type="button" className="icon" aria-label="Next record" title="Next record (Ctrl/Cmd+↓)" disabled={stepAt >= stepTotal - 1} onClick={() => onStep(1)}>›</button>
+        </span>}
+        {compact && actions.length > 0 && <Menu label="⋯" ariaLabel="Record actions" className="record-actions">{actions.map(button => <li key={button.key}>{button}</li>)}</Menu>}
+      </div>
       <h2>{entryLabel(entry, schema)}</h2>
       <span className={`chip chip-${kind}`}>{STATUS_TEXT[kind]}</span>
-      <div className="inspector-actions">
-        {entry.kind === 'existing' && <a href={deskUrl(entry.doctype, entry.name)} target="_blank" rel="noreferrer">Open in Desk ↗</a>}
-        {onFamily && <button type="button" onClick={() => onFamily('open')} title="Open the template or product with its specs, Items, maps and attributes">Open family</button>}
-        {onFamily && <button type="button" onClick={() => onFamily('clone')} title="Copy the whole family under new names, as new records">Clone family…</button>}
-        {entry.kind === 'existing' && !readOnly && <button type="button" onClick={() => onReload(entry.key)} title="Load the latest version from ERPNext and keep your edits on top">Reload from ERPNext</button>}
-        {kind !== 'existing' && kind !== 'new' && !readOnly && <button type="button" onClick={() => onRevertRecord(entry.key)}>Revert all changes</button>}
-        {entry.kind === 'existing' && off && !readOnly && <button type="button" onClick={() => onDeactivate(entry.key, !entry.deactivate)}>
-          {entry.deactivate ? 'Keep active' : 'Deactivate'}</button>}
-        {!readOnly && <button type="button" onClick={() => onRemove(entry.key)}>{entry.kind === 'new' ? 'Delete this new row' : kind === 'existing' ? 'Close' : 'Discard changes and close'}</button>}
+      {compact ? desk && <span className="inspector-desk">{desk}</span>
+        : <div className="inspector-actions">{desk}{actions}</div>}
+      {entry.kind === 'existing' && !off && !compact && <p className="muted small">This DocType has no Is Active, Disabled or Enabled field, so it can't be deactivated here.</p>}
+      <div className="field-tools">
+        <input type="search" className="field-find" placeholder="Find a field" aria-label="Find a field" value={needle} onChange={event => setNeedle(event.target.value)} />
+        <span className="chips" role="group" aria-label="Show fields">{CHIPS.map(item => <button key={item.key} type="button" aria-pressed={chip === item.key}
+          className={`chip-button${chip === item.key ? ' is-active' : ''}${item.key === 'problems' && counts.problems ? ' has-problems' : ''}`} onClick={() => setChip(item.key)}>
+          {item.label}{item.key === 'all' ? '' : ` ${counts[item.key]}`}</button>)}</span>
+        {headed && <Menu label="Sections ▾" ariaLabel="Jump to a section" className="section-jump">
+          {sections.map(group => <li key={group.key}><button type="button" role="menuitem" onClick={() => jump(group.key)}>
+            <span>{group.key}</span>{tally(group.fields)}</button></li>)}
+        </Menu>}
       </div>
-      {entry.kind === 'existing' && !off && <p className="muted small">This DocType has no Is Active, Disabled or Enabled field, so it can't be deactivated here.</p>}
     </header>
     <AlsoEdited items={alsoEdited} />
     <Messages items={findings?.row} doctypes={doctypes} onAddMissing={readOnly ? null : onAddMissing} />
     {entry.kind === 'existing' && (onRename && !readOnly ? <Rename entry={entry} onRename={onRename} />
       : rule.kind === 'field' && <p className="muted small">The name comes from {rule.field}{onRename ? '' : '; a System Manager can rename it'}.</p>)}
-    <div className="inspector-fields">
+    <div className={`inspector-fields${wide ? ' is-two-col' : ''}`}>
       {rule.kind === 'prompt' && <div className="field">
         <label>Record name<span className="reqd">*</span></label>
         {entry.kind === 'existing' ? <span className="field-text">{entry.name}</span>
           : <input type="text" value={entry.values.name || ''} aria-label="Record name" disabled={readOnly} onChange={event => editField('name', event.target.value)} />}
         <Messages items={findings?.cells.get('name')} />
       </div>}
-      {fields.map(field => {
-        const value = entry.values[field.fieldname];
-        const isTable = TABLE_TYPES.has(field.fieldtype);
-        const isChanged = changed.has(field.fieldname);
-        const conflict = conflicts[field.fieldname];
-        const cell = findings?.cells.get(field.fieldname) || [];
-        return <div key={field.fieldname} className={`field${isChanged ? ' is-changed' : ''}${conflict ? ' has-conflict' : ''}${field.hidden ? ' is-hidden' : ''}`}>
-          <label htmlFor={`f-${entry.key}-${field.fieldname}`}>{field.label || field.fieldname}{field.reqd ? <span className="reqd">*</span> : null}
-            <span className="muted small"> {field.fieldtype}{field.options && field.fieldtype === 'Link' ? ` → ${field.options}` : ''}</span></label>
-          {isTable
-            ? <ChildTable record={entry.key} field={field} rows={value} schema={schema} readOnly={locked(field)} issues={cell} highlight={focus === field.fieldname}
-              onChange={rows => onEdit([{ key: entry.key, field: field.fieldname, value: rows }], { label: `Edit ${field.label}` })} />
-            : <FieldInput id={`f-${entry.key}-${field.fieldname}`} field={field} value={value} row={entry.values} readOnly={locked(field)}
-              onChange={next => editField(field.fieldname, next)} />}
-          {field.description && <p className="field-help">{plainText(field.description)}</p>}
-          {isChanged && entry.kind === 'existing' && <p className="field-was">
-            Was: <code>{isTable ? `${(entry.base?.[field.fieldname] || []).length} rows` : shown(entry.base?.[field.fieldname]) || '(empty)'}</code>
-            {!readOnly && <button type="button" className="link" onClick={() => onRevertField(entry.key, field.fieldname)}>Revert</button>}</p>}
-          {conflict && <Conflict field={field.fieldname} conflict={conflict} readOnly={readOnly} onResolve={(fieldname, choice, theirs) => onResolve(entry.key, fieldname, choice, theirs)} />}
-          {!isTable && <Messages items={cell} doctypes={doctypes} onAddMissing={readOnly ? null : onAddMissing} />}
-        </div>;
+      {groupSections(matching).map(group => {
+        const body = <div className="section-body">{group.fields.map(renderField)}</div>;
+        if (!headed) return <Fragment key={group.key}>{body}</Fragment>;
+        const open = filtering || opened.has(group.key) || !collapsed.has(group.key);
+        return <section key={group.key} id={`sec-${entry.key}-${sectionIndex.get(group.key)}`} className={`field-section${open ? ' is-open' : ''}`}>
+          <h4><button type="button" className="section-toggle" aria-expanded={open} onClick={() => toggleSection(group.key, open)}>
+            <span className="caret" aria-hidden="true">{open ? '▾' : '▸'}</span><span className="section-name">{group.key}</span>{tally(group.fields)}</button></h4>
+          {open && body}
+        </section>;
       })}
-      <label className="grid-toggle"><input type="checkbox" checked={showHidden} onChange={event => setShowHidden(event.target.checked)} /> Show hidden fields</label>
+      {filtering && !matching.length && <p className="muted">No fields match. <button type="button" className="link" onClick={() => { setNeedle(''); setChip('all'); }}>Show all fields</button></p>}
+      <label className="grid-toggle"><input type="checkbox" checked={showHidden} onChange={event => setShowHidden(event.target.checked)} /> Show hidden fields{hiddenCount ? ` (${hiddenCount})` : ''}</label>
     </div>
     <section className="inspector-section">
       <h3>Links to</h3>
@@ -197,3 +310,4 @@ export default function Inspector({ entry, schema, findings, readOnly, api, focu
   </aside>;
 }
 
+const win = () => window;

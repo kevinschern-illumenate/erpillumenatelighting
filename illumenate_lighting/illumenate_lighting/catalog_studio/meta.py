@@ -89,12 +89,25 @@ def field_dict(df, writable_levels=None):
 
 
 def doctype_dict(meta, writable_levels=None):
+	"""One DocType's authoring schema. Each field carries the ``tab`` and ``section`` it sits under
+	in the Desk form, so the Studio's inspector can group fields the way people know them. An
+	unlabelled Section Break continues the section above it (Desk draws it without a heading)."""
 	fallback = standard_doctypes().get(meta.name, {})
 	fields = []
+	tab = section = ""
 	for df in meta.fields:
-		if df.get("fieldtype") in NON_VALUE:
+		fieldtype = df.get("fieldtype")
+		if fieldtype == "Tab Break":
+			tab = section = df.get("label") or ""
+		elif fieldtype == "Section Break" and df.get("label"):
+			section = df.get("label")
+		if fieldtype in NON_VALUE:
 			continue
 		field = field_dict(df, writable_levels)
+		if section:
+			field["section"] = section
+		if tab:
+			field["tab"] = tab
 		field.update(AUTHORED_ELSEWHERE.get((meta.name, field["fieldname"]), {}))
 		fields.append(field)
 	return {
@@ -151,7 +164,7 @@ def schema(doctypes=None, user=None):
 					# Child fields follow the parent's permission levels, as in Frappe.
 					result[child] = doctype_dict(frappe.get_meta(child), levels)
 					pending.append(child)
-	return {"schema_version": 3, "source": "live", "doctypes": result, "skipped": skipped}
+	return {"schema_version": 4, "source": "live", "doctypes": result, "skipped": skipped}
 
 
 def link_sources(target, doctypes, get_meta):

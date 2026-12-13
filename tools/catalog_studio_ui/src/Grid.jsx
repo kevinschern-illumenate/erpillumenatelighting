@@ -1,4 +1,5 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Menu } from './Layout.jsx';
 import { FieldInput, shown } from './FieldInput.jsx';
 import { coerceCell, LONG_TEXT_TYPES, NUMERIC_TYPES, parseTSV, rangeBounds, toTSV } from './grid-model.js';
 import { same, status } from './changeset-model.js';
@@ -93,7 +94,7 @@ const Row = memo(function Row({ entry, number, r, cols, doctype, schema, readOnl
  * The records of one DocType as a spreadsheet. Edits go to `onEdit(edits, change)` as
  * [{key, field, value}]; pasted rows past the end become new records through `onAddRows`.
  */
-export default function Grid({ doctype, entries, schema, index, readOnly, selectedKey, reveal, onSelect, onEdit, onAddRows, onBulk }) {
+export default function Grid({ doctype, entries, schema, index, readOnly, selectedKey, reveal, onSelect, onEdit, onAddRows, onBulk, mode = 'wide', touch = false }) {
   const wrap = useRef(null);
   const all = useMemo(() => schemaColumns(doctype, schema), [doctype, schema]);
   const [dataOnly, setDataOnly] = useState(() => all.length > 16);
@@ -322,13 +323,46 @@ export default function Grid({ doctype, entries, schema, index, readOnly, select
   const onCellEdit = useCallback((key, field, value) => onEdit([{ key, field, value }], { label: 'Edit cell', coalesce: `${key}.${field}` }), [onEdit]);
   const onTable = useCallback((key, field) => onSelect(key, field, true), [onSelect]);
   const settable = all.filter(column => column.kind === 'field' && !column.readOnly);
+
+  // Touch screens have no hover tooltips: tapping a cell with a problem, a change or a conflict
+  // shows them under it, with Revert and a way to the record (tablet PDR 4.4, F17).
+  const [hideTip, setHideTip] = useState(null);
+  const [tipAt, setTipAt] = useState(null);
+  let tip = null;
+  if (touch && clamped && !multi) {
+    const entry = entries[order[clamped.ar]];
+    const column = cols[clamped.ac];
+    if (entry && column && column.kind !== 'table') {
+      const found = rowIssues.get(entry.key)?.issues;
+      const messages = found?.cells.get(column.key) || [];
+      const conflict = found?.conflicts?.[column.key];
+      const changed = entry.kind === 'existing' && column.kind === 'field' && !same(entry.base?.[column.key], entry.values?.[column.key]);
+      if ((messages.length || conflict || changed) && hideTip !== `${entry.key}.${column.key}`) tip = { entry, column, r: clamped.ar, c: clamped.ac, messages, conflict, changed };
+    }
+  }
+  useLayoutEffect(() => {
+    const box = wrap.current;
+    const td = tip && box?.querySelector(`td[data-r="${tip.r}"][data-c="${tip.c}"]`);
+    if (!td) { setTipAt(null); return; }
+    const outer = box.getBoundingClientRect();
+    const inner = td.getBoundingClientRect();
+    setTipAt({ top: inner.bottom - outer.top + box.scrollTop + 2, left: Math.max(0, inner.left - outer.left + box.scrollLeft) });
+  }, [tip?.r, tip?.c, tip?.entry.key, Boolean(tip)]); // eslint-disable-line react-hooks/exhaustive-deps
   const allChecked = order.length > 0 && order.every(i => checked.has(entries[i].key));
 
   return <div className="grid-wrap">
     <div className="grid-tools">
       <input type="search" className="grid-search" placeholder="Filter rows" aria-label="Filter rows" value={rowFilter} onChange={event => setRowFilter(event.target.value)} />
-      <input type="search" className="grid-search" placeholder="Find a column" aria-label="Find a column" value={columnFilter} onChange={event => setColumnFilter(event.target.value)} />
-      <label className="grid-toggle"><input type="checkbox" checked={dataOnly} onChange={event => setDataOnly(event.target.checked)} /> Only columns with data</label>
+      {mode === 'wide' && !touch ? <>
+        <input type="search" className="grid-search" placeholder="Find a column" aria-label="Find a column" value={columnFilter} onChange={event => setColumnFilter(event.target.value)} />
+        <label className="grid-toggle"><input type="checkbox" checked={dataOnly} onChange={event => setDataOnly(event.target.checked)} /> Only columns with data</label>
+      </> : <Menu label={`Columns${columnFilter || !dataOnly ? ' •' : ''} ▾`} ariaLabel="Columns" className="columns-menu">
+        <li className="menu-form" data-keep>
+          <input type="search" placeholder="Find a column" aria-label="Find a column" value={columnFilter} onChange={event => setColumnFilter(event.target.value)} />
+          <label className="grid-toggle"><input type="checkbox" checked={dataOnly} onChange={event => setDataOnly(event.target.checked)} /> Only columns with data</label>
+          <p className="muted small">Paste blocks from Excel or Google Sheets; rows past the end become new records.</p>
+        </li>
+      </Menu>}
       <span className="grid-tools-gap" />
       {!readOnly && <button type="button" onClick={() => onAddRows([{}])}>+ New row</button>}
       {!readOnly && <button type="button" disabled={!targetKeys.length} onClick={() => setSetter({ field: settable[0]?.key || '', value: '' })}>Set field{targetKeys.length ? ` (${targetKeys.length})` : ''}…</button>}
@@ -370,8 +404,17 @@ export default function Grid({ doctype, entries, schema, index, readOnly, select
           })}
         </tbody>
       </table>
+      {tip && tipAt && <div className="cell-tip" style={{ top: tipAt.top, left: tipAt.left }} role="note" aria-label={`${tip.column.label} details`}>
+        <button type="button" className="icon cell-tip-close" aria-label="Close details" onClick={() => setHideTip(`${tip.entry.key}.${tip.column.key}`)}>×</button>
+        {tip.messages.map((item, i) => <p key={i} className={`msg-${item.level}`}>{item.message}</p>)}
+        {tip.conflict && <p>Changed in ERPNext to: <code>{shown(tip.conflict.theirs) || '(empty)'}</code></p>}
+        {tip.changed && <p>Was: <code>{shown(tip.entry.base?.[tip.column.key]) || '(empty)'}</code>{' '}
+          {!readOnly && <button type="button" className="link" onClick={() => onEdit([{ key: tip.entry.key, field: tip.column.key,
+            value: structuredClone(tip.entry.base?.[tip.column.key]) ?? '' }], { label: 'Revert cell' })}>Revert</button>}</p>}
+        <button type="button" className="link" onClick={() => onSelect(tip.entry.key, tip.column.key, true)}>Show in the record ›</button>
+      </div>}
       {!order.length && <p className="grid-empty">{entries.length ? 'No rows match the filter.' : 'No records yet.'}</p>}
     </div>
-    <p className="grid-status" role="status">{message || (multi ? 'Ctrl+C copies, Ctrl+V pastes, Ctrl+D fills down, Delete clears.' : 'Paste blocks from Excel or Google Sheets; rows past the end become new records.')}</p>
+    {((mode === 'wide' && !touch) || message || multi) && <p className="grid-status" role="status">{message || (multi ? 'Ctrl+C copies, Ctrl+V pastes, Ctrl+D fills down, Delete clears.' : 'Paste blocks from Excel or Google Sheets; rows past the end become new records.')}</p>}
   </div>;
 }

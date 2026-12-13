@@ -56,7 +56,7 @@
     }
   });
   window.addEventListener('beforeunload', e => { if (CAT.dirty) { e.preventDefault(); e.returnValue = ''; } });
-  V.catalog = () => WHO ? `<div class="ph-h cat-h"><div><h1>Catalog Studio</h1><p>Open, edit and create any catalog record. Work saves itself as a changeset on the server (also in full screen and on other computers); Review &amp; apply checks everything and saves it to ERPNext in one step, with an audit receipt.</p></div>
+  V.catalog = () => WHO ? `<div class="ph-h cat-h"><div><h1>Catalog Studio</h1><p>Open, edit and create any catalog record. Work saves itself as a changeset on the server (also in full screen and on other computers); Review &amp; apply checks everything and saves it to ERPNext in one step, with an audit receipt.</p><p class="cat-touch">On a tablet, <a href="${CAT_FULL}" target="_blank" rel="noopener">open it full screen ↗</a> for the most room.</p></div>
       <div class="toolbar no-print"><a class="cc-btn soft" style="text-decoration:none" href="${CAT_FULL}" target="_blank" rel="noopener">Open full screen ↗</a><a class="cc-btn soft" style="text-decoration:none" href="/app/ill-catalog-import" target="_blank" rel="noopener">Import history</a><button class="cc-btn soft" id="catreload">Reload studio</button></div></div>`
     : '<div class="cc-loading"><span class="cc-spin"></span>Checking catalog access…</div>';
   function catBind() {

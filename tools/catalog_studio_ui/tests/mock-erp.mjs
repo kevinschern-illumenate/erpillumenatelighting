@@ -8,11 +8,12 @@ const TEMPLATE = 'ilL-Fixture-Template';
 export const SCHEMA = {
   [DRIVER]: { autoname: 'field:item', istable: 0, title_field: '', fields: [
     { fieldname: 'item', label: 'Driver Item', fieldtype: 'Link', options: 'Item', reqd: 1, in_list_view: 1 },
-    { fieldname: 'input_voltage_min', label: 'Input Voltage Min', fieldtype: 'Int', description: 'Minimum input voltage (e.g., 100)' },
-    { fieldname: 'max_wattage', label: 'Max Wattage', fieldtype: 'Float' },
-    { fieldname: 'dimming', label: 'Dimming', fieldtype: 'Select', options: '\n0-10V\nDALI' },
-    { fieldname: 'is_active', label: 'Is Active', fieldtype: 'Check', default: '1' },
-    { fieldname: 'input_protocols', label: 'Input Protocols', fieldtype: 'Table', options: CHILD },
+    { fieldname: 'input_voltage_min', label: 'Input Voltage Min', fieldtype: 'Int', description: 'Minimum input voltage (e.g., 100)', section: 'Electrical' },
+    { fieldname: 'max_wattage', label: 'Max Wattage', fieldtype: 'Float', section: 'Electrical' },
+    { fieldname: 'dimming', label: 'Dimming', fieldtype: 'Select', options: '\n0-10V\nDALI', section: 'Controls' },
+    { fieldname: 'dali_address', label: 'DALI Address', fieldtype: 'Data', depends_on: "eval:doc.dimming=='DALI'", section: 'Controls' },
+    { fieldname: 'is_active', label: 'Is Active', fieldtype: 'Check', default: '1', section: 'Controls' },
+    { fieldname: 'input_protocols', label: 'Input Protocols', fieldtype: 'Table', options: CHILD, section: 'Controls' },
   ] },
   [CHILD]: { autoname: '', istable: 1, fields: [{ fieldname: 'protocol', label: 'Protocol', fieldtype: 'Data', reqd: 1 }] },
   UOM: { autoname: 'prompt', istable: 0, fields: [{ fieldname: 'uom_name', label: 'UOM Name', fieldtype: 'Data', reqd: 1 }, { fieldname: 'enabled', label: 'Enabled', fieldtype: 'Check', default: '1' }] },

@@ -499,7 +499,10 @@ details summary { cursor: pointer; }
 
 /* ---------- v8: catalog tab ---------- */
 #cc .cc-catalog { padding: 0 22px 22px; }
-#cc .cc-catalog iframe { display: block; width: 100%; border: 1px solid var(--line); border-radius: var(--r, 12px); background: var(--card); height: calc(100vh - var(--cat-top, 170px) - 16px); min-height: 560px; }
+#cc .cc-catalog iframe { display: block; width: 100%; border: 1px solid var(--line); border-radius: var(--r, 12px); background: var(--card); height: calc(100vh - var(--cat-top, 170px) - 16px); height: calc(100dvh - var(--cat-top, 170px) - 16px); min-height: 560px; }
+/* The tablet hint shows only on touch screens (Catalog Studio tablet PDR 4.5). */
+#cc .cat-touch { display: none; margin-top: 4px; }
+@media (pointer: coarse) { #cc .cat-touch { display: block; } }
 #cc .cat-h { margin-bottom: 12px; }
 @media (max-width: 640px) { #cc .cc-catalog { padding: 0 14px 14px; } }
 @media print { #cc .cc-catalog { display: none !important; } }
