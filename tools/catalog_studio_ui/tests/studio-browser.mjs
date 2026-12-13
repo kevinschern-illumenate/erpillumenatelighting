@@ -540,6 +540,45 @@ try {
     const added = ops.filter(op => op.op === 'create' && op.doctype === 'ilL-Rel-Driver-Eligibility' && op.values.driver_spec === 'PS-100');
     return gone.some(op => op.name === 'ilL-Fixture-Template-TPL-60-PS-60') && added.some(op => op.values.fixture_template === 'TPL-60' && op.values.is_active === 1);
   }, 'the swap autosaved');
+  // ---- Speed PDR S5: sort and group (D1), compare and make like (CM1, CM2), open related (D3).
+  await p5.getByRole('tab', { name: /Spec-Driver/ }).click();
+  await until(async () => (await p5.locator('tbody .grid-row').count()) === 4, 'four drivers');
+  const shownWatts = async () => Promise.all((await p5.locator('tbody .grid-row').all())
+    .map(async row => Number(await row.locator('input[aria-label^="Max Wattage, row"]').inputValue())));
+  const unsorted = await shownWatts();
+  await p5.getByRole('button', { name: /^Sort by Max Wattage/ }).click();
+  await until(async () => JSON.stringify(await shownWatts()) === JSON.stringify([...unsorted].sort((a, b) => a - b)), 'sorted ascending');
+  await p5.getByRole('button', { name: /^Sort by Max Wattage/ }).click();
+  await until(async () => JSON.stringify(await shownWatts()) === JSON.stringify([...unsorted].sort((a, b) => b - a)), 'sorted descending');
+  await p5.getByLabel('Group by').selectOption('input_voltage_min');
+  // Earlier flows changed the voltages to 110, 115 and 115 (the fourth stays 100): one header per value.
+  await until(async () => (await p5.locator('tbody .grid-group').allTextContents()).join('|') === '100 · 1 row|110 · 1 row|115 · 2 rows', 'grouped by input voltage');
+  await shot(p5, 'grid-sort-group');
+  await p5.getByLabel('Group by').selectOption('');
+  await p5.getByRole('button', { name: /^Sort by Max Wattage/ }).click();
+  await until(async () => JSON.stringify(await shownWatts()) === JSON.stringify(unsorted), 'the sort is cleared');
+  const sourceWatts = unsorted[0];
+  await p5.getByLabel('Select row 1').check();
+  await p5.getByLabel('Select row 2').check();
+  await p5.getByRole('button', { name: 'Row tools' }).click();
+  await p5.getByRole('menuitem', { name: 'Compare 2 rows…' }).click();
+  const compare = p5.getByRole('dialog', { name: 'Compare 2 ilL-Spec-Driver records' });
+  await compare.getByLabel('Copy Max Wattage').check();
+  await shot(p5, 'compare');
+  await compare.getByRole('button', { name: 'Copy 1 field to 1 record' }).click();
+  await until(async () => Number(await cell(p5, 'Max Wattage, row 2').inputValue()) === sourceWatts, 'make like copied the wattage');
+  await p5.getByLabel('Select row 3').check();
+  await p5.getByLabel('Select row 4').check();
+  await p5.getByRole('button', { name: 'Row tools' }).click();
+  await p5.getByRole('menuitem', { name: 'Open related to 4 rows…' }).click();
+  const related = p5.getByRole('dialog', { name: 'Related to 4 ilL-Spec-Driver rows' });
+  const inbound = related.getByRole('list', { name: 'Records that link to these' });
+  await inbound.getByText('ilL-Rel-Driver-Eligibility').waitFor();
+  assert.deepEqual(lastCall('related').body.names.sort(), ['PS-100', 'PS-150', 'PS-60'], 'new records are not looked up');
+  await related.getByRole('list', { name: 'Records these link to' }).getByText('Item').waitFor();
+  await shot(p5, 'open-related');
+  await inbound.getByRole('listitem').filter({ hasText: 'ilL-Fixture-Template' }).getByRole('button', { name: /^Open \d+ records?$/ }).click();
+  await until(async () => (await p5.getByRole('tab', { name: /Fixture-Template/ }).getAttribute('aria-selected')) === 'true', 'the linking template opened');
   await seventh.close();
 
   // ---- Tablet PDR, iPad portrait (820 px): one pane at a time, DocTypes in a drawer.

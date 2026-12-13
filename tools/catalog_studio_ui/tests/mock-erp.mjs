@@ -342,6 +342,18 @@ export function createMockErp() {
     recipe_list: ({ kind, doctype }) => Object.values(recipes).filter(row => (!kind || row.kind === kind) && (!doctype || row.target_doctype === doctype)).map(recipeSummary),
     recipe: ({ name }) => recipes[name],
     set_sources: ({ doctype }) => (doctype === TEMPLATE ? [{ doctype: ELIGIBLE, bind: 'fixture_template', type_field: 'template_type' }] : []),
+    related: ({ doctype, names }) => Object.entries(SCHEMA).filter(([, meta]) => !meta.istable).flatMap(([parent, meta]) => meta.fields.flatMap(df => {
+      const hits = test => Object.entries(db[parent] || {}).filter(([name, row]) => !(parent === doctype && names.includes(name)) && test(row.record)).map(([name]) => name);
+      let found = [];
+      if (df.fieldtype === 'Link' && df.options === doctype) found = hits(record => names.includes(record[df.fieldname]));
+      else if (df.fieldtype === 'Dynamic Link') found = hits(record => record[df.options] === doctype && names.includes(record[df.fieldname]));
+      else if (df.fieldtype === 'Table') {
+        const links = (SCHEMA[df.options]?.fields || []).filter(child => child.fieldtype === 'Link' && child.options === doctype);
+        return links.map(child => ({ child, found: hits(record => (record[df.fieldname] || []).some(row => names.includes(row[child.fieldname]))) }))
+          .filter(item => item.found.length).map(({ child, found: rows }) => ({ doctype: parent, field: child.fieldname, label: `${df.label} / ${child.label}`, count: rows.length, more: false, names: rows }));
+      }
+      return found.length ? [{ doctype: parent, field: df.fieldname, label: df.label, count: found.length, more: false, names: found }] : [];
+    })),
     related_rows: ({ doctype, field, names }) => ({ truncated: false, rows: Object.entries(db[doctype] || {})
       .filter(([, row]) => names.includes(row.record[field])).map(([name, row]) => ({ name, ...row.record })) }),
     recipe_run: ({ name, code, series }) => {

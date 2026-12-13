@@ -5,9 +5,12 @@ import { coerceCell, LONG_TEXT_TYPES, NUMERIC_TYPES, parseTSV, rangeBounds, TABL
 import { same, status } from './changeset-model.js';
 import { columns as schemaColumns, doctypeOf, identity, naming } from './schema-model.js';
 import { recordLevel } from './findings-model.js';
+import { groupRuns, sortOrder } from './compare-model.js';
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const hasData = value => !(value === undefined || value === null || value === '' || (Array.isArray(value) && !value.length));
+const SORT_MARK = { asc: '▲', desc: '▼' };
+const NEXT_SORT = { undefined: 'asc', asc: 'desc', desc: undefined };
 const MARK = { new: '+', modified: '●', deactivating: '−', renamed: '↦', existing: '' };
 
 function width(column) {
@@ -104,10 +107,12 @@ export default function Grid({ doctype, entries, schema, index, readOnly, select
   const [checked, setChecked] = useState(() => new Set());
   const [message, setMessage] = useState('');
   const [setter, setSetter] = useState(null);
+  const [sort, setSort] = useState(null);
+  const [group, setGroup] = useState('');
   const lastChecked = useRef(null);
   const dragging = useRef(false);
 
-  useEffect(() => { setSel(null); setChecked(new Set()); setMessage(''); setSetter(null); }, [doctype]);
+  useEffect(() => { setSel(null); setChecked(new Set()); setMessage(''); setSetter(null); setSort(null); setGroup(''); }, [doctype]);
   useEffect(() => {
     const stop = () => { dragging.current = false; };
     window.addEventListener('mouseup', stop);
@@ -135,8 +140,31 @@ export default function Grid({ doctype, entries, schema, index, readOnly, select
     return kept;
   }, [all, needle, dataOnly, entries]);
   const rowNeedle = rowFilter.trim().toLowerCase();
-  const order = useMemo(() => entries.map((_, i) => i).filter(i => !rowNeedle
-    || `${entries[i].name || ''} ${JSON.stringify(entries[i].values)}`.toLowerCase().includes(rowNeedle)), [entries, rowNeedle]);
+  const valueOf = (i, key) => {
+    const entry = entries[i];
+    if (key === '__name') return entry?.kind === 'existing' ? entry.name : identity(doctype, entry?.values, schema);
+    return key === 'name' && entry?.kind === 'existing' ? entry.name : entry?.values?.[key];
+  };
+  // Sort and group (D1) rank the rows when they are chosen or rows come and go, not on every
+  // keystroke: a row whose sorted value is being typed stays where it is until the next sort.
+  const rank = useMemo(() => {
+    if (!sort && !group) return null;
+    const sorted = sortOrder(entries.map((_, i) => i), valueOf, sort, group);
+    return new Map(sorted.map((i, at) => [entries[i].key, at]));
+  }, [sort, group, doctype, entries.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  const order = useMemo(() => {
+    const kept = entries.map((_, i) => i).filter(i => !rowNeedle
+      || `${entries[i].name || ''} ${JSON.stringify(entries[i].values)}`.toLowerCase().includes(rowNeedle));
+    if (!rank) return kept;
+    const at = i => rank.get(entries[i].key) ?? Number.MAX_SAFE_INTEGER;
+    return kept.sort((a, b) => at(a) - at(b) || a - b);
+  }, [entries, rowNeedle, rank]);
+  const runs = useMemo(() => new Map(groupRuns(order, valueOf, group).map(run => [run.at, run])), [order, group]); // eslint-disable-line react-hooks/exhaustive-deps
+  const groupable = all.filter(column => column.kind !== 'table' && !LONG_TEXT_TYPES.has(column.fieldtype));
+  const sortBy = key => setSort(previous => {
+    const dir = NEXT_SORT[previous?.key === key ? previous.dir : undefined];
+    return dir ? { key, dir } : null;
+  });
   const clamped = sel && order.length && cols.length ? {
     ar: Math.min(sel.ar, order.length - 1), fr: Math.min(sel.fr, order.length - 1),
     ac: Math.min(sel.ac, cols.length - 1), fc: Math.min(sel.fc, cols.length - 1),
@@ -352,6 +380,10 @@ export default function Grid({ doctype, entries, schema, index, readOnly, select
   const allChecked = order.length > 0 && order.every(i => checked.has(entries[i].key));
   const tables = (doctypeOf(schema, doctype)?.fields || []).filter(field => TABLE_TYPES.has(field.fieldtype) && !field.read_only);
   const shownKeys = order.map(i => entries[i].key);
+  const groupPicker = <label className="grid-group-by">Group by <select aria-label="Group by" value={group} onChange={event => setGroup(event.target.value)}>
+    <option value="">—</option>
+    {groupable.map(column => <option key={column.key} value={column.key}>{column.label}</option>)}
+  </select></label>;
 
   return <div className="grid-wrap">
     <div className="grid-tools">
@@ -359,10 +391,13 @@ export default function Grid({ doctype, entries, schema, index, readOnly, select
       {mode === 'wide' && !touch ? <>
         <input type="search" className="grid-search" placeholder="Find a column" aria-label="Find a column" value={columnFilter} onChange={event => setColumnFilter(event.target.value)} />
         <label className="grid-toggle"><input type="checkbox" checked={dataOnly} onChange={event => setDataOnly(event.target.checked)} /> Only columns with data</label>
-      </> : <Menu label={`Columns${columnFilter || !dataOnly ? ' •' : ''} ▾`} ariaLabel="Columns" className="columns-menu">
+        {groupPicker}
+      </> : <Menu label={`Columns${columnFilter || !dataOnly || group || sort ? ' •' : ''} ▾`} ariaLabel="Columns" className="columns-menu">
         <li className="menu-form" data-keep>
           <input type="search" placeholder="Find a column" aria-label="Find a column" value={columnFilter} onChange={event => setColumnFilter(event.target.value)} />
           <label className="grid-toggle"><input type="checkbox" checked={dataOnly} onChange={event => setDataOnly(event.target.checked)} /> Only columns with data</label>
+          {groupPicker}
+          {sort && <button type="button" className="link" onClick={() => setSort(null)}>Clear the sort ({all.find(column => column.key === sort.key)?.label || sort.key})</button>}
           <p className="muted small">Paste blocks from Excel or Google Sheets; rows past the end become new records.</p>
         </li>
       </Menu>}
@@ -373,6 +408,12 @@ export default function Grid({ doctype, entries, schema, index, readOnly, select
           Duplicate {targetKeys.length ? plural(targetKeys.length, 'row') : 'selected rows'}</MenuItem>
         <MenuItem disabled={!targetKeys.length} onClick={() => onTool('set', { keys: targetKeys })}>
           Apply a set to {targetKeys.length ? plural(targetKeys.length, 'row') : 'selected rows'}…</MenuItem>
+        <MenuItem disabled={targetKeys.length < 2 || targetKeys.length > 6} title={targetKeys.length < 2 || targetKeys.length > 6 ? 'Check 2 to 6 rows first' : undefined}
+          onClick={() => onTool('compare', { keys: targetKeys })}>
+          Compare {targetKeys.length >= 2 && targetKeys.length <= 6 ? plural(targetKeys.length, 'row') : '2 to 6 rows'}…</MenuItem>
+        <MenuItem disabled={!shownKeys.length} onClick={() => onTool('related', { keys: targetKeys.length ? targetKeys : shownKeys })}>
+          Open related to {targetKeys.length ? plural(targetKeys.length, 'row') : 'these rows'}…</MenuItem>
+        <MenuSeparator />
         <MenuItem onClick={() => onAddRows(Array.from({ length: 5 }, () => ({})))}>Add 5 new rows</MenuItem>
         <MenuItem onClick={() => onAddRows(Array.from({ length: 10 }, () => ({})))}>Add 10 new rows</MenuItem>
         {tables.length > 0 && <MenuSeparator />}
@@ -410,16 +451,22 @@ export default function Grid({ doctype, entries, schema, index, readOnly, select
           {cols.map((column, c) => <th key={column.key} style={{ minWidth: width(column), width: width(column) }} className={column.pinned ? 'is-pinned' : ''}
             title={column.description || undefined}>
             <button type="button" tabIndex={-1} onClick={() => selectColumn(c)}>{column.label}{column.reqd ? <span className="reqd">*</span> : null}</button>
+            <button type="button" tabIndex={-1} className={`grid-sort${sort?.key === column.key ? ' is-on' : ''}`} onClick={() => sortBy(column.key)}
+              aria-label={`Sort by ${column.label}${sort?.key === column.key ? `, now ${sort.dir === 'asc' ? 'ascending' : 'descending'}` : ''}`}
+              title={sort?.key === column.key ? (sort.dir === 'asc' ? 'Sorted A→Z; click for Z→A' : 'Sorted Z→A; click to clear') : 'Sort'}>{SORT_MARK[sort?.key === column.key ? sort.dir : ''] || '↕'}</button>
           </th>)}
         </tr></thead>
         <tbody>
           {order.map((i, r) => {
             const entry = entries[i];
             const range = bounds && r >= bounds.top && r <= bounds.bottom ? selectedRange : NO_RANGE;
-            return <Row key={entry.key} entry={entry} number={i + 1} r={r} cols={cols} doctype={doctype} schema={schema} readOnly={readOnly}
+            const run = runs.get(r);
+            const row = <Row key={entry.key} entry={entry} number={i + 1} r={r} cols={cols} doctype={doctype} schema={schema} readOnly={readOnly}
               range={range} active={entry.key === selectedKey} checked={checked.has(entry.key)} level={recordLevel(index, entry.key)}
               issues={rowIssues.get(entry.key)?.issues} onEdit={onCellEdit} onCheck={toggleCheck} onSelect={onSelect}
               onTable={onTable} />;
+            return run ? [<tr key={`group-${r}`} className="grid-group"><th colSpan={cols.length + 1} scope="rowgroup">
+              {run.label} <span className="muted">· {plural(run.count, 'row')}</span></th></tr>, row] : row;
           })}
         </tbody>
       </table>

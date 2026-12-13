@@ -50,6 +50,9 @@ const TableAcrossDialog = later(loadTables, 'TableAcrossDialog');
 const loadSets = () => import('./SetDialogs.jsx');
 const ApplySetDialog = later(loadSets, 'ApplySetDialog');
 const SaveSetDialog = later(loadSets, 'SaveSetDialog');
+const loadCompare = () => import('./CompareDialogs.jsx');
+const CompareDialog = later(loadCompare, 'CompareDialog');
+const RelatedDialog = later(loadCompare, 'RelatedDialog');
 
 function chunks(list, size) {
   const out = [];
@@ -511,6 +514,8 @@ export default function App({ api, options = {}, win = window }) {
     if (kind === 'across') setDialog({ type: 'table-across', doctype, table: payload.table, keys: payload.keys });
     if (kind === 'set') setDialog({ type: 'set-apply', doctype, keys: payload.keys });
     if (kind === 'copy') setDialog({ type: 'table-copy', doctype, table: payload.table, targets: payload.keys || payload.targets });
+    if (kind === 'compare') setDialog({ type: 'compare', doctype, keys: payload.keys });
+    if (kind === 'related') setDialog({ type: 'related', doctype, keys: payload.keys });
   }, [addRecords]);
   const onSets = useCallback((action, key) => {
     const entry = model.find(stateRef.current, key);
@@ -862,6 +867,14 @@ export default function App({ api, options = {}, win = window }) {
       const entry = model.find(state, dialog.keys[0]);
       return entry ? <SaveSetDialog api={api} entry={entry} schema={schema} entries={state.records} ensureSchema={ensureSchema}
         onSaved={row => { close(); say(`Saved the set ${row.recipe_name}. Apply it from Rows ▾ or Apply a set….`); }} onClose={close} /> : null;
+    }
+    if (dialog?.type === 'compare') {
+      return <CompareDialog doctype={dialog.doctype} keys={dialog.keys} entries={state.records} schema={schema} readOnly={readOnly}
+        onApply={onTableApply} onClose={close} />;
+    }
+    if (dialog?.type === 'related') {
+      return <RelatedDialog api={api} doctype={dialog.doctype} keys={dialog.keys} entries={state.records} schema={schema}
+        doctypes={doctypeNames} onOpen={openRecords} onClose={close} />;
     }
     if (dialog?.type === 'table-across') {
       return <TableAcrossDialog doctype={dialog.doctype} table={dialog.table} keys={dialog.keys} entries={state.records}

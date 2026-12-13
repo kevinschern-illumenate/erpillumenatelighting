@@ -9,7 +9,8 @@ import { Menu } from './Layout.jsx';
 import { conditionMet } from './depends-model.js';
 import { chipCounts, CHIPS, fieldMatches, groupSections, isShort, sectionOf } from './inspector-model.js';
 import { SheetTable } from './SheetTable.jsx';
-import { pickableLinks, sheetColumns } from './sheet-model.js';
+import { copyTable, pickableLinks, sheetColumns } from './sheet-model.js';
+import { SIBLING_FIELDS, siblingHints } from './compare-model.js';
 
 const STATUS_TEXT = { new: 'New record', modified: 'Modified', deactivating: 'Will be deactivated', renamed: 'Will be renamed', existing: 'Unchanged' };
 
@@ -97,6 +98,42 @@ function UsedBy({ api, doctype, name, onOpen }) {
     <span className="ref-names">{row.names.map(other => <button type="button" className="link" key={other} onClick={() => onOpen(row.doctype, [other])}>{other}</button>)}
       {row.count > row.names.length && <button type="button" className="link" onClick={() => onOpen(row.doctype, row.names)}>open these</button>}</span>
   </li>)}</ul>;
+}
+
+// Siblings found per DocType and family value, so stepping through a family asks once (CM3).
+const siblingCache = new Map();
+
+/**
+ * Sibling hints (CM3): a template whose table is empty while most templates of its profile family
+ * have rows says so, and offers to copy the rows from the sibling with the most.
+ */
+function SiblingHints({ api, entry, schema, onEdit }) {
+  const field = SIBLING_FIELDS[entry.doctype];
+  const family = field ? entry.values?.[field] : '';
+  const emptyTables = (doctypeOf(schema, entry.doctype)?.fields || []).some(item => TABLE_TYPES.has(item.fieldtype) && editableField(item)
+    && !(entry.values?.[item.fieldname] || []).length);
+  const cacheKey = `${entry.doctype}|${family}`;
+  const [siblings, setSiblings] = useState(() => siblingCache.get(cacheKey) || null);
+  useEffect(() => {
+    if (!family || !emptyTables || !api?.loadWhere) { setSiblings(null); return undefined; }
+    if (siblingCache.has(cacheKey)) { setSiblings(siblingCache.get(cacheKey)); return undefined; }
+    let live = true;
+    api.loadWhere(entry.doctype, [[field, '=', family]]).then(result => {
+      const found = (result.records || []).filter(row => !row.error).map(row => ({ name: row.name, values: row.record }));
+      siblingCache.set(cacheKey, found);
+      if (live) setSiblings(found);
+    }, () => live && setSiblings(null));
+    return () => { live = false; };
+  }, [cacheKey, emptyTables]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!siblings || !family) return null;
+  const others = siblings.filter(row => row.name !== entry.name);
+  const hints = siblingHints(entry.doctype, entry.values, others, schema);
+  if (!hints.length) return null;
+  return <div className="sibling-hint" role="note" aria-label="Sibling hints">{hints.map(hint => <p key={hint.table}>
+    <b>{hint.label}</b> is empty, but {hint.having === hint.of ? `all ${hint.of}` : `${hint.having} of ${hint.of}`} other {family} templates have rows.{' '}
+    <button type="button" onClick={() => onEdit([{ key: entry.key, field: hint.table,
+      value: copyTable(others.find(row => row.name === hint.from).values[hint.table], [], 'replace') }], { label: `Copy ${hint.label} from ${hint.from}` })}>
+      Copy from {hint.from} ({hint.rows} rows)</button></p>)}</div>;
 }
 
 /**
@@ -262,6 +299,7 @@ export default function Inspector({ entry, schema, findings, readOnly, api, focu
     </header>
     <AlsoEdited items={alsoEdited} />
     <Messages items={findings?.row} doctypes={doctypes} onAddMissing={readOnly ? null : onAddMissing} />
+    {!readOnly && SIBLING_FIELDS[entry.doctype] && <SiblingHints key={entry.key} api={api} entry={entry} schema={schema} onEdit={onEdit} />}
     {entry.kind === 'existing' && (onRename && !readOnly ? <Rename entry={entry} onRename={onRename} />
       : rule.kind === 'field' && <p className="muted small">The name comes from {rule.field}{onRename ? '' : '; a System Manager can rename it'}.</p>)}
     <div className={`inspector-fields${wide ? ' is-two-col' : ''}`}>

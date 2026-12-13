@@ -244,6 +244,60 @@ def references(doctype, name, limit=5):
 	return sorted(found, key=lambda row: (-row["count"], row["doctype"], row["label"]))
 
 
+RELATED_CAP = 500
+
+
+@frappe.whitelist(methods=["POST"])
+def related(doctype, names):
+	"""Catalog records that link to any of ``names`` (D3, Open related): plain Links, Links in
+	child tables and Dynamic Links whose type can be ``doctype``.
+
+	Returns [{"doctype", "field", "label", "count", "more", "names"}], each ``names`` capped at
+	RELATED_CAP (``more`` is then true). Only DocTypes the user can read are searched.
+	"""
+	require("catalog")
+	_authorable(doctype)
+	names = _json(names, [])
+	if not isinstance(names, list) or not all(isinstance(name, str) and name for name in names):
+		frappe.throw(_("names must be a list of record names"))
+	names = list(dict.fromkeys(names))[:MAX_LOAD]
+	if not names:
+		return []
+	readable = [dt for dt in meta.authorable_doctypes() if frappe.has_permission(dt, "read")]
+	queries = [
+		(parent, label, [[child, field, "in", names]] if child else [[field, "in", names]], field)
+		for parent, child, field, label in meta.link_sources(doctype, readable, frappe.get_meta)
+	]
+	for source in sets.sources(doctype, readable, frappe.get_meta):
+		if source["type_field"]:
+			filters = [[source["bind"], "in", names], [source["type_field"], "=", doctype]]
+			queries.append((source["doctype"], source["bind"], filters, source["bind"]))
+	found = []
+	for parent, label, filters, field in queries:
+		rows = frappe.get_list(
+			parent,
+			filters=filters,
+			pluck="name",
+			distinct=True,
+			order_by="name asc",
+			limit_page_length=RELATED_CAP + 1,
+		)
+		if parent == doctype:
+			rows = [other for other in rows if other not in names]
+		if rows:
+			found.append(
+				{
+					"doctype": parent,
+					"field": field,
+					"label": label,
+					"count": min(len(rows), RELATED_CAP),
+					"more": len(rows) > RELATED_CAP,
+					"names": rows[:RELATED_CAP],
+				}
+			)
+	return sorted(found, key=lambda row: (-row["count"], row["doctype"], row["label"]))
+
+
 # ---------------------------------------------------------------- changesets
 
 

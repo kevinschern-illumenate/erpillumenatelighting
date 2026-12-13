@@ -439,6 +439,7 @@ class Endpoints(unittest.TestCase):
 			("discard_changeset", ("CS-1",)),
 			("history", ()),
 			("references", ("Item", "X")),
+			("related", ("Item", '["X"]')),
 			("recipe_list", ()),
 			("recipe", ("RCP-1",)),
 			("recipe_run", ("RCP-1",)),
@@ -628,6 +629,48 @@ class UsedBy(unittest.TestCase):
 				service.references("User", "x")
 			with self.assertRaises(ValueError):
 				service.references("Item", "")
+
+	def test_related_finds_links_and_dynamic_links_to_several_records(self):
+		metas = dict(USED_BY_METAS)
+		metas["ilL-Rel"] = [
+			field("template_type", "Select", "ilL-Fixture-Template\nItem", "Template Type"),
+			field("fixture_template", "Dynamic Link", "template_type", "Fixture Template"),
+		]
+		authorable = ["ilL-Spec-Driver", "Item", "ilL-Fixture-Template", "ilL-Rel"]
+		with (
+			api() as (service, frappe),
+			patch.object(service.meta, "authorable_doctypes", return_value=authorable),
+		):
+			frappe.get_meta = MagicMock(
+				side_effect=lambda doctype: SimpleNamespace(fields=metas.get(doctype, []))
+			)
+			frappe.has_permission = MagicMock(return_value=True)
+			answers = {
+				"ilL-Spec-Driver": ["PS-60", "PS-100"],
+				"Item": ["PS-60", "PS-60-BK"],
+				"ilL-Fixture-Template": [],
+				"ilL-Rel": [f"R{n:03}" for n in range(501)],
+			}
+			frappe.get_list = MagicMock(side_effect=lambda doctype, **kw: answers[doctype])
+			rows = service.related("Item", '["PS-60", "PS-100", "PS-60"]')
+			self.assertEqual(
+				[(row["doctype"], row["count"], row["more"]) for row in rows],
+				[("ilL-Rel", 500, True), ("ilL-Spec-Driver", 2, False), ("Item", 1, False)],
+			)
+			self.assertEqual(rows[2]["names"], ["PS-60-BK"], "the records asked about are left out")
+			filters = {call.args[0]: call.kwargs["filters"] for call in frappe.get_list.call_args_list}
+			self.assertEqual(
+				filters["ilL-Fixture-Template"], [["ilL-Child-Allowed", "driver", "in", ["PS-60", "PS-100"]]]
+			)
+			self.assertEqual(
+				filters["ilL-Rel"],
+				[["fixture_template", "in", ["PS-60", "PS-100"]], ["template_type", "=", "Item"]],
+			)
+			self.assertEqual(service.related("Item", "[]"), [])
+			with self.assertRaises(ValueError):
+				service.related("Item", '[""]')
+			with self.assertRaises(ValueError):
+				service.related("User", '["x"]')
 
 
 if __name__ == "__main__":

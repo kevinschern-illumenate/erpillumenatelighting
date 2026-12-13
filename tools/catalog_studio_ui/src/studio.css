@@ -94,6 +94,29 @@ span.changeset-title { padding: 5px 0; }
 .grid th, .grid td { border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 0; height: var(--row-h, 28px); background: var(--paper); }
 .grid thead th { position: sticky; top: 0; z-index: 3; background: #f6f2ea; text-align: left; }
 .grid thead th button { border: 0; background: none; width: 100%; text-align: left; padding: 4px 6px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+/* Sort (D1): a small toggle at the right of each header; group headers span the row. */
+.grid thead th:not(.grid-rowhead) > button:first-child { padding-right: 22px; }
+.grid thead th button.grid-sort { position: absolute; right: 1px; top: 50%; transform: translateY(-50%); width: auto; padding: 2px 4px; font-weight: 400; color: var(--muted); opacity: .45; }
+.grid thead th:hover button.grid-sort, .grid thead th button.grid-sort.is-on { opacity: 1; }
+.grid thead th button.grid-sort.is-on { color: var(--accent); }
+.grid-group th { position: sticky; left: 0; text-align: left; padding: 4px 8px !important; background: #efe9dd !important; font-weight: 600; }
+.grid-group-by { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-grid, 12px); color: var(--muted); white-space: nowrap; }
+.grid-group-by select { max-width: 160px; }
+/* Compare (CM1, CM2) */
+.compare-wrap { overflow: auto; max-height: 60vh; border: 1px solid var(--line); }
+.compare { border-collapse: separate; border-spacing: 0; font-size: 12px; min-width: 100%; }
+.compare th, .compare td { border-bottom: 1px solid var(--line); border-right: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; background: var(--paper); }
+.compare thead th { position: sticky; top: 0; z-index: 2; background: #f6f2ea; }
+.compare tbody th { position: sticky; left: 0; z-index: 1; width: 200px; min-width: 180px; font-weight: 500; }
+.compare thead th:first-child { width: 200px; }
+.compare thead th:not(:first-child) { min-width: 150px; white-space: nowrap; }
+.compare tr.is-different td { background: var(--accent-soft); }
+.compare td.is-source { box-shadow: inset 3px 0 0 var(--accent); }
+.compare td { max-width: 260px; overflow-wrap: anywhere; }
+.compare .compare-tick { display: inline-flex; gap: 6px; align-items: center; margin: 0; font-weight: inherit; }
+.related-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.related-list li { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.sibling-hint { margin: 6px 12px; padding: 6px 10px; border-left: 3px solid var(--accent); background: var(--accent-soft); font-size: 13px; }
 .grid .is-pinned { position: sticky; left: 54px; z-index: 2; box-shadow: 1px 0 0 var(--line-strong); }
 .grid thead .is-pinned { z-index: 4; }
 .grid-rowhead { position: sticky; left: 0; z-index: 2; width: 54px; min-width: 54px; white-space: nowrap; padding: 0 4px !important; border-left: 4px solid transparent; }
