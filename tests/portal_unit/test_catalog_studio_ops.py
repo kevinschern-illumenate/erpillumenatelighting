@@ -449,6 +449,41 @@ class Meta(unittest.TestCase):
 		self.assertEqual(shaped["autoname"], "field:item_code", "falls back to the standard naming rule")
 		self.assertEqual([f["fieldname"] for f in shaped["fields"]], ["ill_reel_tracked"])
 
+	def test_fields_carry_their_desk_tab_and_section(self):
+		class Field(dict):
+			def get(self, key, default=None):
+				return super().get(key, default)
+
+		class Meta_(Field):
+			name = "ilL-Fixture-Template"
+
+		template = Meta_(istable=0)
+		template.fields = [
+			Field(fieldname="template_code", fieldtype="Data"),
+			Field(fieldname="sb_optics", fieldtype="Section Break", label="Optics"),
+			Field(fieldname="lens", fieldtype="Link"),
+			Field(fieldname="cb", fieldtype="Column Break"),
+			Field(fieldname="sb_more", fieldtype="Section Break"),
+			Field(fieldname="beam", fieldtype="Data"),
+			Field(fieldname="tab_web", fieldtype="Tab Break", label="Website"),
+			Field(fieldname="slug", fieldtype="Data"),
+			Field(fieldname="sb_seo", fieldtype="Section Break", label="SEO"),
+			Field(fieldname="meta_title", fieldtype="Data"),
+		]
+		shaped = {
+			f["fieldname"]: (f.get("tab"), f.get("section")) for f in meta.doctype_dict(template)["fields"]
+		}
+		self.assertEqual(
+			shaped,
+			{
+				"template_code": (None, None),
+				"lens": (None, "Optics"),
+				"beam": (None, "Optics"),
+				"slug": ("Website", "Website"),
+				"meta_title": ("Website", "SEO"),
+			},
+		)
+
 
 if __name__ == "__main__":
 	unittest.main()

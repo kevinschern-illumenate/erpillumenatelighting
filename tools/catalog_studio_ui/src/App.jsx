@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as model from './changeset-model.js';
 import { localFindings } from './checks.js';
 import { indexFindings, recordLevel } from './findings-model.js';
@@ -14,8 +14,14 @@ import Inspector from './Inspector.jsx';
 import Review from './Review.jsx';
 import { ChangesetsDialog, Explorer, Omnibox, OpenDialog } from './Explorer.jsx';
 import { BulkDialog, Progress, RevertDialog, ShareDialog } from './Power.jsx';
+import { Drawer, Menu, MenuItem, MenuSeparator, Splitter, TextSize } from './Layout.jsx';
+import { clampInspector, DEFAULT_INSPECTOR, defaultFont, emptyPrefs, layoutMode, RAIL, readPrefs, sizeVars, SPLITTER, writePrefs } from './layout-model.js';
+import { TWO_COLUMNS_AT } from './inspector-model.js';
 
-const SAVE_DELAY = 800;
+// Autosave waits for a real pause: a short one (0.8 s) saved mid-thought and the redraw that
+// followed got in the way of the next keystroke. Ctrl+S, leaving the page, Review and Apply
+// still save at once.
+const SAVE_DELAY = 2000;
 const CHECK_DELAY = 1500;
 const COALESCE_MS = 1500;
 const HISTORY = 100;
@@ -56,7 +62,23 @@ export default function App({ api, options = {}, win = window }) {
   const [titleDraft, setTitleDraft] = useState(null);
   const [media, setMediaRaw] = useState(emptyMedia);
   const mediaRef = useRef(media);
-  const [menu, setMenu] = useState(false);
+  // ---- layout (tablet PDR 4.1, 4.4, 4.6): the mode follows the Studio's own width (in the Command
+  // Center that is the iframe's), and preferences are kept per device.
+  const rootRef = useRef(null);
+  const mainRef = useRef(null);
+  const [width, setWidth] = useState(() => win.innerWidth || 0);
+  const [mainWidth, setMainWidth] = useState(0);
+  const mode = layoutMode(width);
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
+  const touch = useMemo(() => { try { return Boolean(win.matchMedia?.('(pointer: coarse)').matches); } catch { return false; } }, [win]);
+  const [prefs, setPrefs] = useState(() => { try { return readPrefs(win.localStorage); } catch { return emptyPrefs(); } });
+  const [dragWidth, setDragWidth] = useState(null);
+  const [drawer, setDrawer] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [view, setView] = useState('grid');
+  const [keyboard, setKeyboard] = useState(null);
+  const [allBanners, setAllBanners] = useState(false);
   const [offerOld, setOfferOld] = useState(() => { try { return hasOldWork(win.localStorage); } catch { return false; } });
   const [progress, setProgress] = useState(null);
   const [overlaps, setOverlaps] = useState(() => new Map());
@@ -116,7 +138,8 @@ export default function App({ api, options = {}, win = window }) {
       setChecking(true);
       try {
         const response = await api.run(cs.name, 'Validate', cs.revision);
-        if (changesetRef.current?.name === cs.name && changesetRef.current.revision === response.revision) setRun(response);
+        // A transition: typing that starts while the results draw is not held up by them.
+        if (changesetRef.current?.name === cs.name && changesetRef.current.revision === response.revision) startTransition(() => setRun(response));
       } catch (error) {
         if (error.sessionExpired) setSaveInfo({ phase: 'error', message: error.message, session: true });
       } finally { setChecking(false); }
@@ -132,7 +155,7 @@ export default function App({ api, options = {}, win = window }) {
     overlapKeys.current = touched;
     try {
       const data = await api.overlaps(cs.name);
-      setOverlaps(new Map(data.records.map(row => [recordKey(row.doctype, row.name), row.changesets])));
+      startTransition(() => setOverlaps(new Map(data.records.map(row => [recordKey(row.doctype, row.name), row.changesets]))));
     } catch { /* The hint can wait for the next save. */ }
   }, [api]);
 
@@ -410,6 +433,17 @@ export default function App({ api, options = {}, win = window }) {
   }, [addRecords]);
   const onSelect = useCallback((key, field = null, reveal = false) => {
     setSelected(previous => (previous?.key === key && previous?.field === field && !reveal ? previous : { key, field, nonce: reveal ? Date.now() : previous?.nonce }));
+    if (reveal && modeRef.current === 'narrow') setView('record');
+  }, []);
+  /** The previous or next record of the selected record's DocType (Inspector arrows, Ctrl/Cmd+↑/↓). */
+  const step = useCallback(delta => {
+    setSelected(previous => {
+      const entry = previous && model.find(stateRef.current, previous.key);
+      if (!entry) return previous;
+      const list = stateRef.current.records.filter(item => item.doctype === entry.doctype && item.values);
+      const next = list[list.findIndex(item => item.key === entry.key) + delta];
+      return next ? { key: next.key, field: null, nonce: Date.now() } : previous;
+    });
   }, []);
   const onBulk = useCallback((action, keys) => {
     if (action === 'revert') change(current => keys.reduce((next, key) => model.revertRecord(next, key), current));
@@ -624,6 +658,11 @@ export default function App({ api, options = {}, win = window }) {
       const mod = event.ctrlKey || event.metaKey;
       if (!mod) return;
       const key = event.key.toLowerCase();
+      if ((key === 'arrowup' || key === 'arrowdown') && !event.target?.closest?.('.grid-scroll, textarea')) {
+        event.preventDefault();
+        step(key === 'arrowup' ? -1 : 1);
+        return;
+      }
       if (key === 'z' && !event.shiftKey) { event.preventDefault(); undo(); }
       else if (key === 'y' || (key === 'z' && event.shiftKey)) { event.preventDefault(); redo(); }
       else if (key === 's') { event.preventDefault(); save(); }
@@ -645,7 +684,40 @@ export default function App({ api, options = {}, win = window }) {
       win.removeEventListener('beforeunload', onUnload);
       win.removeEventListener('message', onMessage);
     };
-  }, [win, dialog, undo, redo, save, openRecords, addRecords]);
+  }, [win, dialog, undo, redo, save, step, openRecords, addRecords]);
+
+  // ---- layout effects: measure, keep preferences, follow the on-screen keyboard
+  useEffect(() => {
+    const element = rootRef.current;
+    if (!element) return undefined;
+    const measure = () => {
+      setWidth(element.clientWidth);
+      if (mainRef.current) setMainWidth(mainRef.current.clientWidth);
+    };
+    measure();
+    if (typeof win.ResizeObserver !== 'function') {
+      win.addEventListener('resize', measure);
+      return () => win.removeEventListener('resize', measure);
+    }
+    const observer = new win.ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [win]);
+  useEffect(() => { try { writePrefs(win.localStorage, prefs); } catch { /* No storage: defaults next time. */ } }, [win, prefs]);
+  useEffect(() => {
+    // While the on-screen keyboard is up, the Studio fits above it and the focused field stays in view.
+    const viewport = win.visualViewport;
+    if (!viewport || !touch) return undefined;
+    const onResize = () => {
+      const open = win.innerHeight - viewport.height > 120;
+      setKeyboard(open ? Math.round(viewport.height) : null);
+      const focused = win.document.activeElement;
+      if (open && focused && rootRef.current?.contains(focused)) win.setTimeout(() => focused.scrollIntoView?.({ block: 'nearest' }), 60);
+    };
+    viewport.addEventListener('resize', onResize);
+    return () => viewport.removeEventListener('resize', onResize);
+  }, [win, touch]);
+  useEffect(() => { if (mode === 'wide') { setDrawer(false); setSearchOpen(false); } }, [mode]);
 
   useEffect(() => {
     notifyParent(win, { type: 'dirty', dirty: ['pending', 'saving', 'error', 'stale'].includes(saveInfo.phase) });
@@ -683,6 +755,7 @@ export default function App({ api, options = {}, win = window }) {
     setDialog(null);
     setActive(entry.doctype);
     setSelected({ key, field, nonce: Date.now() });
+    if (modeRef.current === 'narrow') setView('record');
   }, []);
 
   const closeTab = doctype => {
@@ -705,11 +778,59 @@ export default function App({ api, options = {}, win = window }) {
         ? `${index.errors ? `${plural(index.errors, 'problem')}` : '✓ No problems'}${index.warnings ? ` · ${plural(index.warnings, 'warning')}` : ''} · checked ${time(run.at || Date.now())}`
         : index.errors ? `${plural(index.errors, 'problem')} found in the browser` : 'Will be checked after saving';
 
-  const tool = (type, extra = {}) => { setMenu(false); setDialog({ type, ...extra }); };
+  const tool = (type, extra = {}) => setDialog({ type, ...extra });
+  // ---- layout
+  const fontSize = prefs.font || defaultFont(touch);
+  const total = mainWidth || width || 1500;
+  const inspectorWidth = mode === 'narrow' ? 0 : clampInspector(dragWidth ?? (prefs.inspectorWidth[mode] || DEFAULT_INSPECTOR[mode]), total);
+  const explorerOpen = mode === 'wide' && prefs.explorer !== 'collapsed';
+  const columns = mode === 'narrow' ? 'minmax(0, 1fr)' : `${explorerOpen ? 230 : RAIL}px minmax(0, 1fr) ${SPLITTER}px ${inspectorWidth}px`;
+  const showGrid = mode !== 'narrow' || view === 'grid';
+  const showInspector = mode !== 'narrow' || view === 'record';
+  const stepList = selectedEntry ? state.records.filter(entry => entry.doctype === selectedEntry.doctype && entry.values) : [];
+  const stepAt = selectedEntry ? stepList.findIndex(entry => entry.key === selectedEntry.key) : -1;
+  const closeDrawer = () => setDrawer(false);
+  const saveShort = { idle: changeset ? '' : 'Not saved yet', pending: 'Unsaved', saving: 'Saving…', saved: 'Saved', error: 'Not saved', stale: 'Out of date' }[saveInfo.phase];
+  const toolItems = <>
+    <MenuItem disabled={readOnly || !active || !schema.doctypes[active] || Boolean(schema.doctypes[active]?.istable)}
+      onClick={() => tool('generate', { doctype: active })}>Generate {active ? short(active) : ''} rows…</MenuItem>
+    <MenuItem disabled={readOnly || !state.records.length} onClick={() => tool('replace')}>Find &amp; replace…</MenuItem>
+    <MenuItem disabled={readOnly} onClick={() => tool('bulk')}>Set field where…</MenuItem>
+    <MenuItem onClick={() => tool('media')}>Product images{media.rows.length ? ` (${media.rows.length})` : ''}…</MenuItem>
+    <MenuItem onClick={() => tool('files')}>Export / import a file…</MenuItem>
+  </>;
+  const textSize = <TextSize size={fontSize} onChange={size => setPrefs(previous => ({ ...previous, font: size }))} />;
+  const undoButtons = <>
+    <button type="button" onClick={undo} disabled={readOnly || !history.current.past.length} title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
+    <button type="button" onClick={redo} disabled={readOnly || !history.current.future.length} title="Redo (Ctrl+Y)" aria-label="Redo">↷</button>
+  </>;
+  const explorer = extra => <Explorer doctypes={doctypes} error={doctypesError} summary={summary} active={active} {...extra} />;
+  // At most two notices show at once; the rest fold behind "+n more" (tablet PDR 4.2).
+  const banners = [
+    readOnly && status === 'Applying' && <div key="b0" className="banner banner-info"><Progress job={progress || { mode: 'Apply', stage: 'queued' }} /></div>,
+    readOnly && ['Applied', 'Reverted'].includes(status) && <div key="b1" className="banner">This changeset was {status === 'Reverted' ? 'applied, then reverted' : 'applied'}{changeset.last_receipt ? <> (receipt <a href={`/app/ill-catalog-import/${encodeURIComponent(changeset.last_receipt)}`} target="_blank" rel="noreferrer">{changeset.last_receipt}</a>)</> : null}{changeset.reverted_by ? <> by <button type="button" className="link" onClick={() => openChangeset(changeset.reverted_by)}>{changeset.reverted_by}</button></> : null}. It can't change any more.
+        <button type="button" onClick={() => afterApply('continue')}>Keep working on these records</button>
+        {status === 'Applied' && <button type="button" onClick={() => setDialog({ type: 'revert', changeset })}>Revert…</button>}
+        <button type="button" onClick={newChangeset}>Start a new changeset</button></div>,
+    readOnly && !['Applying', 'Applied', 'Reverted'].includes(status) && <div key="b2" className="banner">{changeset.owner} shared this changeset with you to view. Copy what you need into a new changeset to change it.
+        <button type="button" onClick={newChangeset}>Start a new changeset</button></div>,
+    changeset?.reverts && !readOnly && <div key="b3" className="banner banner-info">This changeset reverts <button type="button" className="link" onClick={() => openChangeset(changeset.reverts)}>{changeset.reverts}</button>. Revert restores ERPNext records only: attached media, website publishes and emails sent are not undone.</div>,
+    overlaps.size > 0 && !readOnly && <div key="b4" className="banner banner-warning">{plural(overlaps.size, 'record')} here {overlaps.size === 1 ? 'is' : 'are'} also edited in other open changesets
+        ({[...new Set([...overlaps.values()].flat().map(row => row.name))].slice(0, 3).join(', ')}). The inspector shows which.</div>,
+    notice && <div key="b5" className={`banner banner-${notice.level}`} role="status">{notice.text}<button type="button" className="icon" aria-label="Dismiss" onClick={() => say('')}>×</button></div>,
+    busy && <div key="b6" className="banner banner-info" role="status">{busy}</div>,
+    offerOld && !readOnly && <div key="b7" className="banner banner-info">You have drafts or starters from the old Catalog Builder in this browser.
+        <button type="button" onClick={() => tool('files')}>Import my browser drafts</button>
+        <button type="button" className="icon" aria-label="Dismiss" onClick={() => setOfferOld(false)}>×</button></div>,
+  ].filter(Boolean);
+  const shownBanners = allBanners || banners.length <= 2 ? banners : banners.slice(0, 2);
+
   return <LinkContext.Provider value={linkSearch}><UploadContext.Provider value={readOnly ? null : upload}>
-    <div className={`studio${options.embedded ? ' is-embedded' : ''}`}>
+    <div ref={rootRef} className={`studio is-${mode}${touch ? ' is-touch' : ''}${keyboard ? ' is-keyboard' : ''}${options.embedded ? ' is-embedded' : ''}`}
+      style={{ ...sizeVars(fontSize, touch), ...(keyboard ? { height: `${keyboard}px` } : {}) }}>
       <header className="studio-top">
-        {!options.embedded && <a className="brand" href="/app" title="Back to the Desk">Catalog Studio</a>}
+        {mode === 'narrow' && <button type="button" className="icon nav-button" aria-label="Show DocTypes" title="DocTypes" onClick={() => setDrawer(true)}>☰</button>}
+        {!options.embedded && mode !== 'narrow' && <a className="brand" href="/app" title="Back to the Desk">Catalog Studio</a>}
         <div className="changeset-bar">
           {changeset ? <input className="changeset-title" aria-label="Changeset title" value={titleDraft ?? changeset.title ?? ''} disabled={readOnly}
             onChange={event => setTitleDraft(event.target.value)}
@@ -717,53 +838,63 @@ export default function App({ api, options = {}, win = window }) {
               if (titleDraft !== null && titleDraft !== changeset.title) { pendingTitle.current = titleDraft; setChangesetRaw({ ...changeset, title: titleDraft }); changesetRef.current = { ...changesetRef.current, title: titleDraft }; save(); }
               setTitleDraft(null);
             }} /> : <span className="changeset-title muted">New changeset</span>}
-          {changeset && <span className={`chip chip-${String(changeset.status).toLowerCase()}`}>{changeset.status}</span>}
-          <span className={`save-state save-${saveInfo.phase}`} role="status">{saveText}</span>
+          {changeset && mode === 'wide' && <span className={`chip chip-${String(changeset.status).toLowerCase()}`}>{changeset.status}</span>}
+          {mode === 'wide'
+            ? <span className={`save-state save-${saveInfo.phase}`} role="status">{saveText}</span>
+            : <span className="save-wrap" role="status">{saveShort && <button type="button" className={`save-state is-short save-${saveInfo.phase}`} title={saveText}
+              onClick={() => say(saveText, ['error', 'stale'].includes(saveInfo.phase) ? 'error' : 'info')}><span className="save-dot" aria-hidden="true" />{saveShort}</button>}</span>}
           {saveInfo.phase === 'stale' && <button type="button" onClick={() => { dirty.current = false; openChangeset(changeset.name); }}>Reload</button>}
           {saveInfo.phase === 'error' && !saveInfo.session && <button type="button" onClick={() => save()}>Retry</button>}
-          {changeset && <button type="button" onClick={() => setDialog({ type: 'share' })} title="Share, assign or comment on this changeset">Share</button>}
+          {changeset && mode === 'wide' && <button type="button" onClick={() => setDialog({ type: 'share' })} title="Share, assign or comment on this changeset">Share</button>}
           {saveInfo.session && <a href={`/login?redirect-to=${encodeURIComponent(win.location.pathname + win.location.search)}`}>Log in again</a>}
         </div>
-        <Omnibox api={api} onOpen={openRecords} />
+        {mode === 'wide'
+          ? <Omnibox api={api} onOpen={openRecords} />
+          : <button type="button" className="icon search-button" aria-label="Search any record" title="Search any record" onClick={() => setSearchOpen(true)}>
+            <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" strokeWidth="2" /><path d="M13 13l4.5 4.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg></button>}
+        {mode === 'narrow' && <div className="segmented view-switch" role="group" aria-label="View">
+          <button type="button" aria-pressed={view === 'grid'} className={view === 'grid' ? 'is-active' : ''} onClick={() => setView('grid')}>Grid</button>
+          <button type="button" aria-pressed={view === 'record'} className={view === 'record' ? 'is-active' : ''} onClick={() => setView('record')}>Record</button>
+        </div>}
         <div className="top-actions">
-          <button type="button" onClick={() => setDialog({ type: 'changesets' })}>Changesets</button>
-          <button type="button" onClick={() => tool('recipes')} title="Start a product from a recipe, or save this changeset as one">Recipes</button>
-          <div className="menu" onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setMenu(false); }}>
-            <button type="button" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(!menu)}>Tools ▾</button>
-            {menu && <ul className="menu-list" role="menu">
-              <li><button type="button" role="menuitem" disabled={readOnly || !active || !schema.doctypes[active] || Boolean(schema.doctypes[active]?.istable)}
-                onClick={() => tool('generate', { doctype: active })}>Generate {active ? short(active) : ''} rows…</button></li>
-              <li><button type="button" role="menuitem" disabled={readOnly || !state.records.length} onClick={() => tool('replace')}>Find &amp; replace…</button></li>
-              <li><button type="button" role="menuitem" disabled={readOnly} onClick={() => tool('bulk')}>Set field where…</button></li>
-              <li><button type="button" role="menuitem" onClick={() => tool('media')}>Product images{media.rows.length ? ` (${media.rows.length})` : ''}…</button></li>
-              <li><button type="button" role="menuitem" onClick={() => tool('files')}>Export / import a file…</button></li>
-            </ul>}
-          </div>
-          <button type="button" onClick={undo} disabled={readOnly || !history.current.past.length} title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
-          <button type="button" onClick={redo} disabled={readOnly || !history.current.future.length} title="Redo (Ctrl+Y)" aria-label="Redo">↷</button>
+          {mode === 'wide' && <>
+            <button type="button" onClick={() => setDialog({ type: 'changesets' })}>Changesets</button>
+            <button type="button" onClick={() => tool('recipes')} title="Start a product from a recipe, or save this changeset as one">Recipes</button>
+            <Menu label="Tools ▾">{toolItems}<MenuSeparator />{textSize}</Menu>
+          </>}
+          {mode !== 'narrow' && undoButtons}
           <button type="button" className="primary" disabled={!reviewable && !readOnly} onClick={() => setDialog({ type: 'review' })}>
-            {readOnly ? 'Results' : `Review & apply${counts.total ? ` (${counts.total})` : ''}`}</button>
+            {readOnly ? 'Results' : `${mode === 'narrow' ? 'Review' : 'Review & apply'}${counts.total ? ` (${counts.total})` : ''}`}</button>
+          {mode !== 'wide' && <Menu label="⋯" ariaLabel="More" className="menu-more">
+            <MenuItem onClick={() => setDialog({ type: 'changesets' })}>Changesets…</MenuItem>
+            <MenuItem onClick={() => tool('recipes')}>Recipes…</MenuItem>
+            {changeset && <MenuItem onClick={() => setDialog({ type: 'share' })}>Share…</MenuItem>}
+            <MenuSeparator />
+            {toolItems}
+            {mode === 'narrow' && <><MenuSeparator />
+              <MenuItem onClick={undo} disabled={readOnly || !history.current.past.length}>↶ Undo</MenuItem>
+              <MenuItem onClick={redo} disabled={readOnly || !history.current.future.length}>↷ Redo</MenuItem></>}
+            <MenuSeparator />
+            {textSize}
+          </Menu>}
         </div>
+        {searchOpen && mode !== 'wide' && <div className="top-search">
+          <Omnibox api={api} onOpen={openRecords} autoFocus onDone={() => setSearchOpen(false)} />
+          <button type="button" className="icon" aria-label="Close search" onClick={() => setSearchOpen(false)}>×</button>
+        </div>}
       </header>
-      {readOnly && status === 'Applying' && <div className="banner banner-info"><Progress job={progress || { mode: 'Apply', stage: 'queued' }} /></div>}
-      {readOnly && ['Applied', 'Reverted'].includes(status) && <div className="banner">This changeset was {status === 'Reverted' ? 'applied, then reverted' : 'applied'}{changeset.last_receipt ? <> (receipt <a href={`/app/ill-catalog-import/${encodeURIComponent(changeset.last_receipt)}`} target="_blank" rel="noreferrer">{changeset.last_receipt}</a>)</> : null}{changeset.reverted_by ? <> by <button type="button" className="link" onClick={() => openChangeset(changeset.reverted_by)}>{changeset.reverted_by}</button></> : null}. It can't change any more.
-        <button type="button" onClick={() => afterApply('continue')}>Keep working on these records</button>
-        {status === 'Applied' && <button type="button" onClick={() => setDialog({ type: 'revert', changeset })}>Revert…</button>}
-        <button type="button" onClick={newChangeset}>Start a new changeset</button></div>}
-      {readOnly && !['Applying', 'Applied', 'Reverted'].includes(status) && <div className="banner">{changeset.owner} shared this changeset with you to view. Copy what you need into a new changeset to change it.
-        <button type="button" onClick={newChangeset}>Start a new changeset</button></div>}
-      {changeset?.reverts && !readOnly && <div className="banner banner-info">This changeset reverts <button type="button" className="link" onClick={() => openChangeset(changeset.reverts)}>{changeset.reverts}</button>. Revert restores ERPNext records only: attached media, website publishes and emails sent are not undone.</div>}
-      {overlaps.size > 0 && !readOnly && <div className="banner banner-warning">{plural(overlaps.size, 'record')} here {overlaps.size === 1 ? 'is' : 'are'} also edited in other open changesets
-        ({[...new Set([...overlaps.values()].flat().map(row => row.name))].slice(0, 3).join(', ')}). The inspector shows which.</div>}
-      {notice && <div className={`banner banner-${notice.level}`} role="status">{notice.text}<button type="button" className="icon" aria-label="Dismiss" onClick={() => say('')}>×</button></div>}
-      {busy && <div className="banner banner-info" role="status">{busy}</div>}
-      {offerOld && !readOnly && <div className="banner banner-info">You have drafts or starters from the old Catalog Builder in this browser.
-        <button type="button" onClick={() => tool('files')}>Import my browser drafts</button>
-        <button type="button" className="icon" aria-label="Dismiss" onClick={() => setOfferOld(false)}>×</button></div>}
-      <div className="studio-main">
-        <Explorer doctypes={doctypes} error={doctypesError} summary={summary} active={active}
-          onPick={doctype => setDialog({ type: 'open', doctype })} onNew={doctype => addRecords(doctype)} onTab={setActive} />
-        <section className="studio-center">
+      {shownBanners}
+      {banners.length > 2 && <button type="button" className="banner-more link" onClick={() => setAllBanners(!allBanners)}>
+        {allBanners ? 'Show fewer messages' : `+${banners.length - 2} more messages`}</button>}
+      <div ref={mainRef} className={`studio-main is-${mode}`} style={{ gridTemplateColumns: columns }}>
+        {mode !== 'narrow' && (explorerOpen
+          ? explorer({ onPick: doctype => setDialog({ type: 'open', doctype }), onNew: doctype => addRecords(doctype), onTab: setActive,
+            onHide: () => setPrefs(previous => ({ ...previous, explorer: 'collapsed' })) })
+          : <nav className="explorer-rail" aria-label="Explorer">
+            <button type="button" className="rail-button" aria-label="Show DocTypes" title="DocTypes"
+              onClick={() => (mode === 'wide' ? setPrefs(previous => ({ ...previous, explorer: 'open' })) : setDrawer(true))}>☰</button>
+          </nav>)}
+        {showGrid && <section className="studio-center">
           {summary.length > 0 && <div className="tabs" role="tablist">
             {summary.map(row => {
               const level = tabLevel(row.doctype);
@@ -778,19 +909,24 @@ export default function App({ api, options = {}, win = window }) {
           </div>}
           {active && schema.doctypes[active]
             ? <Grid doctype={active} entries={activeEntries} schema={schema} index={index} readOnly={readOnly}
-              selectedKey={selected?.key} reveal={selected?.nonce} onSelect={onSelect} onEdit={onEdit} onAddRows={onAddRows} onBulk={onBulk} />
+              mode={mode} touch={touch} selectedKey={selected?.key} reveal={selected?.nonce} onSelect={onSelect} onEdit={onEdit} onAddRows={onAddRows} onBulk={onBulk} />
             : <div className="empty">
               <h2>Edit catalog records in ERPNext</h2>
               <ol>
-                <li>Pick a DocType on the left (or search any record above) and open existing records, or press <b>+</b> to add a new one. No template needed.</li>
+                <li>Pick a DocType {mode === 'wide' ? 'on the left' : 'from ☰ DocTypes'} (or search any record above) and open existing records, or press <b>+</b> to add a new one. No template needed.</li>
                 <li>Edit cells like a spreadsheet: paste from Excel, fill down, set a field on many rows. Your work saves itself as a changeset.</li>
                 <li>Every change is checked with ERPNext as you go. <b>Review &amp; apply</b> saves everything in one step, or nothing.</li>
               </ol>
               <button type="button" onClick={() => setDialog({ type: 'changesets' })}>Open a changeset</button>
             </div>}
           {index.general.length > 0 && <ul className="messages general">{index.general.map((item, i) => <li key={i} className={`msg-${item.level}`}>{item.message}</li>)}</ul>}
-        </section>
-        <Inspector entry={selectedEntry} schema={schema} findings={selectedEntry ? index.byKey.get(selectedEntry.key) : null} readOnly={readOnly}
+        </section>}
+        {mode !== 'narrow' && <Splitter width={inspectorWidth} total={total} onDrag={setDragWidth}
+          onResize={next => { setDragWidth(null); setPrefs(previous => ({ ...previous, inspectorWidth: { ...previous.inspectorWidth, [mode]: next } })); }}
+          onReset={() => { setDragWidth(null); setPrefs(previous => { const widths = { ...previous.inspectorWidth }; delete widths[mode]; return { ...previous, inspectorWidth: widths }; }); }} />}
+        {showInspector && <Inspector mode={mode} touch={touch} wide={(mode === 'narrow' ? width : inspectorWidth) >= TWO_COLUMNS_AT}
+          onBack={mode === 'narrow' ? () => setView('grid') : null} onStep={step} stepAt={stepAt} stepTotal={stepList.length}
+          prefs={prefs} onPrefs={setPrefs} entry={selectedEntry} schema={schema} findings={selectedEntry ? index.byKey.get(selectedEntry.key) : null} readOnly={readOnly}
           api={api} focus={selected?.field} authorable={authorable} onEdit={onEdit}
           onRevertField={(key, field) => change(current => model.revertField(current, key, field))}
           onRevertRecord={key => change(current => model.revertRecord(current, key))}
@@ -801,8 +937,12 @@ export default function App({ api, options = {}, win = window }) {
           alsoEdited={selectedEntry?.kind === 'existing' ? overlaps.get(recordKey(selectedEntry.doctype, selectedEntry.name)) : null}
           onFamily={selectedEntry?.kind === 'existing' && FAMILY_ROOT(selectedEntry.doctype)
             ? action => (action === 'clone' ? tool('clone', { root: { doctype: selectedEntry.doctype, name: selectedEntry.name } }) : openFamily(selectedEntry.doctype, selectedEntry.name))
-            : null} />
+            : null} />}
       </div>
+      {drawer && mode !== 'wide' && <Drawer onClose={closeDrawer}>
+        {explorer({ onPick: doctype => { closeDrawer(); setDialog({ type: 'open', doctype }); }, onNew: doctype => { closeDrawer(); addRecords(doctype); },
+          onTab: doctype => { closeDrawer(); setActive(doctype); if (mode === 'narrow') setView('grid'); }, onHide: closeDrawer, hideLabel: 'Close DocTypes' })}
+      </Drawer>}
       <footer className="changes-bar">
         <button type="button" className="link" disabled={!reviewable && !readOnly} onClick={() => setDialog({ type: 'review' })}>
           <span className="mark-modified">● {counts.update} modified</span>

@@ -100,5 +100,5 @@ class CatalogStudioPage(unittest.TestCase):
 		self.assertIn({"from_route": "/catalog-studio", "to_route": "catalog_studio"}, rules)
 		bundle = REPO / "illumenate_lighting/public/catalog_studio/catalog-studio.js"
 		self.assertTrue(bundle.exists(), "build tools/catalog_studio_ui and commit the bundle")
-		self.assertLess(bundle.stat().st_size, 350_000, "PDR 7.7 bundle budget")
+		self.assertLess(bundle.stat().st_size, 380_000, "PDR 7.7 bundle budget (tablet PDR TD5)")
 		self.assertIn("IllCatalogStudio", bundle.read_text(encoding="utf-8"))

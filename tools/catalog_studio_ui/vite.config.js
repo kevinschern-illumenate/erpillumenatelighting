@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react';
 import { resolve } from 'path';
 
 // One IIFE bundle served by /catalog-studio. It carries no catalog data: schema and records come
-// over the authenticated API, so the bundle stays small (PDR 7.7 budget: 350 KB).
+// over the authenticated API, so the bundle stays small (PDR 7.7 budget: 380 KB since the tablet PDR, TD5).
 export default defineConfig({
   plugins: [react()],
   define: { 'process.env.NODE_ENV': JSON.stringify('production') },

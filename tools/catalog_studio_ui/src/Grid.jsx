@@ -1,4 +1,5 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Menu } from './Layout.jsx';
 import { FieldInput, shown } from './FieldInput.jsx';
 import { coerceCell, LONG_TEXT_TYPES, NUMERIC_TYPES, parseTSV, rangeBounds, toTSV } from './grid-model.js';
 import { same, status } from './changeset-model.js';
@@ -37,6 +38,9 @@ function cellText(entry, column, doctype, schema) {
   if (entry.rename && column.key === naming(doctype, schema).field) return named;
   return shown(entry.values?.[column.key]);
 }
+
+// Rows outside the selection share one range, so the memoized rows below skip re-rendering.
+const NO_RANGE = [-1, -2];
 
 const Row = memo(function Row({ entry, number, r, cols, doctype, schema, readOnly, range, active, checked, level, issues, onEdit, onCheck, onSelect, onTable }) {
   const [left, right] = range;
@@ -90,7 +94,7 @@ const Row = memo(function Row({ entry, number, r, cols, doctype, schema, readOnl
  * The records of one DocType as a spreadsheet. Edits go to `onEdit(edits, change)` as
  * [{key, field, value}]; pasted rows past the end become new records through `onAddRows`.
  */
-export default function Grid({ doctype, entries, schema, index, readOnly, selectedKey, reveal, onSelect, onEdit, onAddRows, onBulk }) {
+export default function Grid({ doctype, entries, schema, index, readOnly, selectedKey, reveal, onSelect, onEdit, onAddRows, onBulk, mode = 'wide', touch = false }) {
   const wrap = useRef(null);
   const all = useMemo(() => schemaColumns(doctype, schema), [doctype, schema]);
   const [dataOnly, setDataOnly] = useState(() => all.length > 16);
@@ -118,11 +122,18 @@ export default function Grid({ doctype, entries, schema, index, readOnly, select
   }, [reveal]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const needle = columnFilter.trim().toLowerCase();
-  const cols = useMemo(() => all.filter(column => column.pinned || (
-    (!needle || `${column.label} ${column.key}`.toLowerCase().includes(needle))
-    && (!dataOnly || column.reqd || entries.some(entry => hasData(entry.values?.[column.key])
-      || (entry.kind === 'existing' && !same(entry.base?.[column.key], entry.values?.[column.key])))))),
-  [all, needle, dataOnly, entries]);
+  // The same columns keep the same array, so typing in a cell re-renders only that cell's row.
+  const lastCols = useRef([]);
+  const cols = useMemo(() => {
+    const next = all.filter(column => column.pinned || (
+      (!needle || `${column.label} ${column.key}`.toLowerCase().includes(needle))
+      && (!dataOnly || column.reqd || entries.some(entry => hasData(entry.values?.[column.key])
+        || (entry.kind === 'existing' && !same(entry.base?.[column.key], entry.values?.[column.key]))))));
+    const previous = lastCols.current;
+    const kept = next.length === previous.length && next.every((column, i) => column === previous[i]) ? previous : next;
+    lastCols.current = kept;
+    return kept;
+  }, [all, needle, dataOnly, entries]);
   const rowNeedle = rowFilter.trim().toLowerCase();
   const order = useMemo(() => entries.map((_, i) => i).filter(i => !rowNeedle
     || `${entries[i].name || ''} ${JSON.stringify(entries[i].values)}`.toLowerCase().includes(rowNeedle)), [entries, rowNeedle]);
@@ -131,6 +142,20 @@ export default function Grid({ doctype, entries, schema, index, readOnly, select
     ac: Math.min(sel.ac, cols.length - 1), fc: Math.min(sel.fc, cols.length - 1),
   } : null;
   const bounds = rangeBounds(clamped);
+  const selectedRange = useMemo(() => (bounds ? [bounds.left, bounds.right] : NO_RANGE), [bounds?.left, bounds?.right]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Each row's findings keep their identity while they are unchanged: a save or a check that
+  // finds the same problems must not re-render every row (it made typing stall after autosave).
+  const lastIssues = useRef(new Map());
+  const rowIssues = useMemo(() => {
+    const next = new Map();
+    for (const [key, found] of index.byKey) {
+      const sign = JSON.stringify([[...found.cells], found.conflicts]);
+      const previous = lastIssues.current.get(key);
+      next.set(key, previous && previous.sign === sign ? previous : { sign, issues: found });
+    }
+    lastIssues.current = next;
+    return next;
+  }, [index]);
   const multi = Boolean(bounds && (bounds.top !== bounds.bottom || bounds.left !== bounds.right));
   const checkedKeys = entries.filter(entry => checked.has(entry.key)).map(entry => entry.key);
   const targetKeys = checkedKeys.length ? checkedKeys : bounds ? order.slice(bounds.top, bounds.bottom + 1).map(i => entries[i].key) : [];
@@ -267,7 +292,10 @@ export default function Grid({ doctype, entries, schema, index, readOnly, select
     const c = Number(td.dataset.c);
     if (r !== clamped.fr || c !== clamped.fc) setSel({ ...clamped, fr: r, fc: c });
   }
-  function toggleCheck(key, shift) {
+  const latest = useRef(null);
+  latest.current = { checked, order, entries };
+  const toggleCheck = useCallback((key, shift) => {
+    const { checked, order, entries } = latest.current;
     const next = new Set(checked);
     const on = !next.has(key);
     const keys = order.map(i => entries[i].key);
@@ -277,7 +305,7 @@ export default function Grid({ doctype, entries, schema, index, readOnly, select
     for (const item of span) (on ? next.add(item) : next.delete(item));
     lastChecked.current = key;
     setChecked(next);
-  }
+  }, []);
   function selectColumn(c) {
     if (!order.length) return;
     setSel({ ar: 0, ac: c, fr: order.length - 1, fc: c });
@@ -295,13 +323,46 @@ export default function Grid({ doctype, entries, schema, index, readOnly, select
   const onCellEdit = useCallback((key, field, value) => onEdit([{ key, field, value }], { label: 'Edit cell', coalesce: `${key}.${field}` }), [onEdit]);
   const onTable = useCallback((key, field) => onSelect(key, field, true), [onSelect]);
   const settable = all.filter(column => column.kind === 'field' && !column.readOnly);
+
+  // Touch screens have no hover tooltips: tapping a cell with a problem, a change or a conflict
+  // shows them under it, with Revert and a way to the record (tablet PDR 4.4, F17).
+  const [hideTip, setHideTip] = useState(null);
+  const [tipAt, setTipAt] = useState(null);
+  let tip = null;
+  if (touch && clamped && !multi) {
+    const entry = entries[order[clamped.ar]];
+    const column = cols[clamped.ac];
+    if (entry && column && column.kind !== 'table') {
+      const found = rowIssues.get(entry.key)?.issues;
+      const messages = found?.cells.get(column.key) || [];
+      const conflict = found?.conflicts?.[column.key];
+      const changed = entry.kind === 'existing' && column.kind === 'field' && !same(entry.base?.[column.key], entry.values?.[column.key]);
+      if ((messages.length || conflict || changed) && hideTip !== `${entry.key}.${column.key}`) tip = { entry, column, r: clamped.ar, c: clamped.ac, messages, conflict, changed };
+    }
+  }
+  useLayoutEffect(() => {
+    const box = wrap.current;
+    const td = tip && box?.querySelector(`td[data-r="${tip.r}"][data-c="${tip.c}"]`);
+    if (!td) { setTipAt(null); return; }
+    const outer = box.getBoundingClientRect();
+    const inner = td.getBoundingClientRect();
+    setTipAt({ top: inner.bottom - outer.top + box.scrollTop + 2, left: Math.max(0, inner.left - outer.left + box.scrollLeft) });
+  }, [tip?.r, tip?.c, tip?.entry.key, Boolean(tip)]); // eslint-disable-line react-hooks/exhaustive-deps
   const allChecked = order.length > 0 && order.every(i => checked.has(entries[i].key));
 
   return <div className="grid-wrap">
     <div className="grid-tools">
       <input type="search" className="grid-search" placeholder="Filter rows" aria-label="Filter rows" value={rowFilter} onChange={event => setRowFilter(event.target.value)} />
-      <input type="search" className="grid-search" placeholder="Find a column" aria-label="Find a column" value={columnFilter} onChange={event => setColumnFilter(event.target.value)} />
-      <label className="grid-toggle"><input type="checkbox" checked={dataOnly} onChange={event => setDataOnly(event.target.checked)} /> Only columns with data</label>
+      {mode === 'wide' && !touch ? <>
+        <input type="search" className="grid-search" placeholder="Find a column" aria-label="Find a column" value={columnFilter} onChange={event => setColumnFilter(event.target.value)} />
+        <label className="grid-toggle"><input type="checkbox" checked={dataOnly} onChange={event => setDataOnly(event.target.checked)} /> Only columns with data</label>
+      </> : <Menu label={`Columns${columnFilter || !dataOnly ? ' •' : ''} ▾`} ariaLabel="Columns" className="columns-menu">
+        <li className="menu-form" data-keep>
+          <input type="search" placeholder="Find a column" aria-label="Find a column" value={columnFilter} onChange={event => setColumnFilter(event.target.value)} />
+          <label className="grid-toggle"><input type="checkbox" checked={dataOnly} onChange={event => setDataOnly(event.target.checked)} /> Only columns with data</label>
+          <p className="muted small">Paste blocks from Excel or Google Sheets; rows past the end become new records.</p>
+        </li>
+      </Menu>}
       <span className="grid-tools-gap" />
       {!readOnly && <button type="button" onClick={() => onAddRows([{}])}>+ New row</button>}
       {!readOnly && <button type="button" disabled={!targetKeys.length} onClick={() => setSetter({ field: settable[0]?.key || '', value: '' })}>Set field{targetKeys.length ? ` (${targetKeys.length})` : ''}…</button>}
@@ -335,16 +396,25 @@ export default function Grid({ doctype, entries, schema, index, readOnly, select
         <tbody>
           {order.map((i, r) => {
             const entry = entries[i];
-            const range = bounds && r >= bounds.top && r <= bounds.bottom ? [bounds.left, bounds.right] : [-1, -2];
+            const range = bounds && r >= bounds.top && r <= bounds.bottom ? selectedRange : NO_RANGE;
             return <Row key={entry.key} entry={entry} number={i + 1} r={r} cols={cols} doctype={doctype} schema={schema} readOnly={readOnly}
               range={range} active={entry.key === selectedKey} checked={checked.has(entry.key)} level={recordLevel(index, entry.key)}
-              issues={index.byKey.get(entry.key)} onEdit={onCellEdit} onCheck={toggleCheck} onSelect={onSelect}
+              issues={rowIssues.get(entry.key)?.issues} onEdit={onCellEdit} onCheck={toggleCheck} onSelect={onSelect}
               onTable={onTable} />;
           })}
         </tbody>
       </table>
+      {tip && tipAt && <div className="cell-tip" style={{ top: tipAt.top, left: tipAt.left }} role="note" aria-label={`${tip.column.label} details`}>
+        <button type="button" className="icon cell-tip-close" aria-label="Close details" onClick={() => setHideTip(`${tip.entry.key}.${tip.column.key}`)}>×</button>
+        {tip.messages.map((item, i) => <p key={i} className={`msg-${item.level}`}>{item.message}</p>)}
+        {tip.conflict && <p>Changed in ERPNext to: <code>{shown(tip.conflict.theirs) || '(empty)'}</code></p>}
+        {tip.changed && <p>Was: <code>{shown(tip.entry.base?.[tip.column.key]) || '(empty)'}</code>{' '}
+          {!readOnly && <button type="button" className="link" onClick={() => onEdit([{ key: tip.entry.key, field: tip.column.key,
+            value: structuredClone(tip.entry.base?.[tip.column.key]) ?? '' }], { label: 'Revert cell' })}>Revert</button>}</p>}
+        <button type="button" className="link" onClick={() => onSelect(tip.entry.key, tip.column.key, true)}>Show in the record ›</button>
+      </div>}
       {!order.length && <p className="grid-empty">{entries.length ? 'No rows match the filter.' : 'No records yet.'}</p>}
     </div>
-    <p className="grid-status" role="status">{message || (multi ? 'Ctrl+C copies, Ctrl+V pastes, Ctrl+D fills down, Delete clears.' : 'Paste blocks from Excel or Google Sheets; rows past the end become new records.')}</p>
+    {((mode === 'wide' && !touch) || message || multi) && <p className="grid-status" role="status">{message || (multi ? 'Ctrl+C copies, Ctrl+V pastes, Ctrl+D fills down, Delete clears.' : 'Paste blocks from Excel or Google Sheets; rows past the end become new records.')}</p>}
   </div>;
 }

@@ -232,10 +232,10 @@ Catalog Studio replaced the Catalog Builder in December 2026 (Catalog Studio PDR
 | Region | What is there |
 |---|---|
 | Header | **Catalog Studio**, the changeset title (click to rename), a status chip (Draft, Applying, Applied, Reverted), "Saved hh:mm", **Share**, the **Search any record…** box, **Changesets**, **Recipes**, **Tools ▾**, Undo, Redo, **Review & apply** |
-| Tools menu | **Generate … rows…**, **Find & replace…**, **Set field where…**, **Product images…**, **Export / import a file…** |
+| Tools menu | **Generate … rows…**, **Find & replace…**, **Set field where…**, **Product images…**, **Export / import a file…**, and **Text size** (four sizes, remembered on this device) |
 | Left panel | **In this changeset** (DocTypes with changes), **Find a DocType**, then every catalog DocType by group (Specs, Templates, Attributes, Relationships, Items…) with live record counts and a **+** to add a new record |
 | Grid | The records you opened, one row each. Changed cells are shaded, new rows are marked **+**, deactivated rows are struck through, renamed rows show **↦**. Paste blocks from Excel or Google Sheets; rows past the end become new records |
-| Inspector (right) | Every field of the selected record, with **Was:** and **Revert** under each changed field; **Reload from ERPNext**, **Deactivate**, **Revert all changes**, **Remove from changeset**; **Links to** and **Used by** (**Find what uses this record**); **Open family** and **Clone family…** on templates and website products; **Rename…** for System Managers |
+| Inspector (right) | Every field of the selected record, in the same sections and tabs as the Desk form (click a heading to fold it; **Sections ▾** jumps to one), with **Find a field**, the chips **All · Filled · Changed · Required · Problems**, **‹ ›** to step to the previous or next record (Ctrl/Cmd+↑/↓), and **Was:** and **Revert** under each changed field. Fields the Desk hides for this record (Depends On) are hidden too: tick **Show hidden fields** to see them; **Reload from ERPNext**, **Deactivate**, **Revert all changes**, **Remove from changeset**; **Links to** and **Used by** (**Find what uses this record**); **Open family** and **Clone family…** on templates and website products; **Rename…** for System Managers |
 | Changes bar (bottom) | "N modified · N new · N deactivated" (and renamed, bulk changes), plus the check state, e.g. "No problems · checked hh:mm" |
 
 Steps:
@@ -257,6 +257,23 @@ Steps:
 - **Revert…** on an applied changeset builds a new draft that undoes it. Review and apply it like any other changeset. It restores ERPNext records only: attached images stay.
 - If someone changed a record in the Desk after you opened it, the review shows a conflict on that field: **Keep mine** or **Use ERPNext's value**. Changes to other fields merge.
 - **Export / import a file…** downloads the changeset as YAML, or imports a Studio file or an old Catalog Builder catalog as a new changeset. **Import my browser drafts** brings drafts from the old builder over once.
+
+#### Using Studio on an iPad
+
+The Studio fits itself to the width of the window (tablet PDR, December 2026):
+
+| Width | Layout |
+|---|---|
+| 1280 px and wider (desktop, iPad Pro 13" landscape) | DocTypes, grid and Inspector side by side. **«** hides the DocTypes panel |
+| 900 to 1279 px (iPad landscape) | DocTypes fold to a **☰** rail; the grid and Inspector share the screen. Drag the handle between them (or double-tap it to reset) to give the Inspector more room |
+| Under 900 px (iPad portrait, iPad mini, Split View) | One pane at a time: the **Grid / Record** switch in the header changes between them. Tap a row number to open its record; **‹ Grid** goes back. **Review (n)** and **⋯** (Changesets, Recipes, Share, tools, Undo, Redo, Text size) stay in the header |
+
+- On a touch screen the text starts at 15 px and every button, checkbox and row is finger-sized. **⋯ → Text size** (or **Tools ▾** on a wide screen) picks one of four sizes for this device.
+- **⌕** opens the record search. The coloured dot by the title is the save state; tap it for the full text.
+- Tap a shaded or flagged cell to see its messages, **Was: … Revert**, and **Show in the record ›**.
+- **Columns ▾** in the grid toolbar holds **Find a column** and **Only columns with data**.
+- In the Command Center the Catalog tab says **open it full screen ↗**: on an iPad that gives the Studio the whole screen, and the changeset follows you.
+- With the on-screen keyboard up, the changes bar hides and the field you are typing in stays in view.
 
 #### Changeset statuses (`ilL-Catalog-Changeset`)
 
