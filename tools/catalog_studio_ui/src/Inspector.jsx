@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { FieldInput, shown } from './FieldInput.jsx';
 import { missingLink } from './findings-model.js';
 import { TABLE_TYPES } from './grid-model.js';
@@ -34,8 +34,13 @@ function Messages({ items, onAddMissing, doctypes }) {
   })}</ul>;
 }
 
-/** A child table as a small editable grid: rows keep their ERPNext `name`, so edits update in place. */
-function ChildTable({ field, rows, schema, readOnly, onChange, issues, highlight }) {
+/**
+ * A child table as a small editable grid: rows keep their ERPNext `name`, so edits update in place.
+ * Memoized: typing in another field (or a save) does not redraw every input of a large table.
+ * `onChange` is a fresh closure each render and `issues` a fresh list, so they are compared by
+ * `record` and by content instead.
+ */
+const ChildTable = memo(function ChildTable({ field, rows, schema, readOnly, onChange, issues, highlight }) {
   const child = doctypeOf(schema, field.options);
   const ref = useRef(null);
   useEffect(() => { if (highlight) ref.current?.scrollIntoView({ block: 'nearest' }); }, [highlight]);
@@ -67,7 +72,9 @@ function ChildTable({ field, rows, schema, readOnly, onChange, issues, highlight
     {!readOnly && <button type="button" onClick={() => onChange([...list, {}])}>+ Add row</button>}
     <Messages items={messages.filter(message => !/\[\d+\]\./.test(message.path || ''))} />
   </div>;
-}
+}, (before, after) => before.record === after.record && before.field === after.field && before.rows === after.rows
+  && before.schema === after.schema && before.readOnly === after.readOnly && before.highlight === after.highlight
+  && JSON.stringify(before.issues) === JSON.stringify(after.issues));
 
 function Conflict({ field, conflict, onResolve, readOnly }) {
   return <div className="conflict" role="alert">
@@ -158,7 +165,7 @@ export default function Inspector({ entry, schema, findings, readOnly, api, focu
           <label htmlFor={`f-${entry.key}-${field.fieldname}`}>{field.label || field.fieldname}{field.reqd ? <span className="reqd">*</span> : null}
             <span className="muted small"> {field.fieldtype}{field.options && field.fieldtype === 'Link' ? ` → ${field.options}` : ''}</span></label>
           {isTable
-            ? <ChildTable field={field} rows={value} schema={schema} readOnly={locked(field)} issues={cell} highlight={focus === field.fieldname}
+            ? <ChildTable record={entry.key} field={field} rows={value} schema={schema} readOnly={locked(field)} issues={cell} highlight={focus === field.fieldname}
               onChange={rows => onEdit([{ key: entry.key, field: field.fieldname, value: rows }], { label: `Edit ${field.label}` })} />
             : <FieldInput id={`f-${entry.key}-${field.fieldname}`} field={field} value={value} row={entry.values} readOnly={locked(field)}
               onChange={next => editField(field.fieldname, next)} />}

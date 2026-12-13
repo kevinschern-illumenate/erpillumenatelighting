@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as model from './changeset-model.js';
 import { localFindings } from './checks.js';
 import { indexFindings, recordLevel } from './findings-model.js';
@@ -15,7 +15,10 @@ import Review from './Review.jsx';
 import { ChangesetsDialog, Explorer, Omnibox, OpenDialog } from './Explorer.jsx';
 import { BulkDialog, Progress, RevertDialog, ShareDialog } from './Power.jsx';
 
-const SAVE_DELAY = 800;
+// Autosave waits for a real pause: a short one (0.8 s) saved mid-thought and the redraw that
+// followed got in the way of the next keystroke. Ctrl+S, leaving the page, Review and Apply
+// still save at once.
+const SAVE_DELAY = 2000;
 const CHECK_DELAY = 1500;
 const COALESCE_MS = 1500;
 const HISTORY = 100;
@@ -116,7 +119,8 @@ export default function App({ api, options = {}, win = window }) {
       setChecking(true);
       try {
         const response = await api.run(cs.name, 'Validate', cs.revision);
-        if (changesetRef.current?.name === cs.name && changesetRef.current.revision === response.revision) setRun(response);
+        // A transition: typing that starts while the results draw is not held up by them.
+        if (changesetRef.current?.name === cs.name && changesetRef.current.revision === response.revision) startTransition(() => setRun(response));
       } catch (error) {
         if (error.sessionExpired) setSaveInfo({ phase: 'error', message: error.message, session: true });
       } finally { setChecking(false); }
@@ -132,7 +136,7 @@ export default function App({ api, options = {}, win = window }) {
     overlapKeys.current = touched;
     try {
       const data = await api.overlaps(cs.name);
-      setOverlaps(new Map(data.records.map(row => [recordKey(row.doctype, row.name), row.changesets])));
+      startTransition(() => setOverlaps(new Map(data.records.map(row => [recordKey(row.doctype, row.name), row.changesets]))));
     } catch { /* The hint can wait for the next save. */ }
   }, [api]);
 

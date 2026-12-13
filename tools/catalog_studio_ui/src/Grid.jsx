@@ -38,6 +38,9 @@ function cellText(entry, column, doctype, schema) {
   return shown(entry.values?.[column.key]);
 }
 
+// Rows outside the selection share one range, so the memoized rows below skip re-rendering.
+const NO_RANGE = [-1, -2];
+
 const Row = memo(function Row({ entry, number, r, cols, doctype, schema, readOnly, range, active, checked, level, issues, onEdit, onCheck, onSelect, onTable }) {
   const [left, right] = range;
   const kind = status(entry);
@@ -118,11 +121,18 @@ export default function Grid({ doctype, entries, schema, index, readOnly, select
   }, [reveal]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const needle = columnFilter.trim().toLowerCase();
-  const cols = useMemo(() => all.filter(column => column.pinned || (
-    (!needle || `${column.label} ${column.key}`.toLowerCase().includes(needle))
-    && (!dataOnly || column.reqd || entries.some(entry => hasData(entry.values?.[column.key])
-      || (entry.kind === 'existing' && !same(entry.base?.[column.key], entry.values?.[column.key])))))),
-  [all, needle, dataOnly, entries]);
+  // The same columns keep the same array, so typing in a cell re-renders only that cell's row.
+  const lastCols = useRef([]);
+  const cols = useMemo(() => {
+    const next = all.filter(column => column.pinned || (
+      (!needle || `${column.label} ${column.key}`.toLowerCase().includes(needle))
+      && (!dataOnly || column.reqd || entries.some(entry => hasData(entry.values?.[column.key])
+        || (entry.kind === 'existing' && !same(entry.base?.[column.key], entry.values?.[column.key]))))));
+    const previous = lastCols.current;
+    const kept = next.length === previous.length && next.every((column, i) => column === previous[i]) ? previous : next;
+    lastCols.current = kept;
+    return kept;
+  }, [all, needle, dataOnly, entries]);
   const rowNeedle = rowFilter.trim().toLowerCase();
   const order = useMemo(() => entries.map((_, i) => i).filter(i => !rowNeedle
     || `${entries[i].name || ''} ${JSON.stringify(entries[i].values)}`.toLowerCase().includes(rowNeedle)), [entries, rowNeedle]);
@@ -131,6 +141,20 @@ export default function Grid({ doctype, entries, schema, index, readOnly, select
     ac: Math.min(sel.ac, cols.length - 1), fc: Math.min(sel.fc, cols.length - 1),
   } : null;
   const bounds = rangeBounds(clamped);
+  const selectedRange = useMemo(() => (bounds ? [bounds.left, bounds.right] : NO_RANGE), [bounds?.left, bounds?.right]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Each row's findings keep their identity while they are unchanged: a save or a check that
+  // finds the same problems must not re-render every row (it made typing stall after autosave).
+  const lastIssues = useRef(new Map());
+  const rowIssues = useMemo(() => {
+    const next = new Map();
+    for (const [key, found] of index.byKey) {
+      const sign = JSON.stringify([[...found.cells], found.conflicts]);
+      const previous = lastIssues.current.get(key);
+      next.set(key, previous && previous.sign === sign ? previous : { sign, issues: found });
+    }
+    lastIssues.current = next;
+    return next;
+  }, [index]);
   const multi = Boolean(bounds && (bounds.top !== bounds.bottom || bounds.left !== bounds.right));
   const checkedKeys = entries.filter(entry => checked.has(entry.key)).map(entry => entry.key);
   const targetKeys = checkedKeys.length ? checkedKeys : bounds ? order.slice(bounds.top, bounds.bottom + 1).map(i => entries[i].key) : [];
@@ -267,7 +291,10 @@ export default function Grid({ doctype, entries, schema, index, readOnly, select
     const c = Number(td.dataset.c);
     if (r !== clamped.fr || c !== clamped.fc) setSel({ ...clamped, fr: r, fc: c });
   }
-  function toggleCheck(key, shift) {
+  const latest = useRef(null);
+  latest.current = { checked, order, entries };
+  const toggleCheck = useCallback((key, shift) => {
+    const { checked, order, entries } = latest.current;
     const next = new Set(checked);
     const on = !next.has(key);
     const keys = order.map(i => entries[i].key);
@@ -277,7 +304,7 @@ export default function Grid({ doctype, entries, schema, index, readOnly, select
     for (const item of span) (on ? next.add(item) : next.delete(item));
     lastChecked.current = key;
     setChecked(next);
-  }
+  }, []);
   function selectColumn(c) {
     if (!order.length) return;
     setSel({ ar: 0, ac: c, fr: order.length - 1, fc: c });
@@ -335,10 +362,10 @@ export default function Grid({ doctype, entries, schema, index, readOnly, select
         <tbody>
           {order.map((i, r) => {
             const entry = entries[i];
-            const range = bounds && r >= bounds.top && r <= bounds.bottom ? [bounds.left, bounds.right] : [-1, -2];
+            const range = bounds && r >= bounds.top && r <= bounds.bottom ? selectedRange : NO_RANGE;
             return <Row key={entry.key} entry={entry} number={i + 1} r={r} cols={cols} doctype={doctype} schema={schema} readOnly={readOnly}
               range={range} active={entry.key === selectedKey} checked={checked.has(entry.key)} level={recordLevel(index, entry.key)}
-              issues={index.byKey.get(entry.key)} onEdit={onCellEdit} onCheck={toggleCheck} onSelect={onSelect}
+              issues={rowIssues.get(entry.key)?.issues} onEdit={onCellEdit} onCheck={toggleCheck} onSelect={onSelect}
               onTable={onTable} />;
           })}
         </tbody>
