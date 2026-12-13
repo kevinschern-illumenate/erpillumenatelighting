@@ -440,6 +440,7 @@ class Endpoints(unittest.TestCase):
 			("history", ()),
 			("references", ("Item", "X")),
 			("related", ("Item", '["X"]')),
+			("retire_impact", ()),
 			("recipe_list", ()),
 			("recipe", ("RCP-1",)),
 			("recipe_run", ("RCP-1",)),
@@ -671,6 +672,37 @@ class UsedBy(unittest.TestCase):
 				service.related("Item", '[""]')
 			with self.assertRaises(ValueError):
 				service.related("User", '["x"]')
+
+	def test_retire_impact_finds_items_by_code_and_counts_what_uses_them(self):
+		with api() as (service, frappe):
+			frappe.db.exists = MagicMock(return_value=True)
+			frappe.has_permission = MagicMock(
+				side_effect=lambda doctype, ptype="read", **kw: doctype != "Sales Order"
+			)
+			answers = {
+				"Item": ["CH-RA01-BK", "CH-RA01-WH"],
+				"Quotation": ["QTN-2", "QTN-1"],
+				"ilL-Configured-Fixture": [],
+			}
+			frappe.get_list = MagicMock(side_effect=lambda doctype, **kw: answers[doctype])
+			result = service.retire_impact('["ILL-RA01-SW"]', "RA01-", '["EC-RA01"]')
+			self.assertEqual(result["items"], ["EC-RA01", "CH-RA01-BK", "CH-RA01-WH"])
+			self.assertFalse(result["more_items"])
+			self.assertEqual(
+				result["uses"],
+				[{"doctype": "Quotation", "count": 2, "more": False, "names": ["QTN-2", "QTN-1"]}],
+			)
+			filters = {call.args[0]: call.kwargs["filters"] for call in frappe.get_list.call_args_list}
+			self.assertEqual(filters["Item"], [["item_code", "like", "%RA01-%"], ["disabled", "=", 0]])
+			self.assertEqual(
+				filters["Quotation"],
+				[["Quotation Item", "item_code", "in", result["items"]], ["docstatus", "<", 2]],
+			)
+			self.assertNotIn("Sales Order", filters, "a DocType the user can't read is left out")
+			self.assertEqual(filters["ilL-Configured-Fixture"], [["fixture_template", "in", ["ILL-RA01-SW"]]])
+			for pattern in ("RA", "RA%01", "R_01"):
+				with self.assertRaises(ValueError):
+					service.retire_impact("[]", pattern)
 
 
 if __name__ == "__main__":

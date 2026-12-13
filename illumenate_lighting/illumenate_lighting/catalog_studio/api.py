@@ -298,6 +298,75 @@ def related(doctype, names):
 	return sorted(found, key=lambda row: (-row["count"], row["doctype"], row["label"]))
 
 
+RETIRE_ITEMS = 1000
+# Documents that keep using retired records (LC1): counted, never changed.
+RETIRE_USES = (
+	("Quotation", "Quotation Item", "item_code", "items"),
+	("Sales Order", "Sales Order Item", "item_code", "items"),
+	("ilL-Configured-Fixture", None, "fixture_template", "templates"),
+)
+
+
+@frappe.whitelist(methods=["POST"])
+def retire_impact(templates=None, item_pattern=None, items=None):
+	"""What Retire family (LC1) would also touch, and what keeps using it. Read-only.
+
+	``item_pattern`` finds the enabled Items whose code contains it (with ``items``, the Items to
+	retire). Returns {"items", "more_items", "uses"}: ``uses`` lists open quotations and sales orders
+	with those Items and configured fixtures built on ``templates``, as
+	[{"doctype", "count", "more", "names"}]. A DocType the user can't read is left out.
+	"""
+	require("catalog")
+	given = {"items": _json(items, []), "templates": _json(templates, [])}
+	for key, names in given.items():
+		if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
+			frappe.throw(_("{0} must be a list of names").format(key))
+		given[key] = list(dict.fromkeys(name for name in names if name))[: MAX_LOAD * 5]
+	pattern = str(item_pattern or "").strip()
+	more_items = False
+	if pattern:
+		if len(pattern) < 3 or "%" in pattern or "_" in pattern:
+			frappe.throw(_("Enter at least 3 characters of the Item code, without % or _"))
+		found = frappe.get_list(
+			"Item",
+			filters=[["item_code", "like", f"%{pattern}%"], ["disabled", "=", 0]],
+			pluck="name",
+			order_by="name asc",
+			limit_page_length=RETIRE_ITEMS + 1,
+		)
+		more_items = len(found) > RETIRE_ITEMS
+		given["items"] = list(dict.fromkeys([*given["items"], *found[:RETIRE_ITEMS]]))
+	uses = []
+	for doctype, child, field, key in RETIRE_USES:
+		if (
+			not given[key]
+			or not frappe.db.exists("DocType", doctype)
+			or not frappe.has_permission(doctype, "read")
+		):
+			continue
+		filters = [[child, field, "in", given[key]]] if child else [[field, "in", given[key]]]
+		if child:
+			filters.append(["docstatus", "<", 2])
+		names = frappe.get_list(
+			doctype,
+			filters=filters,
+			pluck="name",
+			distinct=True,
+			order_by="modified desc",
+			limit_page_length=RELATED_CAP + 1,
+		)
+		if names:
+			uses.append(
+				{
+					"doctype": doctype,
+					"count": min(len(names), RELATED_CAP),
+					"more": len(names) > RELATED_CAP,
+					"names": names[:20],
+				}
+			)
+	return {"items": given["items"], "more_items": more_items, "uses": uses}
+
+
 # ---------------------------------------------------------------- changesets
 
 

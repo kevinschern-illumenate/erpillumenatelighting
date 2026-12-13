@@ -1695,6 +1695,12 @@
      "label": "Product name",
      "help": "As on the website, for example Castle [SF]"
     },
+    "sublabel": {
+     "type": "text",
+     "label": "Sublabel",
+     "required": false,
+     "help": "Shown under the name on the website, for example Surface Flange"
+    },
     "packages": {
      "type": "choice",
      "many": true,
@@ -1794,6 +1800,7 @@
        "default_profile_family": "{profile.family}",
        "default_profile_spec": "{profile}",
        "price_per_ft_msrp": "{msrp}",
+       "sublabel": "{sublabel}",
        "product_status": "Draft"
       },
       "copy_tables_from": {
@@ -1865,6 +1872,7 @@
        "product_name": "{templates.template_name}",
        "product_slug": "{templates.template_code|slug}",
        "product_type": "Fixture Template",
+       "sublabel": "{templates.sublabel}",
        "series": "{templates.series}",
        "webflow_status": "Webflow Draft",
        "target_brands": "{templates.target_brands}"
@@ -1891,6 +1899,7 @@
   "example": {
    "profile": "CH-RA09-SV",
    "name": "Radiant [SF]",
+   "sublabel": "Surface Flange",
    "packages": [
     "TW",
     "FS"
@@ -1934,6 +1943,12 @@
      "type": "text",
      "label": "Kit name",
      "help": "For example Castle [SF]-6.5ft Extrusion Kit"
+    },
+    "sublabel": {
+     "type": "text",
+     "label": "Sublabel",
+     "required": false,
+     "help": "Shown under the name on the website, for example 6.5 ft Extrusion Kit"
     },
     "finishes": {
      "type": "pick",
@@ -2049,6 +2064,7 @@
       "values": {
        "template_code": "{code}",
        "template_name": "{name}",
+       "sublabel": "{sublabel}",
        "series": "{like.series}",
        "product_category": "{like.product_category}",
        "default_profile_family": "{like.default_profile_family}",
@@ -2185,6 +2201,7 @@
        "product_name": "{name}",
        "product_slug": "{code|slug}",
        "product_type": "Extrusion Kit",
+       "sublabel": "{sublabel}",
        "series": "{like.series}",
        "webflow_status": "Webflow Draft",
        "target_brands": "{like.target_brands}"
@@ -2211,6 +2228,7 @@
    "like": "ILL-DEMO-SW",
    "code": "KIT-RA07",
    "name": "Example Series [SF]-6.5ft Extrusion Kit",
+   "sublabel": "6.5 ft Extrusion Kit",
    "finishes": [
     "Black",
     "Anodized Silver"

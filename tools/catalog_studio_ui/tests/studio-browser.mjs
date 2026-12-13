@@ -579,6 +579,37 @@ try {
   await shot(p5, 'open-related');
   await inbound.getByRole('listitem').filter({ hasText: 'ilL-Fixture-Template' }).getByRole('button', { name: /^Open \d+ records?$/ }).click();
   await until(async () => (await p5.getByRole('tab', { name: /Fixture-Template/ }).getAttribute('aria-selected')) === 'true', 'the linking template opened');
+  // ---- Speed PDR S6: Retire family (LC1) on TPL-60 and Change status (LC3) on the drivers.
+  await cell(p5, 'Template Name, row 1').click();
+  await inspector5.getByRole('button', { name: 'Retire family…' }).click();
+  const retireDialog = p5.getByRole('dialog', { name: 'Retire TPL-60' });
+  const retireList = retireDialog.getByRole('list', { name: 'Records to retire' });
+  await retireList.getByText('ilL-Rel-Driver-Eligibility').waitFor();
+  await retireDialog.getByText('1 Quotation').waitFor();
+  await retireDialog.getByLabel('Also turn off the enabled Items whose code contains').check();
+  await retireDialog.getByLabel('Item code contains').fill('PS-60');
+  await retireDialog.getByText('1 Item', { exact: true }).waitFor();
+  await shot(p5, 'retire-family');
+  await retireDialog.getByRole('button', { name: 'Add to the changeset' }).click();
+  await until(() => {
+    const ops = erp.changesets[Object.keys(erp.changesets).filter(name => name.startsWith('CS-2026')).at(-1)]?.ops || [];
+    // A record with other edits is deactivated inside its update.
+    const off = ops.filter(op => op.op === 'deactivate' || op.set?.is_active === 0 || op.set?.disabled === 1).map(op => `${op.doctype} ${op.name}`);
+    return off.includes('ilL-Fixture-Template TPL-60') && off.includes('Item PS-60')
+      && ops.some(op => op.doctype === 'ilL-Rel-Driver-Eligibility' && op.name === 'ilL-Fixture-Template-TPL-60-PS-60' && ['deactivate', 'update'].includes(op.op));
+  }, 'the retire autosaved');
+  await p5.getByRole('tab', { name: /Spec-Driver/ }).click();
+  await p5.getByLabel('Select all rows').check();
+  await p5.getByRole('button', { name: 'Row tools' }).click();
+  await p5.getByRole('menuitem', { name: 'Change status of 4 rows…' }).click();
+  const statusDialog = p5.getByRole('dialog', { name: 'Change status of 4 rows' });
+  await statusDialog.getByLabel('New status').selectOption('Inactive');
+  await shot(p5, 'change-status');
+  await statusDialog.getByRole('button', { name: /^Change \d+ rows?$/ }).click();
+  await until(() => {
+    const ops = erp.changesets[Object.keys(erp.changesets).filter(name => name.startsWith('CS-2026')).at(-1)]?.ops || [];
+    return ['PS-100', 'PS-150'].every(name => ops.some(op => op.doctype === 'ilL-Spec-Driver' && op.name === name && (op.op === 'deactivate' || op.set?.is_active === 0)));
+  }, 'the drivers are deactivated');
   await seventh.close();
 
   // ---- Tablet PDR, iPad portrait (820 px): one pane at a time, DocTypes in a drawer.

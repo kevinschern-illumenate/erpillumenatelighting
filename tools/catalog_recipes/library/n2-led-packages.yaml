@@ -9,6 +9,7 @@ description: >-
 inputs:
   profile: {type: pick, doctype: ilL-Spec-Profile, label: Profile, help: Any finish of the family; its family code and series are used}
   name: {type: text, label: Product name, help: "As on the website, for example Castle [SF]"}
+  sublabel: {type: text, label: Sublabel, required: false, help: "Shown under the name on the website, for example Surface Flange"}
   packages:
     type: choice
     many: true
@@ -40,6 +41,7 @@ steps:
         default_profile_family: "{profile.family}"
         default_profile_spec: "{profile}"
         price_per_ft_msrp: "{msrp}"
+        sublabel: "{sublabel}"
         product_status: Draft
       copy_tables_from: {name: "{like}", tables: [allowed_options, feed_lengths, certifications, target_brands]}
       tables_from:
@@ -63,6 +65,7 @@ steps:
         product_name: "{templates.template_name}"
         product_slug: "{templates.template_code|slug}"
         product_type: Fixture Template
+        sublabel: "{templates.sublabel}"
         series: "{templates.series}"
         webflow_status: Webflow Draft
         target_brands: "{templates.target_brands}"
@@ -76,6 +79,7 @@ after:
 example:
   profile: CH-RA09-SV
   name: Radiant [SF]
+  sublabel: Surface Flange
   packages: [TW, FS]
   like: ILL-DEMO-SW
   msrp: 28.5

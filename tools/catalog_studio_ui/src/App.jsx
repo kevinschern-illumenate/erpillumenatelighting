@@ -53,6 +53,9 @@ const SaveSetDialog = later(loadSets, 'SaveSetDialog');
 const loadCompare = () => import('./CompareDialogs.jsx');
 const CompareDialog = later(loadCompare, 'CompareDialog');
 const RelatedDialog = later(loadCompare, 'RelatedDialog');
+const loadLifecycle = () => import('./LifecycleDialogs.jsx');
+const RetireDialog = later(loadLifecycle, 'RetireDialog');
+const StatusDialog = later(loadLifecycle, 'StatusDialog');
 
 function chunks(list, size) {
   const out = [];
@@ -516,7 +519,36 @@ export default function App({ api, options = {}, win = window }) {
     if (kind === 'copy') setDialog({ type: 'table-copy', doctype, table: payload.table, targets: payload.keys || payload.targets });
     if (kind === 'compare') setDialog({ type: 'compare', doctype, keys: payload.keys });
     if (kind === 'related') setDialog({ type: 'related', doctype, keys: payload.keys });
+    if (kind === 'status') setDialog({ type: 'status', doctype, keys: payload.keys });
   }, [addRecords]);
+  // Retire family (LC1): open every record of the plan, then retire them in one undoable change.
+  const onRetire = useCallback(async ({ records, rename, label }) => {
+    setDialog(null);
+    try {
+      const groups = groupByDoctype(records);
+      for (const [doctype, names] of Object.entries(groups)) await openRecords(doctype, names);
+      const current = await ensureSchema(Object.keys(groups));
+      const { retire } = await import('./lifecycle-model.js');
+      let outcome = null;
+      change(state0 => { outcome = retire(state0, current, records, { rename }); return outcome.state; });
+      const first = records[0];
+      if (first) setActive(first.doctype);
+      say(`Retire ${label}: ${plural(outcome.retired, 'record')} to retire${outcome.renamed ? `, ${outcome.renamed} renamed to zzz_` : ''}${outcome.missing.length ? `; ${plural(outcome.missing.length, 'record')} could not be opened` : ''}. Review, then apply; Ctrl+Z undoes it.`,
+        outcome.missing.length ? 'warning' : 'info');
+    } catch (error) { say(error.message, 'error'); }
+  }, [change, ensureSchema, openRecords]);
+  // Change status (LC3): edits plus deactivations, as one undoable change.
+  const onStatus = useCallback((plan, label) => {
+    setDialog(null);
+    change(state0 => {
+      let next = plan.edits.length ? model.edit(state0, plan.edits) : state0;
+      for (const key of plan.deactivate) next = model.setDeactivate(next, key, true);
+      for (const key of plan.reactivate) next = model.setDeactivate(next, key, false);
+      return next;
+    });
+    const total = plan.edits.length + plan.deactivate.length + plan.reactivate.length;
+    say(`${label}: ${plural(total, 'record')} changed${plan.skipped.length ? `; ${plan.skipped.length} left out (see why in the dialog)` : ''}. Ctrl+Z undoes it.`, plan.skipped.length ? 'warning' : 'info');
+  }, [change]);
   const onSets = useCallback((action, key) => {
     const entry = model.find(stateRef.current, key);
     if (entry) setDialog({ type: action === 'save' ? 'set-save' : 'set-apply', doctype: entry.doctype, keys: [key] });
@@ -872,6 +904,14 @@ export default function App({ api, options = {}, win = window }) {
       return <CompareDialog doctype={dialog.doctype} keys={dialog.keys} entries={state.records} schema={schema} readOnly={readOnly}
         onApply={onTableApply} onClose={close} />;
     }
+    if (dialog?.type === 'status') {
+      return <StatusDialog doctype={dialog.doctype} keys={dialog.keys} entries={state.records} schema={schema} onApply={onStatus} onClose={close} />;
+    }
+    if (dialog?.type === 'retire') {
+      const entry = model.find(state, dialog.key);
+      return entry ? <RetireDialog api={api} entry={entry} schema={schema} ensureSchema={ensureSchema} manager={Boolean(options.manager)}
+        onRetire={onRetire} onClose={close} /> : null;
+    }
     if (dialog?.type === 'related') {
       return <RelatedDialog api={api} doctype={dialog.doctype} keys={dialog.keys} entries={state.records} schema={schema}
         doctypes={doctypeNames} onOpen={openRecords} onClose={close} />;
@@ -1040,7 +1080,8 @@ export default function App({ api, options = {}, win = window }) {
           onRename={canRename ? (key, name) => change(current => model.setRename(current, key, name)) : null}
           alsoEdited={selectedEntry?.kind === 'existing' ? overlaps.get(recordKey(selectedEntry.doctype, selectedEntry.name)) : null}
           onFamily={selectedEntry?.kind === 'existing' && FAMILY_ROOT(selectedEntry.doctype)
-            ? action => (action === 'clone' ? tool('clone', { root: { doctype: selectedEntry.doctype, name: selectedEntry.name } }) : openFamily(selectedEntry.doctype, selectedEntry.name))
+            ? action => (action === 'clone' ? tool('clone', { root: { doctype: selectedEntry.doctype, name: selectedEntry.name } })
+              : action === 'retire' ? tool('retire', { key: selectedEntry.key }) : openFamily(selectedEntry.doctype, selectedEntry.name))
             : null} />}
       </div>
       {drawer && mode !== 'wide' && <Drawer onClose={closeDrawer}>

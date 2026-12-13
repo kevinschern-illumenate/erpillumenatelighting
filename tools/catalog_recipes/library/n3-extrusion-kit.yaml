@@ -9,6 +9,7 @@ inputs:
   like: {type: pick, doctype: ilL-Fixture-Template, label: Fixture template of the profile, help: Its profile family, endcaps and mounting are used}
   code: {type: text, label: Kit code, help: For example KIT-CA01}
   name: {type: text, label: Kit name, help: "For example Castle [SF]-6.5ft Extrusion Kit"}
+  sublabel: {type: text, label: Sublabel, required: false, help: "Shown under the name on the website, for example 6.5 ft Extrusion Kit"}
   finishes: {type: pick, many: true, doctype: ilL-Attribute-Finish, label: Finishes}
   lenses: {type: pick, many: true, doctype: ilL-Attribute-Lens Appearance, label: Lenses}
   price: {type: number, label: MSRP}
@@ -38,6 +39,7 @@ steps:
       values:
         template_code: "{code}"
         template_name: "{name}"
+        sublabel: "{sublabel}"
         series: "{like.series}"
         product_category: "{like.product_category}"
         default_profile_family: "{like.default_profile_family}"
@@ -106,6 +108,7 @@ steps:
         product_name: "{name}"
         product_slug: "{code|slug}"
         product_type: Extrusion Kit
+        sublabel: "{sublabel}"
         series: "{like.series}"
         webflow_status: Webflow Draft
         target_brands: "{like.target_brands}"
@@ -119,6 +122,7 @@ example:
   like: ILL-DEMO-SW
   code: KIT-RA07
   name: Example Series [SF]-6.5ft Extrusion Kit
+  sublabel: 6.5 ft Extrusion Kit
   finishes: [Black, Anodized Silver]
   lenses: [Black, Frosted]
   price: 74

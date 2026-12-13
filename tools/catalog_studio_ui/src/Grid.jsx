@@ -3,7 +3,7 @@ import { Menu, MenuItem, MenuSeparator } from './Layout.jsx';
 import { FieldInput, shown } from './FieldInput.jsx';
 import { coerceCell, LONG_TEXT_TYPES, NUMERIC_TYPES, parseTSV, rangeBounds, TABLE_TYPES, toTSV } from './grid-model.js';
 import { same, status } from './changeset-model.js';
-import { columns as schemaColumns, doctypeOf, identity, naming } from './schema-model.js';
+import { columns as schemaColumns, deactivateField, doctypeOf, identity, naming } from './schema-model.js';
 import { recordLevel } from './findings-model.js';
 import { groupRuns, sortOrder } from './compare-model.js';
 
@@ -160,6 +160,8 @@ export default function Grid({ doctype, entries, schema, index, readOnly, select
     return kept.sort((a, b) => at(a) - at(b) || a - b);
   }, [entries, rowNeedle, rank]);
   const runs = useMemo(() => new Map(groupRuns(order, valueOf, group).map(run => [run.at, run])), [order, group]); // eslint-disable-line react-hooks/exhaustive-deps
+  const hasLifecycle = useMemo(() => (doctypeOf(schema, doctype)?.fields || []).some(field => ['product_status', 'webflow_status', 'status'].includes(field.fieldname) && field.fieldtype === 'Select')
+    || Boolean(deactivateField(doctype, schema)), [doctype, schema]);
   const groupable = all.filter(column => column.kind !== 'table' && !LONG_TEXT_TYPES.has(column.fieldtype));
   const sortBy = key => setSort(previous => {
     const dir = NEXT_SORT[previous?.key === key ? previous.dir : undefined];
@@ -413,6 +415,8 @@ export default function Grid({ doctype, entries, schema, index, readOnly, select
           Compare {targetKeys.length >= 2 && targetKeys.length <= 6 ? plural(targetKeys.length, 'row') : '2 to 6 rows'}…</MenuItem>
         <MenuItem disabled={!shownKeys.length} onClick={() => onTool('related', { keys: targetKeys.length ? targetKeys : shownKeys })}>
           Open related to {targetKeys.length ? plural(targetKeys.length, 'row') : 'these rows'}…</MenuItem>
+        {hasLifecycle && <MenuItem disabled={!targetKeys.length} onClick={() => onTool('status', { keys: targetKeys })}>
+          Change status of {targetKeys.length ? plural(targetKeys.length, 'row') : 'selected rows'}…</MenuItem>}
         <MenuSeparator />
         <MenuItem onClick={() => onAddRows(Array.from({ length: 5 }, () => ({})))}>Add 5 new rows</MenuItem>
         <MenuItem onClick={() => onAddRows(Array.from({ length: 10 }, () => ({})))}>Add 10 new rows</MenuItem>

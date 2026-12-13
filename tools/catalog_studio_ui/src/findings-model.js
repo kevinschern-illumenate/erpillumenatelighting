@@ -91,3 +91,33 @@ export function recordLevel(index, key) {
 export function cellFindings(index, key, field) {
   return index.byKey.get(key)?.cells.get(field) || [];
 }
+
+const DEPENDS = /^Depends on (?:the rename of )?(.+), which failed$/;
+
+/**
+ * Cascade summary (speed PDR I3): items skipped because a record they depend on failed are taken out
+ * of the list and counted under the record that failed first. `nameOf(item)` gives an item's
+ * "DocType name" (as the server's "Depends on DocType name, which failed" names it); `messageOf`
+ * its message. Returns { rest, groups: [{root, count, items}] }, largest group first.
+ */
+export function cascadeGroups(items, nameOf, messageOf) {
+  const parentOf = item => DEPENDS.exec(String(messageOf(item) || ''))?.[1] || null;
+  const blocked = new Map();
+  for (const item of items) {
+    const name = nameOf(item);
+    if (name && parentOf(item)) blocked.set(name, item);
+  }
+  const rest = [];
+  const groups = new Map();
+  for (const item of items) {
+    let root = parentOf(item);
+    if (!root) { rest.push(item); continue; }
+    const seen = new Set();
+    while (blocked.has(root) && !seen.has(root)) { seen.add(root); root = parentOf(blocked.get(root)); }
+    if (!groups.has(root)) groups.set(root, { root, count: 0, items: [] });
+    const group = groups.get(root);
+    group.count += 1;
+    group.items.push(item);
+  }
+  return { rest, groups: [...groups.values()].sort((a, b) => b.count - a.count || a.root.localeCompare(b.root)) };
+}

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { missingLink } from './findings-model.js';
+import { cascadeGroups, missingLink } from './findings-model.js';
 import { deskUrl } from './schema-model.js';
 import { Progress } from './Power.jsx';
 import { bulkResults, describeFilters } from './bulk-model.js';
@@ -67,6 +67,14 @@ export function NextSteps({ results = [], impact }) {
   </section>;
 }
 
+/** Records skipped because one they depend on failed, once per record that failed (I3). */
+function Cascades({ groups, label, onLocate }) {
+  return <ul className="cascades" aria-label="Skipped because another record failed">{groups.map(group => <li key={group.root}>
+    <details><summary><b>{group.root}</b> failed, so {plural(group.count, 'record')} that depend{group.count === 1 ? 's' : ''} on it {group.count === 1 ? 'was' : 'were'} skipped. Fix it first.</summary>
+      <ul>{group.items.slice(0, 200).map((item, i) => <li key={i}><button type="button" className="link" onClick={() => onLocate(item)}>{label(item)}</button></li>)}</ul>
+    </details></li>)}</ul>;
+}
+
 function Results({ response, onLocate }) {
   const { summary } = response;
   const applied = response.status === 'Applied';
@@ -78,12 +86,14 @@ function Results({ response, onLocate }) {
     Refused: 'Not run.',
     Error: 'Nothing was saved: the run stopped on an unexpected error.',
   }[response.status] || response.status;
-  const rows = (response.results || []).filter(row => !row.where);
+  const { rest: rows, groups: cascades } = cascadeGroups((response.results || []).filter(row => !row.where),
+    row => (row.name ? `${row.doctype} ${row.name}` : ''), row => (row.status === 'skipped' ? row.message : ''));
   const bulk = bulkResults(response.results);
   return <div className={`results results-${applied || response.status === 'Passed' ? 'ok' : 'bad'}`} role="status">
     <p><strong>{headline}</strong></p>
     {response.receipt && <p>Receipt: <a href={`/app/ill-catalog-import/${encodeURIComponent(response.receipt)}`} target="_blank" rel="noreferrer">{response.receipt}</a></p>}
     {response.errors?.length > 0 && <ul className="messages">{response.errors.map((message, i) => <li key={i} className="msg-error">{message}</li>)}</ul>}
+    {cascades.length > 0 && <Cascades groups={cascades} label={row => `${row.doctype} ${row.name}`} onLocate={row => onLocate(String(row.id).split('/')[0])} />}
     {(rows.length > 0 || bulk.length > 0) && <table className="pick-table">
       <thead><tr><th>Result</th><th>Record</th><th>Message</th></tr></thead>
       <tbody>{rows.map(row => <tr key={row.id} className={`result-${row.status}`}>
@@ -138,6 +148,7 @@ export default function Review({ groups, counts, index, readOnly, changesetName,
     ])];
   const labels = new Map([...groups.flatMap(group => group.items.map(item => [item.key, `${group.doctype} ${item.label}`])),
     ...bulk.map(item => [item.key, `Set field where… on ${item.doctype}`])]);
+  const { rest: listed, groups: blockedBy } = cascadeGroups(problems, item => (item.key && !item.field ? labels.get(item.key) || '' : ''), item => (item.field ? '' : item.message));
   return <div className="dialog-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget && !busy) onClose(); }}>
     <div className="dialog dialog-wide" role="dialog" aria-modal="true" aria-label="Review and apply" onKeyDown={event => event.key === 'Escape' && !busy && onClose()}>
       <header><h2>{applied ? 'Applied to ERPNext' : 'Review and apply'}</h2><button type="button" className="icon" aria-label="Close" disabled={Boolean(busy)} onClick={onClose}>×</button></header>
@@ -148,8 +159,9 @@ export default function Review({ groups, counts, index, readOnly, changesetName,
         {busy && <Progress job={progress} />}
         {!applied && loadImpact && <Impact impact={impact} />}
         {problems.length > 0 && !applied && <div className="problems" role="alert">
-          <strong>{plural(problems.length, 'problem')} to fix first</strong>
-          <ul>{problems.slice(0, 30).map((item, i) => <li key={i}>
+          <strong>{plural(listed.length + blockedBy.length, 'problem')} to fix first</strong>
+          {blockedBy.length > 0 && <Cascades groups={blockedBy} label={item => labels.get(item.key) || item.key} onLocate={item => onLocate(item.key)} />}
+          <ul>{listed.slice(0, 30).map((item, i) => <li key={i}>
             {item.key ? <button type="button" className="link" onClick={() => onLocate(item.key, item.field)}>{labels.get(item.key) || item.key}</button> : null} {item.message}
             <AddMissing missing={onAddMissing && !readOnly ? missingLink(item.raw || item.message, doctypes) : null} onAdd={onAddMissing} /></li>)}</ul>
         </div>}

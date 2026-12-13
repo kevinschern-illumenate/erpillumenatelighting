@@ -354,6 +354,9 @@ export function createMockErp() {
       }
       return found.length ? [{ doctype: parent, field: df.fieldname, label: df.label, count: found.length, more: false, names: found }] : [];
     })),
+    retire_impact: ({ templates = [], item_pattern: pattern = '' }) => ({
+      items: pattern ? Object.keys(db.Item).filter(name => name.includes(pattern)) : [], more_items: false,
+      uses: templates.length ? [{ doctype: 'Quotation', count: 1, more: false, names: ['SAL-QTN-2026-00001'] }] : [] }),
     related_rows: ({ doctype, field, names }) => ({ truncated: false, rows: Object.entries(db[doctype] || {})
       .filter(([, row]) => names.includes(row.record[field])).map(([name, row]) => ({ name, ...row.record })) }),
     recipe_run: ({ name, code, series }) => {

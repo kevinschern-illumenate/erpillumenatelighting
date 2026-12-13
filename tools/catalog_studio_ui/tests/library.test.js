@@ -54,6 +54,8 @@ for (const doctype of ['ilL-Rel-Driver-Eligibility', 'ilL-Rel-Endcap-Map', 'ilL-
   for (const row of Object.values(db[doctype])) if (row.fixture_template === 'ILL-DEMO-SW') put(doctype, { ...row, fixture_template: 'ILL-RA09-SW' });
 }
 put('ilL-Rel-Driver-Eligibility', { template_type: 'ilL-Fixture-Template', fixture_template: 'ILL-DEMO-SW', driver_spec: 'PS-UNIV-24V-150W-IP66', is_allowed: 1, is_active: 1 });
+// Production templates carry a sublabel, which W1 copies to their Webflow Products (I1).
+for (const row of Object.values(db['ilL-Fixture-Template'])) row.sublabel ??= 'Surface Flange';
 
 const like = (value, pattern) => new RegExp(`^${String(pattern).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/%/g, '.*')}$`, 'i').test(String(value ?? ''));
 function matches(name, record, [field, op, value]) {
@@ -119,8 +121,10 @@ for (const recipe of library) {
     assert.equal(planCounts(plan).sentence, expected[recipe.id], `${recipe.id} notes: ${plan.notes.join(' | ')}`);
     assert.equal(unresolved(plan.creates), null, `${recipe.id}: every pattern in a new record is filled`);
     assert.equal(unresolved(plan.edits), null, `${recipe.id}: every pattern in a change is filled`);
-    const findings = localFindings(state, schema);
-    assert.deepEqual(findings.map(item => `${state.records.find(entry => entry.key === item.key)?.doctype} ${item.field}: ${item.message}`), []);
+    const findings = localFindings(state, schema).map(item => ({ ...item, text: `${state.records.find(entry => entry.key === item.key)?.doctype} ${item.field}: ${item.message}` }));
+    assert.deepEqual(findings.filter(item => item.level === 'error').map(item => item.text), []);
+    // Images are uploaded after the records exist (the recipe's after-steps say so): the only warning allowed.
+    assert.deepEqual(findings.filter(item => item.level !== 'error' && !item.text.startsWith('ilL-Extrusion-Kit-Template hero_image:')).map(item => item.text), []);
   });
 }
 

@@ -225,6 +225,7 @@ export default function Inspector({ entry, schema, findings, readOnly, api, focu
   const actions = [
     onFamily && <button key="family" type="button" onClick={() => onFamily('open')} title="Open the template or product with its specs, Items, maps and attributes">Open family</button>,
     onFamily && <button key="clone" type="button" onClick={() => onFamily('clone')} title="Copy the whole family under new names, as new records">Clone family…</button>,
+    onFamily && !readOnly && <button key="retire" type="button" onClick={() => onFamily('retire')} title="Discontinue the template and deactivate its rows, Webflow Product and, if you choose, its Items">Retire family…</button>,
     onSets && !readOnly && <button key="apply-set" type="button" onClick={() => onSets('apply', entry.key)} title="Add a standard set of rows (a driver list, an endcap pattern…) to this record">Apply a set…</button>,
     onSets && <button key="save-set" type="button" onClick={() => onSets('save', entry.key)} title="Save this record's rows as a set to apply to other records">Save rows as a set…</button>,
     entry.kind === 'existing' && !readOnly && <button key="reload" type="button" onClick={() => onReload(entry.key)} title="Load the latest version from ERPNext and keep your edits on top">Reload from ERPNext</button>,
