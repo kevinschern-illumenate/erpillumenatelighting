@@ -440,3 +440,12 @@ label.stack { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6p
 .file-picks img { width: 40px; height: 40px; object-fit: contain; background: var(--paper); }
 .long-text { min-height: 50vh; font: inherit; line-height: 1.5; resize: vertical; }
 .field-expand { margin-left: 4px; padding: 0 6px; min-height: 0; line-height: 1.4; }
+
+/* Speed PDR B3: drift from standard sets, under the record's actions. */
+.set-drift { display: grid; gap: 4px; margin: 0 0 10px; font-size: var(--fs-small, 12px); }
+.drift-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 4px 8px; border-radius: 6px; background: var(--mod-soft); }
+.drift-row.is-ok { background: var(--new-soft); }
+.drift-text { flex: 1 1 200px; min-width: 0; }
+.drift-row > button:not(.link) { padding: 2px 8px; }
+.drift-list { flex-basis: 100%; margin: 2px 0 0; padding-left: 18px; list-style: none; }
+.drift-missing { color: var(--new); } .drift-extra { color: var(--err); }

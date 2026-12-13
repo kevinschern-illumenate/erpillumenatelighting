@@ -91,6 +91,28 @@ export function setDrift(set, name, rows, family = '') {
   };
 }
 
+/**
+ * B3: the set closest to a record for each kind of rows sets fill (a child table, or relationship
+ * records bound by a field). `sets` is [{ name, label, body }]; `rowsOf(body)` gives the record's rows
+ * for that set, or null when they are not known. Sets whose {family} can't be read from the name are
+ * left out. Returns [{ group, set, drift, score }], closest first within each group.
+ */
+export function closestSets(sets, name, rowsOf) {
+  const groups = new Map();
+  for (const set of sets) {
+    const body = set.body || {};
+    if (usesFamily(body) && !familyOf(body, name)) continue;
+    const rows = rowsOf(body);
+    if (!rows) continue;
+    const group = body.shape === 'table' ? `table:${body.table}` : `rel:${body.doctype}:${body.bind}`;
+    const drift = setDrift(body, name, rows);
+    const score = drift.missing.length + drift.extra.length;
+    const best = groups.get(group);
+    if (!best || score < best.score) groups.set(group, { group, set, drift, score });
+  }
+  return [...groups.values()];
+}
+
 /** A short line for the drift: "matches" or "2 missing, 1 extra". */
 export function driftText({ missing, extra }) {
   if (!missing.length && !extra.length) return 'matches';

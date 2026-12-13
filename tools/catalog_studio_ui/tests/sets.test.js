@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultKeys, driftText, familyOf, familySegment, planSet, setDrift, setFromRecords, setFromTable, setKeys, usesFamily } from '../src/set-model.js';
+import { closestSets, defaultKeys, driftText, familyOf, familySegment, planSet, setDrift, setFromRecords, setFromTable, setKeys, usesFamily } from '../src/set-model.js';
 
 const driverList = { shape: 'records', doctype: 'Elig', bind: 'fixture_template', type_field: 'template_type', for: 'Tpl', keys: ['driver_spec'],
   rows: [{ driver_spec: 'PS-30', is_allowed: 1 }, { driver_spec: 'PS-60', is_allowed: 1 }] };
@@ -72,4 +72,17 @@ test('bring in line: exact plans take out what the set lacks, and drift says how
   const certs = { shape: 'table', doctype: 'Tpl', table: 'certifications', keys: ['certification'], rows: [{ certification: 'Dry' }] };
   const table = planSet(certs, [{ key: 'k', name: 'T1', rows: [{ name: 'c1', certification: 'Dry' }, { name: 'c2', certification: 'Wet' }] }], { exact: true });
   assert.deepEqual(table.edits, [{ key: 'k', field: 'certifications', value: [{ name: 'c1', certification: 'Dry' }] }]);
+});
+
+test('the drift check shows the closest set for each kind of rows', () => {
+  const sets = [
+    { name: 'a', label: 'Dim 24V', body: driverList },
+    { name: 'b', label: 'Phase', body: { ...driverList, rows: [{ driver_spec: 'PS-30' }] } },
+    { name: 'c', label: 'Endcaps', body: endcaps },
+    { name: 'd', label: 'Certs', body: { shape: 'table', table: 'certifications', keys: ['certification'], rows: [{ certification: 'Dry' }] } },
+  ];
+  const rows = { Elig: [{ name: 'e1', driver_spec: 'PS-30' }], Endcap: [], certifications: null };
+  const found = closestSets(sets, 'ILL-BN01-SW', body => rows[body.shape === 'table' ? body.table : body.doctype]);
+  assert.deepEqual(found.map(item => [item.set.label, driftText(item.drift)]), [['Phase', 'matches'], ['Endcaps', '1 missing']]);
+  assert.deepEqual(closestSets([sets[2]], 'SHORT', () => []), [], 'no family code, no drift');
 });

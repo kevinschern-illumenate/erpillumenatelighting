@@ -475,12 +475,13 @@ try {
   await pick.getByRole('button', { name: 'Add 2 rows' }).click();
   await until(async () => (await cell(inspector5, 'Driver, Allowed Drivers row 2').inputValue()) === 'PS-60', 'picked rows');
   assert.equal(await cell(inspector5, 'Driver, Allowed Drivers row 1').inputValue(), 'PS-100');
-  // ---- Speed PDR S2: apply a standard set to the template, then save its allowed drivers as a set.
-  await inspector5.getByRole('button', { name: 'Apply a set…' }).click();
-  const applySet = p5.getByRole('dialog', { name: 'Apply a set to 1 Fixture-Template' });
-  await applySet.getByText('2 rows to add; 1 already there').waitFor();
-  await shot(p5, 'apply-set');
-  await applySet.getByRole('button', { name: 'Add 2 rows' }).click();
+  // ---- Speed PDR B3: the template's drift from its standard set, brought in line from the Inspector.
+  const drift = inspector5.getByRole('region', { name: 'Standard sets' });
+  await drift.getByText('Rel-Driver-Eligibility records: 2 missing against Driver list 1: PS-100, PS-150, PS-60').waitFor();
+  await drift.getByRole('button', { name: 'Show' }).click();
+  await drift.getByText('+ PS-100').waitFor();
+  await shot(p5, 'set-drift');
+  await drift.getByRole('button', { name: 'Bring in line' }).click();
   await until(async () => (await p5.getByRole('tab', { name: /Rel-Driver-Eligibility/ }).getAttribute('aria-selected')) === 'true'
     && (await p5.locator('tbody .grid-row').count()) === 2, 'two eligibility rows');
   await until(() => {
@@ -491,6 +492,15 @@ try {
   }, 'the set rows autosaved, bound to TPL-60');
   await p5.getByRole('tab', { name: /Fixture-Template/ }).click();
   await cell(p5, 'Template Name, row 1').click();
+  await drift.getByText('Rel-Driver-Eligibility records: matches Driver list 1: PS-100, PS-150, PS-60').waitFor();
+  // ---- Speed PDR S2: Apply a set now has nothing to add; Bring in line is offered.
+  await inspector5.getByRole('button', { name: 'Apply a set…' }).click();
+  const applySet = p5.getByRole('dialog', { name: 'Apply a set to 1 Fixture-Template' });
+  await applySet.getByText('0 rows to add; 3 already there').waitFor();
+  await applySet.getByLabel(/Bring in line: also take out rows/).check();
+  await shot(p5, 'apply-set');
+  assert.ok(await applySet.getByRole('button', { name: 'Add 0 rows' }).isDisabled());
+  await applySet.getByRole('button', { name: 'Cancel' }).click();
   await inspector5.getByRole('button', { name: 'Save rows as a set…' }).click();
   const saveSet = p5.getByRole('dialog', { name: 'Save rows as a set' });
   await saveSet.getByText(/2 rows\. Rows are told apart by driver/).waitFor();

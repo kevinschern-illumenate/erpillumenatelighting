@@ -50,6 +50,7 @@ const TableAcrossDialog = later(loadTables, 'TableAcrossDialog');
 const loadSets = () => import('./SetDialogs.jsx');
 const ApplySetDialog = later(loadSets, 'ApplySetDialog');
 const SaveSetDialog = later(loadSets, 'SaveSetDialog');
+const SetDrift = later(loadSets, 'SetDrift');
 const loadCompare = () => import('./CompareDialogs.jsx');
 const CompareDialog = later(loadCompare, 'CompareDialog');
 const RelatedDialog = later(loadCompare, 'RelatedDialog');
@@ -555,6 +556,29 @@ export default function App({ api, options = {}, win = window }) {
     const total = plan.edits.length + plan.deactivate.length + plan.reactivate.length;
     say(`${label}: ${plural(total, 'record')} changed${plan.skipped.length ? `; ${plan.skipped.length} left out (see why in the dialog)` : ''}. Ctrl+Z undoes it.`, plan.skipped.length ? 'warning' : 'info');
   }, [change]);
+  // Bring in line (B3): table edits by key, new relationship records, and the extra ones opened and
+  // deactivated, as one undoable change.
+  const onBringInLine = useCallback(async ({ edits = [], creates = [], removes = [] }, label) => {
+    setDialog(null);
+    ensureWritable();
+    try {
+      const { applyPlan } = await import('./steps-model.js');
+      const opened = {};
+      for (const doctype of new Set(removes.map(row => row.doctype))) {
+        const names = removes.filter(row => row.doctype === doctype).map(row => row.name);
+        opened[doctype] = [];
+        for (const part of chunks(names, LOAD_CHUNK)) opened[doctype].push(...(await api.load(doctype, part)).records);
+      }
+      const current = await ensureSchema([...new Set([...Object.keys(opened), ...creates.map(row => row.doctype)])]);
+      const known = creates.filter(row => current.doctypes[row.doctype]);
+      change(state0 => applyPlan(edits.length ? model.edit(state0, edits) : state0, current, { opened, edits: [], creates: known, deactivate: removes }));
+      const first = known[0]?.doctype || Object.keys(opened)[0];
+      if (first) setActive(first);
+      const parts = [known.length && `${plural(known.length, 'record')} to add`, removes.length && `${plural(removes.length, 'record')} to deactivate`,
+        edits.length && `${plural(edits.length, 'table')} changed`].filter(Boolean);
+      say(`${label}: ${parts.join(', ') || 'nothing to change'}. Review, then apply; Ctrl+Z undoes it.`);
+    } catch (error) { say(error.message, 'error'); }
+  }, [api, change, ensureSchema, ensureWritable]);
   const onSets = useCallback((action, key) => {
     const entry = model.find(stateRef.current, key);
     if (entry) setDialog({ type: action === 'save' ? 'set-save' : 'set-apply', doctype: entry.doctype, keys: [key] });
@@ -901,7 +925,7 @@ export default function App({ api, options = {}, win = window }) {
     if (dialog?.type === 'set-apply') {
       return <ApplySetDialog api={api} doctype={dialog.doctype} keys={dialog.keys} entries={state.records} schema={schema}
         onEdit={(edits, opts) => { onEdit(edits, opts); say(`${opts.label}: ${plural(edits.length, 'record')} changed. Ctrl+Z undoes it.`); }}
-        onAddRecords={addMany} onClose={close} />;
+        onAddRecords={addMany} onBringInLine={onBringInLine} onClose={close} />;
     }
     if (dialog?.type === 'set-save') {
       const entry = model.find(state, dialog.keys[0]);
@@ -1104,6 +1128,8 @@ export default function App({ api, options = {}, win = window }) {
           onDeactivate={(key, on) => change(current => model.setDeactivate(current, key, on))}
           onRemove={key => change(current => model.remove(current, key))}
           onReload={onReload} onResolve={onResolve} onOpen={openRecords} onAddMissing={onAddMissing} doctypes={doctypeNames}
+          drift={selectedEntry?.kind === 'existing' ? <Suspense fallback={null}><SetDrift api={api} entry={selectedEntry} entries={state.records} schema={schema}
+            readOnly={readOnly} onBringInLine={onBringInLine} /></Suspense> : null}
           onTableTool={readOnly ? null : onTableTool} onSets={onSets} onLongText={(key, field) => tool('text', { key, field })}
           onRename={canRename ? (key, name) => change(current => model.setRename(current, key, name)) : null}
           alsoEdited={selectedEntry?.kind === 'existing' ? overlaps.get(recordKey(selectedEntry.doctype, selectedEntry.name)) : null}

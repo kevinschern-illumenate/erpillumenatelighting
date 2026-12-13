@@ -1,16 +1,48 @@
-// Standard sets (speed PDR B1, B2): apply a set to records, or save a record's rows as a set.
+// Standard sets (speed PDR B1-B3): apply a set to records, save a record's rows as a set, and show
+// how far a record has drifted from its sets.
 // Loaded on first use.
 import { useEffect, useMemo, useState } from 'react';
 import { Dialog } from './Dialog.jsx';
 import { label as entryLabel } from './changeset-model.js';
 import { TABLE_TYPES } from './grid-model.js';
 import { doctypeOf, identity } from './schema-model.js';
-import { defaultKeys, familyOf, planSet, setFromRecords, setFromTable, setKeys, usesFamily } from './set-model.js';
+import { closestSets, defaultKeys, driftText, familyOf, planSet, setFromRecords, setFromTable, setKeys, usesFamily } from './set-model.js';
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const short = doctype => String(doctype || '').replace(/^ilL-/, '');
 const nameOf = (entry, schema) => (entry.kind === 'existing' ? entry.rename || entry.name : identity(entry.doctype, entry.values, schema));
 const cellText = value => (value === undefined || value === null ? '' : typeof value === 'object' ? JSON.stringify(value) : String(value));
+
+// Sets per DocType, their bodies and the rows bound to a record, kept for a minute so stepping
+// through records stays quick. Saving a set forgets them.
+const TTL = 60_000;
+const cache = new Map();
+const cached = (key, load) => {
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.at < TTL) return hit.promise;
+  const promise = load();
+  promise.catch(() => cache.delete(key));
+  cache.set(key, { at: Date.now(), promise });
+  return promise;
+};
+async function setsFor(api, doctype) {
+  const list = await cached(`list\n${doctype}`, () => api.recipeList({ kind: 'Set', doctype }));
+  return Promise.all(list.map(async row => ({ name: row.name, label: row.recipe_name,
+    body: (await cached(`body\n${row.name}`, () => api.recipe(row.name))).body || {} })));
+}
+
+/** Relationship rows bound to `names`: the site's, as changed or deactivated in the workspace, plus new ones. */
+function boundRows(remote, body, names, entries) {
+  const open = new Map(entries.filter(entry => entry.kind === 'existing' && entry.doctype === body.doctype).map(entry => [entry.name, entry]));
+  const kept = remote.flatMap(row => {
+    const entry = open.get(row.name);
+    if (!entry) return [row];
+    return entry.deactivate ? [] : [{ ...row, ...entry.values, name: row.name }];
+  });
+  const local = entries.filter(entry => entry.kind === 'new' && entry.doctype === body.doctype && names.includes(entry.values?.[body.bind])).map(entry => entry.values);
+  return [...kept, ...local];
+}
+const rowText = (set, row) => setKeys(set).map(key => cellText(row[key])).filter(Boolean).join(' · ') || cellText(row.name);
 
 function SetRows({ set }) {
   const columns = [...new Set([...setKeys(set), ...(set.rows || []).flatMap(row => Object.keys(row))])];
@@ -21,12 +53,13 @@ function SetRows({ set }) {
 }
 
 /** B1: pick a set for the target DocType and add its rows to every target, skipping rows they have. */
-export function ApplySetDialog({ api, doctype, keys, entries, schema, onAddRecords, onEdit, onClose }) {
+export function ApplySetDialog({ api, doctype, keys, entries, schema, onAddRecords, onEdit, onBringInLine = null, onClose }) {
   const [list, setList] = useState(null);
   const [chosen, setChosen] = useState('');
   const [set, setSet] = useState(null);
   const [existing, setExisting] = useState({ rows: [], ready: false });
   const [family, setFamily] = useState('');
+  const [exact, setExact] = useState(false);
   const [error, setError] = useState('');
   const targets = useMemo(() => keys.map(key => entries.find(entry => entry.key === key)).filter(Boolean)
     .map(entry => ({ key: entry.key, name: nameOf(entry, schema), entry })), [keys, entries, schema]);
@@ -44,20 +77,28 @@ export function ApplySetDialog({ api, doctype, keys, entries, schema, onAddRecor
       setSet(body);
       if (body.shape !== 'records') { setExisting({ rows: [], ready: true }); return; }
       const names = targets.map(target => target.name).filter(Boolean);
-      const local = entries.filter(entry => entry.doctype === body.doctype && !entry.deactivate && names.includes(entry.values?.[body.bind])).map(entry => entry.values);
-      const remote = names.length ? await api.relatedRows(body.doctype, body.bind, names, setKeys(body)) : { rows: [] };
-      if (live) setExisting({ rows: [...remote.rows, ...local], ready: true });
+      const remote = names.length ? await api.relatedRows(body.doctype, body.bind, names, [...setKeys(body), 'is_active']) : { rows: [] };
+      if (live) setExisting({ rows: boundRows(remote.rows, body, names, entries), ready: true });
     }).catch(failure => { if (live) setError(failure.message); });
     return () => { live = false; };
   }, [api, chosen]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const plan = set && existing.ready
-    ? planSet(set, targets.map(target => ({ ...target, rows: set.shape === 'table' ? target.entry.values?.[set.table] : undefined })), { existing: existing.rows, family: family.trim() })
+    ? planSet(set, targets.map(target => ({ ...target, rows: set.shape === 'table' ? target.entry.values?.[set.table] : undefined })), { existing: existing.rows, family: family.trim(), exact })
     : null;
-  const adds = plan ? plan.creates.length + plan.edits.reduce((n, edit) => n + edit.value.length - ((targets.find(t => t.key === edit.key)?.entry.values?.[set.table] || []).length), 0) : 0;
+  // Rows added and taken out: kept table rows are the record's own row objects.
+  const tally = { adds: plan?.creates.length || 0, drops: plan?.removes.length || 0 };
+  for (const edit of plan?.edits || []) {
+    const current = targets.find(target => target.key === edit.key)?.entry.values?.[set.table] || [];
+    const kept = edit.value.filter(row => current.includes(row)).length;
+    tally.adds += edit.value.length - kept;
+    tally.drops += current.length - kept;
+  }
+  const { adds, drops } = tally;
   const summary = list?.find(row => row.name === chosen);
   const apply = () => {
-    const label = `Apply set ${summary?.recipe_name || ''}`.trim();
+    const label = `${exact ? 'Bring in line with' : 'Apply'} set ${summary?.recipe_name || ''}`.trim();
+    if (exact && onBringInLine) { onBringInLine({ edits: plan.edits, creates: plan.creates, removes: plan.removes }, label); return; }
     if (plan.edits.length) onEdit(plan.edits, { label });
     if (plan.creates.length) onAddRecords(plan.creates, label);
     else onClose();
@@ -66,9 +107,10 @@ export function ApplySetDialog({ api, doctype, keys, entries, schema, onAddRecor
 
   return <Dialog title={`Apply a set to ${plural(targets.length, short(doctype))}`} onClose={onClose}
     footer={<>
-      <span className="muted small">{plan ? `${plural(adds, 'row')} to add${plan.skipped ? `; ${plan.skipped} already there` : ''}` : ''}</span>
+      <span className="muted small">{plan ? `${plural(adds, 'row')} to add${drops ? `, ${drops} to take out` : ''}${plan.skipped ? `; ${plan.skipped} already there` : ''}` : ''}</span>
       <button type="button" onClick={onClose}>Cancel</button>
-      <button type="button" className="primary" disabled={!plan || !adds} onClick={apply}>Add {plural(adds, 'row')}</button>
+      <button type="button" className="primary" disabled={!plan || !(adds + drops)} onClick={apply}>
+        {drops ? `Add ${adds}, take out ${drops}` : `Add ${plural(adds, 'row')}`}</button>
     </>}>
     {error && <p className="msg-error">{error}</p>}
     {list && !list.length && <p className="muted">No sets for {doctype} yet. Open a record with the rows you want and use <b>Save rows as a set…</b></p>}
@@ -79,6 +121,8 @@ export function ApplySetDialog({ api, doctype, keys, entries, schema, onAddRecor
     {summary?.description && <p className="muted small">{summary.description}</p>}
     {set && <>
       <p className="muted small">{set.shape === 'table' ? `Adds rows to each record's ${set.table} table.` : `Adds ${short(set.doctype)} records bound by ${set.bind}.`} Rows a record already has are skipped.</p>
+      {onBringInLine && <label><input type="checkbox" checked={exact} onChange={event => setExact(event.target.checked)} /> Bring in line: also take out rows the set doesn't have
+        {set.shape === 'table' ? ' (they are dropped from the table)' : ' (those records are deactivated)'}</label>}
       {usesFamily(set) && <label className="stack">Family code for {'{family}'}
         <input aria-label="Family code" value={family} placeholder={example ? `From each name, e.g. ${example}` : 'Enter the family code'} onChange={event => setFamily(event.target.value)} /></label>}
       <SetRows set={set} />
@@ -140,6 +184,7 @@ export function SaveSetDialog({ api, entry, schema, entries, ensureSchema, onSav
     try {
       const row = await api.saveRecipe({ recipe_name: name.trim(), kind: 'Set', body, shared: shared ? 1 : 0,
         description: `Saved from ${target.name || entryLabel(entry, schema)}.`, product_type: table ? table.label || table.fieldname : short(relation.doctype) });
+      cache.clear();
       onSaved(row);
     } catch (failure) { setError(failure.message); setBusy(false); }
   };
@@ -165,4 +210,75 @@ export function SaveSetDialog({ api, entry, schema, entries, ensureSchema, onSav
       <SetRows set={body} />
     </>}
   </Dialog>;
+}
+
+/**
+ * B3: under an open record, the set closest to it for each kind of rows ("Driver eligibility:
+ * matches Universal Dimming 24V", or "2 missing, 1 extra against …"), with the differences and
+ * Bring in line, which adds what is missing and deactivates or drops the rest.
+ */
+export function SetDrift({ api, entry, entries, schema, readOnly, onBringInLine }) {
+  const [found, setFound] = useState(null);
+  const [shown, setShown] = useState('');
+  const name = entry.kind === 'existing' ? entry.rename || entry.name : '';
+  const doctype = entry.doctype;
+  useEffect(() => {
+    setShown('');
+    if (!name) { setFound(null); return undefined; }
+    let live = true;
+    const timer = setTimeout(async () => {
+      try {
+        const sets = await setsFor(api, doctype);
+        const groups = new Map();
+        for (const set of sets) {
+          if (set.body.shape !== 'records') continue;
+          const group = `${set.body.doctype}\n${set.body.bind}`;
+          groups.set(group, [...new Set([...(groups.get(group) || []), ...setKeys(set.body)])]);
+        }
+        const remote = {};
+        await Promise.all([...groups].map(async ([group, fields]) => {
+          const [related, bind] = group.split('\n');
+          remote[group] = (await cached(`rows\n${group}\n${name}`, () => api.relatedRows(related, bind, [name], [...fields, 'is_active']))).rows;
+        }));
+        if (live) setFound({ key: `${doctype}\n${name}`, sets, remote });
+      } catch { if (live) setFound(null); }
+    }, 250);
+    return () => { live = false; clearTimeout(timer); };
+  }, [api, doctype, name]);
+
+  const tables = useMemo(() => new Map((doctypeOf(schema, doctype)?.fields || []).filter(field => TABLE_TYPES.has(field.fieldtype)).map(field => [field.fieldname, field])), [schema, doctype]);
+  const results = useMemo(() => {
+    if (!found || found.key !== `${doctype}\n${name}`) return [];
+    return closestSets(found.sets, name, body => {
+      if (body.shape === 'table') return tables.has(body.table) ? entry.values?.[body.table] || [] : null;
+      const remote = found.remote[`${body.doctype}\n${body.bind}`];
+      return remote ? boundRows(remote, body, [name], entries) : null;
+    });
+  }, [found, doctype, name, tables, entry, entries]);
+  if (!results.length) return null;
+
+  const bring = (set, what) => {
+    const body = set.body;
+    const existing = body.shape === 'records' ? boundRows(found.remote[`${body.doctype}\n${body.bind}`] || [], body, [name], entries) : [];
+    const plan = planSet(body, [{ key: entry.key, name, rows: body.shape === 'table' ? entry.values?.[body.table] || [] : undefined }], { existing, exact: true });
+    onBringInLine({ edits: plan.edits, creates: plan.creates, removes: plan.removes }, `Bring ${what} in line with ${set.label}`);
+  };
+
+  return <section className="set-drift" aria-label="Standard sets">
+    {results.map(({ group, set, drift }) => {
+      const what = set.body.shape === 'table' ? `${tables.get(set.body.table)?.label || set.body.table} table` : `${short(set.body.doctype)} records`;
+      const ok = !drift.missing.length && !drift.extra.length;
+      const open = shown === group;
+      return <div key={group} className={`drift-row${ok ? ' is-ok' : ''}`}>
+        <span className="drift-text"><b>{what}</b>: {ok ? <>matches <i>{set.label}</i></> : <>{driftText(drift)} against <i>{set.label}</i></>}</span>
+        {!ok && <button type="button" className="link" aria-expanded={open} onClick={() => setShown(open ? '' : group)}>{open ? 'Hide' : 'Show'}</button>}
+        {!ok && !readOnly && onBringInLine && <button type="button" onClick={() => bring(set, what)}
+          title="Add the rows the set has and take out the rest; review before applying">Bring in line</button>}
+        {open && <ul className="drift-list">
+          {drift.missing.map((row, i) => <li key={`m${i}`} className="drift-missing">+ {rowText(set.body, row)}</li>)}
+          {drift.extra.map((row, i) => <li key={`x${i}`} className="drift-extra">− {rowText(set.body, row)}</li>)}
+        </ul>}
+      </div>;
+    })}
+  </section>;
 }

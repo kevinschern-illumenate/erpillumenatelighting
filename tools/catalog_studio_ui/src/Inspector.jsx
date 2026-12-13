@@ -147,7 +147,7 @@ function SiblingHints({ api, entry, schema, onEdit }) {
  * by their `depends_on` condition (TD4) and two columns of short fields when the panel is wide.
  * In the medium and narrow layouts the header is compact and the record actions sit in a ⋯ menu.
  */
-export default function Inspector({ entry, schema, findings, readOnly, api, focus, authorable, doctypes = [], onEdit, onRevertField, onRevertRecord, onDeactivate, onRemove, onReload, onResolve, onOpen, onAddMissing, onFamily = null, onLongText = null, onRename = null, alsoEdited = null, onTableTool = null, onSets = null,
+export default function Inspector({ entry, schema, findings, readOnly, api, focus, authorable, doctypes = [], onEdit, onRevertField, onRevertRecord, onDeactivate, onRemove, onReload, onResolve, onOpen, onAddMissing, onFamily = null, onLongText = null, onRename = null, alsoEdited = null, onTableTool = null, onSets = null, drift = null,
   mode = 'wide', wide = false, onBack = null, onStep = null, stepAt = -1, stepTotal = 0, prefs = null, onPrefs = null }) {
   const [showHidden, setShowHidden] = useState(false);
   const [needle, setNeedle] = useState('');
@@ -301,6 +301,7 @@ export default function Inspector({ entry, schema, findings, readOnly, api, focu
         </Menu>}
       </div>
     </header>
+    {drift}
     <AlsoEdited items={alsoEdited} />
     <Messages items={findings?.row} doctypes={doctypes} onAddMissing={readOnly ? null : onAddMissing} />
     {!readOnly && SIBLING_FIELDS[entry.doctype] && <SiblingHints key={entry.key} api={api} entry={entry} schema={schema} onEdit={onEdit} />}
