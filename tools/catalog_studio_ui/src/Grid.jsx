@@ -415,6 +415,9 @@ export default function Grid({ doctype, entries, schema, index, readOnly, select
           Compare {targetKeys.length >= 2 && targetKeys.length <= 6 ? plural(targetKeys.length, 'row') : '2 to 6 rows'}…</MenuItem>
         <MenuItem disabled={!shownKeys.length} onClick={() => onTool('related', { keys: targetKeys.length ? targetKeys : shownKeys })}>
           Open related to {targetKeys.length ? plural(targetKeys.length, 'row') : 'these rows'}…</MenuItem>
+        <MenuItem disabled={!shownKeys.length} title="Set a column from the row's other fields, like {series} {sublabel}"
+          onClick={() => onTool('fill', { keys: targetKeys.length ? targetKeys : shownKeys })}>
+          Fill a column from a pattern ({targetKeys.length ? plural(targetKeys.length, 'row') : 'shown rows'})…</MenuItem>
         {hasLifecycle && <MenuItem disabled={!targetKeys.length} onClick={() => onTool('status', { keys: targetKeys })}>
           Change status of {targetKeys.length ? plural(targetKeys.length, 'row') : 'selected rows'}…</MenuItem>}
         <MenuSeparator />

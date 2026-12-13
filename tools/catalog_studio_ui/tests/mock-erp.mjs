@@ -26,6 +26,7 @@ export const SCHEMA = {
     { fieldname: 'image', label: 'Image', fieldtype: 'Attach Image' }, { fieldname: 'disabled', label: 'Disabled', fieldtype: 'Check' }] },
   [TEMPLATE]: { autoname: 'field:template_code', istable: 0, fields: [{ fieldname: 'template_code', label: 'Template Code', fieldtype: 'Data', reqd: 1 },
     { fieldname: 'template_name', label: 'Template Name', fieldtype: 'Data' }, { fieldname: 'driver', label: 'Driver', fieldtype: 'Link', options: DRIVER }, { fieldname: 'is_active', label: 'Is Active', fieldtype: 'Check', default: '1' },
+    { fieldname: 'notes', label: 'Notes', fieldtype: 'Small Text' },
     { fieldname: 'allowed_drivers', label: 'Allowed Drivers', fieldtype: 'Table', options: ALLOWED }] },
   [ELIGIBLE]: { autoname: 'format:{template_type}-{fixture_template}-{driver_spec}', istable: 0, fields: [
     { fieldname: 'template_type', label: 'Template Type', fieldtype: 'Select', options: `${TEMPLATE}\nilL-Tape-Neon-Template`, reqd: 1 },
@@ -357,6 +358,9 @@ export function createMockErp() {
     retire_impact: ({ templates = [], item_pattern: pattern = '' }) => ({
       items: pattern ? Object.keys(db.Item).filter(name => name.includes(pattern)) : [], more_items: false,
       uses: templates.length ? [{ doctype: 'Quotation', count: 1, more: false, names: ['SAL-QTN-2026-00001'] }] : [] }),
+    files: ({ txt = '', images = '0' }) => [{ file_name: 'PS-60_LIT.png', file_url: '/files/PS-60_LIT.png', file_size: 2048, modified: stamp() },
+      { file_name: 'PS-60 Spec.pdf', file_url: '/files/PS-60 Spec.pdf', file_size: 4096, modified: stamp() }]
+      .filter(row => row.file_name.toLowerCase().includes(String(txt).toLowerCase()) && (images !== '1' || row.file_url.endsWith('.png'))),
     related_rows: ({ doctype, field, names }) => ({ truncated: false, rows: Object.entries(db[doctype] || {})
       .filter(([, row]) => names.includes(row.record[field])).map(([name, row]) => ({ name, ...row.record })) }),
     recipe_run: ({ name, code, series }) => {

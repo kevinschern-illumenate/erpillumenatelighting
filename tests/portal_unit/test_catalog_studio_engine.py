@@ -449,6 +449,7 @@ class Endpoints(unittest.TestCase):
 			("family", ("ilL-Fixture-Template", "CA01")),
 			("clone_plan", ("ilL-Fixture-Template", "CA01")),
 			("upload", ("CS-1",)),
+			("files", ("spec",)),
 			("impact", ("CS-1",)),
 		]
 		with api(roles=["Dealer"]) as (service, frappe):
@@ -703,6 +704,35 @@ class UsedBy(unittest.TestCase):
 			for pattern in ("RA", "RA%01", "R_01"):
 				with self.assertRaises(ValueError):
 					service.retire_impact("[]", pattern)
+
+	def test_files_lists_public_files_once_per_url(self):
+		with api() as (service, frappe):
+			frappe.utils.cint = lambda value: int(value or 0)
+			frappe.get_all = MagicMock(
+				return_value=[
+					MagicMock(
+						file_name="RA01_LIT.png", file_url="/files/RA01_LIT.png", file_size=10, modified="b"
+					),
+					MagicMock(
+						file_name="RA01_LIT.png", file_url="/files/RA01_LIT.png", file_size=10, modified="a"
+					),
+					MagicMock(
+						file_name="RA01 Spec.pdf", file_url="/files/RA01 Spec.pdf", file_size=5, modified="a"
+					),
+					MagicMock(file_name="odd", file_url="https://cdn/x.png", file_size=1, modified="a"),
+				]
+			)
+			self.assertEqual(service.files("R"), [], "two characters at least")
+			frappe.get_all.assert_not_called()
+			rows = service.files("RA01")
+			self.assertEqual(
+				[row["file_url"] for row in rows], ["/files/RA01_LIT.png", "/files/RA01 Spec.pdf"]
+			)
+			filters = frappe.get_all.call_args.kwargs["filters"]
+			self.assertIn(["is_private", "=", 0], filters)
+			self.assertIn(["file_name", "like", "%RA01%"], filters)
+			images = service.files("RA01", images=1)
+			self.assertEqual([row["file_name"] for row in images], ["RA01_LIT.png"])
 
 
 if __name__ == "__main__":

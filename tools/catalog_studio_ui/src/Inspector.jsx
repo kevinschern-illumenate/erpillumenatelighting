@@ -12,6 +12,7 @@ import { SheetTable } from './SheetTable.jsx';
 import { copyTable, pickableLinks, sheetColumns } from './sheet-model.js';
 import { SIBLING_FIELDS, siblingHints } from './compare-model.js';
 
+const TEXT_TYPES = new Set(['Small Text', 'Text', 'Long Text', 'Text Editor', 'Markdown Editor']);
 const STATUS_TEXT = { new: 'New record', modified: 'Modified', deactivating: 'Will be deactivated', renamed: 'Will be renamed', existing: 'Unchanged' };
 
 /** Rename an existing record (System Managers, D6): ERPNext rewrites every link to it on Apply. */
@@ -146,7 +147,7 @@ function SiblingHints({ api, entry, schema, onEdit }) {
  * by their `depends_on` condition (TD4) and two columns of short fields when the panel is wide.
  * In the medium and narrow layouts the header is compact and the record actions sit in a ⋯ menu.
  */
-export default function Inspector({ entry, schema, findings, readOnly, api, focus, authorable, doctypes = [], onEdit, onRevertField, onRevertRecord, onDeactivate, onRemove, onReload, onResolve, onOpen, onAddMissing, onFamily = null, onRename = null, alsoEdited = null, onTableTool = null, onSets = null,
+export default function Inspector({ entry, schema, findings, readOnly, api, focus, authorable, doctypes = [], onEdit, onRevertField, onRevertRecord, onDeactivate, onRemove, onReload, onResolve, onOpen, onAddMissing, onFamily = null, onLongText = null, onRename = null, alsoEdited = null, onTableTool = null, onSets = null,
   mode = 'wide', wide = false, onBack = null, onStep = null, stepAt = -1, stepTotal = 0, prefs = null, onPrefs = null }) {
   const [showHidden, setShowHidden] = useState(false);
   const [needle, setNeedle] = useState('');
@@ -247,7 +248,9 @@ export default function Inspector({ entry, schema, findings, readOnly, api, focu
     return <div key={field.fieldname} id={`fw-${entry.key}-${field.fieldname}`}
       className={`field${short ? ' field-short' : ''}${field.fieldtype === 'Check' ? ' field-check' : ''}${isChanged ? ' is-changed' : ''}${conflict ? ' has-conflict' : ''}${hidden ? ' is-hidden' : ''}`}>
       <label htmlFor={`f-${entry.key}-${field.fieldname}`}>{field.label || field.fieldname}{field.reqd ? <span className="reqd">*</span> : null}
-        <span className="muted small"> {field.fieldtype}{field.options && field.fieldtype === 'Link' ? ` → ${field.options}` : ''}</span></label>
+        <span className="muted small"> {field.fieldtype}{field.options && field.fieldtype === 'Link' ? ` → ${field.options}` : ''}</span>
+        {onLongText && TEXT_TYPES.has(field.fieldtype) && <button type="button" className="icon field-expand" title="Open in a roomy editor"
+          aria-label={`Edit ${field.label || field.fieldname} in a larger editor`} onClick={event => { event.preventDefault(); onLongText(entry.key, field.fieldname); }}>⤢</button>}</label>
       {isTable
         ? <ChildTable record={entry.key} field={field} rows={value} schema={schema} readOnly={locked(field)} issues={cell} highlight={focus === field.fieldname} onTool={onTableTool} doctypes={doctypes}
           onChange={rows => onEdit([{ key: entry.key, field: field.fieldname, value: rows }], { label: `Edit ${field.label}` })} />

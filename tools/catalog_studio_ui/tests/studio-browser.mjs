@@ -610,6 +610,53 @@ try {
     const ops = erp.changesets[Object.keys(erp.changesets).filter(name => name.startsWith('CS-2026')).at(-1)]?.ops || [];
     return ['PS-100', 'PS-150'].every(name => ops.some(op => op.doctype === 'ilL-Spec-Driver' && op.name === name && (op.op === 'deactivate' || op.set?.is_active === 0)));
   }, 'the drivers are deactivated');
+  // ---- Speed PDR S7: match files by name (G1), reuse a file on the site (G2), fill from a pattern
+  // (D5, H3) and the long-text editor (H2).
+  const latestOps = () => erp.changesets[Object.keys(erp.changesets).filter(name => name.startsWith('CS-2026')).at(-1)]?.ops || [];
+  await p5.getByRole('button', { name: 'Tools ▾' }).click();
+  await p5.getByRole('menuitem', { name: 'Match files to records…' }).click();
+  const matchDialog = p5.getByRole('dialog', { name: 'Match files to records' });
+  await matchDialog.getByLabel('Choose files').setInputFiles([
+    { name: 'ps-60.png', mimeType: 'image/png', buffer: Buffer.from('png') },
+    { name: 'readme.txt', mimeType: 'text/plain', buffer: Buffer.from('text') },
+  ]);
+  await matchDialog.getByRole('cell', { name: 'ps-60.png' }).waitFor();
+  await matchDialog.getByText('1 file matched no record').waitFor();
+  await shot(p5, 'match-files');
+  await matchDialog.getByRole('button', { name: 'Upload 1 file and fill 1 field' }).click();
+  await until(() => latestOps().some(op => op.doctype === 'Item' && op.name === 'PS-60' && op.set?.image === '/private/files/ps-60.png'), 'the matched file in the Item');
+  await p5.getByRole('tab', { name: /^Item/ }).click();
+  await p5.getByRole('button', { name: 'Show row 1' }).click();
+  await inspector5.getByRole('button', { name: 'Use an existing file for Image' }).click();
+  const pickDialog = p5.getByRole('dialog', { name: /^Use a file already on the site/ });
+  await pickDialog.getByLabel('Search files by name').fill('ps-60');
+  await pickDialog.getByRole('button', { name: /PS-60_LIT\.png/ }).waitFor();
+  assert.equal(await pickDialog.getByText('PS-60 Spec.pdf').count(), 0, 'an image field lists images only');
+  assert.equal(lastCall('files').query.images, '1');
+  await shot(p5, 'pick-file');
+  await pickDialog.getByRole('button', { name: /PS-60_LIT\.png/ }).click();
+  await until(() => latestOps().some(op => op.doctype === 'Item' && op.name === 'PS-60' && op.set?.image === '/files/PS-60_LIT.png'), 'the picked file in the Item');
+  await p5.getByRole('tab', { name: /Spec-Driver/ }).click();
+  await p5.getByRole('button', { name: 'Row tools' }).click();
+  await p5.getByRole('menuitem', { name: /^Fill a column from a pattern/ }).click();
+  const fillDialog = p5.getByRole('dialog', { name: /^Fill a column from a pattern · 4 rows$/ });
+  await fillDialog.getByLabel('Column').selectOption('dali_address');
+  await fillDialog.getByLabel('Pattern').fill('{nope}');
+  await fillDialog.getByText('has no field {nope}').waitFor();
+  await fillDialog.getByLabel('Pattern').fill('{item}-{input_voltage_min}V');
+  await fillDialog.getByRole('cell', { name: 'PS-60-115V' }).or(fillDialog.getByRole('cell', { name: /^PS-60-\d+V$/ })).first().waitFor();
+  await shot(p5, 'fill-pattern');
+  await fillDialog.getByRole('button', { name: /^Fill \d+ rows?$/ }).click();
+  await until(() => latestOps().some(op => op.doctype === 'ilL-Spec-Driver' && op.name === 'PS-100' && /^PS-100-\d+V$/.test(op.set?.dali_address || '')), 'the pattern filled the drivers');
+  await p5.getByRole('tab', { name: /Fixture-Template/ }).click();
+  await p5.getByRole('button', { name: 'Show row 1' }).click();
+  await inspector5.getByRole('button', { name: 'Edit Notes in a larger editor' }).click();
+  const textDialog = p5.getByRole('dialog', { name: /^Notes · / });
+  await textDialog.getByLabel('Notes', { exact: true }).fill('Retired in favour of TPL-61.');
+  await textDialog.getByText('28 characters · changed').waitFor();
+  await shot(p5, 'long-text');
+  await textDialog.getByRole('button', { name: 'Use this text' }).click();
+  await until(() => latestOps().some(op => op.name === 'TPL-60' && op.set?.notes === 'Retired in favour of TPL-61.'), 'the notes saved');
   await seventh.close();
 
   // ---- Tablet PDR, iPad portrait (820 px): one pane at a time, DocTypes in a drawer.

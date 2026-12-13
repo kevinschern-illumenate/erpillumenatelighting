@@ -3,12 +3,12 @@ import * as model from './changeset-model.js';
 import { localFindings } from './checks.js';
 import { indexFindings, recordLevel } from './findings-model.js';
 import { review } from './diff-model.js';
-import { deactivateField, identity, namedValues, naming } from './schema-model.js';
+import { deactivateField, editableField, identity, namedValues, naming } from './schema-model.js';
 import { duplicateValues } from './sheet-model.js';
 import { groupByDoctype, notifyParent, openList, parentMessage, startRequest } from './embed-bridge.js';
 import { emptyMedia } from './media-model.js';
 import { hasOldWork } from './file-model.js';
-import { LinkContext, UploadContext } from './FieldInput.jsx';
+import { LinkContext, PickFileContext, UploadContext } from './FieldInput.jsx';
 import { applyReplace } from './rename-model.js';
 import Grid from './Grid.jsx';
 import Inspector from './Inspector.jsx';
@@ -56,6 +56,11 @@ const RelatedDialog = later(loadCompare, 'RelatedDialog');
 const loadLifecycle = () => import('./LifecycleDialogs.jsx');
 const RetireDialog = later(loadLifecycle, 'RetireDialog');
 const StatusDialog = later(loadLifecycle, 'StatusDialog');
+const loadMedia = () => import('./MediaCopyDialogs.jsx');
+const MatchFilesDialog = later(loadMedia, 'MatchFilesDialog');
+const PickFileDialog = later(loadMedia, 'PickFileDialog');
+const TextDialog = later(loadMedia, 'TextDialog');
+const FillDialog = later(loadMedia, 'FillDialog');
 
 function chunks(list, size) {
   const out = [];
@@ -520,6 +525,7 @@ export default function App({ api, options = {}, win = window }) {
     if (kind === 'compare') setDialog({ type: 'compare', doctype, keys: payload.keys });
     if (kind === 'related') setDialog({ type: 'related', doctype, keys: payload.keys });
     if (kind === 'status') setDialog({ type: 'status', doctype, keys: payload.keys });
+    if (kind === 'fill') setDialog({ type: 'fill', doctype, keys: payload.keys });
   }, [addRecords]);
   // Retire family (LC1): open every record of the plan, then retire them in one undoable change.
   const onRetire = useCallback(async ({ records, rename, label }) => {
@@ -705,6 +711,8 @@ export default function App({ api, options = {}, win = window }) {
   }, [api, save]);
 
   const upload = useCallback(async file => api.upload(await ensureChangeset(), file), [api, ensureChangeset]);
+  // Reuse a file already on the site (G2): the dialog resolves the Attach input's promise.
+  const pickFile = useCallback(field => new Promise(resolve => setDialog({ type: 'pick-file', field, resolve })), []);
 
   const afterApply = useCallback(choice => {
     const results = run?.results || [];
@@ -916,6 +924,25 @@ export default function App({ api, options = {}, win = window }) {
       return <RelatedDialog api={api} doctype={dialog.doctype} keys={dialog.keys} entries={state.records} schema={schema}
         doctypes={doctypeNames} onOpen={openRecords} onClose={close} />;
     }
+    if (dialog?.type === 'match-files') {
+      return <MatchFilesDialog entries={state.records} schema={schema} upload={readOnly ? null : upload} win={win}
+        onApply={(edits, label, opts = {}) => { if (!opts.keepOpen) close(); onEdit(edits, { label }); say(`${label}. Ctrl+Z undoes it.`); }} onClose={close} />;
+    }
+    if (dialog?.type === 'pick-file') {
+      const finish = url => { dialog.resolve(url); close(); };
+      return <PickFileDialog api={api} field={dialog.field} onPick={finish} onClose={() => finish(null)} />;
+    }
+    if (dialog?.type === 'text') {
+      const entry = model.find(state, dialog.key);
+      const field = entry && schema.doctypes[entry.doctype]?.fields.find(item => item.fieldname === dialog.field);
+      return entry && field ? <TextDialog entry={entry} field={field} schema={schema} readOnly={readOnly || !editableField(field)}
+        peers={state.records.filter(item => item.doctype === entry.doctype && item.values)}
+        onSave={text => { close(); onEdit([{ key: entry.key, field: field.fieldname, value: text }], { label: `Edit ${field.label}` }); }} onClose={close} /> : null;
+    }
+    if (dialog?.type === 'fill') {
+      return <FillDialog api={api} doctype={dialog.doctype} keys={dialog.keys} entries={state.records} schema={schema}
+        ensureSchema={ensureSchema} lookupLocal={lookupLocal} onApply={onTableApply} onClose={close} />;
+    }
     if (dialog?.type === 'table-across') {
       return <TableAcrossDialog doctype={dialog.doctype} table={dialog.table} keys={dialog.keys} entries={state.records}
         schema={schema} onApply={onTableApply} onClose={close} />;
@@ -939,6 +966,7 @@ export default function App({ api, options = {}, win = window }) {
       onClick={() => tool('generate', { doctype: active })}>Generate {active ? short(active) : ''} rows…</MenuItem>
     <MenuItem disabled={readOnly || !state.records.length} onClick={() => tool('replace')}>Find &amp; replace…</MenuItem>
     <MenuItem disabled={readOnly} onClick={() => tool('bulk')}>Set field where…</MenuItem>
+    <MenuItem disabled={readOnly || !state.records.length} onClick={() => tool('match-files')}>Match files to records…</MenuItem>
     <MenuItem onClick={() => tool('media')}>Product images{media.rows.length ? ` (${media.rows.length})` : ''}…</MenuItem>
     <MenuItem onClick={() => tool('files')}>Export / import a file…</MenuItem>
   </>;
@@ -968,7 +996,7 @@ export default function App({ api, options = {}, win = window }) {
   ].filter(Boolean);
   const shownBanners = allBanners || banners.length <= 2 ? banners : banners.slice(0, 2);
 
-  return <LinkContext.Provider value={linkSearch}><UploadContext.Provider value={readOnly ? null : upload}>
+  return <LinkContext.Provider value={linkSearch}><UploadContext.Provider value={readOnly ? null : upload}><PickFileContext.Provider value={readOnly ? null : pickFile}>
     <div ref={rootRef} className={`studio is-${mode}${touch ? ' is-touch' : ''}${keyboard ? ' is-keyboard' : ''}${options.embedded ? ' is-embedded' : ''}`}
       style={{ ...sizeVars(fontSize, touch), ...(keyboard ? { height: `${keyboard}px` } : {}) }}>
       <header className="studio-top">
@@ -1076,7 +1104,7 @@ export default function App({ api, options = {}, win = window }) {
           onDeactivate={(key, on) => change(current => model.setDeactivate(current, key, on))}
           onRemove={key => change(current => model.remove(current, key))}
           onReload={onReload} onResolve={onResolve} onOpen={openRecords} onAddMissing={onAddMissing} doctypes={doctypeNames}
-          onTableTool={readOnly ? null : onTableTool} onSets={onSets}
+          onTableTool={readOnly ? null : onTableTool} onSets={onSets} onLongText={(key, field) => tool('text', { key, field })}
           onRename={canRename ? (key, name) => change(current => model.setRename(current, key, name)) : null}
           alsoEdited={selectedEntry?.kind === 'existing' ? overlaps.get(recordKey(selectedEntry.doctype, selectedEntry.name)) : null}
           onFamily={selectedEntry?.kind === 'existing' && FAMILY_ROOT(selectedEntry.doctype)
@@ -1126,6 +1154,6 @@ export default function App({ api, options = {}, win = window }) {
       {tableDialogs()}
       </Suspense>
     </div>
-  </UploadContext.Provider></LinkContext.Provider>;
+  </PickFileContext.Provider></UploadContext.Provider></LinkContext.Provider>;
 
 }

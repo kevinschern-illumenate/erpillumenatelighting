@@ -1175,6 +1175,45 @@ def upload(changeset):
 		frappe.throw(str(error))
 
 
+FILES_CAP = 20
+IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".avif")
+
+
+@frappe.whitelist(methods=["GET"])
+def files(txt="", images=0):
+	"""Public files already on the site whose name contains ``txt`` (G2, reuse an existing file).
+
+	Only public files are listed: anyone with the link can already open them. One row per file URL,
+	newest first, at most FILES_CAP; ``images`` keeps only image files.
+	"""
+	require("catalog")
+	txt = str(txt or "").strip()
+	if len(txt) < 2:
+		return []
+	filters = [["is_folder", "=", 0], ["is_private", "=", 0], ["file_name", "like", f"%{txt}%"]]
+	rows = frappe.get_all(
+		"File",
+		filters=filters,
+		fields=["file_name", "file_url", "file_size", "modified"],
+		order_by="modified desc",
+		limit_page_length=FILES_CAP * 5,
+	)
+	found = {}
+	for row in rows:
+		url = row.file_url or ""
+		if not url.startswith("/files/") or url in found:
+			continue
+		if frappe.utils.cint(images) and not url.lower().endswith(IMAGE_EXTENSIONS):
+			continue
+		found[url] = {
+			"file_name": row.file_name,
+			"file_url": url,
+			"file_size": row.file_size,
+			"modified": str(row.modified or ""),
+		}
+	return list(found.values())[:FILES_CAP]
+
+
 # ---------------------------------------------------------------- impact and next steps (WP 2.5)
 
 IMPACT_CAP = 50

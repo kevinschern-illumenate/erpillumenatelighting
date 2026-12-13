@@ -12,12 +12,15 @@ export const LinkContext = createContext({ search: async () => [] });
  * needed) and resolves to { file_url }. Null when uploads are not possible (read-only, tests).
  */
 export const UploadContext = createContext(null);
+/** Pick a public file already on the site (speed PDR G2): `pick(field)` resolves to a file URL or null. */
+export const PickFileContext = createContext(null);
 const ATTACH_TYPES = new Set(['Attach', 'Attach Image']);
 const IMAGE = /\.(png|jpe?g|gif|webp|svg|avif)$/i;
 
 /** A file URL with an upload button; images show a small preview. Files are attached on Apply. */
 function AttachInput({ field, value, onChange, compact, ...props }) {
   const upload = useContext(UploadContext);
+  const pick = useContext(PickFileContext);
   const [state, setState] = useState({ phase: 'idle' });
   const text = shown(value);
   const send = async file => {
@@ -35,6 +38,8 @@ function AttachInput({ field, value, onChange, compact, ...props }) {
       <input type="file" aria-label={`Upload ${field.label || field.fieldname}`} accept={field.fieldtype === 'Attach Image' ? 'image/*' : undefined}
         disabled={state.phase === 'uploading'} onChange={event => { if (event.target.files[0]) send(event.target.files[0]); event.target.value = ''; }} />
     </label>}
+    {upload && pick && <button type="button" className="icon" title="Use a file already on the site" aria-label={`Use an existing file for ${field.label || field.fieldname}`}
+      onClick={async () => { const url = await pick(field); if (url) onChange(url); }}>⌕</button>}
     {!compact && text && IMAGE.test(text) && text.startsWith('/') && <img className="attach-preview" src={text} alt="" loading="lazy" />}
     {!compact && text.startsWith('/private/') && <span className="muted small">Uploaded with this changeset; made public when you apply.</span>}
     {state.phase === 'error' && <span className="msg-error small">{state.message}</span>}
