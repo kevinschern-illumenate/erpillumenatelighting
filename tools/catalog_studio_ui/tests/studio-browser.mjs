@@ -535,7 +535,7 @@ try {
   // ---- Speed PDR S4: a library recipe (M2 Swap a driver) deactivates the old rows and adds new ones.
   await p5.getByRole('button', { name: 'Recipes' }).click();
   const library5 = p5.getByRole('dialog', { name: 'Recipes' });
-  await library5.getByText('Built in · Maintenance').waitFor();
+  await library5.getByRole('heading', { name: 'Maintenance', exact: true }).waitFor();
   await library5.getByRole('button', { name: /Swap a driver/ }).click();
   await library5.getByLabel('Driver to replace', { exact: true }).fill('PS-60');
   await library5.getByLabel('New driver', { exact: true }).fill('PS-100');
@@ -550,6 +550,25 @@ try {
     const added = ops.filter(op => op.op === 'create' && op.doctype === 'ilL-Rel-Driver-Eligibility' && op.values.driver_spec === 'PS-100');
     return gone.some(op => op.name === 'ilL-Fixture-Template-TPL-60-PS-60') && added.some(op => op.values.fixture_template === 'TPL-60' && op.values.is_active === 1);
   }, 'the swap autosaved');
+  // ---- Speed PDR SD6, C5: the changeset keeps what it was made with, and each recipe's after-steps.
+  await until(() => {
+    const usage = erp.changesets[Object.keys(erp.changesets).filter(name => name.startsWith('CS-2026')).at(-1)]?.ui?.usage;
+    return usage?.recipes?.['RCP-00003'] === 1 && usage.recipes['RCP-00004'] === 1 && usage.sets['RCP-00002'] === 1 && usage.typed > 0
+      && usage.after.map(item => item.label).join() === 'Templates for a driver,Swap a driver';
+  }, 'usage autosaved with the changeset');
+  // ---- Speed PDR C4: save the template's family as a recipe.
+  await p5.getByRole('tab', { name: /Fixture-Template/ }).click();
+  await p5.getByLabel('Filter rows').fill('TPL-60 Channel');
+  await cell(p5, 'Template Name, row 1').click();
+  await inspector5.getByRole('button', { name: 'Save family as a recipe…' }).click();
+  const familyRecipe = p5.getByRole('dialog', { name: 'Save the family as a recipe' });
+  await familyRecipe.getByLabel('Family code').fill('TPL-60');
+  await familyRecipe.getByLabel('Recipe name').fill('TPL-60 family');
+  await familyRecipe.getByRole('button', { name: 'Save recipe' }).click();
+  await p5.getByText('Saved the recipe TPL-60 family: 1 record. Start from it in Recipes.').waitFor();
+  const familySaved = erp.calls.filter(call => call.method === 'save_recipe').at(-1).body;
+  assert.deepEqual([familySaved.kind, familySaved.family, familySaved.code], ['Records', { doctype: 'ilL-Fixture-Template', name: 'TPL-60' }, 'TPL-60']);
+  await p5.getByLabel('Filter rows').fill('');
   // ---- Speed PDR S5: sort and group (D1), compare and make like (CM1, CM2), open related (D3).
   await p5.getByRole('tab', { name: /Spec-Driver/ }).click();
   await until(async () => (await p5.locator('tbody .grid-row').count()) === 4, 'four drivers');

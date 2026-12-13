@@ -53,7 +53,7 @@ function SetRows({ set }) {
 }
 
 /** B1: pick a set for the target DocType and add its rows to every target, skipping rows they have. */
-export function ApplySetDialog({ api, doctype, keys, entries, schema, onAddRecords, onEdit, onBringInLine = null, onClose }) {
+export function ApplySetDialog({ api, doctype, keys, entries, schema, onAddRecords, onEdit, onBringInLine = null, onUsed = null, onClose }) {
   const [list, setList] = useState(null);
   const [chosen, setChosen] = useState('');
   const [set, setSet] = useState(null);
@@ -98,6 +98,7 @@ export function ApplySetDialog({ api, doctype, keys, entries, schema, onAddRecor
   const summary = list?.find(row => row.name === chosen);
   const apply = () => {
     const label = `${exact ? 'Bring in line with' : 'Apply'} set ${summary?.recipe_name || ''}`.trim();
+    onUsed?.(chosen);
     if (exact && onBringInLine) { onBringInLine({ edits: plan.edits, creates: plan.creates, removes: plan.removes }, label); return; }
     if (plan.edits.length) onEdit(plan.edits, { label });
     if (plan.creates.length) onAddRecords(plan.creates, label);
@@ -217,7 +218,7 @@ export function SaveSetDialog({ api, entry, schema, entries, ensureSchema, onSav
  * matches Universal Dimming 24V", or "2 missing, 1 extra against …"), with the differences and
  * Bring in line, which adds what is missing and deactivates or drops the rest.
  */
-export function SetDrift({ api, entry, entries, schema, readOnly, onBringInLine }) {
+export function SetDrift({ api, entry, entries, schema, readOnly, onBringInLine, onUsed = null }) {
   const [found, setFound] = useState(null);
   const [shown, setShown] = useState('');
   const name = entry.kind === 'existing' ? entry.rename || entry.name : '';
@@ -260,6 +261,7 @@ export function SetDrift({ api, entry, entries, schema, readOnly, onBringInLine 
   const bring = (set, what) => {
     const body = set.body;
     const existing = body.shape === 'records' ? boundRows(found.remote[`${body.doctype}\n${body.bind}`] || [], body, [name], entries) : [];
+    onUsed?.(set.name);
     const plan = planSet(body, [{ key: entry.key, name, rows: body.shape === 'table' ? entry.values?.[body.table] || [] : undefined }], { existing, exact: true });
     onBringInLine({ edits: plan.edits, creates: plan.creates, removes: plan.removes }, `Bring ${what} in line with ${set.label}`);
   };

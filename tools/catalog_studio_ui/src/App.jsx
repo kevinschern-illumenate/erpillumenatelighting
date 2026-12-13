@@ -7,6 +7,7 @@ import { deactivateField, editableField, identity, namedValues, naming } from '.
 import { duplicateValues } from './sheet-model.js';
 import { groupByDoctype, notifyParent, openList, parentMessage, startRequest } from './embed-bridge.js';
 import { emptyMedia } from './media-model.js';
+import { cleanUsage, emptyUsage, noteUsage } from './usage-model.js';
 import { hasOldWork } from './file-model.js';
 import { LinkContext, PickFileContext, UploadContext } from './FieldInput.jsx';
 import { applyReplace } from './rename-model.js';
@@ -40,6 +41,7 @@ const loadTables = () => import('./TableDialogs.jsx');
 const later = (load, name) => lazy(() => load().then(module => ({ default: module[name] })));
 const RecipesDialog = later(loadTools, 'RecipesDialog');
 const CloneDialog = later(loadTools, 'CloneDialog');
+const FamilyRecipeDialog = later(loadTools, 'FamilyRecipeDialog');
 const GenerateDialog = later(loadTools, 'GenerateDialog');
 const FindReplaceDialog = later(loadTools, 'FindReplaceDialog');
 const MediaDialog = later(loadTools, 'MediaDialog');
@@ -92,6 +94,9 @@ export default function App({ api, options = {}, win = window }) {
   const [titleDraft, setTitleDraft] = useState(null);
   const [media, setMediaRaw] = useState(emptyMedia);
   const mediaRef = useRef(media);
+  // What this changeset is made with (SD6): recipes and sets used, bulk edits, cells typed.
+  const usageRef = useRef(emptyUsage());
+  const typedCells = useRef(new Set());
   // ---- layout (tablet PDR 4.1, 4.4, 4.6): the mode follows the Studio's own width (in the Command
   // Center that is the iframe's), and preferences are kept per device.
   const rootRef = useRef(null);
@@ -198,7 +203,7 @@ export default function App({ api, options = {}, win = window }) {
       if (cs && !cs.can_write) return false;
       const current = stateRef.current;
       const ops = model.toOps(current, schemaRef.current);
-      const ui = model.serialize(current, { active: activeRef.current });
+      const ui = model.serialize(current, { active: activeRef.current, usage: usageRef.current });
       const title = pendingTitle.current;
       const mediaNow = mediaRef.current;
       if (!cs && !ops.length && !mediaNow.rows.length) { dirty.current = false; setSaveInfo({ phase: 'idle' }); return true; } // Nothing worth keeping yet.
@@ -280,14 +285,16 @@ export default function App({ api, options = {}, win = window }) {
     const title = pendingTitle.current;
     pendingTitle.current = null;
     const detail = await api.createChangeset({ title: title || undefined, ops: model.toOps(current, schemaRef.current),
-      ui: model.serialize(current, { active: activeRef.current }), media: mediaRef.current });
+      ui: model.serialize(current, { active: activeRef.current, usage: usageRef.current }), media: mediaRef.current });
     adoptChangeset(detail);
     dirty.current = false;
     setSaveInfo({ phase: 'saved', at: Date.now() });
     return detail.name;
   }, [api, adoptChangeset]);
 
-  const resetWorkspace = useCallback(next => {
+  const resetWorkspace = useCallback((next, usage = emptyUsage()) => {
+    usageRef.current = usage;
+    typedCells.current = new Set();
     clearTimeout(saveTimer.current);
     clearTimeout(checkTimer.current);
     dirty.current = false;
@@ -384,10 +391,11 @@ export default function App({ api, options = {}, win = window }) {
   }, [ensureSchema, addRecords]);
 
   /** Add new records of several DocTypes ([{doctype, values}]), from a recipe, a clone or a file. */
-  const addMany = useCallback(async (records, title = '') => {
+  const addMany = useCallback(async (records, title = '', used = {}) => {
     setDialog(null);
     if (!records.length) return;
     ensureWritable();
+    if (used.recipe) usageRef.current = noteUsage(usageRef.current, 'recipes', used.recipe, { after: used.after, label: title });
     try {
       const doctypesInUse = [...new Set(records.map(row => row.doctype))];
       const current = await ensureSchema(doctypesInUse);
@@ -438,7 +446,7 @@ export default function App({ api, options = {}, win = window }) {
         }
       }
       next = { ...next, records: next.records.filter(entry => !entry.pending) };
-      resetWorkspace(next);
+      resetWorkspace(next, cleanUsage(detail.ui?.usage));
       if (detail.media) { mediaRef.current = { rows: detail.media.rows || [], zip: detail.media.zip || null }; setMediaRaw(mediaRef.current); }
       adoptChangeset(detail);
       const doctypesInUse = model.doctypeSummary(next).map(row => row.doctype);
@@ -454,10 +462,17 @@ export default function App({ api, options = {}, win = window }) {
   }, [api, save, ensureSchema, resetWorkspace, adoptChangeset, scheduleCheck, refreshOverlaps]);
 
   // ------------------------------------------------------------ editing
+  const note = useCallback((kind, name = '', extra = {}) => { usageRef.current = noteUsage(usageRef.current, kind, name, extra); }, []);
   const onEdit = useCallback((edits, opts = {}) => {
     if (changesetRef.current && !changesetRef.current.can_write) return;
     change(current => model.edit(current, edits), { coalesce: opts.coalesce || null });
-  }, [change]);
+    // A cell typed by hand counts once however many keystrokes it took; many cells at once are bulk.
+    if (edits.length > 1) note('bulk');
+    else if (edits[0] && !typedCells.current.has(`${edits[0].key}\n${edits[0].field}`)) {
+      typedCells.current.add(`${edits[0].key}\n${edits[0].field}`);
+      note('typed');
+    }
+  }, [change, note]);
   const onAddRows = useCallback(valuesList => {
     if (activeRef.current) addRecords(activeRef.current, valuesList);
   }, [addRecords]);
@@ -489,9 +504,10 @@ export default function App({ api, options = {}, win = window }) {
     }
   }, [change]);
   /** A Steps recipe's plan (speed PDR C3): open, change, deactivate and create in one undoable step. */
-  const onPlan = useCallback(async (plan, title = '') => {
+  const onPlan = useCallback(async (plan, title = '', used = {}) => {
     setDialog(null);
     ensureWritable();
+    if (used.recipe) usageRef.current = noteUsage(usageRef.current, 'recipes', used.recipe, { after: used.after, label: title });
     try {
       const { applyPlan, planCounts } = await import('./steps-model.js');
       const touched = [...new Set([...Object.keys(plan.opened || {}), ...plan.creates.map(row => row.doctype), ...plan.edits.map(row => row.doctype)])];
@@ -695,8 +711,9 @@ export default function App({ api, options = {}, win = window }) {
     setDialog(null);
     if (ensureWritable()) say('Started a new changeset for the bulk change.');
     change(current => model.addBulk(current, bulk).state);
+    note('bulk');
     say(`Added: set ${Object.keys(bulk.set).join(', ')} on ${plural(bulk.expected, `${short(bulk.doctype)} record`)}. It shows in Review & apply.`);
-  }, [change, ensureWritable]);
+  }, [change, ensureWritable, note]);
 
   const onReplace = useCallback(chosen => {
     setDialog(null);
@@ -925,7 +942,7 @@ export default function App({ api, options = {}, win = window }) {
     if (dialog?.type === 'set-apply') {
       return <ApplySetDialog api={api} doctype={dialog.doctype} keys={dialog.keys} entries={state.records} schema={schema}
         onEdit={(edits, opts) => { onEdit(edits, opts); say(`${opts.label}: ${plural(edits.length, 'record')} changed. Ctrl+Z undoes it.`); }}
-        onAddRecords={addMany} onBringInLine={onBringInLine} onClose={close} />;
+        onAddRecords={addMany} onBringInLine={onBringInLine} onUsed={name => note('sets', name)} onClose={close} />;
     }
     if (dialog?.type === 'set-save') {
       const entry = model.find(state, dialog.keys[0]);
@@ -1129,12 +1146,13 @@ export default function App({ api, options = {}, win = window }) {
           onRemove={key => change(current => model.remove(current, key))}
           onReload={onReload} onResolve={onResolve} onOpen={openRecords} onAddMissing={onAddMissing} doctypes={doctypeNames}
           drift={selectedEntry?.kind === 'existing' ? <Suspense fallback={null}><SetDrift api={api} entry={selectedEntry} entries={state.records} schema={schema}
-            readOnly={readOnly} onBringInLine={onBringInLine} /></Suspense> : null}
+            readOnly={readOnly} onBringInLine={onBringInLine} onUsed={name => note('sets', name)} /></Suspense> : null}
           onTableTool={readOnly ? null : onTableTool} onSets={onSets} onLongText={(key, field) => tool('text', { key, field })}
           onRename={canRename ? (key, name) => change(current => model.setRename(current, key, name)) : null}
           alsoEdited={selectedEntry?.kind === 'existing' ? overlaps.get(recordKey(selectedEntry.doctype, selectedEntry.name)) : null}
           onFamily={selectedEntry?.kind === 'existing' && FAMILY_ROOT(selectedEntry.doctype)
             ? action => (action === 'clone' ? tool('clone', { root: { doctype: selectedEntry.doctype, name: selectedEntry.name } })
+              : action === 'recipe' ? tool('family-recipe', { root: { doctype: selectedEntry.doctype, name: selectedEntry.name }, values: selectedEntry.values || {} })
               : action === 'retire' ? tool('retire', { key: selectedEntry.key }) : openFamily(selectedEntry.doctype, selectedEntry.name))
             : null} />}
       </div>
@@ -1165,12 +1183,14 @@ export default function App({ api, options = {}, win = window }) {
       {dialog?.type === 'review' && <Review groups={review(state, schema)} counts={counts} index={index} readOnly={readOnly}
         changesetName={changeset?.title || changeset?.name} onRun={runMode} onLocate={locate} onClose={() => setDialog(null)}
         onAfterApply={afterApply} onAddMissing={onAddMissing} doctypes={doctypeNames} initial={readOnly ? run : null}
-        mediaCount={media.rows.length} loadImpact={reviewable ? loadImpact : null}
+        mediaCount={media.rows.length} loadImpact={reviewable ? loadImpact : null} after={usageRef.current.after}
         bulk={state.bulk || []} onRemoveBulk={key => change(current => model.removeBulk(current, key))} progress={progress}
         onRevert={changesetRef.current && ['Applied'].includes(changesetRef.current.status) ? () => setDialog({ type: 'revert', changeset: changesetRef.current }) : null} />}
       {dialog?.type === 'recipes' && <RecipesDialog api={api} changeset={changeset?.name} hasNew={counts.create > 0} flush={save}
         onAdd={addMany} onPlan={onPlan} entries={state.records} ensureSchema={ensureSchema} onClose={() => setDialog(null)} />}
       {dialog?.type === 'clone' && <CloneDialog api={api} root={dialog.root} onAdd={addMany} onClose={() => setDialog(null)} />}
+      {dialog?.type === 'family-recipe' && <FamilyRecipeDialog api={api} root={dialog.root} values={dialog.values} onClose={() => setDialog(null)}
+        onSaved={row => { setDialog(null); say(`Saved the recipe ${row.recipe_name}: ${plural(row.record_count || 0, 'record')}. Start from it in Recipes.`); }} />}
       {dialog?.type === 'generate' && <GenerateDialog api={api} doctype={dialog.doctype} schema={schema} entries={state.records}
         ensureSchema={ensureSchema} lookupLocal={lookupLocal} onAdd={addMany} onClose={() => setDialog(null)} />}
       {dialog?.type === 'replace' && <FindReplaceDialog state={state} schema={schema} onApply={onReplace} onClose={() => setDialog(null)} />}

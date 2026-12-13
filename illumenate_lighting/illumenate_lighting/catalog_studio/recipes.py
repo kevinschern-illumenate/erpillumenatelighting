@@ -353,6 +353,11 @@ def sync_builtin():
 		kind = row.pop("kind", "Records")
 		name = frappe.db.get_value(DOCTYPE, {"source": row["source"], "builtin": 1})
 		doc = frappe.get_doc(DOCTYPE, name) if name else frappe.new_doc(DOCTYPE)
+		# A built-in recipe whose body changed in this release gets a new version (C6).
+		if not name:
+			doc.version = 1
+		elif json.loads(doc.body or "{}") != body:
+			doc.version = (frappe.utils.cint(doc.version) or 1) + 1
 		doc.update({**row, "kind": kind, "builtin": 1, "shared": 1, "body": json.dumps(body, indent=1)})
 		doc.flags.ignore_permissions = True
 		doc.save()

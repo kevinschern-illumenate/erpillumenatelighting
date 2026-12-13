@@ -29,7 +29,7 @@ from frappe import _
 
 from illumenate_lighting.illumenate_lighting.api import media_manifest
 from illumenate_lighting.illumenate_lighting.catalog_authoring.catalog import identity, with_defaults
-from illumenate_lighting.illumenate_lighting.catalog_studio import media, meta, ops
+from illumenate_lighting.illumenate_lighting.catalog_studio import media, meta, ops, usage
 from illumenate_lighting.illumenate_lighting.catalog_studio.errors import error_text, logged_messages
 from illumenate_lighting.illumenate_lighting.portal.staff import require
 
@@ -749,6 +749,9 @@ def _record(doc, log, response):
 		values.update(
 			status="Applied", applied_on=frappe.utils.now_datetime(), applied_by=frappe.session.user
 		)
+		# The recipes and sets this changeset was made with were used (C6, SD6).
+		with suppress(Exception):
+			usage.stamp(doc.get("usage_json"))
 		reverts = doc.get("reverts")
 		if isinstance(reverts, str) and reverts:
 			frappe.db.set_value(

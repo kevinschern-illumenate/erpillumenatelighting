@@ -305,6 +305,16 @@ class EngineRuns(unittest.TestCase):
 			self.assertTrue(kwargs["update_modified"])
 			self.assertEqual(frappe.db.sql.call_args_list[-1].args[0], "select release_lock(%s)")
 
+	def test_an_apply_stamps_the_recipes_and_sets_it_used(self):
+		ops = [create("spec", "ilL-Spec-Driver", SPEC), create("item", "Item", ITEM)]
+		with studio(ops) as (engine, _frappe, _state, changeset):
+			changeset.get = lambda field: '{"recipes": {"RCP-1": 1}}' if field == "usage_json" else None
+			with patch.object(engine.usage, "stamp") as stamp:
+				engine.run("CS-2026-00001", "Dry Run", revision=3)
+				stamp.assert_not_called()
+				self.assertEqual(engine.run("CS-2026-00001", "Apply", revision=3)["status"], "Applied")
+			stamp.assert_called_once_with('{"recipes": {"RCP-1": 1}}')
+
 	def test_dry_run_rolls_back_and_writes_a_receipt_validate_writes_none(self):
 		for mode, receipts in (("Dry Run", 1), ("Validate", 0)):
 			with (
@@ -737,3 +747,86 @@ class UsedBy(unittest.TestCase):
 
 if __name__ == "__main__":
 	unittest.main()
+
+
+class RecipesFromFamiliesAndUsage(unittest.TestCase):
+	def test_a_family_saves_as_a_records_recipe_of_its_own_records(self):
+		from test_catalog_studio_families import AUTHORABLE, family_site
+		from test_catalog_studio_families import SCHEMA as FAMILY_SCHEMA
+
+		from illumenate_lighting.illumenate_lighting.catalog_studio import graph
+
+		with (
+			api() as (service, _frappe),
+			patch.object(service, "_family", return_value=graph.Family(family_site(), AUTHORABLE)),
+			patch.object(service.meta, "schema", return_value=FAMILY_SCHEMA),
+			patch.object(service.meta, "authorable_doctypes", return_value=AUTHORABLE),
+		):
+			body = service._family_recipe({"doctype": "ilL-Fixture-Template", "name": "CA01"}, "CA01")
+			with self.assertRaisesRegex(ValueError, "not in the name"):
+				service._family_recipe({"doctype": "ilL-Fixture-Template", "name": "CA01"}, "ZZ")
+		records = body["records"]
+		self.assertEqual(records["ilL-Fixture-Template"][0]["template_code"], "CA01")
+		self.assertEqual(records["ilL-Webflow-Product"][0]["product_slug"], "cascade-ca01")
+		self.assertEqual(sorted(row["item_code"] for row in records["Item"]), ["CH-CA01-WH", "EC-CA01-WH"])
+		self.assertEqual(records["ilL-Rel-Driver-Eligibility"][0]["driver_spec"], "DRV-96")
+		self.assertNotIn("ilL-Spec-Driver", records, "a shared driver stays a link")
+		self.assertEqual(body["external_links"]["ilL-Spec-Driver"], ["DRV-96"])
+		self.assertNotIn("ZQX", json.dumps(body).upper())
+
+	def test_saving_a_changed_body_raises_the_version(self):
+		with api() as (service, frappe):
+			doc = MagicMock(body=json.dumps({"rows": [1]}), version=2)
+			frappe.get_doc.return_value = doc
+			service.save_recipe("Mine", kind="Set", body={"rows": [1]}, name="RCP-1")
+			self.assertEqual(doc.version, 2, "the same body keeps its version")
+			service.save_recipe("Mine", kind="Set", body={"rows": [1, 2]}, name="RCP-1")
+			self.assertEqual(doc.version, 3)
+			fresh = MagicMock()
+			frappe.new_doc = MagicMock(return_value=fresh)
+			service.save_recipe("New", kind="Set", body={"rows": []})
+			self.assertEqual(fresh.version, 1)
+
+	def test_autosaves_keep_what_the_changeset_was_made_with(self):
+		with api() as (service, frappe):
+			doc = MagicMock(status="Draft", revision=1)
+			frappe.get_doc.return_value = doc
+			ui = {
+				"v": 1,
+				"usage": {
+					"recipes": {"RCP-1": 2, "": 1},
+					"sets": {"RCP-2": "1"},
+					"bulk": 3,
+					"typed": -4,
+					"who": "x",
+				},
+			}
+			service.save_changeset("CS-1", 1, ui=ui)
+			self.assertEqual(
+				json.loads(doc.usage_json),
+				{"bulk": 3, "recipes": {"RCP-1": 2}, "sets": {"RCP-2": 1}, "typed": 0},
+			)
+			doc.usage_json = "kept"
+			service.save_changeset("CS-1", 2, ui={"v": 1})
+			self.assertEqual(doc.usage_json, "kept", "an editor state without usage leaves it alone")
+
+	def test_stamp_marks_each_recipe_used(self):
+		with api() as (service, frappe), patch.object(service.usage, "frappe", frappe):
+			usage = service.usage
+			frappe.get_all.return_value = [
+				SimpleNamespace(name="RCP-1", use_count=4),
+				SimpleNamespace(name="RCP-2", use_count=None),
+			]
+			when = datetime(2026, 12, 13, 9)
+			used = usage.stamp('{"recipes": {"RCP-1": 1}, "sets": {"RCP-2": 2, "RCP-9": 1}}', when)
+			self.assertEqual(used, ["RCP-1", "RCP-2"])
+			self.assertEqual(
+				frappe.get_all.call_args.kwargs["filters"], {"name": ["in", ["RCP-1", "RCP-2", "RCP-9"]]}
+			)
+			stamped = {call.args[1]: call.args[2] for call in frappe.db.set_value.call_args_list}
+			self.assertEqual(
+				stamped,
+				{"RCP-1": {"last_used": when, "use_count": 5}, "RCP-2": {"last_used": when, "use_count": 1}},
+			)
+			self.assertEqual(usage.stamp("not json"), [])
+			self.assertEqual(usage.stamp(None), [])

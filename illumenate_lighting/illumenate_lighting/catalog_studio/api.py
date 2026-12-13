@@ -18,6 +18,7 @@ from illumenate_lighting.illumenate_lighting.catalog_studio import (
 	recipes,
 	sets,
 	steps,
+	usage,
 )
 from illumenate_lighting.illumenate_lighting.catalog_studio import ops as op_model
 from illumenate_lighting.illumenate_lighting.catalog_studio import (
@@ -459,6 +460,7 @@ def create_changeset(title=None, ops=None, ui=None, media_rows=None):
 	"""A new Draft. ``ops`` may be empty."""
 	require("catalog")
 	operations = _json(ops, [])
+	state = _json(ui, {})
 	doc = frappe.get_doc(
 		{
 			"doctype": CHANGESET,
@@ -466,7 +468,8 @@ def create_changeset(title=None, ops=None, ui=None, media_rows=None):
 			"status": "Draft",
 			"revision": 1,
 			"ops_json": _encode(operations),
-			"ui_json": json.dumps(_json(ui, {})),
+			"ui_json": json.dumps(state),
+			"usage_json": usage.from_ui(state),
 			"media_json": _encode_media(media_rows) if media_rows is not None else None,
 		}
 	)
@@ -487,7 +490,11 @@ def save_changeset(name, base_revision, ops=None, ui=None, title=None, media_row
 	if ops is not None:
 		doc.ops_json = _encode(_json(ops, []))
 	if ui is not None:
-		doc.ui_json = json.dumps(_json(ui, {}))
+		state = _json(ui, {})
+		doc.ui_json = json.dumps(state)
+		used = usage.from_ui(state)
+		if used is not None:
+			doc.usage_json = used
 	if title is not None:
 		doc.title = (title or "").strip()[:140]
 	if media_rows is not None:
@@ -947,6 +954,9 @@ RECIPE_FIELDS = (
 	"series",
 	"product_name",
 	"prefix",
+	"version",
+	"use_count",
+	"last_used",
 	"owner",
 	"modified",
 )
@@ -955,6 +965,8 @@ RECIPE_FIELDS = (
 def _recipe_summary(doc):
 	row = {field: doc.get(field) for field in RECIPE_FIELDS}
 	row["modified"] = str(row["modified"])
+	row["last_used"] = str(row["last_used"]) if row.get("last_used") else None
+	row["version"] = frappe.utils.cint(row.get("version")) or 1
 	row["can_write"] = bool(doc.has_permission("write"))
 	return row
 
@@ -1019,9 +1031,11 @@ def save_recipe(
 	product_name="",
 	shared=0,
 	name=None,
+	family=None,
 ):
 	"""Create a recipe, or replace one you own (``name``). A Records recipe can be built from a
-	changeset's new records (``changeset``) instead of a ``body``."""
+	changeset's new records (``changeset``), or from an existing family (``family``: {doctype, name},
+	with ``code``, C4), instead of a ``body``. Replacing a body raises the version (C6)."""
 	require("catalog")
 	if kind not in recipes.KINDS:
 		frappe.throw(_("Kind must be Records, Rows, Set or Steps"))
@@ -1036,10 +1050,16 @@ def save_recipe(
 		)
 		if not recipes.count(body):
 			frappe.throw(_("The changeset has no new records to save as a recipe"))
+	elif family:
+		body = _family_recipe(_json(family, {}), (code or "").strip())
 	body = _json(body, {})
 	doc = frappe.get_doc(RECIPE, name) if name else frappe.new_doc(RECIPE)
 	if name:
 		doc.check_permission("write")
+		if _json(doc.body, {}) != body:
+			doc.version = (frappe.utils.cint(doc.version) or 1) + 1
+	else:
+		doc.version = 1
 	doc.update(
 		{
 			"recipe_name": (recipe_name or "").strip()[:140],
@@ -1057,6 +1077,51 @@ def save_recipe(
 		frappe.throw(_("Name the recipe"))
 	doc.save()
 	return _recipe_summary(doc)
+
+
+# Stands in for the family code while the family is planned, so only records whose names carry the
+# code are copied into the recipe; anything shared (drivers, attributes) stays a link.
+FAMILY_MARK = "ZQXRECIPECODEXQZ"
+
+
+def _restore_code(value, code):
+	if isinstance(value, str):
+		# The rename keeps the case it matched (graph.same_case): a slug's code comes back lower case.
+		return value.replace(FAMILY_MARK, code.upper()).replace(FAMILY_MARK.lower(), code.lower())
+	if isinstance(value, list):
+		return [_restore_code(item, code) for item in value]
+	if isinstance(value, dict):
+		return {key: _restore_code(item, code) for key, item in value.items()}
+	return value
+
+
+def _family_recipe(spec, code):
+	"""A Records recipe body from an existing template's or product's family (C4)."""
+	doctype, root = spec.get("doctype"), spec.get("name")
+	if not doctype or not root:
+		frappe.throw(_("Pick the template or product to make the recipe from"))
+	_authorable(doctype)
+	if not code:
+		frappe.throw(_("Enter the family code its records are named with"))
+	if code.lower() not in str(root).lower():
+		frappe.throw(
+			_("{0} is not in the name {1}: enter the code its records are named with").format(code, root)
+		)
+	family_ = _family(300)
+	rename = graph.rule_renamer([{"find": code, "replace": FAMILY_MARK}], False)
+	nodes, _truncated = family_.plan((doctype, root), rename, None, {})
+	copies, _cleared = family_.copies(nodes, None)
+	operations = [
+		{"op": "create", "doctype": row["doctype"], "values": _restore_code(row["values"], code)}
+		for row in copies
+	]
+	doctypes = {op["doctype"] for op in operations}
+	body = recipes.from_ops(
+		operations, meta.schema([dt for dt in doctypes if dt in meta.authorable_doctypes()])
+	)
+	if not recipes.count(body):
+		frappe.throw(_("No records of the family carry the code {0} in their names").format(code))
+	return body
 
 
 @frappe.whitelist(methods=["POST"])

@@ -45,16 +45,21 @@ function Impact({ impact }) {
   </div>;
 }
 
-/** After Apply: the usual next steps for what was created or changed (PDR 7.9). */
-export function NextSteps({ results = [], impact }) {
+/** After Apply: the usual next steps for what was created or changed (PDR 7.9), and the after-steps
+ * of the recipes the changeset was made with (C5). */
+export function NextSteps({ results = [], impact, after = [] }) {
   const done = results.filter(row => ['created', 'updated', 'deactivated'].includes(row.status) && row.name);
   const templates = done.filter(row => isTemplate(row.doctype));
   const products = new Map(done.filter(row => row.doctype === PRODUCT).map(row => [row.name, row.name]));
   for (const row of impact?.products || []) if (!products.has(row.name)) products.set(row.name, row.product_name || row.name);
-  if (!templates.length && !products.size) return null;
+  if (!templates.length && !products.size && !after.length) return null;
   return <section className="next-steps">
     <h3>Next steps</h3>
     <ul>
+      {after.map(item => <li key={item.name} className="next-recipe">
+        <b>{item.label}</b> <span className="muted small">recipe</span>:
+        <ul>{item.steps.map(step => <li key={step}><label><input type="checkbox" /> {step}</label></li>)}</ul>
+      </li>)}
       {templates.map(row => <li key={`${row.doctype}:${row.name}`}>
         <b>{row.name}</b> <span className="muted small">{row.doctype}</span>:{' '}
         <a href={deskUrl(row.doctype, row.name)} target="_blank" rel="noreferrer">open the template</a> to <i>Generate Spec</i> and check <i>Readiness and Publication</i>.
@@ -116,7 +121,7 @@ function Results({ response, onLocate }) {
  * Every change, old → new, then Dry run or Apply. Apply checks everything again on the server in the
  * same transaction that commits (D3), so there is no separate Check step.
  */
-export default function Review({ groups, counts, index, readOnly, changesetName, initial = null, mediaCount = 0, loadImpact = null, onRun, onLocate, onClose, onAfterApply, onAddMissing, doctypes = [], bulk = [], onRemoveBulk = null, progress = null, onRevert = null }) {
+export default function Review({ groups, counts, index, readOnly, changesetName, initial = null, after = [], mediaCount = 0, loadImpact = null, onRun, onLocate, onClose, onAfterApply, onAddMissing, doctypes = [], bulk = [], onRemoveBulk = null, progress = null, onRevert = null }) {
   const [busy, setBusy] = useState('');
   const [background, setBackground] = useState(false);
   const [response, setResponse] = useState(initial);
@@ -166,7 +171,7 @@ export default function Review({ groups, counts, index, readOnly, changesetName,
             <AddMissing missing={onAddMissing && !readOnly ? missingLink(item.raw || item.message, doctypes) : null} onAdd={onAddMissing} /></li>)}</ul>
         </div>}
         {response && <Results response={response} onLocate={onLocate} />}
-        {applied && <NextSteps results={response.results} impact={impact} />}
+        {applied && <NextSteps results={response.results} impact={impact} after={after} />}
         {failure && <p className="msg-error" role="alert">{failure}</p>}
         {!applied && groups.map(group => <section key={group.doctype} className="review-group">
           <h3>{group.doctype} <span className="muted">{group.items.length}</span></h3>

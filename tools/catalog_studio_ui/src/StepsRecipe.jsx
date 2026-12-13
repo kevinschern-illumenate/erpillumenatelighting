@@ -146,7 +146,7 @@ export function StepsRecipe({ api, recipe, entries, ensureSchema, onPlan }) {
     {error && <p className="msg-error" role="alert">{error}</p>}
     <div className="bulk-row">
       <button type="button" disabled={busy || missing.length > 0} onClick={preview}>{busy ? 'Working…' : plan ? 'Preview again' : 'Preview'}</button>
-      <button type="button" className="primary" disabled={!plan || empty || busy} onClick={() => onPlan(plan, recipe.recipe_name)}>Add to the changeset</button>
+      <button type="button" className="primary" disabled={!plan || empty || busy} onClick={() => onPlan(plan, recipe.recipe_name, { recipe: recipe.name, after: body.after })}>Add to the changeset</button>
       {missing.length > 0 && <span className="muted small">Fill in {missing.join(', ')}.</span>}
     </div>
     {plan && <div className="preview">

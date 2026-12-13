@@ -370,12 +370,14 @@ export function createMockErp() {
         values: Object.fromEntries(Object.entries(values).map(([key, value]) => [key, typeof value === 'string' ? renameKit(value, code) : value])) })));
       return { records, reused: [], skipped: [], missing: [], truncated: false, source: { code: recipe.code } };
     },
-    save_recipe: ({ recipe_name: recipeName, kind, body, changeset }) => {
+    save_recipe: ({ recipe_name: recipeName, kind, body, changeset, family, code = '', series = '' }) => {
       recipeSeq += 1;
       const name = `RCP-${String(recipeSeq).padStart(5, '0')}`;
-      const made = changeset ? { records: changesets[changeset].ops.filter(op => op.op === 'create').reduce((out, op) => ({ ...out, [op.doctype]: [...(out[op.doctype] || []), op.values] }), {}) } : body;
+      // A family (C4): the root record only, in this mock.
+      const made = changeset ? { records: changesets[changeset].ops.filter(op => op.op === 'create').reduce((out, op) => ({ ...out, [op.doctype]: [...(out[op.doctype] || []), op.values] }), {}) }
+        : family ? { records: { [family.doctype]: [structuredClone(db[family.doctype][family.name].record)] } } : body;
       recipes[name] = { name, recipe_name: recipeName, kind, builtin: 0, shared: 0, can_write: true, record_count: Object.values(made.records || {}).flat().length,
-        target_doctype: kind === 'Rows' ? made.doctype : kind === 'Set' ? made.for : '', product_type: '', code: '', series: '', product_name: '', prefix: '', body: made };
+        target_doctype: kind === 'Rows' ? made.doctype : kind === 'Set' ? made.for : '', product_type: '', code, series, product_name: '', prefix: '', version: 1, use_count: 0, body: made };
       return recipeSummary(recipes[name]);
     },
     delete_recipe: ({ name }) => { delete recipes[name]; return { ok: true }; },
