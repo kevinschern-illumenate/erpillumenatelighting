@@ -35,6 +35,13 @@ PRODUCT_LABELS = {
 	"controller": "Controller",
 }
 _WORD = "A-Za-z0-9"
+# Spec submittals come from Generate Spec and the configured spec sheets now, so recipes never make
+# submittal mappings: a saved recipe that has them runs without them (speed PDR L1).
+LEGACY_SUFFIX = "-Submittal-Mapping"
+
+
+def is_legacy(doctype):
+	return str(doctype or "").endswith(LEGACY_SUFFIX)
 
 
 def _escape(text):
@@ -161,7 +168,10 @@ def run(body, source, values, schema, exists, picks=None):
 	picks = picks or {}
 	skipped = []
 	for doctype in list(records):
-		if doctype not in schema["doctypes"]:
+		if is_legacy(doctype):
+			count = len(records.pop(doctype) or [])
+			skipped.append(f"{doctype}: {count} rows left out; spec submittals come from Generate Spec now")
+		elif doctype not in schema["doctypes"]:
 			skipped.append(f"{doctype}: not a catalog DocType on this site")
 			records.pop(doctype)
 	for key, chosen in picks.items():
@@ -202,7 +212,11 @@ def from_ops(operations, schema):
 	become ``external_links``, so running the recipe on another site can report missing ones."""
 	records, made = {}, set()
 	for op in operations:
-		if op.get("op") != "create" or op.get("doctype") not in schema["doctypes"]:
+		if (
+			op.get("op") != "create"
+			or op.get("doctype") not in schema["doctypes"]
+			or is_legacy(op["doctype"])
+		):
 			continue
 		values = op.get("values") or {}
 		records.setdefault(op["doctype"], []).append(values)

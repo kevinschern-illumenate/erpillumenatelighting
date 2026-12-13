@@ -1147,49 +1147,6 @@
           "endcap_spec": "EC-DEMO-WH-HO"
         }
       ],
-      "ilL-Kit-Submittal-Mapping": [
-        {
-          "kit_template": "DEMO-EXTRUSION-KIT",
-          "pdf_field_name": "part_number",
-          "source_doctype": "ilL-Extrusion-Kit-Template",
-          "source_field": "template_code",
-          "webflow_field": "part_number"
-        },
-        {
-          "kit_template": "DEMO-EXTRUSION-KIT",
-          "pdf_field_name": "project_name",
-          "source_doctype": "ilL-Project",
-          "source_field": "project_name",
-          "webflow_field": "project_name"
-        },
-        {
-          "kit_template": "DEMO-EXTRUSION-KIT",
-          "pdf_field_name": "finish",
-          "source_doctype": "ilL-Attribute-Finish",
-          "source_field": "finish_name"
-        },
-        {
-          "kit_template": "DEMO-EXTRUSION-KIT",
-          "pdf_field_name": "profile_width",
-          "source_doctype": "ilL-Spec-Profile",
-          "source_field": "width_mm",
-          "transformation": "MM_TO_INCHES",
-          "suffix": "\""
-        },
-        {
-          "kit_template": "DEMO-EXTRUSION-KIT",
-          "pdf_field_name": "lens",
-          "source_doctype": "ilL-Attribute-Lens Appearance",
-          "source_field": "label"
-        },
-        {
-          "kit_template": "DEMO-EXTRUSION-KIT",
-          "pdf_field_name": "mounting",
-          "source_doctype": "ilL-Spec-Accessory",
-          "source_field": "mounting_method",
-          "kit_component": "Mounting"
-        }
-      ],
       "ilL-Webflow-Product": [
         {
           "product_name": "Example Extrusion kits",

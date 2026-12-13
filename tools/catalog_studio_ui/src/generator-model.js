@@ -223,15 +223,6 @@ export function presetsFor(doctype, entries, schema, lookup = () => undefined) {
     add('kit-mounting-map', 'ilL-Rel-Kit-Mounting-Map', 'Kit mounting map from allowed mounting methods', 'One row per kit and allowed mounting method.',
       [templates, option('method', 'Mounting Method')], { kit_template: '{template}', mounting_method: '{method}', accessory_item: mountCode, accessory_spec: mountCode, is_active: '1' });
   }
-  // Templates of one product line usually share a submittal PDF: copy another template's mappings.
-  const mappingLink = doctype.endsWith('-Submittal-Mapping') && template
-    && doctypeOf(schema, doctype)?.fields.find(field => field.fieldtype === 'Link' && field.options === template);
-  if (mappingLink) {
-    const fields = Object.fromEntries(patternColumns(doctype, schema).filter(column => column.key !== mappingLink.fieldname)
-      .map(column => [column.key, `{source.${column.key}}`]));
-    add('copy-mappings', doctype, 'Copy mappings from another template', "One row per template and chosen mapping. Add the source mappings on the source axis.",
-      [templates, { token: 'source', doctype, values: [] }], { [mappingLink.fieldname]: '{template}', ...fields });
-  }
   return presets;
 }
 

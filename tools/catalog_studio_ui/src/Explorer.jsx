@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 
-const GROUPS = ['Specs', 'Templates', 'Attributes', 'Maps', 'Items', 'Webflow', 'Other'];
+const GROUPS = ['Specs', 'Templates', 'Attributes', 'Maps', 'Items', 'Webflow', 'Other', 'Legacy'];
+// Legacy DocTypes (submittal mappings, speed PDR L3) start folded and ask before a new record.
+const LEGACY = 'Legacy';
 const short = doctype => doctype.replace(/^ilL-/, '');
 
 /** Every authorable DocType, grouped, with live counts. Clicking one opens its record list. */
@@ -10,7 +12,7 @@ const short = doctype => doctype.replace(/^ilL-/, '');
  */
 export function Explorer({ doctypes, summary, active, error, onPick, onNew, onTab, onHide = null, hideLabel = 'Hide DocTypes' }) {
   const [filter, setFilter] = useState('');
-  const [closed, setClosed] = useState(() => new Set());
+  const [closed, setClosed] = useState(() => new Set([LEGACY]));
   const needle = filter.trim().toLowerCase();
   const rows = (doctypes || []).filter(row => !needle || row.doctype.toLowerCase().includes(needle));
   const groups = GROUPS.map(group => ({ group, rows: rows.filter(row => (GROUPS.includes(row.group) ? row.group : 'Other') === group) }))
@@ -40,7 +42,10 @@ export function Explorer({ doctypes, summary, active, error, onPick, onNew, onTa
         <button type="button" className="explorer-item" title={`Open ${row.doctype} records`} aria-label={`Open ${row.doctype} records`} onClick={() => onPick(row.doctype)}>
           <span>{short(row.doctype)}</span><span className="count">{row.count ?? ''}</span>
         </button>
-        {row.can_create && <button type="button" className="icon" title={`New ${row.doctype}`} aria-label={`New ${row.doctype}`} onClick={() => onNew(row.doctype)}>+</button>}
+        {row.can_create && <button type="button" className="icon" title={`New ${row.doctype}`} aria-label={`New ${row.doctype}`} onClick={() => {
+          if (row.group === LEGACY && !window.confirm(`${row.doctype} is no longer used: spec submittals come from Generate Spec and the configured spec sheets. Add one anyway?`)) return;
+          onNew(row.doctype);
+        }}>+</button>}
       </li>)}</ul>}
     </section>)}
   </nav>;
