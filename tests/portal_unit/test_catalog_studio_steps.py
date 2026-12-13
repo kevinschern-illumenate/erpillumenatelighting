@@ -77,3 +77,50 @@ class SiteDefaults(unittest.TestCase):
 
 if __name__ == "__main__":
 	unittest.main()
+
+
+WAVE_ONE = "N1 N2 N3 N5 N7 E1 E2 E4 E8 E9 W1 M1 M2 M6".split()
+
+
+class Library(unittest.TestCase):
+	"""The recipe library (speed PDR S4) as the patch loads it."""
+
+	@classmethod
+	def setUpClass(cls):
+		import json
+
+		from illumenate_lighting.illumenate_lighting.catalog_studio import recipes
+
+		cls.recipes = recipes
+		cls.library = json.loads(recipes.LIBRARY.read_text(encoding="utf-8"))
+		cls.rows = recipes.library_rows(cls.library)
+
+	def test_wave_one_loads_as_built_in_steps_recipes(self):
+		self.assertEqual(
+			sorted(row["source"] for row in self.rows),
+			sorted(f"library3:{code}" for code in WAVE_ONE),
+		)
+		for row in self.rows:
+			with self.subTest(row=row["source"]):
+				self.assertEqual(row["kind"], "Steps")
+				self.assertEqual(steps.validate(row["body"]), [])
+				self.assertEqual(row["body"]["schema_version"], 3)
+				self.assertIn(row["product_type"], self.recipes.JOB_LABELS.values())
+				self.assertTrue(steps.target_doctype(row["body"]))
+		top = next(row for row in self.rows if row["source"] == "library3:N2")
+		self.assertEqual(
+			(top["recipe_name"], top["product_type"], steps.target_doctype(top["body"])),
+			("LED packages for an existing profile", "New products", "ilL-Fixture-Template"),
+		)
+
+	def test_fixed_starters_point_to_the_recipe_that_asks(self):
+		import json
+
+		starters = json.loads(self.recipes.STARTERS.read_text(encoding="utf-8"))
+		rows = {row["source"]: row for row in self.recipes.builtin_rows(starters, {})}
+		labels = {item["label"] for item in self.library}
+		for starter, successor in self.recipes.SUCCESSORS.items():
+			with self.subTest(starter=starter):
+				self.assertIn(successor, labels)
+				self.assertIn(f'use "{successor}"', rows[f"library:{starter}"]["description"])
+		self.assertNotIn("To choose your own", rows["library:driver-family"]["description"])

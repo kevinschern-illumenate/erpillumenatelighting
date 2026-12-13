@@ -10,7 +10,7 @@ already offers"). Pure apart from the ``get_list`` passed in.
 import re
 
 INPUT_TYPES = ("text", "number", "pick", "choice", "set", "yes_no")
-STEP_KINDS = ("create", "open", "set", "apply_set", "copy_table", "deactivate")
+STEP_KINDS = ("create", "open", "find", "set", "add_rows", "apply_set", "copy_table", "deactivate")
 JOBS = ("New", "Extend", "Sets", "Website", "Components", "Maintenance")
 PATTERN = re.compile(r"\{([A-Za-z_]\w*)\}")
 MAX_DEFAULTS = 200

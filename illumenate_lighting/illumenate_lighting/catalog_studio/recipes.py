@@ -25,6 +25,16 @@ MAX_RECORDS = 500
 BUILTIN = Path(__file__).resolve().parent / "builtin"
 STARTERS = BUILTIN / "starters.json"
 EXAMPLES = BUILTIN / "examples.json"
+LIBRARY = BUILTIN / "library.json"
+# The recipe library's jobs (speed PDR, section 6), as the Recipes dialog groups them.
+JOB_LABELS = {
+	"New": "New products",
+	"Extend": "Extend a family",
+	"Sets": "Standard sets",
+	"Website": "Website",
+	"Components": "Components",
+	"Maintenance": "Maintenance",
+}
 PRODUCT_LABELS = {
 	"fixture": "Linear fixture",
 	"tape": "LED tape",
@@ -242,6 +252,25 @@ def count(body):
 	return sum(len(rows) for rows in (body.get("records") or {}).values() if isinstance(rows, list))
 
 
+# Starters that copy one product as it is, and the library recipe that asks for your own values
+# instead (speed PDR C7): their descriptions point to it.
+SUCCESSORS = {
+	"fixture-family": "New profile family (complete)",
+	"fixture-packages": "LED packages for an existing profile",
+	"extrusion-kit": "Extrusion kit for an existing fixture profile",
+	"tape-static-white": "Static white tape family",
+	"neon-static-white": "Static white neon family",
+}
+
+
+def _with_successor(item):
+	description = item.get("description") or ""
+	successor = SUCCESSORS.get(item.get("id"))
+	if not successor:
+		return description
+	return f'{description} To choose your own options, CCTs and outputs, use "{successor}".'.strip()
+
+
 def builtin_rows(starters, examples):
 	"""Built-in recipe documents from the builder's starter library and minimal examples."""
 	rows = []
@@ -253,7 +282,7 @@ def builtin_rows(starters, examples):
 			{
 				"source": f"library:{item['id']}",
 				"recipe_name": item["label"],
-				"description": item.get("description") or "",
+				"description": _with_successor(item),
 				"product_type": PRODUCT_LABELS.get(item.get("product_type"), item.get("product_type") or ""),
 				"code": item.get("code") or "DEMO",
 				"series": item.get("series") or catalog.get("series_name") or "",
@@ -288,20 +317,39 @@ def builtin_rows(starters, examples):
 	return rows
 
 
+def library_rows(library):
+	"""Built-in recipes of kind Steps from the recipe library (``tools/catalog_recipes/library``)."""
+	return [
+		{
+			"source": f"library3:{item['id']}",
+			"kind": "Steps",
+			"recipe_name": item["label"],
+			"description": item.get("description") or "",
+			"product_type": JOB_LABELS.get(item.get("job"), item.get("job") or ""),
+			"body": item["body"],
+		}
+		for item in library or []
+		if isinstance(item.get("body"), dict)
+	]
+
+
 def sync_builtin():
 	"""Create or refresh the built-in recipes. Run by a patch; safe to run again."""
 	import frappe
 
-	if not (STARTERS.exists() and EXAMPLES.exists()):
-		return 0
-	rows = builtin_rows(
-		json.loads(STARTERS.read_text(encoding="utf8")), json.loads(EXAMPLES.read_text(encoding="utf8"))
-	)
+	rows = []
+	if STARTERS.exists() and EXAMPLES.exists():
+		rows += builtin_rows(
+			json.loads(STARTERS.read_text(encoding="utf8")), json.loads(EXAMPLES.read_text(encoding="utf8"))
+		)
+	if LIBRARY.exists():
+		rows += library_rows(json.loads(LIBRARY.read_text(encoding="utf8")))
 	for row in rows:
 		body = row.pop("body")
+		kind = row.pop("kind", "Records")
 		name = frappe.db.get_value(DOCTYPE, {"source": row["source"], "builtin": 1})
 		doc = frappe.get_doc(DOCTYPE, name) if name else frappe.new_doc(DOCTYPE)
-		doc.update({**row, "kind": "Records", "builtin": 1, "shared": 1, "body": json.dumps(body, indent=1)})
+		doc.update({**row, "kind": kind, "builtin": 1, "shared": 1, "body": json.dumps(body, indent=1)})
 		doc.flags.ignore_permissions = True
 		doc.save()
 	return len(rows)

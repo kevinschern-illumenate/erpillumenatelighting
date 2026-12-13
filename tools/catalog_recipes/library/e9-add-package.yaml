@@ -1,0 +1,78 @@
+# Catalog Studio built-in recipe (format 3). Build: python -m tools.catalog_recipes.library
+id: E9
+label: Add a package to a profile
+job: Extend
+description: >-
+  A new LED package for a profile family (FS where only SW and TW exist): copies the closest
+  package's template, options, driver, endcap and mounting rows, and allows the new package's
+  tape offerings.
+inputs:
+  like: {type: pick, doctype: ilL-Fixture-Template, label: Copy from this template, help: The family's closest package}
+  name: {type: text, label: Product name, help: "As on the website, for example Castle [SF]"}
+  packages:
+    type: choice
+    many: true
+    label: New packages
+    options:
+      - {value: SW, label: Static White}
+      - {value: DW, label: Dim to Warm}
+      - {value: TW, label: Tunable White}
+      - {value: FS, label: Full Spectrum}
+  msrp: {type: number, label: MSRP per ft, required: false, help: Leave empty to keep the copied price}
+  tape_family: {type: text, label: Tape spec prefix, default: LED-HD, help: "Offerings whose tape spec starts with <prefix>-<package>- are allowed"}
+  outputs: {type: pick, many: true, doctype: ilL-Attribute-Output Level, label: Outputs, required: false, help: Leave empty for every output the tape offers}
+  environments: {type: pick, many: true, doctype: ilL-Attribute-Environment Rating, label: Environment ratings, default: [Dry]}
+steps:
+  - find: {doctype: ilL-Fixture-Template, names: "{like}", as: source}
+  - find: {doctype: ilL-Rel-Driver-Eligibility, filters: [[fixture_template, "=", "{like}"], [is_active, "=", 1]], as: drivers, optional: true}
+  - find: {doctype: ilL-Rel-Endcap-Map, filters: [[fixture_template, "=", "{like}"], [is_active, "=", 1]], as: endcaps, optional: true}
+  - find: {doctype: ilL-Rel-Mounting-Accessory-Map, filters: [[fixture_template, "=", "{like}"], [is_active, "=", 1]], as: mounts, optional: true}
+  - create:
+      doctype: ilL-Fixture-Template
+      for_each: [source, packages]
+      as: templates
+      copy:
+        from: source
+        except: [webflow_product, allowed_tape_offerings, is_active, display_name, spec_sheet, spec_submittal_template,
+          spec_sheet_public_url, hero_image, hero_image_alt, dimensions_image, photometry, photometric_image,
+          tm30_chart_image, polar_chart_image, photometric_data, colorimetry, delivered_lumens, output_options,
+          compatible_power_supplies, part_number_builder, part_no_configurator, specifications, kit_components,
+          spec_gallery, other_documents]
+      values:
+        template_code: ILL-{source.default_profile_family}-{packages}
+        template_name: "{name} {packages.label}"
+        price_per_ft_msrp: "{msrp}"
+        product_status: Draft
+      tables_from:
+        allowed_tape_offerings:
+          doctype: ilL-Rel-Tape Offering
+          for_each: environments
+          filters:
+            - [tape_spec, like, "{tape_family}-{packages}-%"]
+            - [output_level, "in?", "{outputs}"]
+            - [is_active, "=", 1]
+          values: {tape_offering: "{row}", environment_rating: "{environments}"}
+  - create:
+      doctype: ilL-Rel-Driver-Eligibility
+      for_each: [drivers, templates]
+      copy: drivers
+      values: {fixture_template: "{templates}"}
+  - create:
+      doctype: ilL-Rel-Endcap-Map
+      for_each: [endcaps, templates]
+      copy: endcaps
+      values: {fixture_template: "{templates}"}
+  - create:
+      doctype: ilL-Rel-Mounting-Accessory-Map
+      for_each: [mounts, templates]
+      copy: mounts
+      values: {fixture_template: "{templates}"}
+after:
+  - Check the driver list for the new package (tunable and full spectrum need their own drivers)
+  - Generate Spec, then upload the hero and dimensions images
+example:
+  like: ILL-RA09-SW
+  name: Radiant [SF]
+  packages: [FS]
+  outputs: [300 lm/ft]
+  environments: [Dry]

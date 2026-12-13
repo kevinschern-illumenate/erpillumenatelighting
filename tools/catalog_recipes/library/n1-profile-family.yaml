@@ -1,0 +1,141 @@
+# Catalog Studio built-in recipe (format 3). Build: python -m tools.catalog_recipes.library
+id: N1
+label: New profile family (complete)
+job: New
+description: >-
+  The components of a new linear profile family: profile, lens, endcap and mounting Items with their
+  specs, and the profile-lens relationships. Run "LED packages for an existing profile" next for its
+  fixture templates.
+inputs:
+  series: {type: pick, doctype: ilL-Attribute-Series, label: Series}
+  family: {type: text, label: Profile family code, help: For example RA07}
+  mount: {type: text, label: Mounting class, help: "SF, RC, SP and so on; names show it as [SF]"}
+  finishes: {type: pick, many: true, doctype: ilL-Attribute-Finish, label: Profile finishes}
+  lenses: {type: pick, many: true, doctype: ilL-Attribute-Lens Appearance, label: Lens appearances}
+  endcap_styles: {type: pick, many: true, doctype: ilL-Attribute-Endcap Style, label: Endcap styles, default: [Feed Through, Solid]}
+  endcap_colors: {type: pick, many: true, doctype: ilL-Attribute-Endcap Color, label: Endcap colors}
+  mountings: {type: pick, many: true, doctype: ilL-Attribute-Mounting Method, label: Mounting methods}
+  environments: {type: pick, many: true, doctype: ilL-Attribute-Environment Rating, label: Environment ratings, default: [Dry]}
+  lens_interface: {type: pick, doctype: ilL-Attribute-Lens Interface Type, label: Lens interface, required: false}
+  stock_length: {type: number, label: Stock length (mm), default: 2000}
+  width: {type: number, label: Width (mm), required: false}
+  height: {type: number, label: Height (mm), required: false}
+steps:
+  - create:
+      doctype: Item
+      for_each: finishes
+      values:
+        item_code: CH-{family}-{finishes.code}
+        item_name: "{series} [{mount}]-Profile-{finishes.code}"
+        item_group: Profiles
+        stock_uom: Ea
+        is_stock_item: 1
+        is_sales_item: 1
+        is_purchase_item: 1
+  - create:
+      doctype: ilL-Spec-Profile
+      for_each: finishes
+      as: profiles
+      values:
+        item: CH-{family}-{finishes.code}
+        family: "{family}"
+        variant_code: "{finishes.code}"
+        series: "{series}"
+        is_active: 1
+        is_cuttable: 1
+        stock_length_mm: "{stock_length}"
+        width_mm: "{width}"
+        height_mm: "{height}"
+        lens_interface: "{lens_interface}"
+      tables:
+        supported_environment_ratings:
+          - {for_each: environments, row: {environment_rating: "{environments}"}}
+  - create:
+      doctype: Item
+      for_each: lenses
+      values:
+        item_code: LNS-{family}-{lenses.code}
+        item_name: "{series} [{mount}]-Lens-{lenses.code}"
+        item_group: Lenses
+        stock_uom: Ea
+        is_stock_item: 1
+        is_sales_item: 1
+        is_purchase_item: 1
+  - create:
+      doctype: ilL-Spec-Lens
+      for_each: lenses
+      as: lens_specs
+      values:
+        item: LNS-{family}-{lenses.code}
+        family: "{family}"
+        lens_appearance: "{lenses}"
+        series: "{series}"
+        stock_type: Stick
+        stock_length_mm: "{stock_length}"
+      tables:
+        supported_environment_ratings:
+          - {for_each: environments, row: {environment_rating: "{environments}"}}
+  - create:
+      doctype: Item
+      for_each: [endcap_styles, endcap_colors]
+      values:
+        item_code: EC-{family}-{endcap_colors.code}-{endcap_styles.code}
+        item_name: "{series} [{mount}]-Endcaps-{endcap_colors.code}-{endcap_styles.code}"
+        item_group: Endcaps
+        stock_uom: Ea
+        is_stock_item: 1
+        is_sales_item: 1
+        is_purchase_item: 1
+  - create:
+      doctype: ilL-Spec-Accessory
+      for_each: [endcap_styles, endcap_colors]
+      values:
+        item: EC-{family}-{endcap_colors.code}-{endcap_styles.code}
+        type: Endcap
+        profile_family: "{family}"
+        endcap_style: "{endcap_styles}"
+        qty_rule_type: Per Fixture
+  - create:
+      doctype: Item
+      for_each: mountings
+      values:
+        item_code: ACC-{family}-{mountings.code}
+        item_name: "{series} [{mount}]-{mountings}"
+        item_group: Mounting
+        stock_uom: Ea
+        is_stock_item: 1
+        is_sales_item: 1
+        is_purchase_item: 1
+  - create:
+      doctype: ilL-Spec-Accessory
+      for_each: mountings
+      values:
+        item: ACC-{family}-{mountings.code}
+        type: Mounting
+        profile_family: "{family}"
+        mounting_method: "{mountings}"
+        qty_rule_type: Per x mm
+        qty_rule_value: 304.8
+  - create:
+      doctype: ilL-Rel-Profile Lens
+      for_each: profiles
+      values:
+        profile_spec: "{profiles}"
+        is_active: 1
+      tables:
+        compatible_lenses:
+          - {for_each: lens_specs, row: {lens_spec: "{lens_specs}"}}
+after:
+  - Run "LED packages for an existing profile" for the fixture templates
+  - Check the endcap allowance and the clip spacing on the accessory specs
+  - Upload the cross-section files and the Item images
+example:
+  series: Example Series
+  family: RA07
+  mount: SF
+  finishes: [Black, White]
+  lenses: [Frosted, Clear]
+  endcap_colors: [BK, WH]
+  mountings: [Mounting Clip]
+  width: 23.5
+  height: 12.8

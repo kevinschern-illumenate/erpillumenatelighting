@@ -1,0 +1,60 @@
+# Catalog Studio built-in recipe (format 3). Build: python -m tools.catalog_recipes.library
+id: E8
+label: Add a profile to a series
+job: Extend
+description: >-
+  A new profile family next to an existing one (RA07 next to RA01): copies the existing family's
+  profile, endcap and mounting Items and specs, and its profile-lens relationships, with the new
+  family code (and mounting class) in codes and names. Lenses are shared. Then run "LED packages for
+  an existing profile".
+inputs:
+  like: {type: pick, doctype: ilL-Spec-Profile, label: A profile of the family to copy}
+  family: {type: text, label: New profile family code, help: For example RA07}
+  old_mount: {type: text, label: Its mounting class, required: false, help: "As in its names, for example SF in [SF]"}
+  mount: {type: text, label: New mounting class, required: false, help: "For example RC; leave both empty to keep it"}
+  width: {type: number, label: Width (mm), required: false}
+  height: {type: number, label: Height (mm), required: false}
+steps:
+  - find: {doctype: ilL-Spec-Profile, filters: [[family, "=", "{like.family}"]], as: profiles}
+  - find: {doctype: ilL-Spec-Accessory, filters: [[profile_family, "=", "{like.family}"]], as: accessories, optional: true}
+  - find: {doctype: Item, names: ["{profiles.item}", "{accessories.item}"], as: items}
+  - find: {doctype: ilL-Rel-Profile Lens, filters: [[profile_spec, in, "{profiles}"]], as: profile_lenses, optional: true}
+  - create:
+      doctype: Item
+      for_each: items
+      values:
+        item_code: "{items.item_code}"
+        item_name: "{items.item_name}"
+        item_group: "{items.item_group}"
+        stock_uom: "{items.stock_uom}"
+        is_stock_item: "{items.is_stock_item}"
+        is_sales_item: "{items.is_sales_item}"
+        is_purchase_item: "{items.is_purchase_item}"
+      replace: {"-{like.family}-": "-{family}-", "[{old_mount}]": "[{mount}]"}
+  - create:
+      doctype: ilL-Spec-Profile
+      for_each: profiles
+      copy: {from: profiles, except: [dimensions]}
+      values: {family: "{family}", width_mm: "{width}", height_mm: "{height}"}
+      replace: {"-{like.family}-": "-{family}-", "[{old_mount}]": "[{mount}]"}
+  - create:
+      doctype: ilL-Spec-Accessory
+      for_each: accessories
+      copy: accessories
+      values: {profile_family: "{family}"}
+      replace: {"-{like.family}-": "-{family}-", "[{old_mount}]": "[{mount}]"}
+  - create:
+      doctype: ilL-Rel-Profile Lens
+      for_each: profile_lenses
+      copy: {from: profile_lenses, except: [profile_item, lens_interface, series]}
+      replace: {"-{like.family}-": "-{family}-"}
+after:
+  - Check the new profile's dimensions, weight and cross-section
+  - Run "LED packages for an existing profile" for the fixture templates
+example:
+  like: CH-DEMO-SV
+  family: RA07
+  old_mount: SF
+  mount: RC
+  width: 30
+  height: 15

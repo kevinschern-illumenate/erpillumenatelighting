@@ -1,0 +1,24 @@
+# Catalog Studio built-in recipe (format 3). Build: python -m tools.catalog_recipes.library
+id: M6
+label: Turn Items on or off by filter
+job: Maintenance
+description: >-
+  Enables or disables every Item whose code contains some text, optionally in one Item Group.
+  Reads at most 200 Items at a time; run it again for the rest.
+inputs:
+  pattern: {type: text, label: Item code contains, help: For example CH-CA01-}
+  group: {type: pick, doctype: Item Group, label: Item Group, required: false}
+  state:
+    type: choice
+    label: Turn them
+    options: [{value: 0, label: On (enabled)}, {value: 1, label: Off (disabled)}]
+    default: 1
+steps:
+  - open:
+      doctype: Item
+      filters: [[item_code, like, "%{pattern}%"], [item_group, "=?", "{group}"], [disabled, "!=", "{state}"]]
+      as: items
+  - set: {to: items, values: {disabled: "{state}"}}
+example:
+  pattern: CH-DEMO-
+  state: 1

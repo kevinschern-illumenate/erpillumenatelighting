@@ -244,7 +244,13 @@ Steps:
 2. Start the work:
    - **Change existing records:** search for them or pick a DocType on the left, open them, and edit in the grid or the inspector.
    - **A new product:** **Recipes** → pick a starter or example, enter the new code, series and product name, preview, then add the records.
-   - **A recipe with a form** (listed with a step count): fill in its inputs (some are filled from the site, such as the CCTs a family already offers), **Preview** to see what it creates, changes and deactivates, then **Add to the changeset**. These recipes can also open existing records and change them, apply standard sets and copy tables.
+   - **A recipe with a form** (listed with a step count): fill in its inputs (some are filled from the site, such as the CCTs a family already offers), **Preview** to see what it creates, changes and deactivates, then **Add to the changeset**. These recipes can also open existing records and change them, apply standard sets and copy tables. Records that already exist are left as they are, and the preview says so.
+   - **The built-in library** groups them by job:
+     - **New products:** New profile family (complete), LED packages for an existing profile (the most common job: one template per package with its tape offerings, options copied from a similar template, and the driver, endcap and mounting sets), Extrusion kit for an existing fixture profile, Static white tape family, Static white neon family.
+     - **Extend a family:** Add a CCT, Add an output level (tape and neon: the specs, offerings and leader cables are copied with the codes following, 27K → 30K), Add a finish, Add a profile to a series, Add a package to a profile.
+     - **Website:** Webflow Products for fixture templates (Draft products for the templates that have none; nothing is published).
+     - **Maintenance:** Retire a family (Discontinued, and its rows deactivated), Swap a driver, Turn Items on or off by filter.
+     - The fixed starters (one product copied as it is) are still listed; their description names the recipe that asks for your own options instead.
    - **A copy of a family:** select a template or website product → **Clone family…**, set the rename rules, and choose copy or link for each record.
    - **One new record:** **+** next to its DocType. A spec needs no template.
 3. Fill in the records. Use **Generate rows** for variant grids, **Find & replace** to rename new records (links follow them) and **Set field where…** to change one field on every record that matches a filter. Problems show on their cells as you type.

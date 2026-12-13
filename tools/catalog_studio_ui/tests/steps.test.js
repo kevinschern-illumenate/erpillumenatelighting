@@ -61,19 +61,22 @@ test('inputs start from defaults and the site, and report what is missing', () =
   assert.deepEqual(planDoctypes(packages), ['Tpl', 'Webflow']);
   assert.deepEqual(stepsProblems(packages), []);
   assert.deepEqual(stepsProblems({ inputs: { x: { type: 'nope' } }, steps: [{ create: {}, open: {} }] }), [
-    'Input x: type is one of text, number, pick, choice, set, yes_no', 'Step 1: one of create, open, set, apply_set, copy_table, deactivate']);
+    'Input x: type is one of text, number, pick, choice, set, yes_no', 'Step 1: one of create, open, find, set, add_rows, apply_set, copy_table, deactivate']);
 });
 
 test('a create over a choice list, then a set applied to what it created', async () => {
   const values = { ...initialValues(packages.inputs), family: 'RA01', price: 30 };
   const plan = await runSteps(packages, values, io);
-  assert.deepEqual(plan.creates.slice(0, 2), [
-    { doctype: 'Tpl', values: { template_code: 'ILL-RA01-SW', template_name: 'Radiant Static White', price: 30 } },
+  // ILL-RA01-SW is already on the site: it is left as it is.
+  assert.deepEqual(plan.creates.slice(0, 1), [
     { doctype: 'Tpl', values: { template_code: 'ILL-RA01-TW', template_name: 'Radiant Tunable White', price: 30 } },
   ]);
-  assert.equal(plan.creates.filter(row => row.doctype === 'Elig').length, 4);
+  assert.ok(plan.notes.includes('Step 1 (create): 1 Tpl record already there, skipped'));
+  assert.equal(plan.creates.filter(row => row.doctype === 'Elig').length, 2);
   assert.ok(!plan.creates.some(row => row.doctype === 'Webflow'), 'the when: website step was skipped');
-  assert.equal(planCounts(plan).sentence, 'creates 2 Tpl, 4 Elig');
+  assert.equal(planCounts(plan).sentence, 'creates 1 Tpl, 2 Elig');
+  const fresh = await runSteps(packages, { ...values, family: 'RA01' }, { ...io, load: async (doctype, names) => (doctype === 'Tpl' ? names.map(name => ({ name, error: 'not found' })) : io.load(doctype, names)) });
+  assert.equal(planCounts(fresh).sentence, 'creates 2 Tpl, 4 Elig');
 });
 
 test('open, set, copy a table, apply a set and deactivate on existing records', async () => {

@@ -1,6 +1,6 @@
 # Catalog Studio: faster building, bulk editing and the recipe library (PDR)
 
-Status: in progress, 2026-12-13 (S0 to S3 shipped). Follows `CATALOG_STUDIO_PDR_2026_12.md` (phases 0 to 4 shipped) and
+Status: in progress, 2026-12-13 (S0 to S4 shipped). Follows `CATALOG_STUDIO_PDR_2026_12.md` (phases 0 to 4 shipped) and
 `CATALOG_STUDIO_TABLET_PDR_2026_12.md` (shipped). Scope: Catalog Studio (`/catalog-studio`,
 `tools/catalog_studio_ui`, `catalog_studio/`). It does not change DocType definitions, the
 publication flow or how an Apply commits. Everything here is still a changeset that is reviewed and
@@ -542,7 +542,7 @@ first use, and keep the main bundle under 380 KB (decision SD5).
 | **S1. Child tables** ✅ | A1, A2, A3, A4; D2 (insert, duplicate, add N rows). Shipped: the build is now ES modules, so dialogs load on first use (SD5) | L | — |
 | **S2. Standard sets** ✅ | B1, B2, B4 (seed S3–S8 and S13–S15), the `Set` kind. Shipped: `catalog_studio/sets.py`, patch `catalog_studio_seed_sets` (needs Migrate) | M | S1 for table sets |
 | **S3. Recipes 2 engine** ✅ | C1, C2, C3; format 3; `api.recipe_inputs`. Shipped: kind `Steps`, `steps-model.js` (runs in the browser), `catalog_studio/steps.py` (validation, site defaults) | L | S2 for `apply_set` |
-| **S4. Recipe library, wave 1 (P1)** | N1, N2, N3, N5, N7, E1, E2, E4, E8, E9, W1, M1, M2, M6 (14 recipes); C7 upgrades | L | S3 |
+| **S4. Recipe library, wave 1 (P1)** ✅ | N1, N2, N3, N5, N7, E1, E2, E4, E8, E9, W1, M1, M2, M6 (14 recipes); C7 upgrades. Shipped: `tools/catalog_recipes/library/*.yaml`, built into `builtin/library.json` and loaded by the `catalog_studio_builtin_recipes` patch rerun (needs Migrate); format reference in `docs/CATALOG_STUDIO_RECIPES_FORMAT_3.md`. Each recipe's example runs in `tests/library.test.js` with zero tier-1 findings. The engine gained `find`, `add_rows`, `copy` + `replace`, `tables_from`, loops over earlier records, `|slug`, `unless`, and skips records already on the site. Differences from section 6: MSRP is one value for all packages (N2); W1's steps are inlined in N2 and N3 rather than called; M1 does not rename (Tools → Rename does, SD3); M2 leaves the driver-list sets to the publisher; C7 points each fixed starter to the recipe that asks for its values, and input declarations for the driver and controller starters move to S8 | L | S3 |
 | **S5. Grid and compare** | D1, D3, CM1, CM2, CM3 | M | — |
 | **S6. Checks and lifecycle** | I1, I2, I3, LC1 (retire), LC3 | M | — |
 | **S7. Media and copy** | G1, G2, H2, H3 | M | — |

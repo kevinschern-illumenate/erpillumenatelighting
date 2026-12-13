@@ -1,6 +1,9 @@
 // An in-memory stand-in for catalog_studio/api.py, close enough to drive the real bundle in a
 // browser: records with `modified`, changesets with revisions, and runs that check required fields,
 // detect conflicts the way ops.conflicts does, and apply all-or-nothing.
+import { readFileSync } from 'node:fs';
+
+const LIBRARY = JSON.parse(readFileSync(new URL('../../../illumenate_lighting/illumenate_lighting/catalog_studio/builtin/library.json', import.meta.url), 'utf8'));
 const DRIVER = 'ilL-Spec-Driver';
 const CHILD = 'ilL-Child-Driver-Input-Protocol';
 const TEMPLATE = 'ilL-Fixture-Template';
@@ -89,7 +92,11 @@ export function createMockErp() {
         ],
         after: ['Generate Spec for each template'] } },
   };
-  let recipeSeq = 3;
+  // Speed PDR S4: a recipe from the library, exactly as the patch loads it.
+  const swap = LIBRARY.find(item => item.id === 'M2');
+  recipes['RCP-00004'] = { name: 'RCP-00004', recipe_name: swap.label, kind: 'Steps', builtin: 1, shared: 1, product_type: 'Maintenance', record_count: swap.body.steps.length,
+    target_doctype: ELIGIBLE, description: swap.description, can_write: false, body: swap.body };
+  let recipeSeq = 4;
   const changesets = {};
   const receipts = [];
   let seq = 0;

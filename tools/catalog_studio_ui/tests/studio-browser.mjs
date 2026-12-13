@@ -522,6 +522,24 @@ try {
     return templates.some(values => values.template_code === 'TPL-Z9-TW' && values.template_name === 'Z9 Tunable White 150.5W' && values.driver === 'PS-150')
       && rows.length === 6 && driver?.set?.dimming === 'DALI';
   }, 'the recipe plan autosaved');
+  // ---- Speed PDR S4: a library recipe (M2 Swap a driver) deactivates the old rows and adds new ones.
+  await p5.getByRole('button', { name: 'Recipes' }).click();
+  const library5 = p5.getByRole('dialog', { name: 'Recipes' });
+  await library5.getByText('Built in · Maintenance').waitFor();
+  await library5.getByRole('button', { name: /Swap a driver/ }).click();
+  await library5.getByLabel('Driver to replace', { exact: true }).fill('PS-60');
+  await library5.getByLabel('New driver', { exact: true }).fill('PS-100');
+  await library5.getByRole('button', { name: 'Preview' }).click();
+  await library5.getByText(/^This creates \d+ Rel-Driver-Eligibility; deactivates \d+ Rel-Driver-Eligibility\.$/).waitFor();
+  await library5.getByText(/After applying: Update the driver-list sets/).waitFor();
+  await shot(p5, 'library-recipe');
+  await library5.getByRole('button', { name: 'Add to the changeset' }).click();
+  await until(() => {
+    const ops = erp.changesets[Object.keys(erp.changesets).filter(name => name.startsWith('CS-2026')).at(-1)]?.ops || [];
+    const gone = ops.filter(op => op.op === 'deactivate' && op.doctype === 'ilL-Rel-Driver-Eligibility');
+    const added = ops.filter(op => op.op === 'create' && op.doctype === 'ilL-Rel-Driver-Eligibility' && op.values.driver_spec === 'PS-100');
+    return gone.some(op => op.name === 'ilL-Fixture-Template-TPL-60-PS-60') && added.some(op => op.values.fixture_template === 'TPL-60' && op.values.is_active === 1);
+  }, 'the swap autosaved');
   await seventh.close();
 
   // ---- Tablet PDR, iPad portrait (820 px): one pane at a time, DocTypes in a drawer.

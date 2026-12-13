@@ -1,0 +1,77 @@
+# Catalog Studio built-in recipe (format 3). Build: python -m tools.catalog_recipes.library
+id: E2
+label: Add an output level to a tape or neon family
+job: Extend
+description: >-
+  Copies the family's tape Items, specs, offerings and leader-cable maps at one output to each new
+  output (codes and names follow, 300 becomes 500), sets lumens per foot, and adds the output to the
+  template's specs and options.
+inputs:
+  template: {type: pick, doctype: ilL-Tape-Neon-Template, label: Tape or neon template}
+  like: {type: pick, doctype: ilL-Attribute-Output Level, label: Copy from this output, help: One the family already offers}
+  outputs: {type: pick, many: true, doctype: ilL-Attribute-Output Level, label: New outputs}
+  watts: {type: number, label: Watts per foot, required: false, help: Leave empty to keep the copied value}
+  max_run: {type: number, label: Max run on one feed (ft), required: false, help: Leave empty to keep the copied value}
+steps:
+  - open: {doctype: ilL-Tape-Neon-Template, names: "{template}", as: tpl}
+  - find:
+      doctype: ilL-Spec-LED Tape
+      filters: [[name, in, "{tpl.allowed_tape_specs.tape_spec}"], [name, like, "%-{like.value}-%"]]
+      as: old_specs
+  - find: {doctype: Item, names: "{old_specs.item}", as: old_items}
+  - find: {doctype: ilL-Rel-Tape Offering, filters: [[tape_spec, in, "{old_specs}"]], as: old_offers}
+  - find: {doctype: ilL-Rel-Leader-Cable-Map, filters: [[tape_spec, in, "{old_specs}"]], as: old_leaders, optional: true}
+  - create:
+      doctype: Item
+      for_each: [old_items, outputs]
+      values:
+        item_code: "{old_items.item_code}"
+        item_name: "{old_items.item_name}"
+        item_group: "{old_items.item_group}"
+        stock_uom: "{old_items.stock_uom}"
+        is_stock_item: "{old_items.is_stock_item}"
+        is_sales_item: "{old_items.is_sales_item}"
+        is_purchase_item: "{old_items.is_purchase_item}"
+      replace: {"-{like.value}-": "-{outputs.value}-", "{like}": "{outputs}"}
+  - create:
+      doctype: ilL-Spec-LED Tape
+      for_each: [old_specs, outputs]
+      copy: old_specs
+      values:
+        lumens_per_foot: "{outputs.value}"
+        watts_per_foot: "{watts}"
+        max_run_single_feed_ft: "{max_run}"
+      replace: {"-{like.value}-": "-{outputs.value}-", "{like}": "{outputs}"}
+  - create:
+      doctype: ilL-Rel-Tape Offering
+      for_each: [old_offers, outputs]
+      copy: old_offers
+      values: {output_level: "{outputs}"}
+      replace: {"-{like.value}-": "-{outputs.value}-", "{like}": "{outputs}"}
+  - create:
+      doctype: ilL-Rel-Leader-Cable-Map
+      for_each: [old_leaders, outputs]
+      copy: old_leaders
+      replace: {"-{like.value}-": "-{outputs.value}-", "{like}": "{outputs}"}
+  - add_rows:
+      to: tpl
+      table: allowed_tape_specs
+      from_table: true
+      for_each: outputs
+      replace: {"-{like.value}-": "-{outputs.value}-"}
+      key: [tape_spec, environment_rating]
+  - add_rows:
+      to: tpl
+      table: allowed_options
+      for_each: outputs
+      rows: [{option_type: Output Level, output_level: "{outputs}", is_active: 1}]
+      key: [option_type, output_level]
+after:
+  - Check watts per foot and max run on each new spec
+  - Fixture templates that use this tape need the new offerings in Allowed Tape Offerings
+  - Generate Spec on the template
+example:
+  template: cob-demo-sw
+  like: 300 lm/ft
+  outputs: [500 lm/ft]
+  watts: 4.1

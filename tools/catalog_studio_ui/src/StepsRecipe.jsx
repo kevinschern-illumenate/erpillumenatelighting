@@ -4,7 +4,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { FieldInput } from './FieldInput.jsx';
 import { choices, initialValues, missingInputs, planCounts, planDoctypes, runSteps } from './steps-model.js';
 
-const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const short = doctype => String(doctype || '').replace(/^ilL-/, '');
 const asList = value => (Array.isArray(value) ? value : value ? [value] : []);
 
@@ -27,9 +26,9 @@ function PickMany({ api, input, name, value, onChange }) {
   return <div className="pick-many">
     <input type="search" aria-label={`Search ${input.label || name}`} placeholder={`Search ${short(input.doctype)}`} value={txt} onChange={event => setTxt(event.target.value)} />
     {error && <p className="msg-error small">{error}</p>}
-    <div className="pick-many-list">{shown.map(item => <label key={item}>
-      <input type="checkbox" checked={picked.includes(item)} onChange={() => toggle(item)} /> {item}</label>)}</div>
-    <span className="muted small">{plural(picked.length, 'picked')}</span>
+    {shown.length > 0 && <div className="pick-many-list">{shown.map(item => <label key={item}>
+      <input type="checkbox" checked={picked.includes(item)} onChange={() => toggle(item)} /> {item}</label>)}</div>}
+    <span className="muted small">{picked.length} picked</span>
   </div>;
 }
 
@@ -45,7 +44,8 @@ function InputField({ api, name, input, value, sets, onChange }) {
       <input type="checkbox" checked={picked.includes(option.value)}
         onChange={() => onChange(picked.includes(option.value) ? picked.filter(item => item !== option.value) : [...picked, option.value])} /> {option.label}</label>)}</span>;
   } else if (input.type === 'choice') {
-    control = <select aria-label={label} value={value ?? ''} onChange={event => onChange(event.target.value)}>
+    // A select's value is text: hand back the option's own value (a number stays a number).
+    control = <select aria-label={label} value={value ?? ''} onChange={event => onChange(choices(input).find(option => String(option.value) === event.target.value)?.value ?? '')}>
       <option value="">—</option>{choices(input).map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select>;
   } else if (input.type === 'set') {
     const list = sets.filter(row => !input.for || row.target_doctype === input.for);
@@ -119,7 +119,10 @@ export function StepsRecipe({ api, recipe, entries, ensureSchema, onPlan }) {
       const io = {
         schema, entries,
         load: async (doctype, names) => (await api.load(doctype, names)).records,
-        loadWhere: async (doctype, filters) => (await api.loadWhere(doctype, filters)).records,
+        loadWhere: async (doctype, filters) => {
+          const result = await api.loadWhere(doctype, filters);
+          return Object.assign(result.records, { truncated: Boolean(result.truncated) });
+        },
         relatedRows: async (doctype, field, names, fields) => (await api.relatedRows(doctype, field, names, fields)).rows,
         findSet,
       };

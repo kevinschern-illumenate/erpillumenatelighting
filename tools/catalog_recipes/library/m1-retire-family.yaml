@@ -1,0 +1,47 @@
+# Catalog Studio built-in recipe (format 3). Build: python -m tools.catalog_recipes.library
+id: M1
+label: Retire a family
+job: Maintenance
+description: >-
+  Takes fixture templates out of use: Product Status Discontinued, and their driver, endcap and
+  mounting rows and Webflow Products deactivated. Optionally turns off the family's Items.
+  Nothing is deleted; Revert undoes it.
+inputs:
+  templates: {type: pick, many: true, doctype: ilL-Fixture-Template, label: Fixture templates}
+  items: {type: text, label: Also turn off Items whose code contains, required: false, help: "For example -CA01- (leave empty to keep the Items)"}
+steps:
+  - open: {doctype: ilL-Fixture-Template, names: "{templates}", as: tpl}
+  - set: {to: tpl, values: {product_status: Discontinued}}
+  - open:
+      doctype: ilL-Rel-Driver-Eligibility
+      filters: [[fixture_template, in, "{templates}"], [is_active, "=", 1]]
+      as: drivers
+      optional: true
+  - deactivate: {to: drivers}
+  - open:
+      doctype: ilL-Rel-Endcap-Map
+      filters: [[fixture_template, in, "{templates}"], [is_active, "=", 1]]
+      as: endcaps
+      optional: true
+  - deactivate: {to: endcaps}
+  - open:
+      doctype: ilL-Rel-Mounting-Accessory-Map
+      filters: [[fixture_template, in, "{templates}"], [is_active, "=", 1]]
+      as: mounts
+      optional: true
+  - deactivate: {to: mounts}
+  - open: {doctype: ilL-Webflow-Product, names: "{tpl.webflow_product}", as: products, optional: true}
+  - set: {to: products, values: {webflow_status: Discontinued}, optional: true}
+  - deactivate: {to: products}
+  - open:
+      doctype: Item
+      filters: [[item_code, like, "%{items}%"], [disabled, "=", 0]]
+      as: old_items
+    when: items
+  - deactivate: {to: old_items}
+    when: items
+after:
+  - To sort them last, rename the records with a zzz_ prefix (Tools, Rename)
+example:
+  templates: [ILL-DEMO-SW]
+  items: CH-DEMO-
