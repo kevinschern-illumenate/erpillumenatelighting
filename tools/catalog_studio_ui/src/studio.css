@@ -449,3 +449,18 @@ label.stack { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6p
 .drift-row > button:not(.link) { padding: 2px 8px; }
 .drift-list { flex-basis: 100%; margin: 2px 0 0; padding-left: 18px; list-style: none; }
 .drift-missing { color: var(--new); } .drift-extra { color: var(--err); }
+
+/* Speed PDR K1-K3: command palette, pinned and recent DocTypes, shortcuts sheet. */
+.explorer-row .pin.is-on { opacity: 1; color: var(--accent); }
+.explorer-row .pin.on-hover { visibility: hidden; }
+.explorer-row:hover .pin.on-hover, .explorer-row .pin.on-hover:focus-visible, .studio.is-touch .explorer-row .pin.on-hover { visibility: visible; }
+.palette-input { font-size: calc(var(--fs, 13px) + 2px) !important; padding: 8px 10px !important; }
+.palette-list { list-style: none; margin: 8px 0 0; padding: 0; max-height: min(60vh, 460px); overflow: auto; }
+.palette-item { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; padding: 6px 10px; border-radius: 6px; cursor: pointer; }
+.palette-item.is-cursor { background: var(--accent-soft); }
+.palette-item.is-disabled { opacity: .55; cursor: default; }
+.palette-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.palette-none { padding: 8px 10px; }
+.shortcuts { border-collapse: collapse; width: 100%; margin-bottom: 10px; }
+.shortcuts th { text-align: left; font-weight: normal; padding: 3px 12px 3px 0; white-space: nowrap; vertical-align: top; }
+.shortcuts kbd { font: var(--fs-grid, 12px) ui-monospace, SFMono-Regular, Menlo, monospace; background: #f3efe6; border: 1px solid var(--line-strong); border-radius: 4px; padding: 1px 5px; }

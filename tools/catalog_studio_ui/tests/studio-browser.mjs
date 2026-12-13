@@ -569,6 +569,24 @@ try {
   const familySaved = erp.calls.filter(call => call.method === 'save_recipe').at(-1).body;
   assert.deepEqual([familySaved.kind, familySaved.family, familySaved.code], ['Records', { doctype: 'ilL-Fixture-Template', name: 'TPL-60' }, 'TPL-60']);
   await p5.getByLabel('Filter rows').fill('');
+  // ---- Speed PDR K1-K3: the command palette opens a recipe, ? shows the shortcuts, DocTypes pin.
+  await p5.keyboard.press('Control+k');
+  const palette = p5.getByRole('dialog', { name: 'Commands' });
+  await palette.getByLabel('Type a command, recipe, set or record').fill('swap driver');
+  await palette.getByRole('option', { name: /Swap a driver/ }).waitFor();
+  await shot(p5, 'palette');
+  await p5.keyboard.press('Enter');
+  const viaPalette = p5.getByRole('dialog', { name: 'Recipes' });
+  await viaPalette.getByLabel('Driver to replace', { exact: true }).waitFor();
+  await viaPalette.getByRole('button', { name: 'Close' }).click();
+  await p5.evaluate(() => document.activeElement?.blur());
+  await p5.keyboard.press('?');
+  const sheet = p5.getByRole('dialog', { name: 'Keyboard shortcuts' });
+  await sheet.getByText('Fill down').waitFor();
+  await sheet.getByRole('button', { name: 'Close' }).click();
+  await p5.getByRole('button', { name: 'Recent: ilL-Fixture-Template' }).waitFor();
+  await p5.getByRole('button', { name: 'Pin ilL-Fixture-Template' }).first().click();
+  await p5.getByRole('button', { name: 'Pinned: ilL-Fixture-Template' }).waitFor();
   // ---- Speed PDR S5: sort and group (D1), compare and make like (CM1, CM2), open related (D3).
   await p5.getByRole('tab', { name: /Spec-Driver/ }).click();
   await until(async () => (await p5.locator('tbody .grid-row').count()) === 4, 'four drivers');

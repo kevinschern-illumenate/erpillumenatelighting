@@ -33,7 +33,7 @@ function RecipeMeta({ row }) {
 }
 
 /** Start from a recipe (a product's records, renamed for a new code) or save this changeset as one. */
-export function RecipesDialog({ api, changeset, hasNew, flush, onAdd, onPlan, entries = [], ensureSchema, onClose, initialTab = 'start' }) {
+export function RecipesDialog({ api, changeset, hasNew, flush, onAdd, onPlan, entries = [], ensureSchema, onClose, initialTab = 'start', initialRecipe = '' }) {
   const [tab, setTab] = useState(initialTab);
   const [list, setList] = useState(null);
   const [error, setError] = useState('');
@@ -45,7 +45,13 @@ export function RecipesDialog({ api, changeset, hasNew, flush, onAdd, onPlan, en
   const [save, setSave] = useState({ recipe_name: '', description: '', product_type: '', shared: false });
   const [saved, setSaved] = useState(null);
   const [armed, setArmed] = useState(null);
-  const refresh = () => api.recipeList().then(rows => setList(rows.filter(row => row.kind === 'Records' || row.kind === 'Steps')), failure => setError(failure.message));
+  const refresh = () => api.recipeList().then(rows => {
+    const usable = rows.filter(row => row.kind === 'Records' || row.kind === 'Steps');
+    setList(usable);
+    // Opened from the command palette (K1) with a recipe chosen.
+    const wanted = initialRecipe && usable.find(row => row.name === initialRecipe);
+    if (wanted) setChosen(previous => previous || wanted);
+  }, failure => setError(failure.message));
   useEffect(() => { refresh(); }, [api]);
 
   const choose = recipe => {

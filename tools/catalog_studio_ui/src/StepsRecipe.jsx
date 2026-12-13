@@ -2,7 +2,7 @@
 // the site, a preview with counts, then Add to the changeset.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FieldInput } from './FieldInput.jsx';
-import { choices, initialValues, missingInputs, planCounts, planDoctypes, runSteps } from './steps-model.js';
+import { choices, initialValues, missingInputs, planCounts, planDoctypes, runSteps, suggestTitle } from './steps-model.js';
 
 const short = doctype => String(doctype || '').replace(/^ilL-/, '');
 const asList = value => (Array.isArray(value) ? value : value ? [value] : []);
@@ -146,7 +146,7 @@ export function StepsRecipe({ api, recipe, entries, ensureSchema, onPlan }) {
     {error && <p className="msg-error" role="alert">{error}</p>}
     <div className="bulk-row">
       <button type="button" disabled={busy || missing.length > 0} onClick={preview}>{busy ? 'Working…' : plan ? 'Preview again' : 'Preview'}</button>
-      <button type="button" className="primary" disabled={!plan || empty || busy} onClick={() => onPlan(plan, recipe.recipe_name, { recipe: recipe.name, after: body.after })}>Add to the changeset</button>
+      <button type="button" className="primary" disabled={!plan || empty || busy} onClick={() => onPlan(plan, suggestTitle(recipe.recipe_name, body.inputs, values), { recipe: recipe.name, label: recipe.recipe_name, after: body.after })}>Add to the changeset</button>
       {missing.length > 0 && <span className="muted small">Fill in {missing.join(', ')}.</span>}
     </div>
     {plan && <div className="preview">

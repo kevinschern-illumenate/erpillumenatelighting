@@ -43,7 +43,7 @@ export function clampInspector(width, total) {
 }
 
 export function emptyPrefs() {
-  return { v: 1, explorer: 'open', inspectorWidth: {}, font: null, sections: {}, filters: {} };
+  return { v: 1, explorer: 'open', inspectorWidth: {}, font: null, sections: {}, filters: {}, pinned: [], recent: [] };
 }
 
 /** Read the stored preferences; anything unreadable falls back to the defaults. */
@@ -62,6 +62,8 @@ export function readPrefs(storage) {
     if (Array.isArray(list)) prefs.sections[doctype] = list.filter(item => typeof item === 'string').slice(0, 200);
   }
   for (const [doctype, chip] of Object.entries(raw.filters || {})) if (CHIPS.has(chip)) prefs.filters[doctype] = chip;
+  // Pinned and recent DocTypes in the Explorer (speed PDR K2).
+  for (const key of ['pinned', 'recent']) if (Array.isArray(raw[key])) prefs[key] = raw[key].filter(item => typeof item === 'string').slice(0, 30);
   return prefs;
 }
 

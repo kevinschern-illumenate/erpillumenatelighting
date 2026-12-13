@@ -43,3 +43,28 @@ test('a family code is guessed from the name', () => {
   assert.equal(guessCode('ILL-DEMO-SW'), 'DEMO');
   assert.equal(guessCode('TPL'), 'TPL');
 });
+
+test('palette matching, recent and pinned DocTypes, and suggested titles', async () => {
+  const { matchCommands, pushRecent, togglePin } = await import('../src/palette-model.js');
+  const { suggestTitle } = await import('../src/steps-model.js');
+  const commands = [
+    { id: 1, label: 'Find & replace…', group: 'Tool', keywords: 'rename' },
+    { id: 2, label: 'Open Fixture-Template records…', group: 'DocType' },
+    { id: 3, label: 'Retire the family of ILL-RA01-SW…', group: 'Record' },
+    { id: 4, label: 'Hidden', hidden: true },
+  ];
+  assert.deepEqual(matchCommands(commands, 'ren').map(command => command.id), [1]);
+  assert.deepEqual(matchCommands(commands, 'fix tem').map(command => command.id), [2]);
+  assert.deepEqual(matchCommands(commands, 'ra01').map(command => command.id), [3]);
+  assert.deepEqual(matchCommands(commands, '').map(command => command.id), [1, 2, 3]);
+  const recent = pushRecent(['A', 'B'], 'B');
+  assert.deepEqual(recent, ['B', 'A']);
+  assert.equal(pushRecent(recent, 'B'), recent, 'unchanged when already first');
+  assert.deepEqual(pushRecent(['1', '2', '3', '4', '5'], '6'), ['6', '1', '2', '3', '4']);
+  assert.deepEqual(togglePin(togglePin([], 'A'), 'A'), []);
+  const inputs = { family: { type: 'pick', label: 'Profile family' }, website: { type: 'yes_no' },
+    packages: { type: 'choice', many: true, label: 'Packages', options: [{ value: 'SW', label: 'Static White' }, 'TW', 'RGB'] }, price: { type: 'number' } };
+  assert.equal(suggestTitle('LED packages', inputs, { family: 'RA07', website: true, packages: ['SW', 'TW', 'RGB'], price: 4 }), 'LED packages: RA07, 3 packages');
+  assert.equal(suggestTitle('LED packages', inputs, { family: '', packages: ['SW'], price: 4 }), 'LED packages: Static White, 4');
+  assert.equal(suggestTitle('Swap', {}, {}), 'Swap');
+});

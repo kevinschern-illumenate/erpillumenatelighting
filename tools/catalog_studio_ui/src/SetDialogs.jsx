@@ -53,7 +53,7 @@ function SetRows({ set }) {
 }
 
 /** B1: pick a set for the target DocType and add its rows to every target, skipping rows they have. */
-export function ApplySetDialog({ api, doctype, keys, entries, schema, onAddRecords, onEdit, onBringInLine = null, onUsed = null, onClose }) {
+export function ApplySetDialog({ api, doctype, keys, entries, schema, onAddRecords, onEdit, onBringInLine = null, onUsed = null, initialSet = '', onClose }) {
   const [list, setList] = useState(null);
   const [chosen, setChosen] = useState('');
   const [set, setSet] = useState(null);
@@ -65,7 +65,7 @@ export function ApplySetDialog({ api, doctype, keys, entries, schema, onAddRecor
     .map(entry => ({ key: entry.key, name: nameOf(entry, schema), entry })), [keys, entries, schema]);
 
   useEffect(() => {
-    api.recipeList({ kind: 'Set', doctype }).then(rows => { setList(rows); if (rows[0]) setChosen(rows[0].name); }, failure => setError(failure.message));
+    api.recipeList({ kind: 'Set', doctype }).then(rows => { setList(rows); const first = rows.find(row => row.name === initialSet) || rows[0]; if (first) setChosen(first.name); }, failure => setError(failure.message));
   }, [api, doctype]);
   useEffect(() => {
     if (!chosen) { setSet(null); return undefined; }

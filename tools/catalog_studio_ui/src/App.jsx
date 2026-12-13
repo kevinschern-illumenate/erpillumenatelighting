@@ -8,6 +8,7 @@ import { duplicateValues } from './sheet-model.js';
 import { groupByDoctype, notifyParent, openList, parentMessage, startRequest } from './embed-bridge.js';
 import { emptyMedia } from './media-model.js';
 import { cleanUsage, emptyUsage, noteUsage } from './usage-model.js';
+import { pushRecent, togglePin, typing } from './palette-model.js';
 import { hasOldWork } from './file-model.js';
 import { LinkContext, PickFileContext, UploadContext } from './FieldInput.jsx';
 import { applyReplace } from './rename-model.js';
@@ -42,6 +43,9 @@ const later = (load, name) => lazy(() => load().then(module => ({ default: modul
 const RecipesDialog = later(loadTools, 'RecipesDialog');
 const CloneDialog = later(loadTools, 'CloneDialog');
 const FamilyRecipeDialog = later(loadTools, 'FamilyRecipeDialog');
+const loadPalette = () => import('./Palette.jsx');
+const Palette = later(loadPalette, 'Palette');
+const ShortcutsSheet = later(loadPalette, 'ShortcutsSheet');
 const GenerateDialog = later(loadTools, 'GenerateDialog');
 const FindReplaceDialog = later(loadTools, 'FindReplaceDialog');
 const MediaDialog = later(loadTools, 'MediaDialog');
@@ -127,7 +131,12 @@ export default function App({ api, options = {}, win = window }) {
   const again = useRef(false);
 
   const readOnly = Boolean(changeset && !changeset.can_write);
-  const setActive = doctype => { activeRef.current = doctype; setActiveRaw(doctype); };
+  const setActive = doctype => {
+    activeRef.current = doctype;
+    setActiveRaw(doctype);
+    // Recent DocTypes in the Explorer (K2).
+    if (doctype) setPrefs(previous => { const recent = pushRecent(previous.recent, doctype); return recent === previous.recent ? previous : { ...previous, recent }; });
+  };
   const say = (text, level = 'info') => setNotice(text ? { text, level, at: Date.now() } : null);
 
   // ------------------------------------------------------------ changeset and URL
@@ -395,7 +404,7 @@ export default function App({ api, options = {}, win = window }) {
     setDialog(null);
     if (!records.length) return;
     ensureWritable();
-    if (used.recipe) usageRef.current = noteUsage(usageRef.current, 'recipes', used.recipe, { after: used.after, label: title });
+    if (used.recipe) usageRef.current = noteUsage(usageRef.current, 'recipes', used.recipe, { after: used.after, label: used.label || title });
     try {
       const doctypesInUse = [...new Set(records.map(row => row.doctype))];
       const current = await ensureSchema(doctypesInUse);
@@ -507,7 +516,7 @@ export default function App({ api, options = {}, win = window }) {
   const onPlan = useCallback(async (plan, title = '', used = {}) => {
     setDialog(null);
     ensureWritable();
-    if (used.recipe) usageRef.current = noteUsage(usageRef.current, 'recipes', used.recipe, { after: used.after, label: title });
+    if (used.recipe) usageRef.current = noteUsage(usageRef.current, 'recipes', used.recipe, { after: used.after, label: used.label || title });
     try {
       const { applyPlan, planCounts } = await import('./steps-model.js');
       const touched = [...new Set([...Object.keys(plan.opened || {}), ...plan.creates.map(row => row.doctype), ...plan.edits.map(row => row.doctype)])];
@@ -806,8 +815,11 @@ export default function App({ api, options = {}, win = window }) {
     const onKey = event => {
       if (dialog) return;
       const mod = event.ctrlKey || event.metaKey;
+      // K3: ? shows the shortcuts, unless it is being typed into a field.
+      if (!mod && event.key === '?' && !typing(event.target)) { event.preventDefault(); setDialog({ type: 'shortcuts' }); return; }
       if (!mod) return;
       const key = event.key.toLowerCase();
+      if (key === 'k') { event.preventDefault(); setDialog({ type: 'palette' }); return; }
       if ((key === 'arrowup' || key === 'arrowdown') && !event.target?.closest?.('.grid-scroll, textarea')) {
         event.preventDefault();
         step(key === 'arrowup' ? -1 : 1);
@@ -942,7 +954,7 @@ export default function App({ api, options = {}, win = window }) {
     if (dialog?.type === 'set-apply') {
       return <ApplySetDialog api={api} doctype={dialog.doctype} keys={dialog.keys} entries={state.records} schema={schema}
         onEdit={(edits, opts) => { onEdit(edits, opts); say(`${opts.label}: ${plural(edits.length, 'record')} changed. Ctrl+Z undoes it.`); }}
-        onAddRecords={addMany} onBringInLine={onBringInLine} onUsed={name => note('sets', name)} onClose={close} />;
+        onAddRecords={addMany} onBringInLine={onBringInLine} onUsed={name => note('sets', name)} initialSet={dialog.initialSet} onClose={close} />;
     }
     if (dialog?.type === 'set-save') {
       const entry = model.find(state, dialog.keys[0]);
@@ -1010,13 +1022,71 @@ export default function App({ api, options = {}, win = window }) {
     <MenuItem disabled={readOnly || !state.records.length} onClick={() => tool('match-files')}>Match files to records…</MenuItem>
     <MenuItem onClick={() => tool('media')}>Product images{media.rows.length ? ` (${media.rows.length})` : ''}…</MenuItem>
     <MenuItem onClick={() => tool('files')}>Export / import a file…</MenuItem>
+    <MenuSeparator />
+    <MenuItem onClick={() => tool('palette')} title="Ctrl/Cmd+K">Commands…</MenuItem>
+    <MenuItem onClick={() => tool('shortcuts')} title="?">Keyboard shortcuts</MenuItem>
   </>;
+  // K1: everything the palette can run, built when it opens.
+  const jump = entry => { setDialog(null); setActive(entry.doctype); setSelected({ key: entry.key, nonce: Date.now() }); if (mode === 'narrow') setView('record'); };
+  const paletteCommands = () => {
+    const out = [];
+    const add = (id, label, group, run, extra = {}) => out.push({ id, label, group, run, ...extra });
+    const locked = readOnly ? { disabled: true, why: 'This changeset can no longer change' } : {};
+    add('review', readOnly ? 'Results' : 'Review & apply', 'Changeset', () => setDialog({ type: 'review' }), { disabled: !reviewable && !readOnly, why: 'Nothing to review yet' });
+    add('changesets', 'Changesets…', 'Changeset', () => setDialog({ type: 'changesets' }), { keywords: 'open history' });
+    add('recipes', 'Recipes…', 'Changeset', () => tool('recipes'), { keywords: 'start save' });
+    if (changeset) add('share', 'Share…', 'Changeset', () => setDialog({ type: 'share' }), { keywords: 'assign comment' });
+    add('new', 'Start a new changeset', 'Changeset', newChangeset);
+    add('save', 'Save now', 'Changeset', () => save(), { hint: 'Ctrl/Cmd+S' });
+    add('undo', 'Undo', 'Changeset', undo, { hint: 'Ctrl/Cmd+Z', disabled: readOnly || !history.current.past.length });
+    add('redo', 'Redo', 'Changeset', redo, { hint: 'Ctrl/Cmd+Y', disabled: readOnly || !history.current.future.length });
+    add('shortcuts', 'Keyboard shortcuts', 'Help', () => tool('shortcuts'), { hint: '?' });
+    if (active && schema.doctypes[active] && !schema.doctypes[active].istable) add('generate', `Generate ${short(active)} rows…`, 'Tool', () => tool('generate', { doctype: active }), locked);
+    add('replace', 'Find & replace…', 'Tool', () => tool('replace'), { keywords: 'rename', ...locked });
+    add('bulk', 'Set field where…', 'Tool', () => tool('bulk'), { keywords: 'bulk filter', ...locked });
+    add('match-files', 'Match files to records…', 'Tool', () => tool('match-files'), { keywords: 'images upload zip', ...locked });
+    add('media', 'Product images…', 'Tool', () => tool('media'), { keywords: 'media gallery' });
+    add('files', 'Export / import a file…', 'Tool', () => tool('files'), { keywords: 'yaml excel csv' });
+    if (selectedEntry) {
+      const label = model.label(selectedEntry, schema);
+      if (!readOnly) add('set-apply', `Apply a set to ${label}…`, 'Record', () => onSets('apply', selectedEntry.key));
+      add('set-save', `Save rows of ${label} as a set…`, 'Record', () => onSets('save', selectedEntry.key));
+      if (selectedEntry.kind === 'existing' && FAMILY_ROOT(selectedEntry.doctype)) {
+        const root = { doctype: selectedEntry.doctype, name: selectedEntry.name };
+        add('family', `Open the family of ${label}`, 'Record', () => openFamily(root.doctype, root.name));
+        add('clone', `Clone the family of ${label}…`, 'Record', () => tool('clone', { root }));
+        add('family-recipe', `Save the family of ${label} as a recipe…`, 'Record', () => tool('family-recipe', { root, values: selectedEntry.values || {} }));
+        if (!readOnly) add('retire', `Retire the family of ${label}…`, 'Record', () => tool('retire', { key: selectedEntry.key }));
+      }
+    }
+    for (const entry of state.records.filter(item => item.values).slice(0, 500)) {
+      add(`rec:${entry.key}`, model.label(entry, schema), short(entry.doctype), () => jump(entry), { hint: `${short(entry.doctype)} · in this changeset`, keywords: entry.doctype });
+    }
+    for (const row of doctypes || []) {
+      add(`open:${row.doctype}`, `Open ${short(row.doctype)} records…`, 'DocType', () => setDialog({ type: 'open', doctype: row.doctype }), { keywords: row.doctype });
+      if (row.can_create && !readOnly) add(`new:${row.doctype}`, `New ${short(row.doctype)}`, 'DocType', () => addRecords(row.doctype), { keywords: `${row.doctype} add create` });
+    }
+    return out;
+  };
+  const recipeCommands = rows => rows.flatMap(row => {
+    if (row.kind === 'Records' || row.kind === 'Steps') {
+      return [{ id: `recipe:${row.name}`, label: row.recipe_name, group: 'Recipe', hint: `Recipe · ${row.product_type || row.kind}`, keywords: `recipe ${row.product_type || ''}`,
+        run: () => tool('recipes', { initialRecipe: row.name }) }];
+    }
+    if (row.kind !== 'Set' || readOnly) return [];
+    const target = row.target_doctype;
+    const keys = selectedEntry?.doctype === target ? [selectedEntry.key] : state.records.filter(entry => entry.doctype === target && entry.values).map(entry => entry.key);
+    return [{ id: `set:${row.name}`, label: `Apply set: ${row.recipe_name}`, group: 'Set', hint: `Set · ${keys.length ? `to ${plural(keys.length, short(target || ''))}` : short(target || '')}`,
+      keywords: `set ${target || ''}`, disabled: !keys.length, why: `Open ${short(target || 'its DocType')} records first`,
+      run: () => setDialog({ type: 'set-apply', doctype: target, keys, initialSet: row.name }) }];
+  });
   const textSize = <TextSize size={fontSize} onChange={size => setPrefs(previous => ({ ...previous, font: size }))} />;
   const undoButtons = <>
     <button type="button" onClick={undo} disabled={readOnly || !history.current.past.length} title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
     <button type="button" onClick={redo} disabled={readOnly || !history.current.future.length} title="Redo (Ctrl+Y)" aria-label="Redo">↷</button>
   </>;
-  const explorer = extra => <Explorer doctypes={doctypes} error={doctypesError} summary={summary} active={active} {...extra} />;
+  const explorer = extra => <Explorer doctypes={doctypes} error={doctypesError} summary={summary} active={active} pinned={prefs.pinned} recent={prefs.recent}
+    onPin={doctype => setPrefs(previous => ({ ...previous, pinned: togglePin(previous.pinned, doctype) }))} {...extra} />;
   // At most two notices show at once; the rest fold behind "+n more" (tablet PDR 4.2).
   const banners = [
     readOnly && status === 'Applying' && <div key="b0" className="banner banner-info"><Progress job={progress || { mode: 'Apply', stage: 'queued' }} /></div>,
@@ -1074,6 +1144,7 @@ export default function App({ api, options = {}, win = window }) {
             <button type="button" onClick={() => tool('recipes')} title="Start a product from a recipe, or save this changeset as one">Recipes</button>
             <Menu label="Tools ▾">{toolItems}<MenuSeparator />{textSize}</Menu>
           </>}
+          {touch && <button type="button" className="icon palette-button" aria-label="Commands" title="Commands" onClick={() => tool('palette')}>⌘</button>}
           {mode !== 'narrow' && undoButtons}
           <button type="button" className="primary" disabled={!reviewable && !readOnly} onClick={() => setDialog({ type: 'review' })}>
             {readOnly ? 'Results' : `${mode === 'narrow' ? 'Review' : 'Review & apply'}${counts.total ? ` (${counts.total})` : ''}`}</button>
@@ -1186,8 +1257,10 @@ export default function App({ api, options = {}, win = window }) {
         mediaCount={media.rows.length} loadImpact={reviewable ? loadImpact : null} after={usageRef.current.after}
         bulk={state.bulk || []} onRemoveBulk={key => change(current => model.removeBulk(current, key))} progress={progress}
         onRevert={changesetRef.current && ['Applied'].includes(changesetRef.current.status) ? () => setDialog({ type: 'revert', changeset: changesetRef.current }) : null} />}
-      {dialog?.type === 'recipes' && <RecipesDialog api={api} changeset={changeset?.name} hasNew={counts.create > 0} flush={save}
+      {dialog?.type === 'recipes' && <RecipesDialog api={api} changeset={changeset?.name} hasNew={counts.create > 0} flush={save} initialRecipe={dialog.initialRecipe}
         onAdd={addMany} onPlan={onPlan} entries={state.records} ensureSchema={ensureSchema} onClose={() => setDialog(null)} />}
+      {dialog?.type === 'palette' && <Palette api={api} commands={paletteCommands()} fromRecipes={recipeCommands} onClose={() => setDialog(null)} />}
+      {dialog?.type === 'shortcuts' && <ShortcutsSheet onClose={() => setDialog(null)} />}
       {dialog?.type === 'clone' && <CloneDialog api={api} root={dialog.root} onAdd={addMany} onClose={() => setDialog(null)} />}
       {dialog?.type === 'family-recipe' && <FamilyRecipeDialog api={api} root={dialog.root} values={dialog.values} onClose={() => setDialog(null)}
         onSaved={row => { setDialog(null); say(`Saved the recipe ${row.recipe_name}: ${plural(row.record_count || 0, 'record')}. Start from it in Recipes.`); }} />}

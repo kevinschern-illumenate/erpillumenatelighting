@@ -73,6 +73,25 @@ export function missingInputs(inputs = {}, values = {}) {
     .map(([name, input]) => input.label || name);
 }
 
+/**
+ * A changeset title from a recipe and its inputs (K4): "LED packages for an existing profile: RA07,
+ * 4 packages". The first two filled inputs, in the order the recipe declares them; a list of more
+ * than two reads as a count.
+ */
+export function suggestTitle(name, inputs = {}, values = {}) {
+  const parts = [];
+  for (const [key, input] of Object.entries(inputs)) {
+    if (parts.length === 2 || input.type === 'yes_no' || input.type === 'set') continue;
+    const value = values[key];
+    const list = (Array.isArray(value) ? value : [value]).filter(item => item !== undefined && item !== null && String(item).trim() !== '');
+    if (!list.length) continue;
+    const labels = input.type === 'choice' ? list.map(item => choices(input).find(option => option.value === item)?.label ?? item) : list;
+    const noun = String(input.label || key).toLowerCase();
+    parts.push(labels.length > 2 ? `${labels.length} ${noun}` : labels.join(', '));
+  }
+  return `${name}${parts.length ? `: ${parts.join(', ')}` : ''}`.slice(0, 140);
+}
+
 /** The options of a choice input as { value, label, ...extra }. */
 export function choices(input) {
   return (input.options || []).map(option => (option && typeof option === 'object' ? { ...option, label: option.label ?? option.value } : { value: option, label: String(option) }));
