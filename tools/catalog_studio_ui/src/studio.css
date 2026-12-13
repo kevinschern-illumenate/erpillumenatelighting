@@ -164,33 +164,63 @@ span.changeset-title { padding: 5px 0; }
 .field .field-text { color: var(--muted); }
 .field-help { color: var(--muted); font-size: var(--fs-small, 12px); margin: 0 !important; }
 .field-was { font-size: var(--fs-small, 12px); margin: 0 !important; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-.child-table { overflow-x: auto; }
+.child-table { min-width: 0; }
 .child-table.is-highlighted { outline: 2px solid #a87435; border-radius: 4px; }
-.child-table table { border-collapse: collapse; width: 100%; font-size: var(--fs-grid, 12px); margin-bottom: 4px; }
-.child-table th, .child-table td { border: 1px solid var(--line); padding: 0; text-align: left; }
-.child-table th { padding: 3px 5px; background: #f6f2ea; font-weight: 600; }
-.child-table td.muted { padding: 0 5px; }
-.child-table td input:not([type="checkbox"]), .child-table td select { border: 0 !important; border-radius: 0 !important; min-width: 90px; }
-.child-table .row-new td { background: var(--new-soft); }
+/* The sheet's own styles (below) size its cells; these are for plain tables in the inspector. */
+.child-table table:not(.sheet-table) { border-collapse: collapse; width: 100%; font-size: var(--fs-grid, 12px); margin-bottom: 4px; }
+.child-table table:not(.sheet-table) th, .child-table table:not(.sheet-table) td { border: 1px solid var(--line); padding: 0; text-align: left; }
+.child-table table:not(.sheet-table) th { padding: 3px 5px; background: #f6f2ea; font-weight: 600; }
 .child-table .has-error { box-shadow: inset 0 0 0 2px var(--err); }
 .sheet { margin-bottom: 4px; }
-.sheet-scroll { overflow-x: auto; }
-.sheet-table { border-collapse: collapse; width: 100%; font-size: var(--fs-grid, 12px); }
-.sheet-table th, .sheet-table td { border: 1px solid var(--line); padding: 0; text-align: left; }
-.sheet-table th { padding: 3px 5px; background: #f6f2ea; font-weight: 600; white-space: nowrap; }
-.sheet-table td input:not([type="checkbox"]), .sheet-table td select { border: 0 !important; border-radius: 0 !important; min-width: 90px; }
+/* Child tables: fixed column widths (resizable), a sticky heading and row numbers, its own scroll. */
+.sheet-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 4px; }
+.sheet-head .sheet-filter { flex: 0 1 220px; min-width: 120px; }
+.sheet-full-toggle { white-space: nowrap; }
+.sheet-scroll { overflow: auto; max-height: min(70vh, 640px); border: 1px solid var(--line); border-radius: 4px; background: var(--paper); -webkit-overflow-scrolling: touch; }
+.sheet-table { border-collapse: separate; border-spacing: 0; table-layout: fixed; min-width: 100%; font-size: var(--fs-grid, 12px); }
+.sheet-table th, .sheet-table td { border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 0; text-align: left; overflow: hidden; }
+.sheet-table th { position: sticky; top: 0; z-index: 3; padding: 4px 12px 4px 6px; background: #f6f2ea; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
+.sheet-head-label { display: block; overflow: hidden; text-overflow: ellipsis; }
+.sheet-table td input:not([type="checkbox"]), .sheet-table td select, .sheet-table td .field-text { width: 100%; box-sizing: border-box; border: 0 !important; border-radius: 0 !important; min-width: 0; }
+.sheet-table td .field-text { display: block; padding: 4px 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sheet-table td .attach-input, .sheet-table td .json-input { width: 100%; }
 .sheet-table .row-new td { background: var(--new-soft); }
+.sheet-table tr.is-ticked td { background: var(--accent-soft); }
 .sheet-table td.in-range { background: var(--accent-soft); }
 .sheet-table td.has-error { box-shadow: inset 0 0 0 2px var(--err); }
-.sheet-num { width: 28px; padding: 0 5px !important; text-align: right; font-variant-numeric: tabular-nums; }
-.sheet-lead select { min-width: 140px; }
-.sheet-actions { width: 30px; }
+.sheet-table .sheet-tick, .sheet-table .sheet-num { position: sticky; z-index: 2; background: var(--paper); text-align: center; }
+.sheet-table th.sheet-tick, .sheet-table th.sheet-num { z-index: 4; background: #f6f2ea; padding: 4px 2px; }
+.sheet-table .sheet-tick { left: 0; }
+.sheet-table .sheet-tick + .sheet-num { left: 34px; }
+.sheet-table .sheet-num { left: 0; box-shadow: 1px 0 0 var(--line-strong); font-variant-numeric: tabular-nums; }
+.sheet-table .sheet-num .link { width: 100%; padding: 4px 2px; color: var(--muted); text-decoration: none; }
+.sheet-table .sheet-num .link:hover { color: var(--accent); text-decoration: underline; }
+.sheet-lead select { width: 100%; }
+.sheet-table td.sheet-actions { text-align: center; overflow: visible; }
 .sheet-actions .menu > button { border: 0; background: none; padding: 2px 8px; }
 .sheet-actions .menu-list { right: 0; left: auto; }
+.col-resize { position: absolute; top: 0; right: -4px; bottom: 0; width: 10px; cursor: col-resize; z-index: 5; touch-action: none; }
+.col-resize::after { content: ''; position: absolute; top: 20%; bottom: 20%; left: 4px; width: 2px; border-radius: 1px; background: var(--line-strong); }
+.col-resize:hover::after, .col-resize:focus-visible::after { background: var(--accent); top: 0; bottom: 0; }
+.sheet-bulk, .sheet-setter { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 6px; padding: 6px 8px; background: var(--accent-soft); border-radius: 4px; }
+.sheet-setter label { display: inline-flex; align-items: center; gap: 4px; }
 .sheet-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; }
 .sheet-many { display: inline-flex; gap: 4px; align-items: center; }
 .studio .sheet-many input { width: 64px; }
 .sheet-hint { margin-left: auto; }
+/* The whole table full screen, over the Studio (and over a dialog it sits in). */
+.sheet.is-full { position: fixed; inset: 0; z-index: 55; margin: 0; padding: 10px 12px; background: var(--bg); display: flex; flex-direction: column; }
+.sheet.is-full .sheet-scroll { flex: 1; max-height: none; }
+.sheet-title { font-size: calc(var(--fs, 13px) + 2px); margin-right: 8px; }
+/* One row, every field at full width. */
+.sheet-card-backdrop { position: fixed; inset: 0; z-index: 70; background: rgba(36, 34, 31, .3); display: flex; justify-content: flex-end; }
+.sheet-card { width: min(520px, 100%); height: 100%; box-sizing: border-box; background: var(--paper); box-shadow: -8px 0 24px rgba(0,0,0,.15); display: flex; flex-direction: column; }
+.sheet-card header { display: flex; align-items: center; gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.sheet-card header h3 { flex: 1; margin: 0; text-transform: none; letter-spacing: 0; color: var(--ink); font-size: var(--fs, 13px); }
+.sheet-card > p { margin: 8px 12px 0; }
+.sheet-card-fields { flex: 1; overflow: auto; padding: 10px 12px; }
+.sheet-card-fields label.stack > span { font-weight: 600; }
+.sheet-card footer { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 12px; border-top: 1px solid var(--line); }
 .choice { border: 0; padding: 0; margin: 10px 0; display: flex; flex-direction: column; gap: 4px; }
 .choice legend { font-weight: 600; margin-bottom: 2px; }
 label.stack { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6px; }
@@ -421,8 +451,11 @@ label.stack { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6p
 .studio.is-touch .grid .is-pinned { left: 64px; }
 .studio.is-touch .explorer-item { padding: 8px 6px !important; }
 .studio.is-touch .explorer-row .icon { opacity: 1; }
-.studio.is-touch .child-table td input:not([type="checkbox"]), .studio.is-touch .child-table td select { min-height: 40px; }
 .studio.is-touch .sheet-table td input:not([type="checkbox"]), .studio.is-touch .sheet-table td select { min-height: 40px; }
+.studio.is-touch .sheet-table input[type="checkbox"] { width: 22px; height: 22px; }
+.studio.is-touch .sheet-table .sheet-num .link { min-height: 40px; }
+.studio.is-touch .col-resize { width: 22px; right: -11px; }
+.studio.is-touch .sheet-bulk button, .studio.is-touch .sheet-head button { min-height: 40px; }
 .studio.is-touch .chip-button { min-height: 32px; padding: 4px 12px; }
 .studio.is-touch .section-toggle { min-height: 44px; }
 .studio.is-touch .menu-list button { min-height: 40px; }

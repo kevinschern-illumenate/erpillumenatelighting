@@ -642,6 +642,47 @@ try {
   // ---- Speed PDR A6: a table cell previews its rows on hover.
   const preview = await p5.locator('table.grid button.grid-table').first().getAttribute('title');
   assert.match(preview, /^1\. PS-100/);
+  // ---- Child tables: tick rows, set a column on them, filter, remove; resize; open a row; full screen.
+  const allowed = inspector5.locator('.sheet').filter({ has: p5.getByRole('table', { name: 'Allowed Drivers' }) });
+  await allowed.getByLabel('Rows to add to Allowed Drivers').fill('6');
+  await allowed.getByRole('button', { name: 'Add rows' }).click();
+  await allowed.getByText('8 rows', { exact: true }).waitFor();
+  await allowed.getByLabel('Tick Allowed Drivers row 3').check();
+  await allowed.getByLabel('Tick Allowed Drivers row 8').click({ modifiers: ['Shift'] });
+  await allowed.getByText('6 rows ticked').waitFor();
+  await allowed.getByRole('button', { name: 'Set a column…' }).click();
+  await allowed.getByLabel('Column to set').selectOption({ label: 'Note' });
+  await allowed.getByLabel('Value to set').fill('spare');
+  await allowed.getByRole('button', { name: 'Set on 6 rows' }).click();
+  await until(async () => (await cell(allowed, 'Note, Allowed Drivers row 8').inputValue()) === 'spare', 'the column set on the ticked rows');
+  await allowed.getByLabel('Filter Allowed Drivers rows').fill('PS-60');
+  await allowed.getByText('1 of 8 rows').waitFor();
+  await shot(p5, 'sheet-ticked');
+  await allowed.getByLabel('Filter Allowed Drivers rows').fill('');
+  await allowed.getByRole('button', { name: 'Remove 6 rows' }).click();
+  await allowed.getByText('2 rows', { exact: true }).waitFor();
+  assert.equal(await cell(allowed, 'Driver, Allowed Drivers row 2').inputValue(), 'PS-60');
+  await allowed.locator('.sheet-scroll').evaluate(element => { element.scrollLeft = 0; });
+  const handle = allowed.getByRole('separator', { name: 'Resize Driver column' });
+  await handle.scrollIntoViewIfNeeded();
+  const box = await handle.boundingBox();
+  await p5.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await p5.mouse.down();
+  await p5.mouse.move(box.x + box.width / 2 + 90, box.y + box.height / 2, { steps: 5 });
+  await p5.mouse.up();
+  const widths = await p5.evaluate(() => JSON.parse(localStorage.getItem('ill-catalog-studio-sheet-widths')));
+  assert.ok(widths['ilL-Child-Template-Allowed-Driver']?.driver >= 280, `the Driver column is wider: ${JSON.stringify(widths)}`);
+  await allowed.getByRole('button', { name: 'Open Allowed Drivers row 1' }).click();
+  const rowCard = p5.getByRole('dialog', { name: 'Allowed Drivers row 1' });
+  assert.equal(await cell(rowCard, 'Driver, Allowed Drivers row 1').inputValue(), 'PS-100');
+  await shot(p5, 'sheet-row');
+  await rowCard.getByRole('button', { name: 'Next row' }).click();
+  await p5.getByRole('dialog', { name: 'Allowed Drivers row 2' }).getByRole('button', { name: 'Done' }).click();
+  await allowed.getByRole('button', { name: '⤢ Full screen' }).click();
+  await p5.getByRole('dialog', { name: 'Allowed Drivers, full screen' }).waitFor();
+  await shot(p5, 'sheet-full');
+  await p5.keyboard.press('Escape');
+  await until(async () => (await p5.getByRole('dialog', { name: 'Allowed Drivers, full screen' }).count()) === 0, 'full screen closed');
   // ---- Speed PDR D6: one field across the open DocTypes.
   await p5.getByRole('button', { name: 'Tools ▾' }).click();
   await p5.getByRole('menuitem', { name: 'Set a field across DocTypes…' }).click();

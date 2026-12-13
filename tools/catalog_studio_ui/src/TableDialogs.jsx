@@ -211,7 +211,7 @@ export function TableAcrossDialog({ doctype, table, keys, entries, schema, onApp
         Apply to {plural(edits.length, 'record')}</button>
     </>}>
     {!child ? <p className="muted">The {field?.options || table} table is not in the schema.</p>
-      : <SheetTable rows={rows} cols={cols} onChange={setRows} label={field?.label || table} lead={lead}
+      : <SheetTable rows={rows} cols={cols} onChange={setRows} label={field?.label || table} lead={lead} layoutKey={field?.options}
         blank={i => ({ [RECORD]: (rows[i] || rows[rows.length - 1])?.[RECORD] || chosen[0]?.key })} />}
     <p className="muted small">New rows take the record of the row next to them. Change a row's record in the first column.</p>
   </Dialog>;
@@ -292,7 +292,7 @@ export function JsonListDialog({ field, value, onSave, onClose }) {
       <button type="button" className="primary" disabled={!parsed.ok} onClick={() => onSave(writeJsonList(rows, columns, value, parsed.plain))}>Use these rows</button>
     </>}>
     {!parsed.ok ? <p className="msg-error">{parsed.error}</p> : <>
-      <SheetTable rows={rows} cols={cols} onChange={setRows} label={name} />
+      <SheetTable rows={rows} cols={cols} onChange={setRows} label={name} layoutKey={`json:${field.fieldname}`} />
       {!parsed.plain && <form className="view-save json-add" onSubmit={addColumn}>
         <input aria-label="New key" placeholder="Add a key, like sort_order" value={extra} onChange={event => setExtra(event.target.value)} />
         <button type="submit" disabled={!extra.trim()}>Add key</button>
