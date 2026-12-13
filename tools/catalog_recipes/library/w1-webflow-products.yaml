@@ -1,0 +1,54 @@
+# Catalog Studio built-in recipe (format 3). Build: python -m tools.catalog_recipes.library
+id: W1
+label: Webflow Products for fixture templates
+job: Website
+description: >-
+  A Draft Webflow Product for each fixture template that has none: name and slug from the template,
+  type, category, series, brand and images, linked from the template. Nothing is published; the
+  attribute links and sync state fill in when the product is saved.
+inputs:
+  templates:
+    type: pick
+    many: true
+    doctype: ilL-Fixture-Template
+    label: Fixture templates
+    help: Starts with the active templates that have no Webflow Product
+    default:
+      from: {doctype: ilL-Fixture-Template, field: name, filters: [[webflow_product, is, not set], [is_active, "=", 1]]}
+  category: {type: pick, doctype: ilL-Webflow-Category, label: Category, required: false, help: Leave empty to use each template's}
+  badge:
+    type: choice
+    label: Badge
+    required: false
+    options: [New, On Sale, Quick Ship]
+steps:
+  - open:
+      doctype: ilL-Fixture-Template
+      filters: [[name, in, "{templates}"], [webflow_product, is, not set]]
+      as: tpl
+  - create:
+      doctype: ilL-Webflow-Product
+      for_each: tpl
+      as: products
+      values:
+        product_name: "{tpl.template_name}"
+        product_slug: "{tpl.template_code|slug}"
+        product_type: Fixture Template
+        product_category: "{tpl.product_category}"
+        series: "{tpl.series}"
+        webflow_status: Webflow Draft
+        webflow_badge: "{badge}"
+        sublabel: "{tpl.sublabel}"
+        featured_image: "{tpl.hero_image}"
+        dimensions_image: "{tpl.dimensions_image}"
+        warranty_years: "{tpl.warranty_years}"
+        target_brands: "{tpl.target_brands}"
+  - set: {to: products, values: {product_category: "{category}"}}
+    when: category
+  - set: {to: tpl, values: {webflow_product: "{record.template_code|slug}"}}
+after:
+  - Each template needs exactly one enabled Target Brand to link
+  - Review the products on the website preview before publishing them in Desk
+example:
+  templates: [ILL-DEMO-SW, ILL-DEMO-TW]
+  badge: New

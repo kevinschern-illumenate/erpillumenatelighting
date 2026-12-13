@@ -1,0 +1,48 @@
+# Catalog Studio built-in recipe (format 3). Build: python -m tools.catalog_recipes.library
+id: CP2
+label: New accessory
+job: Components
+description: >-
+  A joiner, connector, clip or other accessory: its Item and accessory spec with a quantity rule,
+  and optionally a mounting map on chosen fixture templates.
+inputs:
+  code: {type: text, label: Item code, help: For example ACC-RA01-JN-L}
+  name: {type: text, label: Item name}
+  group: {type: pick, doctype: Item Group, label: Item Group, default: Accessories}
+  kind:
+    type: choice
+    label: Type
+    options: [Joiner, Connector, Mounting, Hardware, Gasket, Feed, Leader]
+  family: {type: text, label: Profile family code, required: false}
+  rule:
+    type: choice
+    label: Quantity rule
+    options:
+      - {value: Per Fixture, label: Per fixture, map: PER_FIXTURE}
+      - {value: Per Joint, label: Per joint, map: PER_SEGMENT}
+      - {value: Per Run, label: Per run, map: PER_RUN}
+      - {value: Per x mm, label: One per x mm, map: PER_X_MM}
+    default: Per Fixture
+  every: {type: number, label: Quantity value, default: 1}
+  method: {type: pick, doctype: ilL-Attribute-Mounting Method, label: Mounting method, required: false, help: For a mounting accessory}
+  templates: {type: pick, many: true, doctype: ilL-Fixture-Template, label: Add a mounting map on these templates, required: false}
+steps:
+  - create:
+      doctype: Item
+      values: {item_code: "{code}", item_name: "{name}", item_group: "{group}", stock_uom: Ea, is_stock_item: 1, is_sales_item: 1, is_purchase_item: 1}
+  - create:
+      doctype: ilL-Spec-Accessory
+      values: {item: "{code}", type: "{kind}", profile_family: "{family}", mounting_method: "{method}", qty_rule_type: "{rule}", qty_rule_value: "{every}"}
+  - create:
+      doctype: ilL-Rel-Mounting-Accessory-Map
+      for_each: templates
+      values: {template_type: ilL-Fixture-Template, fixture_template: "{templates}", mounting_method: "{method}", accessory_item: "{code}", qty_rule_type: "{rule.map}", qty_rule_value: "{every}", rounding: CEIL, is_active: 1}
+    when: method
+after:
+  - Upload the Item image and the cross-section file
+example:
+  code: ACC-DEMO-JN-L
+  name: Example L joiner
+  kind: Joiner
+  family: DEMO
+  rule: Per Joint

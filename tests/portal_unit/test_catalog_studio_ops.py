@@ -414,7 +414,7 @@ class Meta(unittest.TestCase):
 		}
 		self.assertEqual(live, builder)
 		self.assertEqual(meta.group("ilL-Spec-Driver"), "Specs")
-		self.assertEqual(meta.group("ilL-Spec-Submittal-Mapping"), "Submittal mappings")
+		self.assertEqual(meta.group("ilL-Spec-Submittal-Mapping"), "Legacy")
 		self.assertEqual(meta.group("Item Price"), "Items")
 
 	def test_fields_carry_site_rules_and_write_access(self):

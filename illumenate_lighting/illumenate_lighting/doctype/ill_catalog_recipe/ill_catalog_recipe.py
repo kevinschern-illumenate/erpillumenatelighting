@@ -1,4 +1,5 @@
-"""A Catalog Studio recipe (PDR R13): new records to start a product from, or a Generate rows pattern.
+"""A Catalog Studio recipe (PDR R13): new records to start a product from, a Generate rows pattern,
+or a standard set of rows (speed PDR B, ``catalog_studio/sets.py``).
 
 Owners see their own recipes; shared and built-in recipes are visible to every catalog publisher.
 Only the owner (or a System Manager) changes or deletes a recipe, and only System Managers change a
@@ -22,7 +23,23 @@ class ilLCatalogRecipe(Document):
 			frappe.throw(_("The recipe body must be JSON"))
 		if not isinstance(body, dict):
 			frappe.throw(_("The recipe body must be a JSON object"))
-		if self.kind == "Rows":
+		if self.kind == "Set":
+			from illumenate_lighting.illumenate_lighting.catalog_studio import sets
+
+			problems = sets.validate(body)
+			if problems:
+				frappe.throw("; ".join(problems))
+			self.target_doctype = body["for"]
+			self.record_count = len(body["rows"])
+		elif self.kind == "Steps":
+			from illumenate_lighting.illumenate_lighting.catalog_studio import steps
+
+			problems = steps.validate(body)
+			if problems:
+				frappe.throw("; ".join(problems))
+			self.target_doctype = steps.target_doctype(body)
+			self.record_count = len(body["steps"])
+		elif self.kind == "Rows":
 			if not body.get("doctype") or not isinstance(body.get("axes"), list):
 				frappe.throw(_("A Rows recipe needs a DocType and its axes"))
 			self.target_doctype = body["doctype"]

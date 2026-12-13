@@ -1,6 +1,8 @@
 // Layout modes, text sizes and the per-device layout preferences (tablet PDR 4.1, 4.4, 4.6).
 // Pure, so the rules are tested without a browser.
 
+import { cleanViews } from './views-model.js';
+
 export const MODE_WIDE = 1280;
 export const MODE_MEDIUM = 900;
 export const RAIL = 44;
@@ -43,7 +45,7 @@ export function clampInspector(width, total) {
 }
 
 export function emptyPrefs() {
-  return { v: 1, explorer: 'open', inspectorWidth: {}, font: null, sections: {}, filters: {} };
+  return { v: 1, explorer: 'open', inspectorWidth: {}, font: null, sections: {}, filters: {}, pinned: [], recent: [], views: {} };
 }
 
 /** Read the stored preferences; anything unreadable falls back to the defaults. */
@@ -62,6 +64,9 @@ export function readPrefs(storage) {
     if (Array.isArray(list)) prefs.sections[doctype] = list.filter(item => typeof item === 'string').slice(0, 200);
   }
   for (const [doctype, chip] of Object.entries(raw.filters || {})) if (CHIPS.has(chip)) prefs.filters[doctype] = chip;
+  // Pinned and recent DocTypes in the Explorer (speed PDR K2).
+  for (const key of ['pinned', 'recent']) if (Array.isArray(raw[key])) prefs[key] = raw[key].filter(item => typeof item === 'string').slice(0, 30);
+  prefs.views = cleanViews(raw.views); // Saved grid views per DocType (D4).
   return prefs;
 }
 

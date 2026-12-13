@@ -1,13 +1,18 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Menu } from './Layout.jsx';
+import { Menu, MenuItem, MenuSeparator } from './Layout.jsx';
 import { FieldInput, shown } from './FieldInput.jsx';
-import { coerceCell, LONG_TEXT_TYPES, NUMERIC_TYPES, parseTSV, rangeBounds, toTSV } from './grid-model.js';
+import { coerceCell, LONG_TEXT_TYPES, NUMERIC_TYPES, parseTSV, rangeBounds, TABLE_TYPES, toTSV } from './grid-model.js';
 import { same, status } from './changeset-model.js';
-import { columns as schemaColumns, identity, naming } from './schema-model.js';
+import { columns as schemaColumns, deactivateField, doctypeOf, identity, naming } from './schema-model.js';
 import { recordLevel } from './findings-model.js';
+import { groupRuns, sortOrder } from './compare-model.js';
+import { CALCULATED_TABLES, tablePreview } from './cells-model.js';
+import { arrangeColumns, cellPattern, dropView, frozenKey, saveView, viewFrom } from './views-model.js';
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const hasData = value => !(value === undefined || value === null || value === '' || (Array.isArray(value) && !value.length));
+const SORT_MARK = { asc: '▲', desc: '▼' };
+const NEXT_SORT = { undefined: 'asc', asc: 'desc', desc: undefined };
 const MARK = { new: '+', modified: '●', deactivating: '−', renamed: '↦', existing: '' };
 
 function width(column) {
@@ -75,7 +80,9 @@ const Row = memo(function Row({ entry, number, r, cols, doctype, schema, readOnl
       let control;
       if (column.kind === 'table') {
         const size = Array.isArray(value) ? value.length : 0;
-        control = <button type="button" className="grid-table" onClick={() => onTable(entry.key, column.key)}
+        // A6: hover shows the first rows; Edit (the click) opens them in the inspector.
+        control = <button type="button" className={`grid-table${CALCULATED_TABLES[column.key] ? ' is-calculated' : ''}`} onClick={() => onTable(entry.key, column.key)}
+          title={`${tablePreview(value)}\n\n${CALCULATED_TABLES[column.key] || 'Click to edit in the record.'}`}
           aria-label={`${column.label}, row ${number}: ${plural(size, 'row')}`}>{plural(size, 'row')} ▸</button>;
       } else if (!editable) {
         const text = cellText(entry, column, doctype, schema);
@@ -94,9 +101,12 @@ const Row = memo(function Row({ entry, number, r, cols, doctype, schema, readOnl
  * The records of one DocType as a spreadsheet. Edits go to `onEdit(edits, change)` as
  * [{key, field, value}]; pasted rows past the end become new records through `onAddRows`.
  */
-export default function Grid({ doctype, entries, schema, index, readOnly, selectedKey, reveal, onSelect, onEdit, onAddRows, onBulk, mode = 'wide', touch = false }) {
+export default function Grid({ doctype, entries, schema, index, readOnly, selectedKey, reveal, onSelect, onEdit, onAddRows, onBulk, onTool = null, mode = 'wide', touch = false, views = [], onViews = null }) {
   const wrap = useRef(null);
-  const all = useMemo(() => schemaColumns(doctype, schema), [doctype, schema]);
+  const own = useMemo(() => schemaColumns(doctype, schema), [doctype, schema]);
+  // D7: the column that stays on the left is the DocType's own unless a person picks another.
+  const [frozen, setFrozen] = useState(null);
+  const all = useMemo(() => arrangeColumns(own, frozen), [own, frozen]);
   const [dataOnly, setDataOnly] = useState(() => all.length > 16);
   const [columnFilter, setColumnFilter] = useState('');
   const [rowFilter, setRowFilter] = useState('');
@@ -104,10 +114,20 @@ export default function Grid({ doctype, entries, schema, index, readOnly, select
   const [checked, setChecked] = useState(() => new Set());
   const [message, setMessage] = useState('');
   const [setter, setSetter] = useState(null);
+  const [sort, setSort] = useState(null);
+  const [group, setGroup] = useState('');
+  // D4: a saved view picks the columns (by key), the frozen column, sort, group and row filter.
+  const [keys, setKeys] = useState(null);
+  const [viewName, setViewName] = useState('');
+  const [viewDraft, setViewDraft] = useState('');
   const lastChecked = useRef(null);
   const dragging = useRef(false);
+  const before = useRef(null);
 
-  useEffect(() => { setSel(null); setChecked(new Set()); setMessage(''); setSetter(null); }, [doctype]);
+  useEffect(() => {
+    setSel(null); setChecked(new Set()); setMessage(''); setSetter(null); setSort(null); setGroup('');
+    setKeys(null); setFrozen(null); setViewName(''); setViewDraft('');
+  }, [doctype]);
   useEffect(() => {
     const stop = () => { dragging.current = false; };
     window.addEventListener('mouseup', stop);
@@ -126,17 +146,43 @@ export default function Grid({ doctype, entries, schema, index, readOnly, select
   const lastCols = useRef([]);
   const cols = useMemo(() => {
     const next = all.filter(column => column.pinned || (
-      (!needle || `${column.label} ${column.key}`.toLowerCase().includes(needle))
+      (!keys || keys.includes(column.key))
+      && (!needle || `${column.label} ${column.key}`.toLowerCase().includes(needle))
       && (!dataOnly || column.reqd || entries.some(entry => hasData(entry.values?.[column.key])
         || (entry.kind === 'existing' && !same(entry.base?.[column.key], entry.values?.[column.key]))))));
     const previous = lastCols.current;
     const kept = next.length === previous.length && next.every((column, i) => column === previous[i]) ? previous : next;
     lastCols.current = kept;
     return kept;
-  }, [all, needle, dataOnly, entries]);
+  }, [all, needle, dataOnly, entries, keys]);
   const rowNeedle = rowFilter.trim().toLowerCase();
-  const order = useMemo(() => entries.map((_, i) => i).filter(i => !rowNeedle
-    || `${entries[i].name || ''} ${JSON.stringify(entries[i].values)}`.toLowerCase().includes(rowNeedle)), [entries, rowNeedle]);
+  const valueOf = (i, key) => {
+    const entry = entries[i];
+    if (key === '__name') return entry?.kind === 'existing' ? entry.name : identity(doctype, entry?.values, schema);
+    return key === 'name' && entry?.kind === 'existing' ? entry.name : entry?.values?.[key];
+  };
+  // Sort and group (D1) rank the rows when they are chosen or rows come and go, not on every
+  // keystroke: a row whose sorted value is being typed stays where it is until the next sort.
+  const rank = useMemo(() => {
+    if (!sort && !group) return null;
+    const sorted = sortOrder(entries.map((_, i) => i), valueOf, sort, group);
+    return new Map(sorted.map((i, at) => [entries[i].key, at]));
+  }, [sort, group, doctype, entries.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  const order = useMemo(() => {
+    const kept = entries.map((_, i) => i).filter(i => !rowNeedle
+      || `${entries[i].name || ''} ${JSON.stringify(entries[i].values)}`.toLowerCase().includes(rowNeedle));
+    if (!rank) return kept;
+    const at = i => rank.get(entries[i].key) ?? Number.MAX_SAFE_INTEGER;
+    return kept.sort((a, b) => at(a) - at(b) || a - b);
+  }, [entries, rowNeedle, rank]);
+  const runs = useMemo(() => new Map(groupRuns(order, valueOf, group).map(run => [run.at, run])), [order, group]); // eslint-disable-line react-hooks/exhaustive-deps
+  const hasLifecycle = useMemo(() => (doctypeOf(schema, doctype)?.fields || []).some(field => ['product_status', 'webflow_status', 'status'].includes(field.fieldname) && field.fieldtype === 'Select')
+    || Boolean(deactivateField(doctype, schema)), [doctype, schema]);
+  const groupable = all.filter(column => column.kind !== 'table' && !LONG_TEXT_TYPES.has(column.fieldtype));
+  const sortBy = key => setSort(previous => {
+    const dir = NEXT_SORT[previous?.key === key ? previous.dir : undefined];
+    return dir ? { key, dir } : null;
+  });
   const clamped = sel && order.length && cols.length ? {
     ar: Math.min(sel.ar, order.length - 1), fr: Math.min(sel.fr, order.length - 1),
     ac: Math.min(sel.ac, cols.length - 1), fc: Math.min(sel.fc, cols.length - 1),
@@ -243,9 +289,11 @@ export default function Grid({ doctype, entries, schema, index, readOnly, select
     const atStart = !text || (control.selectionStart === 0 && control.selectionEnd === 0);
     const atEnd = !text || (control.selectionStart === control.value.length && control.selectionEnd === control.value.length);
     const mod = event.ctrlKey || event.metaKey;
+    if (mod && event.shiftKey && event.key.toLowerCase() === 'd') { event.preventDefault(); if (!readOnly && onTool) onTool('duplicate', { keys: targetKeys }); return; }
     if (mod && event.key.toLowerCase() === 'd') { event.preventDefault(); fillDown(); return; }
     if ((event.key === 'Delete' || event.key === 'Backspace') && multi) { event.preventDefault(); clearSelection(); return; }
     if (event.key === 'Escape') { setSel({ ar: r, ac: c, fr: r, fc: c }); return; }
+    if (event.key === 'Enter' && !mod && !event.shiftKey && fillFromCell(r, c, control)) { event.preventDefault(); return; }
     const moves = {
       ArrowDown: [1, 0, true], ArrowUp: [-1, 0, true], ArrowLeft: [0, -1, atStart || event.shiftKey], ArrowRight: [0, 1, atEnd || event.shiftKey],
       Enter: [event.shiftKey ? -1 : 1, 0, true],
@@ -256,6 +304,28 @@ export default function Grid({ doctype, entries, schema, index, readOnly, select
     const extend = event.shiftKey && event.key !== 'Enter';
     const from = extend && clamped ? { r: clamped.fr, c: clamped.fc } : { r, c };
     move(from.r + moves[0], from.c + moves[1], extend);
+  }
+  // D5: "={series} {sublabel}" typed in a cell opens the pattern fill for this column, with the
+  // ticked rows, else the selected rows, else every row shown. The cell keeps its old value.
+  function fillFromCell(r, c, control) {
+    if (readOnly || !onTool || !['INPUT', 'TEXTAREA'].includes(control.tagName)) return false;
+    const pattern = cellPattern(control.value);
+    const column = cols[c];
+    const entry = entries[order[r]];
+    if (!pattern || !entry || column?.kind !== 'field') return false;
+    const was = before.current?.key === entry.key && before.current.field === column.key ? before.current.value : entry.base?.[column.key];
+    onEdit([{ key: entry.key, field: column.key, value: structuredClone(was) ?? '' }], { label: 'Edit cell', coalesce: `${entry.key}.${column.key}` });
+    const rows = checkedKeys.length ? checkedKeys : targetKeys.length > 1 ? targetKeys : shownKeys;
+    onTool('fill', { keys: rows, field: column.key, pattern });
+    return true;
+  }
+  function onCellFocus(event) {
+    const td = event.target.closest?.('td[data-r]');
+    if (!td) return;
+    const entry = entries[order[Number(td.dataset.r)]];
+    const column = cols[Number(td.dataset.c)];
+    if (!entry || !column || (before.current?.key === entry.key && before.current.field === column.key)) return;
+    before.current = { key: entry.key, field: column.key, value: structuredClone(entry.values?.[column.key]) };
   }
   function onCopy(event) {
     if (!multi) return;
@@ -349,6 +419,54 @@ export default function Grid({ doctype, entries, schema, index, readOnly, select
     setTipAt({ top: inner.bottom - outer.top + box.scrollTop + 2, left: Math.max(0, inner.left - outer.left + box.scrollLeft) });
   }, [tip?.r, tip?.c, tip?.entry.key, Boolean(tip)]); // eslint-disable-line react-hooks/exhaustive-deps
   const allChecked = order.length > 0 && order.every(i => checked.has(entries[i].key));
+  const tables = (doctypeOf(schema, doctype)?.fields || []).filter(field => TABLE_TYPES.has(field.fieldtype) && !field.read_only && !CALCULATED_TABLES[field.fieldname]);
+  const shownKeys = order.map(i => entries[i].key);
+  const ownFrozen = frozenKey(own, null);
+  function applyView(view) {
+    setKeys(view.columns); setFrozen(view.frozen); setSort(view.sort); setGroup(view.group); setRowFilter(view.filter);
+    setColumnFilter(''); setDataOnly(false); setViewName(view.name); setSel(null);
+    setMessage(`Showing the view ${view.name}.`);
+  }
+  function resetView() {
+    setKeys(null); setFrozen(null); setSort(null); setGroup(''); setRowFilter(''); setColumnFilter(''); setViewName('');
+    setDataOnly(own.length > 16); setMessage('');
+  }
+  function storeView(event) {
+    event.preventDefault();
+    const view = viewFrom(viewDraft, { all, shown: cols.map(column => column.key), frozen, sort, group, filter: rowFilter });
+    if (!view || !onViews) return;
+    onViews(saveView(views, view));
+    setKeys(view.columns); setColumnFilter(''); setDataOnly(false); setViewName(view.name); setViewDraft('');
+    setMessage(`Saved the view ${view.name}. Views ▾ brings it back on this device.`);
+  }
+  const shownCount = cols.filter(column => !column.pinned).length;
+  const viewMenu = <Menu label={`${viewName ? `View: ${viewName}` : `Views${frozen ? ' •' : ''}`} ▾`} ariaLabel="Views" className="views-menu">
+    {views.map(view => <li key={view.name} className="view-item">
+      <button type="button" role="menuitem" aria-current={view.name === viewName ? 'true' : undefined} onClick={() => applyView(view)}>
+        {view.name === viewName ? '✓ ' : ''}{view.name}</button>
+      {onViews && <button type="button" className="icon" data-keep aria-label={`Delete the view ${view.name}`} title="Delete this view"
+        onClick={() => { onViews(dropView(views, view.name)); if (viewName === view.name) setViewName(''); }}>×</button>}
+    </li>)}
+    {views.length > 0 && <MenuSeparator />}
+    {onViews && <li className="menu-form" data-keep>
+      <form className="view-save" onSubmit={storeView}>
+        <input aria-label="View name" placeholder="Name this view" value={viewDraft} maxLength={60} onChange={event => setViewDraft(event.target.value)} />
+        <button type="submit" disabled={!viewDraft.trim()}>Save view</button>
+      </form>
+      <p className="muted small">Keeps the {plural(shownCount, 'column')} shown, the frozen column, the sort, the grouping and the row filter.</p>
+    </li>}
+    <li className="menu-form" data-keep>
+      <label className="grid-group-by">Frozen column <select aria-label="Frozen column" value={frozenKey(own, frozen)}
+        onChange={event => setFrozen(event.target.value === ownFrozen ? null : event.target.value)}>
+        {own.filter(column => column.kind !== 'table').map(column => <option key={column.key} value={column.key}>{column.label}</option>)}
+      </select></label>
+    </li>
+    {(keys || frozen || viewName) && <MenuItem onClick={resetView}>Show every column again</MenuItem>}
+  </Menu>;
+  const groupPicker = <label className="grid-group-by">Group by <select aria-label="Group by" value={group} onChange={event => setGroup(event.target.value)}>
+    <option value="">—</option>
+    {groupable.map(column => <option key={column.key} value={column.key}>{column.label}</option>)}
+  </select></label>;
 
   return <div className="grid-wrap">
     <div className="grid-tools">
@@ -356,15 +474,46 @@ export default function Grid({ doctype, entries, schema, index, readOnly, select
       {mode === 'wide' && !touch ? <>
         <input type="search" className="grid-search" placeholder="Find a column" aria-label="Find a column" value={columnFilter} onChange={event => setColumnFilter(event.target.value)} />
         <label className="grid-toggle"><input type="checkbox" checked={dataOnly} onChange={event => setDataOnly(event.target.checked)} /> Only columns with data</label>
-      </> : <Menu label={`Columns${columnFilter || !dataOnly ? ' •' : ''} ▾`} ariaLabel="Columns" className="columns-menu">
+        {groupPicker}
+      </> : <Menu label={`Columns${columnFilter || !dataOnly || group || sort ? ' •' : ''} ▾`} ariaLabel="Columns" className="columns-menu">
         <li className="menu-form" data-keep>
           <input type="search" placeholder="Find a column" aria-label="Find a column" value={columnFilter} onChange={event => setColumnFilter(event.target.value)} />
           <label className="grid-toggle"><input type="checkbox" checked={dataOnly} onChange={event => setDataOnly(event.target.checked)} /> Only columns with data</label>
+          {groupPicker}
+          {sort && <button type="button" className="link" onClick={() => setSort(null)}>Clear the sort ({all.find(column => column.key === sort.key)?.label || sort.key})</button>}
           <p className="muted small">Paste blocks from Excel or Google Sheets; rows past the end become new records.</p>
         </li>
       </Menu>}
+      {viewMenu}
       <span className="grid-tools-gap" />
       {!readOnly && <button type="button" onClick={() => onAddRows([{}])}>+ New row</button>}
+      {!readOnly && onTool && <Menu label="Rows ▾" ariaLabel="Row tools" className="rows-menu">
+        <MenuItem disabled={!targetKeys.length} title="Ctrl/Cmd+Shift+D" onClick={() => onTool('duplicate', { keys: targetKeys })}>
+          Duplicate {targetKeys.length ? plural(targetKeys.length, 'row') : 'selected rows'}</MenuItem>
+        <MenuItem disabled={!targetKeys.length} onClick={() => onTool('set', { keys: targetKeys })}>
+          Apply a set to {targetKeys.length ? plural(targetKeys.length, 'row') : 'selected rows'}…</MenuItem>
+        <MenuItem disabled={targetKeys.length < 2 || targetKeys.length > 6} title={targetKeys.length < 2 || targetKeys.length > 6 ? 'Check 2 to 6 rows first' : undefined}
+          onClick={() => onTool('compare', { keys: targetKeys })}>
+          Compare {targetKeys.length >= 2 && targetKeys.length <= 6 ? plural(targetKeys.length, 'row') : '2 to 6 rows'}…</MenuItem>
+        <MenuItem disabled={!shownKeys.length} onClick={() => onTool('related', { keys: targetKeys.length ? targetKeys : shownKeys })}>
+          Open related to {targetKeys.length ? plural(targetKeys.length, 'row') : 'these rows'}…</MenuItem>
+        <MenuItem disabled={!shownKeys.length} title="Set a column from the row's other fields, like {series} {sublabel}"
+          onClick={() => onTool('fill', { keys: targetKeys.length ? targetKeys : shownKeys })}>
+          Fill a column from a pattern ({targetKeys.length ? plural(targetKeys.length, 'row') : 'shown rows'})…</MenuItem>
+        {hasLifecycle && <MenuItem disabled={!targetKeys.length} onClick={() => onTool('status', { keys: targetKeys })}>
+          Change status of {targetKeys.length ? plural(targetKeys.length, 'row') : 'selected rows'}…</MenuItem>}
+        <MenuSeparator />
+        <MenuItem onClick={() => onAddRows(Array.from({ length: 5 }, () => ({})))}>Add 5 new rows</MenuItem>
+        <MenuItem onClick={() => onAddRows(Array.from({ length: 10 }, () => ({})))}>Add 10 new rows</MenuItem>
+        {tables.length > 0 && <MenuSeparator />}
+        {tables.map(field => <MenuItem key={`across-${field.fieldname}`} disabled={!shownKeys.length}
+          onClick={() => onTool('across', { table: field.fieldname, keys: targetKeys.length > 1 ? targetKeys : shownKeys })}>
+          Edit {field.label || field.fieldname} across {targetKeys.length > 1 ? plural(targetKeys.length, 'row') : 'rows'}…</MenuItem>)}
+        {tables.map(field => <MenuItem key={`copy-${field.fieldname}`} disabled={targetKeys.length < 2}
+          title={targetKeys.length < 2 ? 'Check two or more rows first' : undefined}
+          onClick={() => onTool('copy', { table: field.fieldname, targets: targetKeys })}>
+          Copy {field.label || field.fieldname} from one row to the others…</MenuItem>)}
+      </Menu>}
       {!readOnly && <button type="button" disabled={!targetKeys.length} onClick={() => setSetter({ field: settable[0]?.key || '', value: '' })}>Set field{targetKeys.length ? ` (${targetKeys.length})` : ''}…</button>}
       {checkedKeys.length > 0 && !readOnly && <>
         <button type="button" onClick={() => onBulk('revert', checkedKeys)}>Revert</button>
@@ -383,7 +532,7 @@ export default function Grid({ doctype, entries, schema, index, readOnly, select
       <button type="submit" className="primary">Set on {plural(targetKeys.length, 'row')}</button>
       <button type="button" onClick={() => setSetter(null)}>Cancel</button>
     </form>}
-    <div className="grid-scroll" ref={wrap} onKeyDown={onKeyDown} onCopy={onCopy} onPaste={onPaste} onMouseDown={onMouseDown} onMouseOver={onMouseOver}>
+    <div className="grid-scroll" ref={wrap} onKeyDown={onKeyDown} onFocus={onCellFocus} onCopy={onCopy} onPaste={onPaste} onMouseDown={onMouseDown} onMouseOver={onMouseOver}>
       <table className="grid" aria-label={`${doctype} records`} aria-rowcount={order.length}>
         <thead><tr>
           <th className="grid-rowhead"><input type="checkbox" aria-label="Select all rows" checked={allChecked}
@@ -391,16 +540,22 @@ export default function Grid({ doctype, entries, schema, index, readOnly, select
           {cols.map((column, c) => <th key={column.key} style={{ minWidth: width(column), width: width(column) }} className={column.pinned ? 'is-pinned' : ''}
             title={column.description || undefined}>
             <button type="button" tabIndex={-1} onClick={() => selectColumn(c)}>{column.label}{column.reqd ? <span className="reqd">*</span> : null}</button>
+            <button type="button" tabIndex={-1} className={`grid-sort${sort?.key === column.key ? ' is-on' : ''}`} onClick={() => sortBy(column.key)}
+              aria-label={`Sort by ${column.label}${sort?.key === column.key ? `, now ${sort.dir === 'asc' ? 'ascending' : 'descending'}` : ''}`}
+              title={sort?.key === column.key ? (sort.dir === 'asc' ? 'Sorted A→Z; click for Z→A' : 'Sorted Z→A; click to clear') : 'Sort'}>{SORT_MARK[sort?.key === column.key ? sort.dir : ''] || '↕'}</button>
           </th>)}
         </tr></thead>
         <tbody>
           {order.map((i, r) => {
             const entry = entries[i];
             const range = bounds && r >= bounds.top && r <= bounds.bottom ? selectedRange : NO_RANGE;
-            return <Row key={entry.key} entry={entry} number={i + 1} r={r} cols={cols} doctype={doctype} schema={schema} readOnly={readOnly}
+            const run = runs.get(r);
+            const row = <Row key={entry.key} entry={entry} number={i + 1} r={r} cols={cols} doctype={doctype} schema={schema} readOnly={readOnly}
               range={range} active={entry.key === selectedKey} checked={checked.has(entry.key)} level={recordLevel(index, entry.key)}
               issues={rowIssues.get(entry.key)?.issues} onEdit={onCellEdit} onCheck={toggleCheck} onSelect={onSelect}
               onTable={onTable} />;
+            return run ? [<tr key={`group-${r}`} className="grid-group"><th colSpan={cols.length + 1} scope="rowgroup">
+              {run.label} <span className="muted">· {plural(run.count, 'row')}</span></th></tr>, row] : row;
           })}
         </tbody>
       </table>

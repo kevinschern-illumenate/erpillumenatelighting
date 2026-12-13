@@ -1,0 +1,119 @@
+# Catalog Studio built-in recipe (format 3). Build: python -m tools.catalog_recipes.library
+id: N5
+label: Static white tape family
+job: New
+description: >-
+  A static white LED or COB tape family: one tape Item, spec, offering and leader-cable map per
+  environment, CCT and output, the tape template with its options, and driver eligibility.
+inputs:
+  series: {type: pick, doctype: ilL-Attribute-Series, label: Series}
+  name: {type: text, label: Product name, help: For example High CRI Static White COB Tape}
+  code: {type: text, label: Template code, help: Lower case; also the website slug, for example cob-hd-sw}
+  category:
+    type: choice
+    label: Product category
+    options: [LED Tape, COB Tape]
+    default: LED Tape
+  prefix: {type: text, label: Tape code prefix, help: "Tape codes are <prefix>-<environment>-<CCT>-<output>-<suffix>, for example COB-HD-SW"}
+  suffix: {type: text, label: Tape code suffix, default: 3M-WH}
+  environments: {type: pick, many: true, doctype: ilL-Attribute-Environment Rating, label: Environment ratings, default: [Dry]}
+  ccts: {type: pick, many: true, doctype: ilL-Attribute-CCT, label: CCTs}
+  outputs: {type: pick, many: true, doctype: ilL-Attribute-Output Level, label: Outputs}
+  watts: {type: number, label: Watts per foot, help: Check each output's specs after adding them}
+  cut: {type: number, label: Cut increment (mm)}
+  max_run: {type: number, label: Max run on one feed (ft)}
+  voltage: {type: pick, doctype: ilL-Attribute-Output Voltage, label: Input voltage, default: 24VDC}
+  led_package: {type: pick, doctype: ilL-Attribute-LED Package, label: LED package, default: ilLumenate Static White}
+  cri: {type: pick, doctype: ilL-Attribute-CRI, label: CRI}
+  sdcm: {type: pick, doctype: ilL-Attribute-SDCM, label: SDCM}
+  leader: {type: pick, doctype: Item, label: Leader cable Item, default: FML-2C-BK}
+  feed: {type: pick, doctype: ilL-Attribute-Power Feed Type, label: Power feed, default: Soldered-End}
+  msrp: {type: number, label: MSRP per ft}
+  drivers: {type: set, for: ilL-Tape-Neon-Template, label: Driver list}
+steps:
+  - create:
+      doctype: Item
+      for_each: [environments, ccts, outputs]
+      values:
+        item_code: "{prefix}-{environments.code}-{ccts.code}-{outputs.value}-{suffix}"
+        item_name: "{name}-{environments.code}-{ccts.code}-{outputs.value}-{suffix}"
+        item_group: "{category}"
+        stock_uom: Inch
+        is_stock_item: 1
+        is_sales_item: 1
+        is_purchase_item: 1
+  - create:
+      doctype: ilL-Spec-LED Tape
+      for_each: [environments, ccts, outputs]
+      values:
+        item: "{prefix}-{environments.code}-{ccts.code}-{outputs.value}-{suffix}"
+        led_package: "{led_package}"
+        product_category: "{category}"
+        leader_cable_item: "{leader}"
+        input_voltage: "{voltage}"
+        watts_per_foot: "{watts}"
+        lumens_per_foot: "{outputs.value}"
+        cut_increment_mm: "{cut}"
+        max_run_single_feed_ft: "{max_run}"
+        voltage_drop_max_run_length_ft: "{max_run}"
+  - create:
+      doctype: ilL-Rel-Tape Offering
+      for_each: [environments, ccts, outputs]
+      values:
+        tape_spec: "{prefix}-{environments.code}-{ccts.code}-{outputs.value}-{suffix}"
+        cct: "{ccts}"
+        cri: "{cri}"
+        sdcm: "{sdcm}"
+        led_package: "{led_package}"
+        output_level: "{outputs}"
+        is_active: 1
+  - create:
+      doctype: ilL-Rel-Leader-Cable-Map
+      for_each: [environments, ccts, outputs]
+      values:
+        tape_spec: "{prefix}-{environments.code}-{ccts.code}-{outputs.value}-{suffix}"
+        power_feed_type: "{feed}"
+        environment_rating: "{environments}"
+        leader_item: "{leader}"
+        is_active: 1
+  - create:
+      doctype: ilL-Tape-Neon-Template
+      as: template
+      values:
+        template_code: "{code}"
+        template_name: "{name}"
+        product_category: "{category}"
+        series: "{series}"
+        product_status: Draft
+        price_per_ft_msrp: "{msrp}"
+      tables:
+        allowed_tape_specs:
+          - for_each: [environments, ccts, outputs]
+            row: {tape_spec: "{prefix}-{environments.code}-{ccts.code}-{outputs.value}-{suffix}", environment_rating: "{environments}"}
+        allowed_options:
+          - {for_each: environments, row: {option_type: Environment Rating, environment_rating: "{environments}", is_active: 1}}
+          - {for_each: ccts, row: {option_type: CCT, cct: "{ccts}", is_active: 1}}
+          - {for_each: outputs, row: {option_type: Output Level, output_level: "{outputs}", is_active: 1}}
+          - {option_type: Power Feed Type, power_feed_type: "{feed}", is_active: 1}
+  - apply_set: {set: "{drivers}", to: template}
+after:
+  - Pick the default tape spec on the template
+  - Check watts per foot and max run on each output's spec
+  - Add feed lengths and certifications, or apply their sets
+  - Generate Spec
+example:
+  series: Example Series
+  name: Example COB Tape
+  code: cob-ex-sw
+  category: COB Tape
+  prefix: COB-EX-SW
+  environments: [Dry, Damp]
+  ccts: [2700K, 3000K]
+  outputs: [300 lm/ft]
+  watts: 2.44
+  cut: 50
+  max_run: 16.4
+  cri: 95+
+  sdcm: "1"
+  msrp: 21
+  drivers: Driver list - Universal Dimming

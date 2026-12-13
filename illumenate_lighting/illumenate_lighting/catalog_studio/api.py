@@ -16,6 +16,9 @@ from illumenate_lighting.illumenate_lighting.catalog_studio import (
 	media,
 	meta,
 	recipes,
+	sets,
+	steps,
+	usage,
 )
 from illumenate_lighting.illumenate_lighting.catalog_studio import ops as op_model
 from illumenate_lighting.illumenate_lighting.catalog_studio import (
@@ -242,6 +245,129 @@ def references(doctype, name, limit=5):
 	return sorted(found, key=lambda row: (-row["count"], row["doctype"], row["label"]))
 
 
+RELATED_CAP = 500
+
+
+@frappe.whitelist(methods=["POST"])
+def related(doctype, names):
+	"""Catalog records that link to any of ``names`` (D3, Open related): plain Links, Links in
+	child tables and Dynamic Links whose type can be ``doctype``.
+
+	Returns [{"doctype", "field", "label", "count", "more", "names"}], each ``names`` capped at
+	RELATED_CAP (``more`` is then true). Only DocTypes the user can read are searched.
+	"""
+	require("catalog")
+	_authorable(doctype)
+	names = _json(names, [])
+	if not isinstance(names, list) or not all(isinstance(name, str) and name for name in names):
+		frappe.throw(_("names must be a list of record names"))
+	names = list(dict.fromkeys(names))[:MAX_LOAD]
+	if not names:
+		return []
+	readable = [dt for dt in meta.authorable_doctypes() if frappe.has_permission(dt, "read")]
+	queries = [
+		(parent, label, [[child, field, "in", names]] if child else [[field, "in", names]], field)
+		for parent, child, field, label in meta.link_sources(doctype, readable, frappe.get_meta)
+	]
+	for source in sets.sources(doctype, readable, frappe.get_meta):
+		if source["type_field"]:
+			filters = [[source["bind"], "in", names], [source["type_field"], "=", doctype]]
+			queries.append((source["doctype"], source["bind"], filters, source["bind"]))
+	found = []
+	for parent, label, filters, field in queries:
+		rows = frappe.get_list(
+			parent,
+			filters=filters,
+			pluck="name",
+			distinct=True,
+			order_by="name asc",
+			limit_page_length=RELATED_CAP + 1,
+		)
+		if parent == doctype:
+			rows = [other for other in rows if other not in names]
+		if rows:
+			found.append(
+				{
+					"doctype": parent,
+					"field": field,
+					"label": label,
+					"count": min(len(rows), RELATED_CAP),
+					"more": len(rows) > RELATED_CAP,
+					"names": rows[:RELATED_CAP],
+				}
+			)
+	return sorted(found, key=lambda row: (-row["count"], row["doctype"], row["label"]))
+
+
+RETIRE_ITEMS = 1000
+# Documents that keep using retired records (LC1): counted, never changed.
+RETIRE_USES = (
+	("Quotation", "Quotation Item", "item_code", "items"),
+	("Sales Order", "Sales Order Item", "item_code", "items"),
+	("ilL-Configured-Fixture", None, "fixture_template", "templates"),
+)
+
+
+@frappe.whitelist(methods=["POST"])
+def retire_impact(templates=None, item_pattern=None, items=None):
+	"""What Retire family (LC1) would also touch, and what keeps using it. Read-only.
+
+	``item_pattern`` finds the enabled Items whose code contains it (with ``items``, the Items to
+	retire). Returns {"items", "more_items", "uses"}: ``uses`` lists open quotations and sales orders
+	with those Items and configured fixtures built on ``templates``, as
+	[{"doctype", "count", "more", "names"}]. A DocType the user can't read is left out.
+	"""
+	require("catalog")
+	given = {"items": _json(items, []), "templates": _json(templates, [])}
+	for key, names in given.items():
+		if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
+			frappe.throw(_("{0} must be a list of names").format(key))
+		given[key] = list(dict.fromkeys(name for name in names if name))[: MAX_LOAD * 5]
+	pattern = str(item_pattern or "").strip()
+	more_items = False
+	if pattern:
+		if len(pattern) < 3 or "%" in pattern or "_" in pattern:
+			frappe.throw(_("Enter at least 3 characters of the Item code, without % or _"))
+		found = frappe.get_list(
+			"Item",
+			filters=[["item_code", "like", f"%{pattern}%"], ["disabled", "=", 0]],
+			pluck="name",
+			order_by="name asc",
+			limit_page_length=RETIRE_ITEMS + 1,
+		)
+		more_items = len(found) > RETIRE_ITEMS
+		given["items"] = list(dict.fromkeys([*given["items"], *found[:RETIRE_ITEMS]]))
+	uses = []
+	for doctype, child, field, key in RETIRE_USES:
+		if (
+			not given[key]
+			or not frappe.db.exists("DocType", doctype)
+			or not frappe.has_permission(doctype, "read")
+		):
+			continue
+		filters = [[child, field, "in", given[key]]] if child else [[field, "in", given[key]]]
+		if child:
+			filters.append(["docstatus", "<", 2])
+		names = frappe.get_list(
+			doctype,
+			filters=filters,
+			pluck="name",
+			distinct=True,
+			order_by="modified desc",
+			limit_page_length=RELATED_CAP + 1,
+		)
+		if names:
+			uses.append(
+				{
+					"doctype": doctype,
+					"count": min(len(names), RELATED_CAP),
+					"more": len(names) > RELATED_CAP,
+					"names": names[:20],
+				}
+			)
+	return {"items": given["items"], "more_items": more_items, "uses": uses}
+
+
 # ---------------------------------------------------------------- changesets
 
 
@@ -334,6 +460,7 @@ def create_changeset(title=None, ops=None, ui=None, media_rows=None):
 	"""A new Draft. ``ops`` may be empty."""
 	require("catalog")
 	operations = _json(ops, [])
+	state = _json(ui, {})
 	doc = frappe.get_doc(
 		{
 			"doctype": CHANGESET,
@@ -341,7 +468,8 @@ def create_changeset(title=None, ops=None, ui=None, media_rows=None):
 			"status": "Draft",
 			"revision": 1,
 			"ops_json": _encode(operations),
-			"ui_json": json.dumps(_json(ui, {})),
+			"ui_json": json.dumps(state),
+			"usage_json": usage.from_ui(state),
 			"media_json": _encode_media(media_rows) if media_rows is not None else None,
 		}
 	)
@@ -362,7 +490,11 @@ def save_changeset(name, base_revision, ops=None, ui=None, title=None, media_row
 	if ops is not None:
 		doc.ops_json = _encode(_json(ops, []))
 	if ui is not None:
-		doc.ui_json = json.dumps(_json(ui, {}))
+		state = _json(ui, {})
+		doc.ui_json = json.dumps(state)
+		used = usage.from_ui(state)
+		if used is not None:
+			doc.usage_json = used
 	if title is not None:
 		doc.title = (title or "").strip()[:140]
 	if media_rows is not None:
@@ -822,6 +954,9 @@ RECIPE_FIELDS = (
 	"series",
 	"product_name",
 	"prefix",
+	"version",
+	"use_count",
+	"last_used",
 	"owner",
 	"modified",
 )
@@ -830,6 +965,8 @@ RECIPE_FIELDS = (
 def _recipe_summary(doc):
 	row = {field: doc.get(field) for field in RECIPE_FIELDS}
 	row["modified"] = str(row["modified"])
+	row["last_used"] = str(row["last_used"]) if row.get("last_used") else None
+	row["version"] = frappe.utils.cint(row.get("version")) or 1
 	row["can_write"] = bool(doc.has_permission("write"))
 	return row
 
@@ -894,12 +1031,14 @@ def save_recipe(
 	product_name="",
 	shared=0,
 	name=None,
+	family=None,
 ):
 	"""Create a recipe, or replace one you own (``name``). A Records recipe can be built from a
-	changeset's new records (``changeset``) instead of a ``body``."""
+	changeset's new records (``changeset``), or from an existing family (``family``: {doctype, name},
+	with ``code``, C4), instead of a ``body``. Replacing a body raises the version (C6)."""
 	require("catalog")
 	if kind not in recipes.KINDS:
-		frappe.throw(_("Kind must be Records or Rows"))
+		frappe.throw(_("Kind must be Records, Rows, Set or Steps"))
 	if changeset:
 		source = frappe.get_doc(CHANGESET, changeset)
 		source.check_permission("read")
@@ -911,10 +1050,16 @@ def save_recipe(
 		)
 		if not recipes.count(body):
 			frappe.throw(_("The changeset has no new records to save as a recipe"))
+	elif family:
+		body = _family_recipe(_json(family, {}), (code or "").strip())
 	body = _json(body, {})
 	doc = frappe.get_doc(RECIPE, name) if name else frappe.new_doc(RECIPE)
 	if name:
 		doc.check_permission("write")
+		if _json(doc.body, {}) != body:
+			doc.version = (frappe.utils.cint(doc.version) or 1) + 1
+	else:
+		doc.version = 1
 	doc.update(
 		{
 			"recipe_name": (recipe_name or "").strip()[:140],
@@ -934,6 +1079,51 @@ def save_recipe(
 	return _recipe_summary(doc)
 
 
+# Stands in for the family code while the family is planned, so only records whose names carry the
+# code are copied into the recipe; anything shared (drivers, attributes) stays a link.
+FAMILY_MARK = "ZQXRECIPECODEXQZ"
+
+
+def _restore_code(value, code):
+	if isinstance(value, str):
+		# The rename keeps the case it matched (graph.same_case): a slug's code comes back lower case.
+		return value.replace(FAMILY_MARK, code.upper()).replace(FAMILY_MARK.lower(), code.lower())
+	if isinstance(value, list):
+		return [_restore_code(item, code) for item in value]
+	if isinstance(value, dict):
+		return {key: _restore_code(item, code) for key, item in value.items()}
+	return value
+
+
+def _family_recipe(spec, code):
+	"""A Records recipe body from an existing template's or product's family (C4)."""
+	doctype, root = spec.get("doctype"), spec.get("name")
+	if not doctype or not root:
+		frappe.throw(_("Pick the template or product to make the recipe from"))
+	_authorable(doctype)
+	if not code:
+		frappe.throw(_("Enter the family code its records are named with"))
+	if code.lower() not in str(root).lower():
+		frappe.throw(
+			_("{0} is not in the name {1}: enter the code its records are named with").format(code, root)
+		)
+	family_ = _family(300)
+	rename = graph.rule_renamer([{"find": code, "replace": FAMILY_MARK}], False)
+	nodes, _truncated = family_.plan((doctype, root), rename, None, {})
+	copies, _cleared = family_.copies(nodes, None)
+	operations = [
+		{"op": "create", "doctype": row["doctype"], "values": _restore_code(row["values"], code)}
+		for row in copies
+	]
+	doctypes = {op["doctype"] for op in operations}
+	body = recipes.from_ops(
+		operations, meta.schema([dt for dt in doctypes if dt in meta.authorable_doctypes()])
+	)
+	if not recipes.count(body):
+		frappe.throw(_("No records of the family carry the code {0} in their names").format(code))
+	return body
+
+
 @frappe.whitelist(methods=["POST"])
 def delete_recipe(name):
 	require("catalog")
@@ -941,6 +1131,61 @@ def delete_recipe(name):
 	doc.check_permission("delete")
 	frappe.delete_doc(RECIPE, doc.name)
 	return {"ok": True}
+
+
+@frappe.whitelist(methods=["POST"])
+def recipe_inputs(name, values=None):
+	"""Defaults a Steps recipe's inputs read from the site, given the values entered so far (C1)."""
+	require("catalog")
+	doc = frappe.get_doc(RECIPE, name)
+	doc.check_permission("read")
+	body = _json(doc.body, {})
+	authorable = set(meta.authorable_doctypes())
+	return steps.site_defaults(
+		body.get("inputs") or {},
+		_json(values, {}) or {},
+		frappe.get_list,
+		lambda doctype: doctype in authorable and frappe.has_permission(doctype, "read"),
+	)
+
+
+# ---------------------------------------------------------------- standard sets (speed PDR B)
+
+MAX_RELATED = 5000
+
+
+@frappe.whitelist(methods=["GET"])
+def set_sources(doctype):
+	"""Relationship DocTypes whose records bind to ``doctype``, for Save as set (B2)."""
+	require("catalog")
+	_authorable(doctype)
+	readable = [dt for dt in meta.authorable_doctypes() if frappe.has_permission(dt, "read")]
+	return sets.sources(doctype, readable, frappe.get_meta)
+
+
+@frappe.whitelist(methods=["POST"])
+def related_rows(doctype, field, names, fields=None):
+	"""Records of ``doctype`` whose ``field`` is one of ``names``, with ``fields``: the rows a set
+	would add to, so Apply set skips rows that exist (B1)."""
+	require("catalog")
+	_authorable(doctype)
+	names = _json(names, [])
+	if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
+		frappe.throw(_("names must be a list of record names"))
+	known = {df.fieldname for df in frappe.get_meta(doctype).fields}
+	wanted = [f for f in (_json(fields, None) or []) if isinstance(f, str) and f in known]
+	if field not in known:
+		frappe.throw(_("{0} has no field {1}").format(doctype, field))
+	if not names:
+		return {"rows": [], "truncated": False}
+	rows = frappe.get_list(
+		doctype,
+		filters=[[field, "in", names]],
+		fields=list(dict.fromkeys(["name", field, *wanted])),
+		order_by="name asc",
+		limit_page_length=MAX_RELATED + 1,
+	)
+	return {"rows": rows[:MAX_RELATED], "truncated": len(rows) > MAX_RELATED}
 
 
 # ---------------------------------------------------------------- families (WP 2.2)
@@ -993,6 +1238,45 @@ def upload(changeset):
 		return media.stage(doc.name, upload_.filename, upload_.stream.read())
 	except ValueError as error:
 		frappe.throw(str(error))
+
+
+FILES_CAP = 20
+IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".avif")
+
+
+@frappe.whitelist(methods=["GET"])
+def files(txt="", images=0):
+	"""Public files already on the site whose name contains ``txt`` (G2, reuse an existing file).
+
+	Only public files are listed: anyone with the link can already open them. One row per file URL,
+	newest first, at most FILES_CAP; ``images`` keeps only image files.
+	"""
+	require("catalog")
+	txt = str(txt or "").strip()
+	if len(txt) < 2:
+		return []
+	filters = [["is_folder", "=", 0], ["is_private", "=", 0], ["file_name", "like", f"%{txt}%"]]
+	rows = frappe.get_all(
+		"File",
+		filters=filters,
+		fields=["file_name", "file_url", "file_size", "modified"],
+		order_by="modified desc",
+		limit_page_length=FILES_CAP * 5,
+	)
+	found = {}
+	for row in rows:
+		url = row.file_url or ""
+		if not url.startswith("/files/") or url in found:
+			continue
+		if frappe.utils.cint(images) and not url.lower().endswith(IMAGE_EXTENSIONS):
+			continue
+		found[url] = {
+			"file_name": row.file_name,
+			"file_url": url,
+			"file_size": row.file_size,
+			"modified": str(row.modified or ""),
+		}
+	return list(found.values())[:FILES_CAP]
 
 
 # ---------------------------------------------------------------- impact and next steps (WP 2.5)
@@ -1090,3 +1374,66 @@ def impact(name):
 			for row in sorted(rows, key=lambda row: (not row.webflow_item_id, row.name))
 		]
 	}
+
+
+# ---------------------------------------------------------------- follow-ups (speed PDR J2)
+
+FOLLOW_UP_CAP = 50
+TEMPLATE_KINDS = ("ilL-Fixture-Template", "ilL-Tape-Neon-Template", "ilL-LED-Sheet-Template")
+FOLLOW_UPS = {
+	# Fill the empty sections of the Part Number Builder (Desk: the template's button).
+	"part_numbers": ("ilL-Fixture-Template",),
+	# Apply Calculations: save the template, which rebuilds its specifications and compatible
+	# power supplies, and saves its Webflow Product.
+	"calculations": TEMPLATE_KINDS,
+}
+
+
+def _run_follow_up(action, doctype, name):
+	if action == "part_numbers":
+		from illumenate_lighting.illumenate_lighting.doctype.ill_fixture_template.ill_fixture_template import (
+			populate_part_number_builder,
+		)
+
+		populate_part_number_builder(name)
+	else:
+		from illumenate_lighting.illumenate_lighting.template_listing import apply_calculations
+
+		apply_calculations(doctype, name)
+
+
+@frappe.whitelist(methods=["POST"])
+def follow_up(action, doctype, names):
+	"""Run a template's own rebuild on templates a changeset touched, after it is applied (J2).
+
+	``action`` is "part_numbers" or "calculations". Each template needs write permission; one that
+	fails is rolled back alone and reported. At most 50 at a time. Returns {"done", "failed"}.
+	"""
+	require("catalog")
+	allowed = FOLLOW_UPS.get(action)
+	if not allowed:
+		frappe.throw(_("Unknown follow-up: {0}").format(action))
+	if doctype not in allowed:
+		frappe.throw(_("{0} can't be run on {1}").format(action, doctype))
+	names = _json(names, [])
+	if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
+		frappe.throw(_("names must be a list of record names"))
+	names = list(dict.fromkeys(name for name in names if name))
+	if len(names) > FOLLOW_UP_CAP:
+		frappe.throw(_("Run this on at most {0} records at a time").format(FOLLOW_UP_CAP))
+	done, failed = [], []
+	for name in names:
+		if not frappe.db.exists(doctype, name):
+			failed.append({"name": name, "error": _("not found")})
+			continue
+		if not frappe.has_permission(doctype, "write", doc=name):
+			failed.append({"name": name, "error": _("you can't edit it")})
+			continue
+		frappe.db.savepoint("catalog_follow_up")
+		try:
+			_run_follow_up(action, doctype, name)
+			done.append(name)
+		except Exception as error:
+			frappe.db.rollback(save_point="catalog_follow_up")
+			failed.append({"name": name, "error": str(error) or type(error).__name__})
+	return {"done": done, "failed": failed}

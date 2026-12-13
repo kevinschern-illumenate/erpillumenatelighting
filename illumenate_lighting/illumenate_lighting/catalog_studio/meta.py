@@ -61,7 +61,8 @@ def group(name):
 	if name.startswith("ilL-Rel-"):
 		return "Maps"
 	if name.endswith("-Submittal-Mapping"):
-		return "Submittal mappings"
+		# Spec submittals now come from Generate Spec and the configured spec sheets (speed PDR L3).
+		return "Legacy"
 	return "Webflow"
 
 

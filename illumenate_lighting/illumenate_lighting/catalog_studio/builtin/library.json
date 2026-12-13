@@ -1,0 +1,6373 @@
+[
+ {
+  "id": "CP1",
+  "label": "New CCT, output level or certification",
+  "job": "Components",
+  "description": "New attribute values: CCTs (code and label from the kelvin), output levels (code from the lumens) and certifications. Fill only the parts you need. Run \"Add a CCT\" or \"Add an output level\" next to use them on a family.",
+  "body": {
+   "schema_version": 3,
+   "job": "Components",
+   "inputs": {
+    "kelvins": {
+     "type": "number",
+     "many": true,
+     "label": "CCTs (kelvin)",
+     "required": false,
+     "help": "One per line: 2400, 3500"
+    },
+    "lumens": {
+     "type": "number",
+     "many": true,
+     "label": "Output levels (lm/ft)",
+     "required": false,
+     "help": "One per line: 200, 400"
+    },
+    "tape_level": {
+     "type": "yes_no",
+     "label": "Output levels are for tape",
+     "default": true
+    },
+    "fixture_level": {
+     "type": "yes_no",
+     "label": "Output levels are for fixtures",
+     "default": true
+    },
+    "certification": {
+     "type": "text",
+     "label": "Certification name",
+     "required": false,
+     "help": "For example DLC Premium"
+    },
+    "certification_code": {
+     "type": "text",
+     "label": "Certification code",
+     "required": false,
+     "help": "For example DLC-P"
+    },
+    "certification_body": {
+     "type": "text",
+     "label": "Certifying body",
+     "required": false
+    }
+   },
+   "steps": [
+    {
+     "create": {
+      "doctype": "ilL-Attribute-CCT",
+      "for_each": "kelvins",
+      "values": {
+       "cct_name": "{kelvins}K",
+       "code": "{kelvins|times:0.01}K",
+       "kelvin": "{kelvins}",
+       "label": "{kelvins}K",
+       "is_active": 1
+      }
+     },
+     "when": "kelvins"
+    },
+    {
+     "create": {
+      "doctype": "ilL-Attribute-Output Level",
+      "for_each": "lumens",
+      "values": {
+       "output_level_name": "{lumens} lm/ft",
+       "value": "{lumens}",
+       "sku_code": "{lumens}",
+       "is_tape_level": "{tape_level}",
+       "is_fixture_level": "{fixture_level}"
+      }
+     },
+     "when": "lumens"
+    },
+    {
+     "create": {
+      "doctype": "ilL-Attribute-Certification",
+      "values": {
+       "certification_name": "{certification}",
+       "certification_code": "{certification_code}",
+       "certification_body": "{certification_body}",
+       "is_active": 1
+      }
+     },
+     "when": "certification"
+    }
+   ],
+   "after": [
+    "Upload the certification badge images (light and dark) after Apply",
+    "Set the CCT colour and lumen multiplier if fixtures use them"
+   ]
+  },
+  "example": {
+   "kelvins": [
+    2400
+   ],
+   "lumens": [
+    400
+   ],
+   "certification": "DLC Premium",
+   "certification_code": "DLC-P"
+  }
+ },
+ {
+  "id": "CP2",
+  "label": "New accessory",
+  "job": "Components",
+  "description": "A joiner, connector, clip or other accessory: its Item and accessory spec with a quantity rule, and optionally a mounting map on chosen fixture templates.",
+  "body": {
+   "schema_version": 3,
+   "job": "Components",
+   "inputs": {
+    "code": {
+     "type": "text",
+     "label": "Item code",
+     "help": "For example ACC-RA01-JN-L"
+    },
+    "name": {
+     "type": "text",
+     "label": "Item name"
+    },
+    "group": {
+     "type": "pick",
+     "doctype": "Item Group",
+     "label": "Item Group",
+     "default": "Accessories"
+    },
+    "kind": {
+     "type": "choice",
+     "label": "Type",
+     "options": [
+      "Joiner",
+      "Connector",
+      "Mounting",
+      "Hardware",
+      "Gasket",
+      "Feed",
+      "Leader"
+     ]
+    },
+    "family": {
+     "type": "text",
+     "label": "Profile family code",
+     "required": false
+    },
+    "rule": {
+     "type": "choice",
+     "label": "Quantity rule",
+     "options": [
+      {
+       "value": "Per Fixture",
+       "label": "Per fixture",
+       "map": "PER_FIXTURE"
+      },
+      {
+       "value": "Per Joint",
+       "label": "Per joint",
+       "map": "PER_SEGMENT"
+      },
+      {
+       "value": "Per Run",
+       "label": "Per run",
+       "map": "PER_RUN"
+      },
+      {
+       "value": "Per x mm",
+       "label": "One per x mm",
+       "map": "PER_X_MM"
+      }
+     ],
+     "default": "Per Fixture"
+    },
+    "every": {
+     "type": "number",
+     "label": "Quantity value",
+     "default": 1
+    },
+    "method": {
+     "type": "pick",
+     "doctype": "ilL-Attribute-Mounting Method",
+     "label": "Mounting method",
+     "required": false,
+     "help": "For a mounting accessory"
+    },
+    "templates": {
+     "type": "pick",
+     "many": true,
+     "doctype": "ilL-Fixture-Template",
+     "label": "Add a mounting map on these templates",
+     "required": false
+    }
+   },
+   "steps": [
+    {
+     "create": {
+      "doctype": "Item",
+      "values": {
+       "item_code": "{code}",
+       "item_name": "{name}",
+       "item_group": "{group}",
+       "stock_uom": "Ea",
+       "is_stock_item": 1,
+       "is_sales_item": 1,
+       "is_purchase_item": 1
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Spec-Accessory",
+      "values": {
+       "item": "{code}",
+       "type": "{kind}",
+       "profile_family": "{family}",
+       "mounting_method": "{method}",
+       "qty_rule_type": "{rule}",
+       "qty_rule_value": "{every}"
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Rel-Mounting-Accessory-Map",
+      "for_each": "templates",
+      "values": {
+       "template_type": "ilL-Fixture-Template",
+       "fixture_template": "{templates}",
+       "mounting_method": "{method}",
+       "accessory_item": "{code}",
+       "qty_rule_type": "{rule.map}",
+       "qty_rule_value": "{every}",
+       "rounding": "CEIL",
+       "is_active": 1
+      }
+     },
+     "when": "method"
+    }
+   ],
+   "after": [
+    "Upload the Item image and the cross-section file"
+   ]
+  },
+  "example": {
+   "code": "ACC-DEMO-JN-L",
+   "name": "Example L joiner",
+   "kind": "Joiner",
+   "family": "DEMO",
+   "rule": "Per Joint"
+  }
+ },
+ {
+  "id": "CP3",
+  "label": "New series",
+  "job": "Components",
+  "description": "A series attribute, ready for \"New profile family\", \"Static white tape family\" or \"Static white neon family\".",
+  "body": {
+   "schema_version": 3,
+   "job": "Components",
+   "inputs": {
+    "name": {
+     "type": "text",
+     "label": "Series name",
+     "help": "For example Radiant"
+    },
+    "code": {
+     "type": "text",
+     "label": "Series code",
+     "help": "For example RA"
+    },
+    "short": {
+     "type": "text",
+     "label": "Short description",
+     "required": false
+    },
+    "order": {
+     "type": "number",
+     "label": "Sort order",
+     "required": false
+    }
+   },
+   "steps": [
+    {
+     "create": {
+      "doctype": "ilL-Attribute-Series",
+      "values": {
+       "series_name": "{name}",
+       "code": "{code}",
+       "short_description": "{short}",
+       "sort_order": "{order}",
+       "is_active": 1
+      }
+     }
+    }
+   ],
+   "after": [
+    "Upload the series featured image and write its description"
+   ]
+  },
+  "example": {
+   "name": "Kestrel",
+   "code": "KS"
+  }
+ },
+ {
+  "id": "E1",
+  "label": "Add a CCT to a tape or neon family",
+  "job": "Extend",
+  "description": "Copies the family's tape Items, specs, offerings and leader-cable maps at one CCT to each new CCT (codes and names follow, 27K becomes 30K), and adds the CCT to the template's specs and options.",
+  "body": {
+   "schema_version": 3,
+   "job": "Extend",
+   "inputs": {
+    "template": {
+     "type": "pick",
+     "doctype": "ilL-Tape-Neon-Template",
+     "label": "Tape or neon template"
+    },
+    "like": {
+     "type": "pick",
+     "doctype": "ilL-Attribute-CCT",
+     "label": "Copy from this CCT",
+     "help": "One the family already offers"
+    },
+    "ccts": {
+     "type": "pick",
+     "many": true,
+     "doctype": "ilL-Attribute-CCT",
+     "label": "New CCTs"
+    }
+   },
+   "steps": [
+    {
+     "open": {
+      "doctype": "ilL-Tape-Neon-Template",
+      "names": "{template}",
+      "as": "tpl"
+     }
+    },
+    {
+     "find": {
+      "doctype": "ilL-Spec-LED Tape",
+      "filters": [
+       [
+        "name",
+        "in",
+        "{tpl.allowed_tape_specs.tape_spec}"
+       ],
+       [
+        "name",
+        "like",
+        "%-{like.code}-%"
+       ]
+      ],
+      "as": "old_specs"
+     }
+    },
+    {
+     "find": {
+      "doctype": "Item",
+      "names": "{old_specs.item}",
+      "as": "old_items"
+     }
+    },
+    {
+     "find": {
+      "doctype": "ilL-Rel-Tape Offering",
+      "filters": [
+       [
+        "tape_spec",
+        "in",
+        "{old_specs}"
+       ]
+      ],
+      "as": "old_offers"
+     }
+    },
+    {
+     "find": {
+      "doctype": "ilL-Rel-Leader-Cable-Map",
+      "filters": [
+       [
+        "tape_spec",
+        "in",
+        "{old_specs}"
+       ]
+      ],
+      "as": "old_leaders",
+      "optional": true
+     }
+    },
+    {
+     "create": {
+      "doctype": "Item",
+      "for_each": [
+       "old_items",
+       "ccts"
+      ],
+      "values": {
+       "item_code": "{old_items.item_code}",
+       "item_name": "{old_items.item_name}",
+       "item_group": "{old_items.item_group}",
+       "stock_uom": "{old_items.stock_uom}",
+       "is_stock_item": "{old_items.is_stock_item}",
+       "is_sales_item": "{old_items.is_sales_item}",
+       "is_purchase_item": "{old_items.is_purchase_item}"
+      },
+      "replace": {
+       "-{like.code}-": "-{ccts.code}-",
+       "{like}": "{ccts}"
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Spec-LED Tape",
+      "for_each": [
+       "old_specs",
+       "ccts"
+      ],
+      "copy": "old_specs",
+      "replace": {
+       "-{like.code}-": "-{ccts.code}-",
+       "{like}": "{ccts}"
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Rel-Tape Offering",
+      "for_each": [
+       "old_offers",
+       "ccts"
+      ],
+      "copy": "old_offers",
+      "values": {
+       "cct": "{ccts}"
+      },
+      "replace": {
+       "-{like.code}-": "-{ccts.code}-",
+       "{like}": "{ccts}"
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Rel-Leader-Cable-Map",
+      "for_each": [
+       "old_leaders",
+       "ccts"
+      ],
+      "copy": "old_leaders",
+      "replace": {
+       "-{like.code}-": "-{ccts.code}-",
+       "{like}": "{ccts}"
+      }
+     }
+    },
+    {
+     "add_rows": {
+      "to": "tpl",
+      "table": "allowed_tape_specs",
+      "from_table": true,
+      "for_each": "ccts",
+      "replace": {
+       "-{like.code}-": "-{ccts.code}-"
+      },
+      "key": [
+       "tape_spec",
+       "environment_rating"
+      ]
+     }
+    },
+    {
+     "add_rows": {
+      "to": "tpl",
+      "table": "allowed_options",
+      "for_each": "ccts",
+      "rows": [
+       {
+        "option_type": "CCT",
+        "cct": "{ccts}",
+        "is_active": 1
+       }
+      ],
+      "key": [
+       "option_type",
+       "cct"
+      ]
+     }
+    }
+   ],
+   "after": [
+    "Fixture templates that use this tape need the new offerings in Allowed Tape Offerings",
+    "Generate Spec on the template"
+   ]
+  },
+  "example": {
+   "template": "cob-demo-sw",
+   "like": "2700K",
+   "ccts": [
+    "5000K"
+   ]
+  }
+ },
+ {
+  "id": "E2",
+  "label": "Add an output level to a tape or neon family",
+  "job": "Extend",
+  "description": "Copies the family's tape Items, specs, offerings and leader-cable maps at one output to each new output (codes and names follow, 300 becomes 500), sets lumens per foot, and adds the output to the template's specs and options.",
+  "body": {
+   "schema_version": 3,
+   "job": "Extend",
+   "inputs": {
+    "template": {
+     "type": "pick",
+     "doctype": "ilL-Tape-Neon-Template",
+     "label": "Tape or neon template"
+    },
+    "like": {
+     "type": "pick",
+     "doctype": "ilL-Attribute-Output Level",
+     "label": "Copy from this output",
+     "help": "One the family already offers"
+    },
+    "outputs": {
+     "type": "pick",
+     "many": true,
+     "doctype": "ilL-Attribute-Output Level",
+     "label": "New outputs"
+    },
+    "watts": {
+     "type": "number",
+     "label": "Watts per foot",
+     "required": false,
+     "help": "Leave empty to keep the copied value"
+    },
+    "max_run": {
+     "type": "number",
+     "label": "Max run on one feed (ft)",
+     "required": false,
+     "help": "Leave empty to keep the copied value"
+    }
+   },
+   "steps": [
+    {
+     "open": {
+      "doctype": "ilL-Tape-Neon-Template",
+      "names": "{template}",
+      "as": "tpl"
+     }
+    },
+    {
+     "find": {
+      "doctype": "ilL-Spec-LED Tape",
+      "filters": [
+       [
+        "name",
+        "in",
+        "{tpl.allowed_tape_specs.tape_spec}"
+       ],
+       [
+        "name",
+        "like",
+        "%-{like.value}-%"
+       ]
+      ],
+      "as": "old_specs"
+     }
+    },
+    {
+     "find": {
+      "doctype": "Item",
+      "names": "{old_specs.item}",
+      "as": "old_items"
+     }
+    },
+    {
+     "find": {
+      "doctype": "ilL-Rel-Tape Offering",
+      "filters": [
+       [
+        "tape_spec",
+        "in",
+        "{old_specs}"
+       ]
+      ],
+      "as": "old_offers"
+     }
+    },
+    {
+     "find": {
+      "doctype": "ilL-Rel-Leader-Cable-Map",
+      "filters": [
+       [
+        "tape_spec",
+        "in",
+        "{old_specs}"
+       ]
+      ],
+      "as": "old_leaders",
+      "optional": true
+     }
+    },
+    {
+     "create": {
+      "doctype": "Item",
+      "for_each": [
+       "old_items",
+       "outputs"
+      ],
+      "values": {
+       "item_code": "{old_items.item_code}",
+       "item_name": "{old_items.item_name}",
+       "item_group": "{old_items.item_group}",
+       "stock_uom": "{old_items.stock_uom}",
+       "is_stock_item": "{old_items.is_stock_item}",
+       "is_sales_item": "{old_items.is_sales_item}",
+       "is_purchase_item": "{old_items.is_purchase_item}"
+      },
+      "replace": {
+       "-{like.value}-": "-{outputs.value}-",
+       "{like}": "{outputs}"
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Spec-LED Tape",
+      "for_each": [
+       "old_specs",
+       "outputs"
+      ],
+      "copy": "old_specs",
+      "values": {
+       "lumens_per_foot": "{outputs.value}",
+       "watts_per_foot": "{watts}",
+       "max_run_single_feed_ft": "{max_run}"
+      },
+      "replace": {
+       "-{like.value}-": "-{outputs.value}-",
+       "{like}": "{outputs}"
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Rel-Tape Offering",
+      "for_each": [
+       "old_offers",
+       "outputs"
+      ],
+      "copy": "old_offers",
+      "values": {
+       "output_level": "{outputs}"
+      },
+      "replace": {
+       "-{like.value}-": "-{outputs.value}-",
+       "{like}": "{outputs}"
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Rel-Leader-Cable-Map",
+      "for_each": [
+       "old_leaders",
+       "outputs"
+      ],
+      "copy": "old_leaders",
+      "replace": {
+       "-{like.value}-": "-{outputs.value}-",
+       "{like}": "{outputs}"
+      }
+     }
+    },
+    {
+     "add_rows": {
+      "to": "tpl",
+      "table": "allowed_tape_specs",
+      "from_table": true,
+      "for_each": "outputs",
+      "replace": {
+       "-{like.value}-": "-{outputs.value}-"
+      },
+      "key": [
+       "tape_spec",
+       "environment_rating"
+      ]
+     }
+    },
+    {
+     "add_rows": {
+      "to": "tpl",
+      "table": "allowed_options",
+      "for_each": "outputs",
+      "rows": [
+       {
+        "option_type": "Output Level",
+        "output_level": "{outputs}",
+        "is_active": 1
+       }
+      ],
+      "key": [
+       "option_type",
+       "output_level"
+      ]
+     }
+    }
+   ],
+   "after": [
+    "Check watts per foot and max run on each new spec",
+    "Fixture templates that use this tape need the new offerings in Allowed Tape Offerings",
+    "Generate Spec on the template"
+   ]
+  },
+  "example": {
+   "template": "cob-demo-sw",
+   "like": "300 lm/ft",
+   "outputs": [
+    "500 lm/ft"
+   ],
+   "watts": 4.1
+  }
+ },
+ {
+  "id": "E3",
+  "label": "Add an environment rating to a tape or neon family",
+  "job": "Extend",
+  "description": "Copies the family's tape Items, specs, offerings and leader-cable maps at one environment rating to each new rating (Dry becomes Wet, -20- becomes -67- in the codes), and adds the rating to the template's specs and options.",
+  "body": {
+   "schema_version": 3,
+   "job": "Extend",
+   "inputs": {
+    "template": {
+     "type": "pick",
+     "doctype": "ilL-Tape-Neon-Template",
+     "label": "Tape or neon template"
+    },
+    "like": {
+     "type": "pick",
+     "doctype": "ilL-Attribute-Environment Rating",
+     "label": "Copy from this rating",
+     "help": "One the family already offers"
+    },
+    "ratings": {
+     "type": "pick",
+     "many": true,
+     "doctype": "ilL-Attribute-Environment Rating",
+     "label": "New ratings"
+    }
+   },
+   "steps": [
+    {
+     "open": {
+      "doctype": "ilL-Tape-Neon-Template",
+      "names": "{template}",
+      "as": "tpl"
+     }
+    },
+    {
+     "find": {
+      "doctype": "ilL-Spec-LED Tape",
+      "filters": [
+       [
+        "name",
+        "in",
+        "{tpl.allowed_tape_specs.tape_spec}"
+       ],
+       [
+        "name",
+        "like",
+        "%-{like.code}-%"
+       ]
+      ],
+      "as": "old_specs"
+     }
+    },
+    {
+     "find": {
+      "doctype": "Item",
+      "names": "{old_specs.item}",
+      "as": "old_items"
+     }
+    },
+    {
+     "find": {
+      "doctype": "ilL-Rel-Tape Offering",
+      "filters": [
+       [
+        "tape_spec",
+        "in",
+        "{old_specs}"
+       ]
+      ],
+      "as": "old_offers"
+     }
+    },
+    {
+     "find": {
+      "doctype": "ilL-Rel-Leader-Cable-Map",
+      "filters": [
+       [
+        "tape_spec",
+        "in",
+        "{old_specs}"
+       ]
+      ],
+      "as": "old_leaders",
+      "optional": true
+     }
+    },
+    {
+     "create": {
+      "doctype": "Item",
+      "for_each": [
+       "old_items",
+       "ratings"
+      ],
+      "values": {
+       "item_code": "{old_items.item_code}",
+       "item_name": "{old_items.item_name}",
+       "item_group": "{old_items.item_group}",
+       "stock_uom": "{old_items.stock_uom}",
+       "is_stock_item": "{old_items.is_stock_item}",
+       "is_sales_item": "{old_items.is_sales_item}",
+       "is_purchase_item": "{old_items.is_purchase_item}"
+      },
+      "replace": {
+       "-{like.code}-": "-{ratings.code}-"
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Spec-LED Tape",
+      "for_each": [
+       "old_specs",
+       "ratings"
+      ],
+      "copy": "old_specs",
+      "replace": {
+       "-{like.code}-": "-{ratings.code}-"
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Rel-Tape Offering",
+      "for_each": [
+       "old_offers",
+       "ratings"
+      ],
+      "copy": "old_offers",
+      "replace": {
+       "-{like.code}-": "-{ratings.code}-"
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Rel-Leader-Cable-Map",
+      "for_each": [
+       "old_leaders",
+       "ratings"
+      ],
+      "copy": "old_leaders",
+      "values": {
+       "environment_rating": "{ratings}"
+      },
+      "replace": {
+       "-{like.code}-": "-{ratings.code}-"
+      }
+     }
+    },
+    {
+     "add_rows": {
+      "to": "tpl",
+      "table": "allowed_tape_specs",
+      "from_table": true,
+      "for_each": "ratings",
+      "replace": {
+       "-{like.code}-": "-{ratings.code}-",
+       "{like}": "{ratings}"
+      },
+      "key": [
+       "tape_spec",
+       "environment_rating"
+      ]
+     }
+    },
+    {
+     "add_rows": {
+      "to": "tpl",
+      "table": "allowed_options",
+      "for_each": "ratings",
+      "rows": [
+       {
+        "option_type": "Environment Rating",
+        "environment_rating": "{ratings}",
+        "is_active": 1
+       }
+      ],
+      "key": [
+       "option_type",
+       "environment_rating"
+      ]
+     }
+    }
+   ],
+   "after": [
+    "Check IP-specific values (max run, leader cable) on the new specs",
+    "Generate Spec on the template"
+   ]
+  },
+  "example": {
+   "template": "cob-demo-sw",
+   "like": "Dry",
+   "ratings": [
+    "Submersible"
+   ]
+  }
+ },
+ {
+  "id": "E4",
+  "label": "Add a finish to a profile family",
+  "job": "Extend",
+  "description": "Copies a profile's Item, spec and profile-lens relationship to each new finish (CH-CA01-SV becomes CH-CA01-BK), adds the finish to every fixture template and kit of the family, and adds the kit profile maps.",
+  "body": {
+   "schema_version": 3,
+   "job": "Extend",
+   "inputs": {
+    "profile": {
+     "type": "pick",
+     "doctype": "ilL-Spec-Profile",
+     "label": "Copy from this profile",
+     "help": "A finish the family already has"
+    },
+    "finishes": {
+     "type": "pick",
+     "many": true,
+     "doctype": "ilL-Attribute-Finish",
+     "label": "New finishes"
+    }
+   },
+   "steps": [
+    {
+     "find": {
+      "doctype": "Item",
+      "names": "{profile.item}",
+      "as": "old_item"
+     }
+    },
+    {
+     "find": {
+      "doctype": "ilL-Rel-Profile Lens",
+      "names": "{profile}",
+      "as": "old_lenses",
+      "optional": true
+     }
+    },
+    {
+     "create": {
+      "doctype": "Item",
+      "for_each": [
+       "old_item",
+       "finishes"
+      ],
+      "values": {
+       "item_code": "{old_item.item_code}",
+       "item_name": "{old_item.item_name}",
+       "item_group": "{old_item.item_group}",
+       "stock_uom": "{old_item.stock_uom}",
+       "is_stock_item": "{old_item.is_stock_item}",
+       "is_sales_item": "{old_item.is_sales_item}",
+       "is_purchase_item": "{old_item.is_purchase_item}"
+      },
+      "replace": {
+       "-{profile.variant_code}": "-{finishes.code}"
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Spec-Profile",
+      "for_each": [
+       "profile",
+       "finishes"
+      ],
+      "copy": {
+       "from": "profile",
+       "except": [
+        "dimensions"
+       ]
+      },
+      "values": {
+       "variant_code": "{finishes.code}"
+      },
+      "replace": {
+       "-{profile.variant_code}": "-{finishes.code}"
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Rel-Profile Lens",
+      "for_each": [
+       "old_lenses",
+       "finishes"
+      ],
+      "copy": {
+       "from": "old_lenses",
+       "except": [
+        "profile_item",
+        "lens_interface",
+        "series"
+       ]
+      },
+      "replace": {
+       "-{profile.variant_code}": "-{finishes.code}"
+      }
+     }
+    },
+    {
+     "open": {
+      "doctype": "ilL-Fixture-Template",
+      "filters": [
+       [
+        "default_profile_family",
+        "=",
+        "{profile.family}"
+       ]
+      ],
+      "as": "templates",
+      "optional": true
+     }
+    },
+    {
+     "add_rows": {
+      "to": "templates",
+      "table": "allowed_options",
+      "for_each": "finishes",
+      "rows": [
+       {
+        "option_type": "Finish",
+        "finish": "{finishes}",
+        "is_active": 1
+       }
+      ],
+      "key": [
+       "option_type",
+       "finish"
+      ]
+     }
+    },
+    {
+     "open": {
+      "doctype": "ilL-Extrusion-Kit-Template",
+      "filters": [
+       [
+        "default_profile_family",
+        "=",
+        "{profile.family}"
+       ]
+      ],
+      "as": "kits",
+      "optional": true
+     }
+    },
+    {
+     "add_rows": {
+      "to": "kits",
+      "table": "allowed_options",
+      "for_each": "finishes",
+      "rows": [
+       {
+        "option_type": "Finish",
+        "finish": "{finishes}",
+        "is_active": 1
+       }
+      ],
+      "key": [
+       "option_type",
+       "finish"
+      ]
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Rel-Kit-Profile-Map",
+      "for_each": [
+       "kits",
+       "finishes"
+      ],
+      "values": {
+       "kit_template": "{kits}",
+       "finish": "{finishes}",
+       "profile_spec": "{profile}",
+       "is_active": 1
+      },
+      "replace": {
+       "-{profile.variant_code}": "-{finishes.code}"
+      }
+     }
+    }
+   ],
+   "after": [
+    "Add endcaps in the new finish's color if the family needs them",
+    "Generate Spec on the templates"
+   ]
+  },
+  "example": {
+   "profile": "CH-DEMO-SV",
+   "finishes": [
+    "Bronze"
+   ]
+  }
+ },
+ {
+  "id": "E5",
+  "label": "Add a lens appearance to a profile family",
+  "job": "Extend",
+  "description": "A new lens Item and spec for each appearance (LNS-RA01-WH-FR gives LNS-RA01-WH-CL), added to the profile-lens relationships, the allowed options of every fixture template and kit of the family, and the kit lens maps.",
+  "body": {
+   "schema_version": 3,
+   "job": "Extend",
+   "inputs": {
+    "like": {
+     "type": "pick",
+     "doctype": "ilL-Spec-Lens",
+     "label": "Copy from this lens",
+     "help": "A lens the family already has"
+    },
+    "prefix": {
+     "type": "text",
+     "label": "Lens code without the appearance",
+     "help": "For example LNS-RA01-WH; the new codes are <prefix>-<appearance code>"
+    },
+    "lenses": {
+     "type": "pick",
+     "many": true,
+     "doctype": "ilL-Attribute-Lens Appearance",
+     "label": "New lens appearances"
+    }
+   },
+   "steps": [
+    {
+     "find": {
+      "doctype": "Item",
+      "names": "{like.item}",
+      "as": "old_item"
+     }
+    },
+    {
+     "create": {
+      "doctype": "Item",
+      "for_each": [
+       "old_item",
+       "lenses"
+      ],
+      "values": {
+       "item_code": "{prefix}-{lenses.code}",
+       "item_name": "{old_item.item_name}",
+       "item_group": "{old_item.item_group}",
+       "stock_uom": "{old_item.stock_uom}",
+       "is_stock_item": "{old_item.is_stock_item}",
+       "is_sales_item": "{old_item.is_sales_item}",
+       "is_purchase_item": "{old_item.is_purchase_item}"
+      },
+      "replace": {
+       "{like.lens_appearance}": "{lenses}"
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Spec-Lens",
+      "for_each": [
+       "like",
+       "lenses"
+      ],
+      "as": "new_lenses",
+      "copy": {
+       "from": "like",
+       "except": [
+        "item"
+       ]
+      },
+      "values": {
+       "item": "{prefix}-{lenses.code}",
+       "lens_appearance": "{lenses}"
+      }
+     }
+    },
+    {
+     "find": {
+      "doctype": "ilL-Spec-Profile",
+      "filters": [
+       [
+        "family",
+        "=",
+        "{like.family}"
+       ]
+      ],
+      "as": "profiles",
+      "optional": true
+     }
+    },
+    {
+     "open": {
+      "doctype": "ilL-Rel-Profile Lens",
+      "names": "{profiles}",
+      "as": "pairs",
+      "optional": true
+     }
+    },
+    {
+     "add_rows": {
+      "to": "pairs",
+      "table": "compatible_lenses",
+      "for_each": "lenses",
+      "rows": [
+       {
+        "lens_spec": "{prefix}-{lenses.code}"
+       }
+      ],
+      "key": [
+       "lens_spec"
+      ],
+      "optional": true
+     }
+    },
+    {
+     "open": {
+      "doctype": "ilL-Fixture-Template",
+      "filters": [
+       [
+        "default_profile_family",
+        "=",
+        "{like.family}"
+       ]
+      ],
+      "as": "templates",
+      "optional": true
+     }
+    },
+    {
+     "add_rows": {
+      "to": "templates",
+      "table": "allowed_options",
+      "for_each": "lenses",
+      "rows": [
+       {
+        "option_type": "Lens Appearance",
+        "lens_appearance": "{lenses}",
+        "is_active": 1
+       }
+      ],
+      "key": [
+       "option_type",
+       "lens_appearance"
+      ],
+      "optional": true
+     }
+    },
+    {
+     "open": {
+      "doctype": "ilL-Extrusion-Kit-Template",
+      "filters": [
+       [
+        "default_profile_family",
+        "=",
+        "{like.family}"
+       ]
+      ],
+      "as": "kits",
+      "optional": true
+     }
+    },
+    {
+     "add_rows": {
+      "to": "kits",
+      "table": "allowed_options",
+      "for_each": "lenses",
+      "rows": [
+       {
+        "option_type": "Lens Appearance",
+        "lens_appearance": "{lenses}",
+        "is_active": 1
+       }
+      ],
+      "key": [
+       "option_type",
+       "lens_appearance"
+      ],
+      "optional": true
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Rel-Kit-Lens-Map",
+      "for_each": [
+       "kits",
+       "lenses"
+      ],
+      "values": {
+       "kit_template": "{kits}",
+       "lens_appearance": "{lenses}",
+       "lens_spec": "{prefix}-{lenses.code}",
+       "is_active": 1
+      }
+     }
+    }
+   ],
+   "after": [
+    "Add the lens code to the part-number steps on the templates if they list lens codes",
+    "Check transmission and diffusion on the new lens specs",
+    "Generate Spec on the templates"
+   ]
+  },
+  "example": {
+   "like": "LNS-DEMO-WH-CL",
+   "prefix": "LNS-DEMO-WH",
+   "lenses": [
+    "Opal"
+   ]
+  }
+ },
+ {
+  "id": "E6",
+  "label": "Add a mounting method to a profile family",
+  "job": "Extend",
+  "description": "A mounting accessory Item and spec for each method (ACC-RA01-MC), a mounting map with its quantity rule on every fixture template of the family, and the kit mounting maps and options.",
+  "body": {
+   "schema_version": 3,
+   "job": "Extend",
+   "inputs": {
+    "family": {
+     "type": "text",
+     "label": "Profile family code",
+     "help": "For example RA01"
+    },
+    "mount": {
+     "type": "text",
+     "label": "Mounting class",
+     "help": "SF, RC, SP and so on; names show it as [SF]"
+    },
+    "series": {
+     "type": "pick",
+     "doctype": "ilL-Attribute-Series",
+     "label": "Series"
+    },
+    "methods": {
+     "type": "pick",
+     "many": true,
+     "doctype": "ilL-Attribute-Mounting Method",
+     "label": "New mounting methods"
+    },
+    "rule": {
+     "type": "choice",
+     "label": "Quantity rule",
+     "options": [
+      {
+       "value": "PER_X_MM",
+       "label": "One per x mm",
+       "spec": "Per x mm"
+      },
+      {
+       "value": "PER_FIXTURE",
+       "label": "Per fixture",
+       "spec": "Per Fixture"
+      },
+      {
+       "value": "PER_RUN",
+       "label": "Per run",
+       "spec": "Per Run"
+      }
+     ],
+     "default": "PER_X_MM"
+    },
+    "every": {
+     "type": "number",
+     "label": "Quantity value",
+     "default": 333.33,
+     "help": "The mm between clips",
+     "or the count per fixture or run": null
+    },
+    "minimum": {
+     "type": "number",
+     "label": "Minimum quantity",
+     "default": 2
+    }
+   },
+   "steps": [
+    {
+     "create": {
+      "doctype": "Item",
+      "for_each": "methods",
+      "values": {
+       "item_code": "ACC-{family}-{methods.code}",
+       "item_name": "{series} [{mount}]-{methods}",
+       "item_group": "Mounting",
+       "stock_uom": "Ea",
+       "is_stock_item": 1,
+       "is_sales_item": 1,
+       "is_purchase_item": 1
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Spec-Accessory",
+      "for_each": "methods",
+      "values": {
+       "item": "ACC-{family}-{methods.code}",
+       "type": "Mounting",
+       "profile_family": "{family}",
+       "mounting_method": "{methods}",
+       "qty_rule_type": "{rule.spec}",
+       "qty_rule_value": "{every}"
+      }
+     }
+    },
+    {
+     "open": {
+      "doctype": "ilL-Fixture-Template",
+      "filters": [
+       [
+        "default_profile_family",
+        "=",
+        "{family}"
+       ]
+      ],
+      "as": "templates",
+      "optional": true
+     }
+    },
+    {
+     "add_rows": {
+      "to": "templates",
+      "table": "allowed_options",
+      "for_each": "methods",
+      "rows": [
+       {
+        "option_type": "Mounting Method",
+        "mounting_method": "{methods}",
+        "is_active": 1
+       }
+      ],
+      "key": [
+       "option_type",
+       "mounting_method"
+      ],
+      "optional": true
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Rel-Mounting-Accessory-Map",
+      "for_each": [
+       "templates",
+       "methods"
+      ],
+      "values": {
+       "template_type": "ilL-Fixture-Template",
+       "fixture_template": "{templates}",
+       "mounting_method": "{methods}",
+       "accessory_item": "ACC-{family}-{methods.code}",
+       "qty_rule_type": "{rule}",
+       "qty_rule_value": "{every}",
+       "min_qty": "{minimum}",
+       "rounding": "CEIL",
+       "is_active": 1
+      }
+     }
+    },
+    {
+     "open": {
+      "doctype": "ilL-Extrusion-Kit-Template",
+      "filters": [
+       [
+        "default_profile_family",
+        "=",
+        "{family}"
+       ]
+      ],
+      "as": "kits",
+      "optional": true
+     }
+    },
+    {
+     "add_rows": {
+      "to": "kits",
+      "table": "allowed_options",
+      "for_each": "methods",
+      "rows": [
+       {
+        "option_type": "Mounting Method",
+        "mounting_method": "{methods}",
+        "is_active": 1
+       }
+      ],
+      "key": [
+       "option_type",
+       "mounting_method"
+      ],
+      "optional": true
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Rel-Kit-Mounting-Map",
+      "for_each": [
+       "kits",
+       "methods"
+      ],
+      "values": {
+       "kit_template": "{kits}",
+       "mounting_method": "{methods}",
+       "accessory_spec": "ACC-{family}-{methods.code}",
+       "accessory_item": "ACC-{family}-{methods.code}",
+       "is_active": 1
+      }
+     }
+    }
+   ],
+   "after": [
+    "Check the clip spacing and screw on the new accessory specs",
+    "Generate Spec on the templates"
+   ]
+  },
+  "example": {
+   "family": "DEMO",
+   "mount": "SF",
+   "series": "Example Series",
+   "methods": [
+    "Magnet"
+   ]
+  }
+ },
+ {
+  "id": "E7",
+  "label": "Add an endcap color or style to a profile family",
+  "job": "Extend",
+  "description": "Endcap Items and specs for each new color and type (EC-RA01-GR-HO), an endcap map on every fixture template of the family, and the kit endcap maps and options.",
+  "body": {
+   "schema_version": 3,
+   "job": "Extend",
+   "inputs": {
+    "family": {
+     "type": "text",
+     "label": "Profile family code",
+     "help": "For example RA01"
+    },
+    "mount": {
+     "type": "text",
+     "label": "Mounting class",
+     "help": "SF, RC, SP and so on; names show it as [SF]"
+    },
+    "series": {
+     "type": "pick",
+     "doctype": "ilL-Attribute-Series",
+     "label": "Series"
+    },
+    "colors": {
+     "type": "pick",
+     "many": true,
+     "doctype": "ilL-Attribute-Endcap Color",
+     "label": "Endcap colors"
+    },
+    "types": {
+     "type": "choice",
+     "many": true,
+     "label": "Endcap types",
+     "options": [
+      {
+       "value": "Solid",
+       "label": "Solid",
+       "style": "Solid",
+       "code": false
+      },
+      {
+       "value": "Feed-Through",
+       "label": "Feed through",
+       "style": "Feed Through",
+       "code": "HO"
+      }
+     ],
+     "default": [
+      "Solid",
+      "Feed-Through"
+     ]
+    }
+   },
+   "steps": [
+    {
+     "create": {
+      "doctype": "Item",
+      "for_each": [
+       "types",
+       "colors"
+      ],
+      "values": {
+       "item_code": "EC-{family}-{colors.code}-{types.code}",
+       "item_name": "{series} [{mount}]-Endcaps-{colors.code}-{types.code}",
+       "item_group": "Endcaps",
+       "stock_uom": "Ea",
+       "is_stock_item": 1,
+       "is_sales_item": 1,
+       "is_purchase_item": 1
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Spec-Accessory",
+      "for_each": [
+       "types",
+       "colors"
+      ],
+      "values": {
+       "item": "EC-{family}-{colors.code}-{types.code}",
+       "type": "Endcap",
+       "profile_family": "{family}",
+       "endcap_style": "{types.style}",
+       "qty_rule_type": "Per Fixture"
+      }
+     }
+    },
+    {
+     "open": {
+      "doctype": "ilL-Fixture-Template",
+      "filters": [
+       [
+        "default_profile_family",
+        "=",
+        "{family}"
+       ]
+      ],
+      "as": "templates",
+      "optional": true
+     }
+    },
+    {
+     "add_rows": {
+      "to": "templates",
+      "table": "allowed_options",
+      "for_each": "types",
+      "rows": [
+       {
+        "option_type": "Endcap Style",
+        "endcap_style": "{types.style}",
+        "is_active": 1
+       }
+      ],
+      "key": [
+       "option_type",
+       "endcap_style"
+      ],
+      "optional": true
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Rel-Endcap-Map",
+      "for_each": [
+       "templates",
+       "types",
+       "colors"
+      ],
+      "values": {
+       "fixture_template": "{templates}",
+       "endcap_style": "{types.style}",
+       "endcap_color": "{colors}",
+       "endcap_item": "EC-{family}-{colors.code}-{types.code}",
+       "is_active": 1
+      }
+     }
+    },
+    {
+     "open": {
+      "doctype": "ilL-Extrusion-Kit-Template",
+      "filters": [
+       [
+        "default_profile_family",
+        "=",
+        "{family}"
+       ]
+      ],
+      "as": "kits",
+      "optional": true
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Rel-Kit-Endcap-Map",
+      "for_each": [
+       "kits",
+       "types",
+       "colors"
+      ],
+      "values": {
+       "kit_template": "{kits}",
+       "endcap_style": "{types.style}",
+       "endcap_color": "{colors}",
+       "endcap_type": "{types}",
+       "endcap_spec": "EC-{family}-{colors.code}-{types.code}",
+       "endcap_item": "EC-{family}-{colors.code}-{types.code}",
+       "is_active": 1
+      }
+     }
+    }
+   ],
+   "after": [
+    "Check the endcap allowance on the new accessory specs",
+    "Generate Spec on the templates"
+   ]
+  },
+  "example": {
+   "family": "DEMO",
+   "mount": "SF",
+   "series": "Example Series",
+   "colors": [
+    "BZ"
+   ]
+  }
+ },
+ {
+  "id": "E8",
+  "label": "Add a profile to a series",
+  "job": "Extend",
+  "description": "A new profile family next to an existing one (RA07 next to RA01): copies the existing family's profile, endcap and mounting Items and specs, and its profile-lens relationships, with the new family code (and mounting class) in codes and names. Lenses are shared. Then run \"LED packages for an existing profile\".",
+  "body": {
+   "schema_version": 3,
+   "job": "Extend",
+   "inputs": {
+    "like": {
+     "type": "pick",
+     "doctype": "ilL-Spec-Profile",
+     "label": "A profile of the family to copy"
+    },
+    "family": {
+     "type": "text",
+     "label": "New profile family code",
+     "help": "For example RA07"
+    },
+    "old_mount": {
+     "type": "text",
+     "label": "Its mounting class",
+     "required": false,
+     "help": "As in its names, for example SF in [SF]"
+    },
+    "mount": {
+     "type": "text",
+     "label": "New mounting class",
+     "required": false,
+     "help": "For example RC; leave both empty to keep it"
+    },
+    "width": {
+     "type": "number",
+     "label": "Width (mm)",
+     "required": false
+    },
+    "height": {
+     "type": "number",
+     "label": "Height (mm)",
+     "required": false
+    }
+   },
+   "steps": [
+    {
+     "find": {
+      "doctype": "ilL-Spec-Profile",
+      "filters": [
+       [
+        "family",
+        "=",
+        "{like.family}"
+       ]
+      ],
+      "as": "profiles"
+     }
+    },
+    {
+     "find": {
+      "doctype": "ilL-Spec-Accessory",
+      "filters": [
+       [
+        "profile_family",
+        "=",
+        "{like.family}"
+       ]
+      ],
+      "as": "accessories",
+      "optional": true
+     }
+    },
+    {
+     "find": {
+      "doctype": "Item",
+      "names": [
+       "{profiles.item}",
+       "{accessories.item}"
+      ],
+      "as": "items"
+     }
+    },
+    {
+     "find": {
+      "doctype": "ilL-Rel-Profile Lens",
+      "filters": [
+       [
+        "profile_spec",
+        "in",
+        "{profiles}"
+       ]
+      ],
+      "as": "profile_lenses",
+      "optional": true
+     }
+    },
+    {
+     "create": {
+      "doctype": "Item",
+      "for_each": "items",
+      "values": {
+       "item_code": "{items.item_code}",
+       "item_name": "{items.item_name}",
+       "item_group": "{items.item_group}",
+       "stock_uom": "{items.stock_uom}",
+       "is_stock_item": "{items.is_stock_item}",
+       "is_sales_item": "{items.is_sales_item}",
+       "is_purchase_item": "{items.is_purchase_item}"
+      },
+      "replace": {
+       "-{like.family}-": "-{family}-",
+       "[{old_mount}]": "[{mount}]"
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Spec-Profile",
+      "for_each": "profiles",
+      "copy": {
+       "from": "profiles",
+       "except": [
+        "dimensions"
+       ]
+      },
+      "values": {
+       "family": "{family}",
+       "width_mm": "{width}",
+       "height_mm": "{height}"
+      },
+      "replace": {
+       "-{like.family}-": "-{family}-",
+       "[{old_mount}]": "[{mount}]"
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Spec-Accessory",
+      "for_each": "accessories",
+      "copy": "accessories",
+      "values": {
+       "profile_family": "{family}"
+      },
+      "replace": {
+       "-{like.family}-": "-{family}-",
+       "[{old_mount}]": "[{mount}]"
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Rel-Profile Lens",
+      "for_each": "profile_lenses",
+      "copy": {
+       "from": "profile_lenses",
+       "except": [
+        "profile_item",
+        "lens_interface",
+        "series"
+       ]
+      },
+      "replace": {
+       "-{like.family}-": "-{family}-"
+      }
+     }
+    }
+   ],
+   "after": [
+    "Check the new profile's dimensions, weight and cross-section",
+    "Run \"LED packages for an existing profile\" for the fixture templates"
+   ]
+  },
+  "example": {
+   "like": "CH-DEMO-SV",
+   "family": "RA07",
+   "old_mount": "SF",
+   "mount": "RC",
+   "width": 30,
+   "height": 15
+  }
+ },
+ {
+  "id": "E9",
+  "label": "Add a package to a profile",
+  "job": "Extend",
+  "description": "A new LED package for a profile family (FS where only SW and TW exist): copies the closest package's template, options, driver, endcap and mounting rows, and allows the new package's tape offerings.",
+  "body": {
+   "schema_version": 3,
+   "job": "Extend",
+   "inputs": {
+    "like": {
+     "type": "pick",
+     "doctype": "ilL-Fixture-Template",
+     "label": "Copy from this template",
+     "help": "The family's closest package"
+    },
+    "name": {
+     "type": "text",
+     "label": "Product name",
+     "help": "As on the website, for example Castle [SF]"
+    },
+    "packages": {
+     "type": "choice",
+     "many": true,
+     "label": "New packages",
+     "options": [
+      {
+       "value": "SW",
+       "label": "Static White"
+      },
+      {
+       "value": "DW",
+       "label": "Dim to Warm"
+      },
+      {
+       "value": "TW",
+       "label": "Tunable White"
+      },
+      {
+       "value": "FS",
+       "label": "Full Spectrum"
+      }
+     ]
+    },
+    "msrp": {
+     "type": "number",
+     "label": "MSRP per ft",
+     "required": false,
+     "help": "Leave empty to keep the copied price"
+    },
+    "tape_family": {
+     "type": "text",
+     "label": "Tape spec prefix",
+     "default": "LED-HD",
+     "help": "Offerings whose tape spec starts with <prefix>-<package>- are allowed"
+    },
+    "outputs": {
+     "type": "pick",
+     "many": true,
+     "doctype": "ilL-Attribute-Output Level",
+     "label": "Outputs",
+     "required": false,
+     "help": "Leave empty for every output the tape offers"
+    },
+    "environments": {
+     "type": "pick",
+     "many": true,
+     "doctype": "ilL-Attribute-Environment Rating",
+     "label": "Environment ratings",
+     "default": [
+      "Dry"
+     ]
+    }
+   },
+   "steps": [
+    {
+     "find": {
+      "doctype": "ilL-Fixture-Template",
+      "names": "{like}",
+      "as": "source"
+     }
+    },
+    {
+     "find": {
+      "doctype": "ilL-Rel-Driver-Eligibility",
+      "filters": [
+       [
+        "fixture_template",
+        "=",
+        "{like}"
+       ],
+       [
+        "is_active",
+        "=",
+        1
+       ]
+      ],
+      "as": "drivers",
+      "optional": true
+     }
+    },
+    {
+     "find": {
+      "doctype": "ilL-Rel-Endcap-Map",
+      "filters": [
+       [
+        "fixture_template",
+        "=",
+        "{like}"
+       ],
+       [
+        "is_active",
+        "=",
+        1
+       ]
+      ],
+      "as": "endcaps",
+      "optional": true
+     }
+    },
+    {
+     "find": {
+      "doctype": "ilL-Rel-Mounting-Accessory-Map",
+      "filters": [
+       [
+        "fixture_template",
+        "=",
+        "{like}"
+       ],
+       [
+        "is_active",
+        "=",
+        1
+       ]
+      ],
+      "as": "mounts",
+      "optional": true
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Fixture-Template",
+      "for_each": [
+       "source",
+       "packages"
+      ],
+      "as": "templates",
+      "copy": {
+       "from": "source",
+       "except": [
+        "webflow_product",
+        "allowed_tape_offerings",
+        "is_active",
+        "display_name",
+        "spec_sheet",
+        "spec_submittal_template",
+        "spec_sheet_public_url",
+        "hero_image",
+        "hero_image_alt",
+        "dimensions_image",
+        "photometry",
+        "photometric_image",
+        "tm30_chart_image",
+        "polar_chart_image",
+        "photometric_data",
+        "colorimetry",
+        "delivered_lumens",
+        "output_options",
+        "compatible_power_supplies",
+        "part_number_builder",
+        "part_no_configurator",
+        "specifications",
+        "kit_components",
+        "spec_gallery",
+        "other_documents"
+       ]
+      },
+      "values": {
+       "template_code": "ILL-{source.default_profile_family}-{packages}",
+       "template_name": "{name} {packages.label}",
+       "price_per_ft_msrp": "{msrp}",
+       "product_status": "Draft"
+      },
+      "tables_from": {
+       "allowed_tape_offerings": {
+        "doctype": "ilL-Rel-Tape Offering",
+        "for_each": "environments",
+        "filters": [
+         [
+          "tape_spec",
+          "like",
+          "{tape_family}-{packages}-%"
+         ],
+         [
+          "output_level",
+          "in?",
+          "{outputs}"
+         ],
+         [
+          "is_active",
+          "=",
+          1
+         ]
+        ],
+        "values": {
+         "tape_offering": "{row}",
+         "environment_rating": "{environments}"
+        }
+       }
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Rel-Driver-Eligibility",
+      "for_each": [
+       "drivers",
+       "templates"
+      ],
+      "copy": "drivers",
+      "values": {
+       "fixture_template": "{templates}"
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Rel-Endcap-Map",
+      "for_each": [
+       "endcaps",
+       "templates"
+      ],
+      "copy": "endcaps",
+      "values": {
+       "fixture_template": "{templates}"
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Rel-Mounting-Accessory-Map",
+      "for_each": [
+       "mounts",
+       "templates"
+      ],
+      "copy": "mounts",
+      "values": {
+       "fixture_template": "{templates}"
+      }
+     }
+    }
+   ],
+   "after": [
+    "Check the driver list for the new package (tunable and full spectrum need their own drivers)",
+    "Generate Spec, then upload the hero and dimensions images"
+   ]
+  },
+  "example": {
+   "like": "ILL-RA09-SW",
+   "name": "Radiant [SF]",
+   "packages": [
+    "FS"
+   ],
+   "outputs": [
+    "300 lm/ft"
+   ],
+   "environments": [
+    "Dry"
+   ]
+  }
+ },
+ {
+  "id": "M1",
+  "label": "Retire a family",
+  "job": "Maintenance",
+  "description": "Takes fixture templates out of use: Product Status Discontinued, and their driver, endcap and mounting rows and Webflow Products deactivated. Optionally turns off the family's Items. Nothing is deleted; Revert undoes it.",
+  "body": {
+   "schema_version": 3,
+   "job": "Maintenance",
+   "inputs": {
+    "templates": {
+     "type": "pick",
+     "many": true,
+     "doctype": "ilL-Fixture-Template",
+     "label": "Fixture templates"
+    },
+    "items": {
+     "type": "text",
+     "label": "Also turn off Items whose code contains",
+     "required": false,
+     "help": "For example -CA01- (leave empty to keep the Items)"
+    }
+   },
+   "steps": [
+    {
+     "open": {
+      "doctype": "ilL-Fixture-Template",
+      "names": "{templates}",
+      "as": "tpl"
+     }
+    },
+    {
+     "set": {
+      "to": "tpl",
+      "values": {
+       "product_status": "Discontinued"
+      }
+     }
+    },
+    {
+     "open": {
+      "doctype": "ilL-Rel-Driver-Eligibility",
+      "filters": [
+       [
+        "fixture_template",
+        "in",
+        "{templates}"
+       ],
+       [
+        "is_active",
+        "=",
+        1
+       ]
+      ],
+      "as": "drivers",
+      "optional": true
+     }
+    },
+    {
+     "deactivate": {
+      "to": "drivers"
+     }
+    },
+    {
+     "open": {
+      "doctype": "ilL-Rel-Endcap-Map",
+      "filters": [
+       [
+        "fixture_template",
+        "in",
+        "{templates}"
+       ],
+       [
+        "is_active",
+        "=",
+        1
+       ]
+      ],
+      "as": "endcaps",
+      "optional": true
+     }
+    },
+    {
+     "deactivate": {
+      "to": "endcaps"
+     }
+    },
+    {
+     "open": {
+      "doctype": "ilL-Rel-Mounting-Accessory-Map",
+      "filters": [
+       [
+        "fixture_template",
+        "in",
+        "{templates}"
+       ],
+       [
+        "is_active",
+        "=",
+        1
+       ]
+      ],
+      "as": "mounts",
+      "optional": true
+     }
+    },
+    {
+     "deactivate": {
+      "to": "mounts"
+     }
+    },
+    {
+     "open": {
+      "doctype": "ilL-Webflow-Product",
+      "names": "{tpl.webflow_product}",
+      "as": "products",
+      "optional": true
+     }
+    },
+    {
+     "set": {
+      "to": "products",
+      "values": {
+       "webflow_status": "Discontinued"
+      },
+      "optional": true
+     }
+    },
+    {
+     "deactivate": {
+      "to": "products"
+     }
+    },
+    {
+     "open": {
+      "doctype": "Item",
+      "filters": [
+       [
+        "item_code",
+        "like",
+        "%{items}%"
+       ],
+       [
+        "disabled",
+        "=",
+        0
+       ]
+      ],
+      "as": "old_items"
+     },
+     "when": "items"
+    },
+    {
+     "deactivate": {
+      "to": "old_items"
+     },
+     "when": "items"
+    }
+   ],
+   "after": [
+    "To sort them last, rename the records with a zzz_ prefix (Tools, Rename)"
+   ]
+  },
+  "example": {
+   "templates": [
+    "ILL-DEMO-SW"
+   ],
+   "items": "CH-DEMO-"
+  }
+ },
+ {
+  "id": "M2",
+  "label": "Swap a driver",
+  "job": "Maintenance",
+  "description": "Replaces one driver with another on every template that allows it, or only on the templates you pick: the old driver-eligibility rows are deactivated and new rows added with the same priority (a template that already allows the new driver keeps its row).",
+  "body": {
+   "schema_version": 3,
+   "job": "Maintenance",
+   "inputs": {
+    "old": {
+     "type": "pick",
+     "doctype": "ilL-Spec-Driver",
+     "label": "Driver to replace"
+    },
+    "new": {
+     "type": "pick",
+     "doctype": "ilL-Spec-Driver",
+     "label": "New driver"
+    },
+    "templates": {
+     "type": "pick",
+     "many": true,
+     "doctype": "ilL-Fixture-Template",
+     "label": "Only these templates",
+     "required": false,
+     "help": "Leave empty for every template"
+    }
+   },
+   "steps": [
+    {
+     "open": {
+      "doctype": "ilL-Rel-Driver-Eligibility",
+      "filters": [
+       [
+        "driver_spec",
+        "=",
+        "{old}"
+       ],
+       [
+        "is_active",
+        "=",
+        1
+       ],
+       [
+        "fixture_template",
+        "in?",
+        "{templates}"
+       ]
+      ],
+      "as": "old_rows"
+     }
+    },
+    {
+     "deactivate": {
+      "to": "old_rows"
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Rel-Driver-Eligibility",
+      "for_each": "old_rows",
+      "copy": "old_rows",
+      "values": {
+       "driver_spec": "{new}",
+       "is_active": 1
+      }
+     }
+    }
+   ],
+   "after": [
+    "Update the driver-list sets that name the old driver (Tools, Recipes, Sets)"
+   ]
+  },
+  "example": {
+   "old": "PS-UNIV-24V-100W-IP66",
+   "new": "PS-UNIV-24V-150W-IP66"
+  }
+ },
+ {
+  "id": "M3",
+  "label": "Reprice a series",
+  "job": "Maintenance",
+  "description": "Changes the MSRP per foot of a series' fixture (and optionally tape and neon) templates: by a percent, or to one new price. Limit it to a package with the code ending, for example -SW.",
+  "body": {
+   "schema_version": 3,
+   "job": "Maintenance",
+   "inputs": {
+    "series": {
+     "type": "pick",
+     "doctype": "ilL-Attribute-Series",
+     "label": "Series"
+    },
+    "percent": {
+     "type": "number",
+     "label": "Change by percent",
+     "required": false,
+     "help": "5 raises prices 5%; -10 lowers them 10%"
+    },
+    "msrp": {
+     "type": "number",
+     "label": "Or set this MSRP per ft",
+     "required": false
+    },
+    "package": {
+     "type": "text",
+     "label": "Only templates whose code ends with",
+     "required": false,
+     "help": "For example -SW"
+    },
+    "tapes": {
+     "type": "yes_no",
+     "label": "Also tape and neon templates",
+     "default": false
+    }
+   },
+   "steps": [
+    {
+     "open": {
+      "doctype": "ilL-Fixture-Template",
+      "filters": [
+       [
+        "series",
+        "=",
+        "{series}"
+       ],
+       [
+        "template_code",
+        "like?",
+        "%{package}"
+       ],
+       [
+        "is_active",
+        "=",
+        1
+       ]
+      ],
+      "as": "templates",
+      "optional": true
+     }
+    },
+    {
+     "open": {
+      "doctype": "ilL-Tape-Neon-Template",
+      "filters": [
+       [
+        "series",
+        "=",
+        "{series}"
+       ],
+       [
+        "template_code",
+        "like?",
+        "%{package}"
+       ],
+       [
+        "is_active",
+        "=",
+        1
+       ]
+      ],
+      "as": "templates",
+      "optional": true
+     },
+     "when": "tapes"
+    },
+    {
+     "set": {
+      "to": "templates",
+      "values": {
+       "price_per_ft_msrp": "{record.price_per_ft_msrp|percent:percent}"
+      }
+     },
+     "when": "percent"
+    },
+    {
+     "set": {
+      "to": "templates",
+      "values": {
+       "price_per_ft_msrp": "{msrp}"
+      }
+     },
+     "when": "msrp"
+    }
+   ],
+   "after": [
+    "Item Prices are not changed; update the price lists in ERPNext if they carry these products",
+    "Published products show the new price after their next sync"
+   ]
+  },
+  "example": {
+   "series": "Example Series",
+   "percent": 5
+  }
+ },
+ {
+  "id": "M4",
+  "label": "Fill missing tables from a sibling",
+  "job": "Maintenance",
+  "description": "Copies feed lengths, documents, certifications or specifications from one fixture template to the other templates of its series, only where their table is empty. Nothing that is filled changes.",
+  "body": {
+   "schema_version": 3,
+   "job": "Maintenance",
+   "inputs": {
+    "source": {
+     "type": "pick",
+     "doctype": "ilL-Fixture-Template",
+     "label": "Copy from this template"
+    },
+    "templates": {
+     "type": "pick",
+     "many": true,
+     "doctype": "ilL-Fixture-Template",
+     "label": "Only these templates",
+     "required": false,
+     "help": "Empty means every active template of the series"
+    },
+    "feed_lengths": {
+     "type": "yes_no",
+     "label": "Feed lengths",
+     "default": true
+    },
+    "documents": {
+     "type": "yes_no",
+     "label": "Other documents",
+     "default": false
+    },
+    "certifications": {
+     "type": "yes_no",
+     "label": "Certifications",
+     "default": true
+    },
+    "specifications": {
+     "type": "yes_no",
+     "label": "Specifications",
+     "default": false
+    }
+   },
+   "steps": [
+    {
+     "open": {
+      "doctype": "ilL-Fixture-Template",
+      "filters": [
+       [
+        "series",
+        "=",
+        "{source.series}"
+       ],
+       [
+        "name",
+        "!=",
+        "{source}"
+       ],
+       [
+        "name",
+        "in?",
+        "{templates}"
+       ],
+       [
+        "is_active",
+        "=",
+        1
+       ]
+      ],
+      "as": "targets"
+     }
+    },
+    {
+     "copy_table": {
+      "table": "feed_lengths",
+      "from": {
+       "doctype": "ilL-Fixture-Template",
+       "name": "{source}"
+      },
+      "to": "targets",
+      "mode": "fill_empty"
+     },
+     "when": "feed_lengths"
+    },
+    {
+     "copy_table": {
+      "table": "other_documents",
+      "from": {
+       "doctype": "ilL-Fixture-Template",
+       "name": "{source}"
+      },
+      "to": "targets",
+      "mode": "fill_empty"
+     },
+     "when": "documents"
+    },
+    {
+     "copy_table": {
+      "table": "certifications",
+      "from": {
+       "doctype": "ilL-Fixture-Template",
+       "name": "{source}"
+      },
+      "to": "targets",
+      "mode": "fill_empty"
+     },
+     "when": "certifications"
+    },
+    {
+     "copy_table": {
+      "table": "specifications",
+      "from": {
+       "doctype": "ilL-Fixture-Template",
+       "name": "{source}"
+      },
+      "to": "targets",
+      "mode": "fill_empty"
+     },
+     "when": "specifications"
+    }
+   ],
+   "after": [
+    "Templates whose tables were already filled are unchanged; compare them (Rows ▾ → Compare) if they look off"
+   ]
+  },
+  "example": {
+   "source": "ILL-DEMO-SW"
+  }
+ },
+ {
+  "id": "M5",
+  "label": "Bring sets in line",
+  "job": "Maintenance",
+  "description": "Makes every active fixture template of a series match a standard set: rows the set has are added, and rows it does not have are deactivated (relationship records) or removed (table rows).",
+  "body": {
+   "schema_version": 3,
+   "job": "Maintenance",
+   "inputs": {
+    "series": {
+     "type": "pick",
+     "doctype": "ilL-Attribute-Series",
+     "label": "Series"
+    },
+    "set": {
+     "type": "set",
+     "for": "ilL-Fixture-Template",
+     "label": "Set"
+    },
+    "package": {
+     "type": "text",
+     "label": "Only templates whose code ends with",
+     "required": false,
+     "help": "For example -SW"
+    }
+   },
+   "steps": [
+    {
+     "open": {
+      "doctype": "ilL-Fixture-Template",
+      "filters": [
+       [
+        "series",
+        "=",
+        "{series}"
+       ],
+       [
+        "template_code",
+        "like?",
+        "%{package}"
+       ],
+       [
+        "is_active",
+        "=",
+        1
+       ]
+      ],
+      "as": "templates"
+     }
+    },
+    {
+     "apply_set": {
+      "set": "{set}",
+      "to": "templates",
+      "exact": true
+     }
+    }
+   ],
+   "after": [
+    "Review the deactivated rows before applying; a template that needs an exception can be left out in the review"
+   ]
+  },
+  "example": {
+   "series": "Example Series",
+   "set": "Driver list - Universal Dimming",
+   "package": "-SW"
+  }
+ },
+ {
+  "id": "M6",
+  "label": "Turn Items on or off by filter",
+  "job": "Maintenance",
+  "description": "Enables or disables every Item whose code contains some text, optionally in one Item Group. Reads at most 200 Items at a time; run it again for the rest.",
+  "body": {
+   "schema_version": 3,
+   "job": "Maintenance",
+   "inputs": {
+    "pattern": {
+     "type": "text",
+     "label": "Item code contains",
+     "help": "For example CH-CA01-"
+    },
+    "group": {
+     "type": "pick",
+     "doctype": "Item Group",
+     "label": "Item Group",
+     "required": false
+    },
+    "state": {
+     "type": "choice",
+     "label": "Turn them",
+     "options": [
+      {
+       "value": 0,
+       "label": "On (enabled)"
+      },
+      {
+       "value": 1,
+       "label": "Off (disabled)"
+      }
+     ],
+     "default": 1
+    }
+   },
+   "steps": [
+    {
+     "open": {
+      "doctype": "Item",
+      "filters": [
+       [
+        "item_code",
+        "like",
+        "%{pattern}%"
+       ],
+       [
+        "item_group",
+        "=?",
+        "{group}"
+       ],
+       [
+        "disabled",
+        "!=",
+        "{state}"
+       ]
+      ],
+      "as": "items"
+     }
+    },
+    {
+     "set": {
+      "to": "items",
+      "values": {
+       "disabled": "{state}"
+      }
+     }
+    }
+   ],
+   "after": []
+  },
+  "example": {
+   "pattern": "CH-DEMO-",
+   "state": 1
+  }
+ },
+ {
+  "id": "N1",
+  "label": "New profile family (complete)",
+  "job": "New",
+  "description": "The components of a new linear profile family: profile, lens, endcap and mounting Items with their specs, and the profile-lens relationships. Run \"LED packages for an existing profile\" next for its fixture templates.",
+  "body": {
+   "schema_version": 3,
+   "job": "New",
+   "inputs": {
+    "series": {
+     "type": "pick",
+     "doctype": "ilL-Attribute-Series",
+     "label": "Series"
+    },
+    "family": {
+     "type": "text",
+     "label": "Profile family code",
+     "help": "For example RA07"
+    },
+    "mount": {
+     "type": "text",
+     "label": "Mounting class",
+     "help": "SF, RC, SP and so on; names show it as [SF]"
+    },
+    "finishes": {
+     "type": "pick",
+     "many": true,
+     "doctype": "ilL-Attribute-Finish",
+     "label": "Profile finishes"
+    },
+    "lenses": {
+     "type": "pick",
+     "many": true,
+     "doctype": "ilL-Attribute-Lens Appearance",
+     "label": "Lens appearances"
+    },
+    "endcap_styles": {
+     "type": "pick",
+     "many": true,
+     "doctype": "ilL-Attribute-Endcap Style",
+     "label": "Endcap styles",
+     "default": [
+      "Feed Through",
+      "Solid"
+     ]
+    },
+    "endcap_colors": {
+     "type": "pick",
+     "many": true,
+     "doctype": "ilL-Attribute-Endcap Color",
+     "label": "Endcap colors"
+    },
+    "mountings": {
+     "type": "pick",
+     "many": true,
+     "doctype": "ilL-Attribute-Mounting Method",
+     "label": "Mounting methods"
+    },
+    "environments": {
+     "type": "pick",
+     "many": true,
+     "doctype": "ilL-Attribute-Environment Rating",
+     "label": "Environment ratings",
+     "default": [
+      "Dry"
+     ]
+    },
+    "lens_interface": {
+     "type": "pick",
+     "doctype": "ilL-Attribute-Lens Interface Type",
+     "label": "Lens interface",
+     "required": false
+    },
+    "stock_length": {
+     "type": "number",
+     "label": "Stock length (mm)",
+     "default": 2000
+    },
+    "width": {
+     "type": "number",
+     "label": "Width (mm)",
+     "required": false
+    },
+    "height": {
+     "type": "number",
+     "label": "Height (mm)",
+     "required": false
+    }
+   },
+   "steps": [
+    {
+     "create": {
+      "doctype": "Item",
+      "for_each": "finishes",
+      "values": {
+       "item_code": "CH-{family}-{finishes.code}",
+       "item_name": "{series} [{mount}]-Profile-{finishes.code}",
+       "item_group": "Profiles",
+       "stock_uom": "Ea",
+       "is_stock_item": 1,
+       "is_sales_item": 1,
+       "is_purchase_item": 1
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Spec-Profile",
+      "for_each": "finishes",
+      "as": "profiles",
+      "values": {
+       "item": "CH-{family}-{finishes.code}",
+       "family": "{family}",
+       "variant_code": "{finishes.code}",
+       "series": "{series}",
+       "is_active": 1,
+       "is_cuttable": 1,
+       "stock_length_mm": "{stock_length}",
+       "width_mm": "{width}",
+       "height_mm": "{height}",
+       "lens_interface": "{lens_interface}"
+      },
+      "tables": {
+       "supported_environment_ratings": [
+        {
+         "for_each": "environments",
+         "row": {
+          "environment_rating": "{environments}"
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "Item",
+      "for_each": "lenses",
+      "values": {
+       "item_code": "LNS-{family}-{lenses.code}",
+       "item_name": "{series} [{mount}]-Lens-{lenses.code}",
+       "item_group": "Lenses",
+       "stock_uom": "Ea",
+       "is_stock_item": 1,
+       "is_sales_item": 1,
+       "is_purchase_item": 1
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Spec-Lens",
+      "for_each": "lenses",
+      "as": "lens_specs",
+      "values": {
+       "item": "LNS-{family}-{lenses.code}",
+       "family": "{family}",
+       "lens_appearance": "{lenses}",
+       "series": "{series}",
+       "stock_type": "Stick",
+       "stock_length_mm": "{stock_length}"
+      },
+      "tables": {
+       "supported_environment_ratings": [
+        {
+         "for_each": "environments",
+         "row": {
+          "environment_rating": "{environments}"
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "Item",
+      "for_each": [
+       "endcap_styles",
+       "endcap_colors"
+      ],
+      "values": {
+       "item_code": "EC-{family}-{endcap_colors.code}-{endcap_styles.code}",
+       "item_name": "{series} [{mount}]-Endcaps-{endcap_colors.code}-{endcap_styles.code}",
+       "item_group": "Endcaps",
+       "stock_uom": "Ea",
+       "is_stock_item": 1,
+       "is_sales_item": 1,
+       "is_purchase_item": 1
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Spec-Accessory",
+      "for_each": [
+       "endcap_styles",
+       "endcap_colors"
+      ],
+      "values": {
+       "item": "EC-{family}-{endcap_colors.code}-{endcap_styles.code}",
+       "type": "Endcap",
+       "profile_family": "{family}",
+       "endcap_style": "{endcap_styles}",
+       "qty_rule_type": "Per Fixture"
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "Item",
+      "for_each": "mountings",
+      "values": {
+       "item_code": "ACC-{family}-{mountings.code}",
+       "item_name": "{series} [{mount}]-{mountings}",
+       "item_group": "Mounting",
+       "stock_uom": "Ea",
+       "is_stock_item": 1,
+       "is_sales_item": 1,
+       "is_purchase_item": 1
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Spec-Accessory",
+      "for_each": "mountings",
+      "values": {
+       "item": "ACC-{family}-{mountings.code}",
+       "type": "Mounting",
+       "profile_family": "{family}",
+       "mounting_method": "{mountings}",
+       "qty_rule_type": "Per x mm",
+       "qty_rule_value": 304.8
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Rel-Profile Lens",
+      "for_each": "profiles",
+      "values": {
+       "profile_spec": "{profiles}",
+       "is_active": 1
+      },
+      "tables": {
+       "compatible_lenses": [
+        {
+         "for_each": "lens_specs",
+         "row": {
+          "lens_spec": "{lens_specs}"
+         }
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "after": [
+    "Run \"LED packages for an existing profile\" for the fixture templates",
+    "Check the endcap allowance and the clip spacing on the accessory specs",
+    "Upload the cross-section files and the Item images"
+   ]
+  },
+  "example": {
+   "series": "Example Series",
+   "family": "RA07",
+   "mount": "SF",
+   "finishes": [
+    "Black",
+    "White"
+   ],
+   "lenses": [
+    "Frosted",
+    "Clear"
+   ],
+   "endcap_colors": [
+    "BK",
+    "WH"
+   ],
+   "mountings": [
+    "Mounting Clip"
+   ],
+   "width": 23.5,
+   "height": 12.8
+  }
+ },
+ {
+  "id": "N10",
+  "label": "Controller",
+  "job": "New",
+  "description": "A controller (DMX decoder, in-wall controller, wireless receiver and so on): its Item, controller spec with protocols and ports, and a controller template with one variant.",
+  "body": {
+   "schema_version": 3,
+   "job": "New",
+   "inputs": {
+    "series": {
+     "type": "pick",
+     "doctype": "ilL-Attribute-Series",
+     "label": "Series"
+    },
+    "code": {
+     "type": "text",
+     "label": "Item code",
+     "help": "For example DMXD-PWM-5CH-SF"
+    },
+    "name": {
+     "type": "text",
+     "label": "Controller name",
+     "help": "For example DMX512 Decoder-5 Channels"
+    },
+    "controller_type": {
+     "type": "choice",
+     "label": "Controller type",
+     "options": [
+      "DMX Controller",
+      "DMX Decoder",
+      "DMX to 0-10V Converter",
+      "Pixel Controller",
+      "Wireless Receiver",
+      "Wireless Transmitter",
+      "Wall Dimmer",
+      "Scene Controller",
+      "Sensor",
+      "Gateway",
+      "Repeater",
+      "Relay",
+      "Lutron Module"
+     ]
+    },
+    "mounting": {
+     "type": "choice",
+     "label": "Mounting",
+     "options": [
+      "Wall Mount",
+      "In-Wall",
+      "Surface",
+      "DIN Rail",
+      "Portable"
+     ],
+     "default": "Surface"
+    },
+    "channels": {
+     "type": "number",
+     "label": "Channels",
+     "required": false
+    },
+    "zones": {
+     "type": "number",
+     "label": "Zones",
+     "required": false
+    },
+    "input_min": {
+     "type": "number",
+     "label": "Input voltage min",
+     "default": 12
+    },
+    "input_max": {
+     "type": "number",
+     "label": "Input voltage max",
+     "default": 24
+    },
+    "input_type": {
+     "type": "choice",
+     "label": "Input voltage type",
+     "options": [
+      "VDC",
+      "VAC"
+     ],
+     "default": "VDC"
+    },
+    "max_load": {
+     "type": "number",
+     "label": "Max load (W)",
+     "required": false
+    },
+    "inputs_in": {
+     "type": "pick",
+     "many": true,
+     "doctype": "ilL-Attribute-Dimming Protocol",
+     "label": "Input protocols",
+     "required": false
+    },
+    "outputs_out": {
+     "type": "pick",
+     "many": true,
+     "doctype": "ilL-Attribute-Dimming Protocol",
+     "label": "Output protocols",
+     "required": false
+    },
+    "msrp": {
+     "type": "number",
+     "label": "MSRP",
+     "required": false
+    }
+   },
+   "steps": [
+    {
+     "create": {
+      "doctype": "Item",
+      "values": {
+       "item_code": "{code}",
+       "item_name": "{name}",
+       "item_group": "Controls",
+       "stock_uom": "Ea",
+       "is_stock_item": 1,
+       "is_sales_item": 1,
+       "is_purchase_item": 1
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Spec-Controller",
+      "values": {
+       "item": "{code}",
+       "controller_name": "{name}",
+       "controller_type": "{controller_type}",
+       "is_active": 1,
+       "mounting_type": "{mounting}",
+       "channels": "{channels}",
+       "zones": "{zones}",
+       "input_voltage_min": "{input_min}",
+       "input_voltage_max": "{input_max}",
+       "input_voltage_type": "{input_type}",
+       "max_load_watts": "{max_load}"
+      },
+      "tables": {
+       "input_protocols": [
+        {
+         "for_each": "inputs_in",
+         "row": {
+          "protocol": "{inputs_in}"
+         }
+        }
+       ],
+       "output_protocols": [
+        {
+         "for_each": "outputs_out",
+         "row": {
+          "protocol": "{outputs_out}"
+         }
+        }
+       ],
+       "ports": [
+        {
+         "for_each": "inputs_in",
+         "row": {
+          "port_name": "{inputs_in}",
+          "direction": "In",
+          "protocol": "{inputs_in}"
+         }
+        },
+        {
+         "for_each": "outputs_out",
+         "row": {
+          "port_name": "{outputs_out}",
+          "direction": "Out",
+          "protocol": "{outputs_out}"
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Controller-Template",
+      "values": {
+       "template_code": "{code}",
+       "template_name": "{series} {name}",
+       "series": "{series}",
+       "product_status": "Draft",
+       "base_price_msrp": "{msrp}"
+      },
+      "tables": {
+       "variants": [
+        {
+         "controller_spec": "{code}",
+         "is_default": 1,
+         "is_active": 1,
+         "msrp": "{msrp}",
+         "channels": "{channels}",
+         "zones": "{zones}"
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "after": [
+    "Fill the dimensions, weight and per-channel limits from the datasheet",
+    "Add wireless protocols and compatible drivers on the spec if it has them",
+    "Generate Spec on the template"
+   ]
+  },
+  "example": {
+   "series": "Example Series",
+   "code": "DMXD-EX-5CH",
+   "name": "DMX512 Decoder-5 Channels",
+   "controller_type": "DMX Decoder",
+   "channels": 5,
+   "zones": 1,
+   "inputs_in": [
+    "DMX512"
+   ],
+   "outputs_out": [
+    "PWM"
+   ],
+   "msrp": 149
+  }
+ },
+ {
+  "id": "N11",
+  "label": "LED sheet",
+  "job": "New",
+  "description": "An LED sheet family: one Item and LED-sheet spec per size and CCT, the sheet template with its specs and options, and optionally a Draft Webflow Product. Driver eligibility comes from a driver list.",
+  "body": {
+   "schema_version": 3,
+   "job": "New",
+   "inputs": {
+    "series": {
+     "type": "pick",
+     "doctype": "ilL-Attribute-Series",
+     "label": "Series"
+    },
+    "code": {
+     "type": "text",
+     "label": "Template code",
+     "help": "For example SHT-LM-SW"
+    },
+    "name": {
+     "type": "text",
+     "label": "Product name",
+     "help": "For example Lumasheet Static White LED Sheet"
+    },
+    "sizes": {
+     "type": "choice",
+     "many": true,
+     "label": "Sizes",
+     "options": [
+      {
+       "value": "1x2",
+       "label": "1 ft × 2 ft",
+       "width": 1,
+       "height": 2
+      },
+      {
+       "value": "2x2",
+       "label": "2 ft × 2 ft",
+       "width": 2,
+       "height": 2
+      },
+      {
+       "value": "2x4",
+       "label": "2 ft × 4 ft",
+       "width": 2,
+       "height": 4
+      }
+     ]
+    },
+    "ccts": {
+     "type": "pick",
+     "many": true,
+     "doctype": "ilL-Attribute-CCT",
+     "label": "CCTs"
+    },
+    "led_package": {
+     "type": "pick",
+     "doctype": "ilL-Attribute-LED Package",
+     "label": "LED package",
+     "default": "ilLumenate Static White"
+    },
+    "voltage": {
+     "type": "pick",
+     "doctype": "ilL-Attribute-Output Voltage",
+     "label": "Input voltage",
+     "default": "24VDC"
+    },
+    "cri": {
+     "type": "pick",
+     "doctype": "ilL-Attribute-CRI",
+     "label": "CRI",
+     "required": false
+    },
+    "watts": {
+     "type": "number",
+     "label": "Watts per sq ft"
+    },
+    "lumens": {
+     "type": "number",
+     "label": "Lumens per sq ft"
+    },
+    "price": {
+     "type": "number",
+     "label": "MSRP per sheet",
+     "required": false
+    },
+    "drivers": {
+     "type": "set",
+     "for": "ilL-LED-Sheet-Template",
+     "label": "Driver list",
+     "required": false
+    },
+    "website": {
+     "type": "yes_no",
+     "label": "Also make a Draft Webflow Product",
+     "default": false
+    }
+   },
+   "steps": [
+    {
+     "create": {
+      "doctype": "Item",
+      "for_each": [
+       "sizes",
+       "ccts"
+      ],
+      "values": {
+       "item_code": "{code}-{sizes}-{ccts.code}",
+       "item_name": "{name}-{sizes.label}-{ccts}",
+       "item_group": "LED Sheets",
+       "stock_uom": "Ea",
+       "is_stock_item": 1,
+       "is_sales_item": 1,
+       "is_purchase_item": 1
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Spec-LED-Sheet",
+      "for_each": [
+       "sizes",
+       "ccts"
+      ],
+      "values": {
+       "item": "{code}-{sizes}-{ccts.code}",
+       "led_package": "{led_package}",
+       "is_active": 1,
+       "sheet_width_ft": "{sizes.width}",
+       "sheet_height_ft": "{sizes.height}",
+       "watts_per_sqft": "{watts}",
+       "lumens_per_sqft": "{lumens}",
+       "input_voltage": "{voltage}",
+       "cct": "{ccts}",
+       "cri": "{cri}",
+       "sku_series_code": "{code}"
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-LED-Sheet-Template",
+      "as": "sheet",
+      "values": {
+       "template_code": "{code}",
+       "template_name": "{name}",
+       "series": "{series}",
+       "sku_series_code": "{code}",
+       "product_status": "Draft",
+       "price_per_sheet_msrp": "{price}"
+      },
+      "tables": {
+       "allowed_specs": [
+        {
+         "for_each": [
+          "sizes",
+          "ccts"
+         ],
+         "row": {
+          "spec": "{code}-{sizes}-{ccts.code}",
+          "is_active": 1
+         }
+        }
+       ],
+       "allowed_options": [
+        {
+         "for_each": "ccts",
+         "row": {
+          "option_type": "CCT",
+          "attribute_doctype": "ilL-Attribute-CCT",
+          "attribute_link": "{ccts}",
+          "option_code": "{ccts.code}",
+          "is_active": 1
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "apply_set": {
+      "set": "{drivers}",
+      "to": "sheet"
+     },
+     "when": "drivers"
+    },
+    {
+     "create": {
+      "doctype": "ilL-Webflow-Product",
+      "values": {
+       "product_name": "{name}",
+       "product_slug": "{code|slug}",
+       "product_type": "LED Sheet",
+       "series": "{series}",
+       "webflow_status": "Webflow Draft"
+      }
+     },
+     "when": "website"
+    },
+    {
+     "set": {
+      "to": "sheet",
+      "values": {
+       "webflow_product": "{code|slug}"
+      }
+     },
+     "when": "website"
+    }
+   ],
+   "after": [
+    "Fill cut intervals and max sheets per feed on each spec",
+    "Add the jumper and leader cable Items on the template",
+    "Generate Spec, then upload the hero and dimensions images"
+   ]
+  },
+  "example": {
+   "series": "Example Series",
+   "code": "SHT-EX-SW",
+   "name": "Example LED Sheet",
+   "sizes": [
+    "1x2",
+    "2x4"
+   ],
+   "ccts": [
+    "3000K"
+   ],
+   "watts": 4.5,
+   "lumens": 450,
+   "price": 189
+  }
+ },
+ {
+  "id": "N2",
+  "label": "LED packages for an existing profile",
+  "job": "New",
+  "description": "Fixture templates for a profile family that already has its profile, lens, endcap and mounting records: one per LED package, with the tape offerings, options copied from a similar template, and the driver, endcap and mounting sets. No submittal mappings.",
+  "body": {
+   "schema_version": 3,
+   "job": "New",
+   "inputs": {
+    "profile": {
+     "type": "pick",
+     "doctype": "ilL-Spec-Profile",
+     "label": "Profile",
+     "help": "Any finish of the family; its family code and series are used"
+    },
+    "name": {
+     "type": "text",
+     "label": "Product name",
+     "help": "As on the website, for example Castle [SF]"
+    },
+    "sublabel": {
+     "type": "text",
+     "label": "Sublabel",
+     "required": false,
+     "help": "Shown under the name on the website, for example Surface Flange"
+    },
+    "packages": {
+     "type": "choice",
+     "many": true,
+     "label": "LED packages",
+     "options": [
+      {
+       "value": "SW",
+       "label": "Static White"
+      },
+      {
+       "value": "DW",
+       "label": "Dim to Warm"
+      },
+      {
+       "value": "TW",
+       "label": "Tunable White"
+      },
+      {
+       "value": "FS",
+       "label": "Full Spectrum"
+      }
+     ],
+     "default": [
+      "SW",
+      "DW",
+      "TW",
+      "FS"
+     ]
+    },
+    "like": {
+     "type": "pick",
+     "doctype": "ilL-Fixture-Template",
+     "label": "Copy options from",
+     "required": false,
+     "help": "A template of a similar profile: its finishes, lenses, mounting, power feed, feed lengths, certifications and brand are copied"
+    },
+    "msrp": {
+     "type": "number",
+     "label": "MSRP per ft"
+    },
+    "tape_family": {
+     "type": "text",
+     "label": "Tape spec prefix",
+     "default": "LED-HD",
+     "help": "Offerings whose tape spec starts with <prefix>-<package>- are allowed"
+    },
+    "outputs": {
+     "type": "pick",
+     "many": true,
+     "doctype": "ilL-Attribute-Output Level",
+     "label": "Outputs",
+     "required": false,
+     "help": "Leave empty for every output the tape offers"
+    },
+    "environments": {
+     "type": "pick",
+     "many": true,
+     "doctype": "ilL-Attribute-Environment Rating",
+     "label": "Environment ratings",
+     "default": [
+      "Dry"
+     ]
+    },
+    "drivers": {
+     "type": "set",
+     "for": "ilL-Fixture-Template",
+     "label": "Driver list"
+    },
+    "endcaps": {
+     "type": "set",
+     "for": "ilL-Fixture-Template",
+     "label": "Endcap pattern",
+     "required": false
+    },
+    "mounting": {
+     "type": "set",
+     "for": "ilL-Fixture-Template",
+     "label": "Mounting set",
+     "required": false
+    },
+    "website": {
+     "type": "yes_no",
+     "label": "Also make Draft Webflow Products",
+     "default": false
+    }
+   },
+   "steps": [
+    {
+     "create": {
+      "doctype": "ilL-Fixture-Template",
+      "for_each": "packages",
+      "as": "templates",
+      "values": {
+       "template_code": "ILL-{profile.family}-{packages}",
+       "template_name": "{name} {packages.label}",
+       "series": "{profile.series}",
+       "default_profile_family": "{profile.family}",
+       "default_profile_spec": "{profile}",
+       "price_per_ft_msrp": "{msrp}",
+       "sublabel": "{sublabel}",
+       "product_status": "Draft"
+      },
+      "copy_tables_from": {
+       "name": "{like}",
+       "tables": [
+        "allowed_options",
+        "feed_lengths",
+        "certifications",
+        "target_brands"
+       ]
+      },
+      "tables_from": {
+       "allowed_tape_offerings": {
+        "doctype": "ilL-Rel-Tape Offering",
+        "for_each": "environments",
+        "filters": [
+         [
+          "tape_spec",
+          "like",
+          "{tape_family}-{packages}-%"
+         ],
+         [
+          "output_level",
+          "in?",
+          "{outputs}"
+         ],
+         [
+          "is_active",
+          "=",
+          1
+         ]
+        ],
+        "values": {
+         "tape_offering": "{row}",
+         "environment_rating": "{environments}"
+        }
+       }
+      }
+     }
+    },
+    {
+     "apply_set": {
+      "set": "{drivers}",
+      "to": "templates",
+      "family": "{profile.family}"
+     }
+    },
+    {
+     "apply_set": {
+      "set": "{endcaps}",
+      "to": "templates",
+      "family": "{profile.family}"
+     },
+     "when": "endcaps"
+    },
+    {
+     "apply_set": {
+      "set": "{mounting}",
+      "to": "templates",
+      "family": "{profile.family}"
+     },
+     "when": "mounting"
+    },
+    {
+     "create": {
+      "doctype": "ilL-Webflow-Product",
+      "for_each": "templates",
+      "values": {
+       "product_name": "{templates.template_name}",
+       "product_slug": "{templates.template_code|slug}",
+       "product_type": "Fixture Template",
+       "sublabel": "{templates.sublabel}",
+       "series": "{templates.series}",
+       "webflow_status": "Webflow Draft",
+       "target_brands": "{templates.target_brands}"
+      }
+     },
+     "when": "website"
+    },
+    {
+     "set": {
+      "to": "templates",
+      "values": {
+       "webflow_product": "{record.template_code|slug}"
+      }
+     },
+     "when": "website"
+    }
+   ],
+   "after": [
+    "Generate Spec on each template",
+    "Upload the hero and dimensions images",
+    "Check the part number configurator once the templates are saved"
+   ]
+  },
+  "example": {
+   "profile": "CH-RA09-SV",
+   "name": "Radiant [SF]",
+   "sublabel": "Surface Flange",
+   "packages": [
+    "TW",
+    "FS"
+   ],
+   "like": "ILL-DEMO-SW",
+   "msrp": 28.5,
+   "tape_family": "LED-HD",
+   "outputs": [
+    "300 lm/ft"
+   ],
+   "environments": [
+    "Dry",
+    "Damp"
+   ],
+   "drivers": "Driver list - Universal Dimming",
+   "website": true
+  }
+ },
+ {
+  "id": "N3",
+  "label": "Extrusion kit for an existing fixture profile",
+  "job": "New",
+  "description": "A sold-as-a-kit extrusion that reuses a fixture family's profile, lens, endcap and mounting records: the kit template with its allowed options, and the four kit maps.",
+  "body": {
+   "schema_version": 3,
+   "job": "New",
+   "inputs": {
+    "like": {
+     "type": "pick",
+     "doctype": "ilL-Fixture-Template",
+     "label": "Fixture template of the profile",
+     "help": "Its profile family",
+     "endcaps and mounting are used": null
+    },
+    "code": {
+     "type": "text",
+     "label": "Kit code",
+     "help": "For example KIT-CA01"
+    },
+    "name": {
+     "type": "text",
+     "label": "Kit name",
+     "help": "For example Castle [SF]-6.5ft Extrusion Kit"
+    },
+    "sublabel": {
+     "type": "text",
+     "label": "Sublabel",
+     "required": false,
+     "help": "Shown under the name on the website, for example 6.5 ft Extrusion Kit"
+    },
+    "finishes": {
+     "type": "pick",
+     "many": true,
+     "doctype": "ilL-Attribute-Finish",
+     "label": "Finishes"
+    },
+    "lenses": {
+     "type": "pick",
+     "many": true,
+     "doctype": "ilL-Attribute-Lens Appearance",
+     "label": "Lenses"
+    },
+    "price": {
+     "type": "number",
+     "label": "MSRP"
+    },
+    "website": {
+     "type": "yes_no",
+     "label": "Also make a Draft Webflow Product",
+     "default": false
+    }
+   },
+   "steps": [
+    {
+     "find": {
+      "doctype": "ilL-Rel-Endcap-Map",
+      "filters": [
+       [
+        "fixture_template",
+        "=",
+        "{like}"
+       ],
+       [
+        "is_active",
+        "=",
+        1
+       ],
+       [
+        "endcap_style",
+        "=",
+        "Solid"
+       ]
+      ],
+      "as": "solid",
+      "optional": true
+     }
+    },
+    {
+     "find": {
+      "doctype": "ilL-Rel-Endcap-Map",
+      "filters": [
+       [
+        "fixture_template",
+        "=",
+        "{like}"
+       ],
+       [
+        "is_active",
+        "=",
+        1
+       ],
+       [
+        "endcap_style",
+        "=",
+        "Feed Through"
+       ]
+      ],
+      "as": "feed",
+      "optional": true
+     }
+    },
+    {
+     "find": {
+      "doctype": "ilL-Rel-Mounting-Accessory-Map",
+      "filters": [
+       [
+        "fixture_template",
+        "=",
+        "{like}"
+       ],
+       [
+        "is_active",
+        "=",
+        1
+       ]
+      ],
+      "as": "mounts"
+     }
+    },
+    {
+     "find": {
+      "doctype": "ilL-Spec-Lens",
+      "filters": [
+       [
+        "lens_appearance",
+        "in",
+        "{lenses}"
+       ],
+       [
+        "series",
+        "=",
+        "{like.series}"
+       ]
+      ],
+      "as": "lens_specs"
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Extrusion-Kit-Template",
+      "as": "kit",
+      "values": {
+       "template_code": "{code}",
+       "template_name": "{name}",
+       "sublabel": "{sublabel}",
+       "series": "{like.series}",
+       "product_category": "{like.product_category}",
+       "default_profile_family": "{like.default_profile_family}",
+       "default_profile_spec": "{like.default_profile_spec}",
+       "product_status": "Draft",
+       "base_price_msrp": "{price}",
+       "target_brands": "{like.target_brands}"
+      },
+      "tables": {
+       "allowed_options": [
+        {
+         "for_each": "finishes",
+         "row": {
+          "option_type": "Finish",
+          "finish": "{finishes}",
+          "is_active": 1
+         }
+        },
+        {
+         "for_each": "lenses",
+         "row": {
+          "option_type": "Lens Appearance",
+          "lens_appearance": "{lenses}",
+          "is_active": 1
+         }
+        },
+        {
+         "for_each": "mounts",
+         "row": {
+          "option_type": "Mounting Method",
+          "mounting_method": "{mounts.mounting_method}",
+          "is_active": 1
+         }
+        },
+        {
+         "for_each": "solid",
+         "row": {
+          "option_type": "Endcap Style",
+          "endcap_style": "{solid.endcap_style}",
+          "is_active": 1
+         }
+        },
+        {
+         "for_each": "feed",
+         "row": {
+          "option_type": "Endcap Style",
+          "endcap_style": "{feed.endcap_style}",
+          "is_active": 1
+         }
+        },
+        {
+         "for_each": "solid",
+         "row": {
+          "option_type": "Endcap Color",
+          "endcap_color": "{solid.endcap_color}",
+          "is_active": 1
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Rel-Kit-Profile-Map",
+      "for_each": "finishes",
+      "values": {
+       "kit_template": "{code}",
+       "finish": "{finishes}",
+       "profile_spec": "CH-{like.default_profile_family}-{finishes.code}",
+       "is_active": 1
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Rel-Kit-Lens-Map",
+      "for_each": "lens_specs",
+      "values": {
+       "kit_template": "{code}",
+       "lens_appearance": "{lens_specs.lens_appearance}",
+       "lens_spec": "{lens_specs}",
+       "is_active": 1
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Rel-Kit-Endcap-Map",
+      "for_each": "solid",
+      "values": {
+       "kit_template": "{code}",
+       "endcap_style": "{solid.endcap_style}",
+       "endcap_color": "{solid.endcap_color}",
+       "endcap_type": "Solid",
+       "endcap_spec": "{solid.endcap_item}",
+       "endcap_item": "{solid.endcap_item}",
+       "is_active": 1
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Rel-Kit-Endcap-Map",
+      "for_each": "feed",
+      "values": {
+       "kit_template": "{code}",
+       "endcap_style": "{feed.endcap_style}",
+       "endcap_color": "{feed.endcap_color}",
+       "endcap_type": "Feed-Through",
+       "endcap_spec": "{feed.endcap_item}",
+       "endcap_item": "{feed.endcap_item}",
+       "is_active": 1
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Rel-Kit-Mounting-Map",
+      "for_each": "mounts",
+      "values": {
+       "kit_template": "{code}",
+       "mounting_method": "{mounts.mounting_method}",
+       "accessory_spec": "{mounts.accessory_item}",
+       "accessory_item": "{mounts.accessory_item}",
+       "is_active": 1
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Webflow-Product",
+      "values": {
+       "product_name": "{name}",
+       "product_slug": "{code|slug}",
+       "product_type": "Extrusion Kit",
+       "sublabel": "{sublabel}",
+       "series": "{like.series}",
+       "webflow_status": "Webflow Draft",
+       "target_brands": "{like.target_brands}"
+      }
+     },
+     "when": "website"
+    },
+    {
+     "set": {
+      "to": "kit",
+      "values": {
+       "webflow_product": "{code|slug}"
+      }
+     },
+     "when": "website"
+    }
+   ],
+   "after": [
+    "Fill Kit Components (profile, lens, endcaps and clips per finish), or copy them from another kit",
+    "Generate Spec, then upload the hero and dimensions images"
+   ]
+  },
+  "example": {
+   "like": "ILL-DEMO-SW",
+   "code": "KIT-RA07",
+   "name": "Example Series [SF]-6.5ft Extrusion Kit",
+   "sublabel": "6.5 ft Extrusion Kit",
+   "finishes": [
+    "Black",
+    "Anodized Silver"
+   ],
+   "lenses": [
+    "Black",
+    "Frosted"
+   ],
+   "price": 74,
+   "website": true
+  }
+ },
+ {
+  "id": "N4",
+  "label": "Extrusion kit with new components",
+  "job": "New",
+  "description": "A kit whose profile, lens, endcaps and clips are new: their Items and specs, the profile-lens relationships, the kit template with its options, and the four kit maps pointing at them.",
+  "body": {
+   "schema_version": 3,
+   "job": "New",
+   "inputs": {
+    "series": {
+     "type": "pick",
+     "doctype": "ilL-Attribute-Series",
+     "label": "Series"
+    },
+    "family": {
+     "type": "text",
+     "label": "Profile family code",
+     "help": "For example KT02"
+    },
+    "mount": {
+     "type": "text",
+     "label": "Mounting class",
+     "help": "SF, RC, SP and so on; names show it as [SF]"
+    },
+    "code": {
+     "type": "text",
+     "label": "Kit code",
+     "help": "For example KIT-KT02"
+    },
+    "name": {
+     "type": "text",
+     "label": "Kit name",
+     "help": "For example Kestrel [SF]-6.5ft Extrusion Kit"
+    },
+    "sublabel": {
+     "type": "text",
+     "label": "Sublabel",
+     "required": false,
+     "help": "Shown under the name on the website, for example 6.5 ft Extrusion Kit"
+    },
+    "finishes": {
+     "type": "pick",
+     "many": true,
+     "doctype": "ilL-Attribute-Finish",
+     "label": "Profile finishes"
+    },
+    "lenses": {
+     "type": "pick",
+     "many": true,
+     "doctype": "ilL-Attribute-Lens Appearance",
+     "label": "Lens appearances"
+    },
+    "endcap_types": {
+     "type": "choice",
+     "many": true,
+     "label": "Endcap types",
+     "options": [
+      {
+       "value": "Solid",
+       "label": "Solid",
+       "style": "Solid",
+       "code": false
+      },
+      {
+       "value": "Feed-Through",
+       "label": "Feed through",
+       "style": "Feed Through",
+       "code": "HO"
+      }
+     ],
+     "default": [
+      "Solid",
+      "Feed-Through"
+     ]
+    },
+    "endcap_colors": {
+     "type": "pick",
+     "many": true,
+     "doctype": "ilL-Attribute-Endcap Color",
+     "label": "Endcap colors"
+    },
+    "mountings": {
+     "type": "pick",
+     "many": true,
+     "doctype": "ilL-Attribute-Mounting Method",
+     "label": "Mounting methods"
+    },
+    "stock_length": {
+     "type": "number",
+     "label": "Stock length (mm)",
+     "default": 2000
+    },
+    "price": {
+     "type": "number",
+     "label": "MSRP"
+    },
+    "website": {
+     "type": "yes_no",
+     "label": "Also make a Draft Webflow Product",
+     "default": false
+    }
+   },
+   "steps": [
+    {
+     "create": {
+      "doctype": "Item",
+      "for_each": "finishes",
+      "values": {
+       "item_code": "CH-{family}-{finishes.code}",
+       "item_name": "{series} [{mount}]-Profile-{finishes.code}",
+       "item_group": "Profiles",
+       "stock_uom": "Ea",
+       "is_stock_item": 1,
+       "is_sales_item": 1,
+       "is_purchase_item": 1
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Spec-Profile",
+      "for_each": "finishes",
+      "as": "profiles",
+      "values": {
+       "item": "CH-{family}-{finishes.code}",
+       "family": "{family}",
+       "variant_code": "{finishes.code}",
+       "series": "{series}",
+       "is_active": 1,
+       "is_cuttable": 1,
+       "stock_length_mm": "{stock_length}"
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "Item",
+      "for_each": "lenses",
+      "values": {
+       "item_code": "LNS-{family}-{lenses.code}",
+       "item_name": "{series} [{mount}]-Lens-{lenses.code}",
+       "item_group": "Lenses",
+       "stock_uom": "Ea",
+       "is_stock_item": 1,
+       "is_sales_item": 1,
+       "is_purchase_item": 1
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Spec-Lens",
+      "for_each": "lenses",
+      "as": "lens_specs",
+      "values": {
+       "item": "LNS-{family}-{lenses.code}",
+       "family": "{family}",
+       "lens_appearance": "{lenses}",
+       "series": "{series}",
+       "stock_type": "Stick",
+       "stock_length_mm": "{stock_length}"
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "Item",
+      "for_each": [
+       "endcap_types",
+       "endcap_colors"
+      ],
+      "values": {
+       "item_code": "EC-{family}-{endcap_colors.code}-{endcap_types.code}",
+       "item_name": "{series} [{mount}]-Endcaps-{endcap_colors.code}-{endcap_types.code}",
+       "item_group": "Endcaps",
+       "stock_uom": "Ea",
+       "is_stock_item": 1,
+       "is_sales_item": 1,
+       "is_purchase_item": 1
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Spec-Accessory",
+      "for_each": [
+       "endcap_types",
+       "endcap_colors"
+      ],
+      "values": {
+       "item": "EC-{family}-{endcap_colors.code}-{endcap_types.code}",
+       "type": "Endcap",
+       "profile_family": "{family}",
+       "endcap_style": "{endcap_types.style}",
+       "qty_rule_type": "Per Fixture"
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "Item",
+      "for_each": "mountings",
+      "values": {
+       "item_code": "ACC-{family}-{mountings.code}",
+       "item_name": "{series} [{mount}]-{mountings}",
+       "item_group": "Mounting",
+       "stock_uom": "Ea",
+       "is_stock_item": 1,
+       "is_sales_item": 1,
+       "is_purchase_item": 1
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Spec-Accessory",
+      "for_each": "mountings",
+      "values": {
+       "item": "ACC-{family}-{mountings.code}",
+       "type": "Mounting",
+       "profile_family": "{family}",
+       "mounting_method": "{mountings}",
+       "qty_rule_type": "Per x mm",
+       "qty_rule_value": 304.8
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Rel-Profile Lens",
+      "for_each": "profiles",
+      "values": {
+       "profile_spec": "{profiles}",
+       "is_active": 1
+      },
+      "tables": {
+       "compatible_lenses": [
+        {
+         "for_each": "lens_specs",
+         "row": {
+          "lens_spec": "{lens_specs}"
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Extrusion-Kit-Template",
+      "as": "kit",
+      "values": {
+       "template_code": "{code}",
+       "template_name": "{name}",
+       "sublabel": "{sublabel}",
+       "series": "{series}",
+       "default_profile_family": "{family}",
+       "product_status": "Draft",
+       "base_price_msrp": "{price}",
+       "profile_stock_length_mm": "{stock_length}",
+       "lens_stock_length_mm": "{stock_length}"
+      },
+      "tables": {
+       "allowed_options": [
+        {
+         "for_each": "finishes",
+         "row": {
+          "option_type": "Finish",
+          "finish": "{finishes}",
+          "is_active": 1
+         }
+        },
+        {
+         "for_each": "lenses",
+         "row": {
+          "option_type": "Lens Appearance",
+          "lens_appearance": "{lenses}",
+          "is_active": 1
+         }
+        },
+        {
+         "for_each": "mountings",
+         "row": {
+          "option_type": "Mounting Method",
+          "mounting_method": "{mountings}",
+          "is_active": 1
+         }
+        },
+        {
+         "for_each": "endcap_types",
+         "row": {
+          "option_type": "Endcap Style",
+          "endcap_style": "{endcap_types.style}",
+          "is_active": 1
+         }
+        },
+        {
+         "for_each": "endcap_colors",
+         "row": {
+          "option_type": "Endcap Color",
+          "endcap_color": "{endcap_colors}",
+          "is_active": 1
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Rel-Kit-Profile-Map",
+      "for_each": "finishes",
+      "values": {
+       "kit_template": "{code}",
+       "finish": "{finishes}",
+       "profile_spec": "CH-{family}-{finishes.code}",
+       "is_active": 1
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Rel-Kit-Lens-Map",
+      "for_each": "lenses",
+      "values": {
+       "kit_template": "{code}",
+       "lens_appearance": "{lenses}",
+       "lens_spec": "LNS-{family}-{lenses.code}",
+       "is_active": 1
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Rel-Kit-Endcap-Map",
+      "for_each": [
+       "endcap_types",
+       "endcap_colors"
+      ],
+      "values": {
+       "kit_template": "{code}",
+       "endcap_style": "{endcap_types.style}",
+       "endcap_color": "{endcap_colors}",
+       "endcap_type": "{endcap_types}",
+       "endcap_spec": "EC-{family}-{endcap_colors.code}-{endcap_types.code}",
+       "endcap_item": "EC-{family}-{endcap_colors.code}-{endcap_types.code}",
+       "is_active": 1
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Rel-Kit-Mounting-Map",
+      "for_each": "mountings",
+      "values": {
+       "kit_template": "{code}",
+       "mounting_method": "{mountings}",
+       "accessory_spec": "ACC-{family}-{mountings.code}",
+       "accessory_item": "ACC-{family}-{mountings.code}",
+       "is_active": 1
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Webflow-Product",
+      "values": {
+       "product_name": "{name}",
+       "product_slug": "{code|slug}",
+       "product_type": "Extrusion Kit",
+       "sublabel": "{sublabel}",
+       "series": "{series}",
+       "webflow_status": "Webflow Draft"
+      }
+     },
+     "when": "website"
+    },
+    {
+     "set": {
+      "to": "kit",
+      "values": {
+       "webflow_product": "{code|slug}"
+      }
+     },
+     "when": "website"
+    }
+   ],
+   "after": [
+    "Fill the dimensions and weights on the new profile and lens specs",
+    "Fill Kit Components (profile, lens, endcaps and clips per finish)",
+    "Generate Spec, then upload the hero and dimensions images"
+   ]
+  },
+  "example": {
+   "series": "Example Series",
+   "family": "KT02",
+   "mount": "SF",
+   "code": "KIT-KT02",
+   "name": "Example Series [SF]-6.5ft Extrusion Kit",
+   "sublabel": "6.5 ft Extrusion Kit",
+   "finishes": [
+    "Black"
+   ],
+   "lenses": [
+    "Frosted"
+   ],
+   "endcap_colors": [
+    "BK"
+   ],
+   "mountings": [
+    "Mounting Clip"
+   ],
+   "price": 69
+  }
+ },
+ {
+  "id": "N5",
+  "label": "Static white tape family",
+  "job": "New",
+  "description": "A static white LED or COB tape family: one tape Item, spec, offering and leader-cable map per environment, CCT and output, the tape template with its options, and driver eligibility.",
+  "body": {
+   "schema_version": 3,
+   "job": "New",
+   "inputs": {
+    "series": {
+     "type": "pick",
+     "doctype": "ilL-Attribute-Series",
+     "label": "Series"
+    },
+    "name": {
+     "type": "text",
+     "label": "Product name",
+     "help": "For example High CRI Static White COB Tape"
+    },
+    "code": {
+     "type": "text",
+     "label": "Template code",
+     "help": "Lower case; also the website slug",
+     "for example cob-hd-sw": null
+    },
+    "category": {
+     "type": "choice",
+     "label": "Product category",
+     "options": [
+      "LED Tape",
+      "COB Tape"
+     ],
+     "default": "LED Tape"
+    },
+    "prefix": {
+     "type": "text",
+     "label": "Tape code prefix",
+     "help": "Tape codes are <prefix>-<environment>-<CCT>-<output>-<suffix>, for example COB-HD-SW"
+    },
+    "suffix": {
+     "type": "text",
+     "label": "Tape code suffix",
+     "default": "3M-WH"
+    },
+    "environments": {
+     "type": "pick",
+     "many": true,
+     "doctype": "ilL-Attribute-Environment Rating",
+     "label": "Environment ratings",
+     "default": [
+      "Dry"
+     ]
+    },
+    "ccts": {
+     "type": "pick",
+     "many": true,
+     "doctype": "ilL-Attribute-CCT",
+     "label": "CCTs"
+    },
+    "outputs": {
+     "type": "pick",
+     "many": true,
+     "doctype": "ilL-Attribute-Output Level",
+     "label": "Outputs"
+    },
+    "watts": {
+     "type": "number",
+     "label": "Watts per foot",
+     "help": "Check each output's specs after adding them"
+    },
+    "cut": {
+     "type": "number",
+     "label": "Cut increment (mm)"
+    },
+    "max_run": {
+     "type": "number",
+     "label": "Max run on one feed (ft)"
+    },
+    "voltage": {
+     "type": "pick",
+     "doctype": "ilL-Attribute-Output Voltage",
+     "label": "Input voltage",
+     "default": "24VDC"
+    },
+    "led_package": {
+     "type": "pick",
+     "doctype": "ilL-Attribute-LED Package",
+     "label": "LED package",
+     "default": "ilLumenate Static White"
+    },
+    "cri": {
+     "type": "pick",
+     "doctype": "ilL-Attribute-CRI",
+     "label": "CRI"
+    },
+    "sdcm": {
+     "type": "pick",
+     "doctype": "ilL-Attribute-SDCM",
+     "label": "SDCM"
+    },
+    "leader": {
+     "type": "pick",
+     "doctype": "Item",
+     "label": "Leader cable Item",
+     "default": "FML-2C-BK"
+    },
+    "feed": {
+     "type": "pick",
+     "doctype": "ilL-Attribute-Power Feed Type",
+     "label": "Power feed",
+     "default": "Soldered-End"
+    },
+    "msrp": {
+     "type": "number",
+     "label": "MSRP per ft"
+    },
+    "drivers": {
+     "type": "set",
+     "for": "ilL-Tape-Neon-Template",
+     "label": "Driver list"
+    }
+   },
+   "steps": [
+    {
+     "create": {
+      "doctype": "Item",
+      "for_each": [
+       "environments",
+       "ccts",
+       "outputs"
+      ],
+      "values": {
+       "item_code": "{prefix}-{environments.code}-{ccts.code}-{outputs.value}-{suffix}",
+       "item_name": "{name}-{environments.code}-{ccts.code}-{outputs.value}-{suffix}",
+       "item_group": "{category}",
+       "stock_uom": "Inch",
+       "is_stock_item": 1,
+       "is_sales_item": 1,
+       "is_purchase_item": 1
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Spec-LED Tape",
+      "for_each": [
+       "environments",
+       "ccts",
+       "outputs"
+      ],
+      "values": {
+       "item": "{prefix}-{environments.code}-{ccts.code}-{outputs.value}-{suffix}",
+       "led_package": "{led_package}",
+       "product_category": "{category}",
+       "leader_cable_item": "{leader}",
+       "input_voltage": "{voltage}",
+       "watts_per_foot": "{watts}",
+       "lumens_per_foot": "{outputs.value}",
+       "cut_increment_mm": "{cut}",
+       "max_run_single_feed_ft": "{max_run}",
+       "voltage_drop_max_run_length_ft": "{max_run}"
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Rel-Tape Offering",
+      "for_each": [
+       "environments",
+       "ccts",
+       "outputs"
+      ],
+      "values": {
+       "tape_spec": "{prefix}-{environments.code}-{ccts.code}-{outputs.value}-{suffix}",
+       "cct": "{ccts}",
+       "cri": "{cri}",
+       "sdcm": "{sdcm}",
+       "led_package": "{led_package}",
+       "output_level": "{outputs}",
+       "is_active": 1
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Rel-Leader-Cable-Map",
+      "for_each": [
+       "environments",
+       "ccts",
+       "outputs"
+      ],
+      "values": {
+       "tape_spec": "{prefix}-{environments.code}-{ccts.code}-{outputs.value}-{suffix}",
+       "power_feed_type": "{feed}",
+       "environment_rating": "{environments}",
+       "leader_item": "{leader}",
+       "is_active": 1
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Tape-Neon-Template",
+      "as": "template",
+      "values": {
+       "template_code": "{code}",
+       "template_name": "{name}",
+       "product_category": "{category}",
+       "series": "{series}",
+       "product_status": "Draft",
+       "price_per_ft_msrp": "{msrp}"
+      },
+      "tables": {
+       "allowed_tape_specs": [
+        {
+         "for_each": [
+          "environments",
+          "ccts",
+          "outputs"
+         ],
+         "row": {
+          "tape_spec": "{prefix}-{environments.code}-{ccts.code}-{outputs.value}-{suffix}",
+          "environment_rating": "{environments}"
+         }
+        }
+       ],
+       "allowed_options": [
+        {
+         "for_each": "environments",
+         "row": {
+          "option_type": "Environment Rating",
+          "environment_rating": "{environments}",
+          "is_active": 1
+         }
+        },
+        {
+         "for_each": "ccts",
+         "row": {
+          "option_type": "CCT",
+          "cct": "{ccts}",
+          "is_active": 1
+         }
+        },
+        {
+         "for_each": "outputs",
+         "row": {
+          "option_type": "Output Level",
+          "output_level": "{outputs}",
+          "is_active": 1
+         }
+        },
+        {
+         "option_type": "Power Feed Type",
+         "power_feed_type": "{feed}",
+         "is_active": 1
+        }
+       ]
+      }
+     }
+    },
+    {
+     "apply_set": {
+      "set": "{drivers}",
+      "to": "template"
+     }
+    }
+   ],
+   "after": [
+    "Pick the default tape spec on the template",
+    "Check watts per foot and max run on each output's spec",
+    "Add feed lengths and certifications, or apply their sets",
+    "Generate Spec"
+   ]
+  },
+  "example": {
+   "series": "Example Series",
+   "name": "Example COB Tape",
+   "code": "cob-ex-sw",
+   "category": "COB Tape",
+   "prefix": "COB-EX-SW",
+   "environments": [
+    "Dry",
+    "Damp"
+   ],
+   "ccts": [
+    "2700K",
+    "3000K"
+   ],
+   "outputs": [
+    "300 lm/ft"
+   ],
+   "watts": 2.44,
+   "cut": 50,
+   "max_run": 16.4,
+   "cri": "95+",
+   "sdcm": "1",
+   "msrp": 21,
+   "drivers": "Driver list - Universal Dimming"
+  }
+ },
+ {
+  "id": "N6",
+  "label": "Tunable white tape family",
+  "job": "New",
+  "description": "A tunable white LED or COB tape family: one tape Item, spec, offering and leader-cable map per environment, CCT range and output, the multichannel spec values, the tape template with its options, and driver eligibility (choose a multichannel driver list).",
+  "body": {
+   "schema_version": 3,
+   "job": "New",
+   "inputs": {
+    "series": {
+     "type": "pick",
+     "doctype": "ilL-Attribute-Series",
+     "label": "Series"
+    },
+    "name": {
+     "type": "text",
+     "label": "Product name",
+     "help": "For example Standard Tunable White COB Tape"
+    },
+    "code": {
+     "type": "text",
+     "label": "Template code",
+     "help": "Lower case; also the website slug",
+     "for example cob-st-tw": null
+    },
+    "category": {
+     "type": "choice",
+     "label": "Product category",
+     "options": [
+      "LED Tape",
+      "COB Tape"
+     ],
+     "default": "LED Tape"
+    },
+    "prefix": {
+     "type": "text",
+     "label": "Tape code prefix",
+     "help": "Tape codes are <prefix>-<environment>-<CCT>-<output>-<suffix>, for example COB-ST-TW"
+    },
+    "suffix": {
+     "type": "text",
+     "label": "Tape code suffix",
+     "default": "3M-WH"
+    },
+    "environments": {
+     "type": "pick",
+     "many": true,
+     "doctype": "ilL-Attribute-Environment Rating",
+     "label": "Environment ratings",
+     "default": [
+      "Dry"
+     ]
+    },
+    "ccts": {
+     "type": "pick",
+     "many": true,
+     "doctype": "ilL-Attribute-CCT",
+     "label": "CCT ranges",
+     "help": "For example 1800K-4000K; codes like 1840K go into the tape code"
+    },
+    "channels": {
+     "type": "number",
+     "label": "Channels",
+     "default": 2
+    },
+    "outputs": {
+     "type": "pick",
+     "many": true,
+     "doctype": "ilL-Attribute-Output Level",
+     "label": "Outputs"
+    },
+    "watts": {
+     "type": "number",
+     "label": "Watts per foot",
+     "help": "Check each output's specs after adding them"
+    },
+    "cut": {
+     "type": "number",
+     "label": "Cut increment (mm)"
+    },
+    "max_run": {
+     "type": "number",
+     "label": "Max run on one feed (ft)"
+    },
+    "voltage": {
+     "type": "pick",
+     "doctype": "ilL-Attribute-Output Voltage",
+     "label": "Input voltage",
+     "default": "24VDC"
+    },
+    "led_package": {
+     "type": "pick",
+     "doctype": "ilL-Attribute-LED Package",
+     "label": "LED package",
+     "default": "ilLumenate Static White"
+    },
+    "cri": {
+     "type": "pick",
+     "doctype": "ilL-Attribute-CRI",
+     "label": "CRI"
+    },
+    "sdcm": {
+     "type": "pick",
+     "doctype": "ilL-Attribute-SDCM",
+     "label": "SDCM"
+    },
+    "leader": {
+     "type": "pick",
+     "doctype": "Item",
+     "label": "Leader cable Item",
+     "default": "FML-2C-BK"
+    },
+    "feed": {
+     "type": "pick",
+     "doctype": "ilL-Attribute-Power Feed Type",
+     "label": "Power feed",
+     "default": "Soldered-End"
+    },
+    "msrp": {
+     "type": "number",
+     "label": "MSRP per ft"
+    },
+    "drivers": {
+     "type": "set",
+     "for": "ilL-Tape-Neon-Template",
+     "label": "Driver list",
+     "help": "A multichannel (tunable) driver list"
+    }
+   },
+   "steps": [
+    {
+     "create": {
+      "doctype": "Item",
+      "for_each": [
+       "environments",
+       "ccts",
+       "outputs"
+      ],
+      "values": {
+       "item_code": "{prefix}-{environments.code}-{ccts.code}-{outputs.value}-{suffix}",
+       "item_name": "{name}-{environments.code}-{ccts.code}-{outputs.value}-{suffix}",
+       "item_group": "{category}",
+       "stock_uom": "Inch",
+       "is_stock_item": 1,
+       "is_sales_item": 1,
+       "is_purchase_item": 1
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Spec-LED Tape",
+      "for_each": [
+       "environments",
+       "ccts",
+       "outputs"
+      ],
+      "values": {
+       "item": "{prefix}-{environments.code}-{ccts.code}-{outputs.value}-{suffix}",
+       "led_package": "{led_package}",
+       "product_category": "{category}",
+       "leader_cable_item": "{leader}",
+       "input_voltage": "{voltage}",
+       "watts_per_foot": "{watts}",
+       "lumens_per_foot": "{outputs.value}",
+       "cut_increment_mm": "{cut}",
+       "max_run_single_feed_ft": "{max_run}",
+       "voltage_drop_max_run_length_ft": "{max_run}",
+       "channels": "{channels}",
+       "drive_type": "CV",
+       "power_basis": "All Channel Max"
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Rel-Tape Offering",
+      "for_each": [
+       "environments",
+       "ccts",
+       "outputs"
+      ],
+      "values": {
+       "tape_spec": "{prefix}-{environments.code}-{ccts.code}-{outputs.value}-{suffix}",
+       "cct": "{ccts}",
+       "cri": "{cri}",
+       "sdcm": "{sdcm}",
+       "led_package": "{led_package}",
+       "output_level": "{outputs}",
+       "is_active": 1
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Rel-Leader-Cable-Map",
+      "for_each": [
+       "environments",
+       "ccts",
+       "outputs"
+      ],
+      "values": {
+       "tape_spec": "{prefix}-{environments.code}-{ccts.code}-{outputs.value}-{suffix}",
+       "power_feed_type": "{feed}",
+       "environment_rating": "{environments}",
+       "leader_item": "{leader}",
+       "is_active": 1
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Tape-Neon-Template",
+      "as": "template",
+      "values": {
+       "template_code": "{code}",
+       "template_name": "{name}",
+       "product_category": "{category}",
+       "series": "{series}",
+       "product_status": "Draft",
+       "price_per_ft_msrp": "{msrp}"
+      },
+      "tables": {
+       "allowed_tape_specs": [
+        {
+         "for_each": [
+          "environments",
+          "ccts",
+          "outputs"
+         ],
+         "row": {
+          "tape_spec": "{prefix}-{environments.code}-{ccts.code}-{outputs.value}-{suffix}",
+          "environment_rating": "{environments}"
+         }
+        }
+       ],
+       "allowed_options": [
+        {
+         "for_each": "environments",
+         "row": {
+          "option_type": "Environment Rating",
+          "environment_rating": "{environments}",
+          "is_active": 1
+         }
+        },
+        {
+         "for_each": "ccts",
+         "row": {
+          "option_type": "CCT",
+          "cct": "{ccts}",
+          "is_active": 1
+         }
+        },
+        {
+         "for_each": "outputs",
+         "row": {
+          "option_type": "Output Level",
+          "output_level": "{outputs}",
+          "is_active": 1
+         }
+        },
+        {
+         "option_type": "Power Feed Type",
+         "power_feed_type": "{feed}",
+         "is_active": 1
+        }
+       ]
+      }
+     }
+    },
+    {
+     "apply_set": {
+      "set": "{drivers}",
+      "to": "template"
+     }
+    }
+   ],
+   "after": [
+    "Pick the default tape spec on the template",
+    "Check watts per foot and max run on each output's spec",
+    "Add feed lengths and certifications, or apply their sets",
+    "Generate Spec"
+   ]
+  },
+  "example": {
+   "series": "Example Series",
+   "name": "Example Tunable COB Tape",
+   "code": "cob-ex-tw",
+   "category": "COB Tape",
+   "prefix": "COB-EX-TW",
+   "environments": [
+    "Dry"
+   ],
+   "ccts": [
+    "1800K-4000K",
+    "2700K-6500K"
+   ],
+   "outputs": [
+    "300 lm/ft"
+   ],
+   "watts": 4.27,
+   "cut": 50,
+   "max_run": 16.4,
+   "cri": "95+",
+   "sdcm": "1",
+   "msrp": 21,
+   "drivers": "Driver list - Universal Dimming"
+  }
+ },
+ {
+  "id": "N7",
+  "label": "Static white neon family",
+  "job": "New",
+  "description": "A static white LED neon family: one neon Item, spec, offering and leader-cable map per IP environment, CCT and output, the neon template with IP rating, feed direction and finish options, and driver eligibility.",
+  "body": {
+   "schema_version": 3,
+   "job": "New",
+   "inputs": {
+    "series": {
+     "type": "pick",
+     "doctype": "ilL-Attribute-Series",
+     "label": "Series"
+    },
+    "name": {
+     "type": "text",
+     "label": "Product name",
+     "help": "For example Pinnacle [DB] Static White LED Neon"
+    },
+    "code": {
+     "type": "text",
+     "label": "Template code",
+     "help": "Lower case; also the website slug",
+     "for example non-pn-sw": null
+    },
+    "prefix": {
+     "type": "text",
+     "label": "Neon code prefix",
+     "help": "Neon codes are <prefix>-<environment>-<CCT>-<output>-<suffix>, for example NON-PN-SW"
+    },
+    "suffix": {
+     "type": "text",
+     "label": "Neon code suffix",
+     "default": "WH"
+    },
+    "environments": {
+     "type": "pick",
+     "many": true,
+     "doctype": "ilL-Attribute-Environment Rating",
+     "label": "Environment ratings",
+     "default": [
+      "Wet"
+     ]
+    },
+    "ip_ratings": {
+     "type": "pick",
+     "many": true,
+     "doctype": "ilL-Attribute-IP Rating",
+     "label": "IP ratings"
+    },
+    "feed_directions": {
+     "type": "pick",
+     "many": true,
+     "doctype": "ilL-Attribute-Feed-Direction",
+     "label": "Feed directions"
+    },
+    "finishes": {
+     "type": "pick",
+     "many": true,
+     "doctype": "ilL-Attribute-Finish",
+     "label": "Finishes",
+     "required": false
+    },
+    "ccts": {
+     "type": "pick",
+     "many": true,
+     "doctype": "ilL-Attribute-CCT",
+     "label": "CCTs"
+    },
+    "outputs": {
+     "type": "pick",
+     "many": true,
+     "doctype": "ilL-Attribute-Output Level",
+     "label": "Outputs"
+    },
+    "watts": {
+     "type": "number",
+     "label": "Watts per foot",
+     "help": "Check each output's specs after adding them"
+    },
+    "cut": {
+     "type": "number",
+     "label": "Cut increment (mm)"
+    },
+    "max_run": {
+     "type": "number",
+     "label": "Max run on one feed (ft)"
+    },
+    "voltage": {
+     "type": "pick",
+     "doctype": "ilL-Attribute-Output Voltage",
+     "label": "Input voltage",
+     "default": "24VDC"
+    },
+    "led_package": {
+     "type": "pick",
+     "doctype": "ilL-Attribute-LED Package",
+     "label": "LED package",
+     "default": "ilLumenate Static White"
+    },
+    "cri": {
+     "type": "pick",
+     "doctype": "ilL-Attribute-CRI",
+     "label": "CRI"
+    },
+    "sdcm": {
+     "type": "pick",
+     "doctype": "ilL-Attribute-SDCM",
+     "label": "SDCM"
+    },
+    "leader": {
+     "type": "pick",
+     "doctype": "Item",
+     "label": "Leader cable Item",
+     "default": "FML-2C-BK"
+    },
+    "feed": {
+     "type": "pick",
+     "doctype": "ilL-Attribute-Power Feed Type",
+     "label": "Power feed",
+     "default": "Soldered-End"
+    },
+    "msrp": {
+     "type": "number",
+     "label": "MSRP per ft"
+    },
+    "drivers": {
+     "type": "set",
+     "for": "ilL-Tape-Neon-Template",
+     "label": "Driver list"
+    }
+   },
+   "steps": [
+    {
+     "create": {
+      "doctype": "Item",
+      "for_each": [
+       "environments",
+       "ccts",
+       "outputs"
+      ],
+      "values": {
+       "item_code": "{prefix}-{environments.code}-{ccts.code}-{outputs.value}-{suffix}",
+       "item_name": "{name}-{environments.code}-{ccts.code}-{outputs.value}-{suffix}",
+       "item_group": "LED Neon",
+       "stock_uom": "Inch",
+       "is_stock_item": 1,
+       "is_sales_item": 1,
+       "is_purchase_item": 1
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Spec-LED Tape",
+      "for_each": [
+       "environments",
+       "ccts",
+       "outputs"
+      ],
+      "values": {
+       "item": "{prefix}-{environments.code}-{ccts.code}-{outputs.value}-{suffix}",
+       "led_package": "{led_package}",
+       "product_category": "LED Neon",
+       "leader_cable_item": "{leader}",
+       "input_voltage": "{voltage}",
+       "watts_per_foot": "{watts}",
+       "lumens_per_foot": "{outputs.value}",
+       "cut_increment_mm": "{cut}",
+       "max_run_single_feed_ft": "{max_run}",
+       "voltage_drop_max_run_length_ft": "{max_run}"
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Rel-Tape Offering",
+      "for_each": [
+       "environments",
+       "ccts",
+       "outputs"
+      ],
+      "values": {
+       "tape_spec": "{prefix}-{environments.code}-{ccts.code}-{outputs.value}-{suffix}",
+       "cct": "{ccts}",
+       "cri": "{cri}",
+       "sdcm": "{sdcm}",
+       "led_package": "{led_package}",
+       "output_level": "{outputs}",
+       "is_active": 1
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Rel-Leader-Cable-Map",
+      "for_each": [
+       "environments",
+       "ccts",
+       "outputs"
+      ],
+      "values": {
+       "tape_spec": "{prefix}-{environments.code}-{ccts.code}-{outputs.value}-{suffix}",
+       "power_feed_type": "{feed}",
+       "environment_rating": "{environments}",
+       "leader_item": "{leader}",
+       "is_active": 1
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Tape-Neon-Template",
+      "as": "template",
+      "values": {
+       "template_code": "{code}",
+       "template_name": "{name}",
+       "product_category": "LED Neon",
+       "series": "{series}",
+       "product_status": "Draft",
+       "price_per_ft_msrp": "{msrp}"
+      },
+      "tables": {
+       "allowed_tape_specs": [
+        {
+         "for_each": [
+          "environments",
+          "ccts",
+          "outputs"
+         ],
+         "row": {
+          "tape_spec": "{prefix}-{environments.code}-{ccts.code}-{outputs.value}-{suffix}",
+          "environment_rating": "{environments}"
+         }
+        }
+       ],
+       "allowed_options": [
+        {
+         "for_each": "ccts",
+         "row": {
+          "option_type": "CCT",
+          "cct": "{ccts}",
+          "is_active": 1
+         }
+        },
+        {
+         "for_each": "outputs",
+         "row": {
+          "option_type": "Output Level",
+          "output_level": "{outputs}",
+          "is_active": 1
+         }
+        },
+        {
+         "for_each": "environments",
+         "row": {
+          "option_type": "Environment Rating",
+          "environment_rating": "{environments}",
+          "is_active": 1
+         }
+        },
+        {
+         "for_each": "ip_ratings",
+         "row": {
+          "option_type": "IP Rating",
+          "ip_rating": "{ip_ratings}",
+          "is_active": 1
+         }
+        },
+        {
+         "for_each": "feed_directions",
+         "row": {
+          "option_type": "Feed Direction",
+          "feed_direction": "{feed_directions}",
+          "is_active": 1
+         }
+        },
+        {
+         "for_each": "finishes",
+         "row": {
+          "option_type": "Finish",
+          "finish": "{finishes}",
+          "is_active": 1
+         }
+        },
+        {
+         "option_type": "Power Feed Type",
+         "power_feed_type": "{feed}",
+         "is_active": 1
+        }
+       ]
+      }
+     }
+    },
+    {
+     "apply_set": {
+      "set": "{drivers}",
+      "to": "template"
+     }
+    }
+   ],
+   "after": [
+    "Pick the default tape spec on the template",
+    "Check watts per foot, max run and bend diameters",
+    "Add feed lengths and certifications, or apply their sets",
+    "Generate Spec"
+   ]
+  },
+  "example": {
+   "series": "Example Series",
+   "name": "Example Neon",
+   "code": "non-ex-sw",
+   "prefix": "NON-EX-SW",
+   "environments": [
+    "Wet"
+   ],
+   "ip_ratings": [
+    "IP67"
+   ],
+   "feed_directions": [
+    "End"
+   ],
+   "finishes": [
+    "White"
+   ],
+   "ccts": [
+    "2700K",
+    "3000K"
+   ],
+   "outputs": [
+    "150 lm/ft",
+    "250 lm/ft"
+   ],
+   "watts": 5.27,
+   "cut": 16.7,
+   "max_run": 15,
+   "cri": "90+",
+   "sdcm": "3",
+   "msrp": 20,
+   "drivers": "Driver list - Universal Dimming"
+  }
+ },
+ {
+  "id": "N8",
+  "label": "Dim-to-warm, RGB or tunable neon family",
+  "job": "New",
+  "description": "A colour-changing LED neon family (dim-to-warm, tunable white, RGB or RGBW): as the static white neon recipe, with the LED package and channel count of the colour type and its CCT ranges.",
+  "body": {
+   "schema_version": 3,
+   "job": "New",
+   "inputs": {
+    "series": {
+     "type": "pick",
+     "doctype": "ilL-Attribute-Series",
+     "label": "Series"
+    },
+    "name": {
+     "type": "text",
+     "label": "Product name",
+     "help": "For example Pinnacle [DB] Static White LED Neon"
+    },
+    "code": {
+     "type": "text",
+     "label": "Template code",
+     "help": "Lower case; also the website slug",
+     "for example non-pn-tw": null
+    },
+    "prefix": {
+     "type": "text",
+     "label": "Neon code prefix",
+     "help": "Neon codes are <prefix>-<environment>-<CCT>-<output>-<suffix>, for example NON-PN-TW"
+    },
+    "suffix": {
+     "type": "text",
+     "label": "Neon code suffix",
+     "default": "WH"
+    },
+    "environments": {
+     "type": "pick",
+     "many": true,
+     "doctype": "ilL-Attribute-Environment Rating",
+     "label": "Environment ratings",
+     "default": [
+      "Wet"
+     ]
+    },
+    "ip_ratings": {
+     "type": "pick",
+     "many": true,
+     "doctype": "ilL-Attribute-IP Rating",
+     "label": "IP ratings"
+    },
+    "feed_directions": {
+     "type": "pick",
+     "many": true,
+     "doctype": "ilL-Attribute-Feed-Direction",
+     "label": "Feed directions"
+    },
+    "finishes": {
+     "type": "pick",
+     "many": true,
+     "doctype": "ilL-Attribute-Finish",
+     "label": "Finishes",
+     "required": false
+    },
+    "ccts": {
+     "type": "pick",
+     "many": true,
+     "doctype": "ilL-Attribute-CCT",
+     "label": "CCTs or CCT ranges",
+     "help": "For RGB, the CCT record your RGB tapes use"
+    },
+    "channels": {
+     "type": "number",
+     "label": "Channels",
+     "help": "1 for dim-to-warm",
+     "2 for tunable white": null,
+     "3 for RGB": null,
+     "4 for RGBW": null
+    },
+    "outputs": {
+     "type": "pick",
+     "many": true,
+     "doctype": "ilL-Attribute-Output Level",
+     "label": "Outputs"
+    },
+    "watts": {
+     "type": "number",
+     "label": "Watts per foot",
+     "help": "Check each output's specs after adding them"
+    },
+    "cut": {
+     "type": "number",
+     "label": "Cut increment (mm)"
+    },
+    "max_run": {
+     "type": "number",
+     "label": "Max run on one feed (ft)"
+    },
+    "voltage": {
+     "type": "pick",
+     "doctype": "ilL-Attribute-Output Voltage",
+     "label": "Input voltage",
+     "default": "24VDC"
+    },
+    "led_package": {
+     "type": "pick",
+     "doctype": "ilL-Attribute-LED Package",
+     "label": "LED package",
+     "help": "The colour type",
+     "for example ilLumenate Tunable White": null
+    },
+    "cri": {
+     "type": "pick",
+     "doctype": "ilL-Attribute-CRI",
+     "label": "CRI"
+    },
+    "sdcm": {
+     "type": "pick",
+     "doctype": "ilL-Attribute-SDCM",
+     "label": "SDCM"
+    },
+    "leader": {
+     "type": "pick",
+     "doctype": "Item",
+     "label": "Leader cable Item",
+     "default": "FML-2C-BK"
+    },
+    "feed": {
+     "type": "pick",
+     "doctype": "ilL-Attribute-Power Feed Type",
+     "label": "Power feed",
+     "default": "Soldered-End"
+    },
+    "msrp": {
+     "type": "number",
+     "label": "MSRP per ft"
+    },
+    "drivers": {
+     "type": "set",
+     "for": "ilL-Tape-Neon-Template",
+     "label": "Driver list"
+    }
+   },
+   "steps": [
+    {
+     "create": {
+      "doctype": "Item",
+      "for_each": [
+       "environments",
+       "ccts",
+       "outputs"
+      ],
+      "values": {
+       "item_code": "{prefix}-{environments.code}-{ccts.code}-{outputs.value}-{suffix}",
+       "item_name": "{name}-{environments.code}-{ccts.code}-{outputs.value}-{suffix}",
+       "item_group": "LED Neon",
+       "stock_uom": "Inch",
+       "is_stock_item": 1,
+       "is_sales_item": 1,
+       "is_purchase_item": 1
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Spec-LED Tape",
+      "for_each": [
+       "environments",
+       "ccts",
+       "outputs"
+      ],
+      "values": {
+       "item": "{prefix}-{environments.code}-{ccts.code}-{outputs.value}-{suffix}",
+       "led_package": "{led_package}",
+       "product_category": "LED Neon",
+       "leader_cable_item": "{leader}",
+       "input_voltage": "{voltage}",
+       "watts_per_foot": "{watts}",
+       "lumens_per_foot": "{outputs.value}",
+       "cut_increment_mm": "{cut}",
+       "max_run_single_feed_ft": "{max_run}",
+       "voltage_drop_max_run_length_ft": "{max_run}",
+       "channels": "{channels}"
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Rel-Tape Offering",
+      "for_each": [
+       "environments",
+       "ccts",
+       "outputs"
+      ],
+      "values": {
+       "tape_spec": "{prefix}-{environments.code}-{ccts.code}-{outputs.value}-{suffix}",
+       "cct": "{ccts}",
+       "cri": "{cri}",
+       "sdcm": "{sdcm}",
+       "led_package": "{led_package}",
+       "output_level": "{outputs}",
+       "is_active": 1
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Rel-Leader-Cable-Map",
+      "for_each": [
+       "environments",
+       "ccts",
+       "outputs"
+      ],
+      "values": {
+       "tape_spec": "{prefix}-{environments.code}-{ccts.code}-{outputs.value}-{suffix}",
+       "power_feed_type": "{feed}",
+       "environment_rating": "{environments}",
+       "leader_item": "{leader}",
+       "is_active": 1
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Tape-Neon-Template",
+      "as": "template",
+      "values": {
+       "template_code": "{code}",
+       "template_name": "{name}",
+       "product_category": "LED Neon",
+       "series": "{series}",
+       "product_status": "Draft",
+       "price_per_ft_msrp": "{msrp}"
+      },
+      "tables": {
+       "allowed_tape_specs": [
+        {
+         "for_each": [
+          "environments",
+          "ccts",
+          "outputs"
+         ],
+         "row": {
+          "tape_spec": "{prefix}-{environments.code}-{ccts.code}-{outputs.value}-{suffix}",
+          "environment_rating": "{environments}"
+         }
+        }
+       ],
+       "allowed_options": [
+        {
+         "for_each": "ccts",
+         "row": {
+          "option_type": "CCT",
+          "cct": "{ccts}",
+          "is_active": 1
+         }
+        },
+        {
+         "for_each": "outputs",
+         "row": {
+          "option_type": "Output Level",
+          "output_level": "{outputs}",
+          "is_active": 1
+         }
+        },
+        {
+         "for_each": "environments",
+         "row": {
+          "option_type": "Environment Rating",
+          "environment_rating": "{environments}",
+          "is_active": 1
+         }
+        },
+        {
+         "for_each": "ip_ratings",
+         "row": {
+          "option_type": "IP Rating",
+          "ip_rating": "{ip_ratings}",
+          "is_active": 1
+         }
+        },
+        {
+         "for_each": "feed_directions",
+         "row": {
+          "option_type": "Feed Direction",
+          "feed_direction": "{feed_directions}",
+          "is_active": 1
+         }
+        },
+        {
+         "for_each": "finishes",
+         "row": {
+          "option_type": "Finish",
+          "finish": "{finishes}",
+          "is_active": 1
+         }
+        },
+        {
+         "option_type": "Power Feed Type",
+         "power_feed_type": "{feed}",
+         "is_active": 1
+        }
+       ]
+      }
+     }
+    },
+    {
+     "apply_set": {
+      "set": "{drivers}",
+      "to": "template"
+     }
+    }
+   ],
+   "after": [
+    "Pick the default tape spec on the template",
+    "Check watts per foot, max run and bend diameters",
+    "Add feed lengths and certifications, or apply their sets",
+    "Generate Spec"
+   ]
+  },
+  "example": {
+   "series": "Example Series",
+   "name": "Example Tunable Neon",
+   "code": "non-ex-tw",
+   "prefix": "NON-EX-TW",
+   "environments": [
+    "Wet"
+   ],
+   "ip_ratings": [
+    "IP67"
+   ],
+   "feed_directions": [
+    "End"
+   ],
+   "finishes": [
+    "White"
+   ],
+   "ccts": [
+    "2700K-6500K"
+   ],
+   "outputs": [
+    "150 lm/ft"
+   ],
+   "channels": 2,
+   "led_package": "ilLumenate Tunable White",
+   "watts": 5.27,
+   "cut": 16.7,
+   "max_run": 15,
+   "cri": "90+",
+   "sdcm": "3",
+   "msrp": 20,
+   "drivers": "Driver list - Universal Dimming"
+  }
+ },
+ {
+  "id": "N9",
+  "label": "Power supply family",
+  "job": "New",
+  "description": "A constant voltage power supply family: one Item and driver spec per wattage with its electrical ratings, protocols and certifications, the driver template with a variant per wattage, and optionally the new drivers added to a driver list.",
+  "body": {
+   "schema_version": 3,
+   "job": "New",
+   "inputs": {
+    "series": {
+     "type": "pick",
+     "doctype": "ilL-Attribute-Series",
+     "label": "Series"
+    },
+    "code": {
+     "type": "text",
+     "label": "Code prefix",
+     "help": "Codes are <prefix>-<wattage>W-<suffix>, for example PS-UNIV-24V"
+    },
+    "suffix": {
+     "type": "text",
+     "label": "Code suffix",
+     "default": "IP66",
+     "help": "For example IP66 or IP20"
+    },
+    "name": {
+     "type": "text",
+     "label": "Family name",
+     "help": "For example Universal Dimming Constant Voltage Power Supply"
+    },
+    "wattages": {
+     "type": "number",
+     "many": true,
+     "label": "Wattages",
+     "help": "One per line: 30, 60, 100"
+    },
+    "voltage": {
+     "type": "pick",
+     "doctype": "ilL-Attribute-Output Voltage",
+     "label": "Output voltage",
+     "default": "24VDC"
+    },
+    "input_min": {
+     "type": "number",
+     "label": "Input voltage min (VAC)",
+     "default": 120
+    },
+    "input_max": {
+     "type": "number",
+     "label": "Input voltage max (VAC)",
+     "default": 277
+    },
+    "dimming": {
+     "type": "pick",
+     "many": true,
+     "doctype": "ilL-Attribute-Dimming Protocol",
+     "label": "Input dimming protocols",
+     "required": false,
+     "help": "Leave empty for non-dimming"
+    },
+    "output_protocol": {
+     "type": "pick",
+     "doctype": "ilL-Attribute-Dimming Protocol",
+     "label": "Output protocol",
+     "default": "PWM"
+    },
+    "location": {
+     "type": "choice",
+     "label": "Location rating",
+     "options": [
+      "Dry",
+      "Damp",
+      "Wet"
+     ],
+     "default": "Wet"
+    },
+    "certifications": {
+     "type": "pick",
+     "many": true,
+     "doctype": "ilL-Attribute-Certification",
+     "label": "Certifications",
+     "required": false
+    },
+    "msrp": {
+     "type": "number",
+     "label": "MSRP of the smallest",
+     "required": false,
+     "help": "Set each variant's MSRP afterwards"
+    }
+   },
+   "steps": [
+    {
+     "create": {
+      "doctype": "Item",
+      "for_each": "wattages",
+      "values": {
+       "item_code": "{code}-{wattages}W-{suffix}",
+       "item_name": "{name}-{voltage}-{wattages}W-{suffix}",
+       "item_group": "Power Supplies",
+       "stock_uom": "Ea",
+       "is_stock_item": 1,
+       "is_sales_item": 1,
+       "is_purchase_item": 1
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Spec-Driver",
+      "for_each": "wattages",
+      "as": "specs",
+      "values": {
+       "item": "{code}-{wattages}W-{suffix}",
+       "input_voltage_min": "{input_min}",
+       "input_voltage_max": "{input_max}",
+       "input_voltage_type": "VAC",
+       "voltage_output": "{voltage}",
+       "outputs_count": 1,
+       "independent_outputs_count": 1,
+       "output_type": "Constant Voltage",
+       "output_protocol": "{output_protocol}",
+       "max_wattage": "{wattages}",
+       "max_wattage_per_output": "{wattages}",
+       "usable_load_factor": 0.8,
+       "location_rating": "{location}",
+       "sku_wattage_output_code": "{wattages}W",
+       "sku_form_code": "{suffix}"
+      },
+      "tables": {
+       "input_protocols": [
+        {
+         "for_each": "dimming",
+         "row": {
+          "protocol": "{dimming}"
+         }
+        }
+       ],
+       "certifications": [
+        {
+         "for_each": "certifications",
+         "row": {
+          "certification": "{certifications}"
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Driver-Template",
+      "values": {
+       "template_code": "{code}",
+       "template_name": "{series} {name}",
+       "series": "{series}",
+       "sku_series_code": "{code}",
+       "product_status": "Draft",
+       "base_price_msrp": "{msrp}"
+      },
+      "tables": {
+       "variants": [
+        {
+         "for_each": "wattages",
+         "row": {
+          "driver_spec": "{code}-{wattages}W-{suffix}",
+          "variant_code": "{wattages}W",
+          "wattage": "{wattages}",
+          "voltage_output": "{voltage}",
+          "output_protocol": "{output_protocol}",
+          "is_active": 1
+         }
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "after": [
+    "Fill each spec's dimensions, efficiency, inrush and current from the datasheet",
+    "Set each variant's MSRP and the default variant",
+    "Add the new drivers to the driver-list sets that should offer them (Recipes, Sets)",
+    "Generate Spec on the template"
+   ]
+  },
+  "example": {
+   "series": "Example Series",
+   "code": "PS-EX-24V",
+   "name": "Universal Dimming Constant Voltage Power Supply",
+   "wattages": [
+    30,
+    60,
+    100
+   ],
+   "dimming": [
+    "0-10V",
+    "TRIAC"
+   ],
+   "certifications": [
+    "UL-Certified"
+   ],
+   "msrp": 115
+  }
+ },
+ {
+  "id": "W1",
+  "label": "Webflow Products for fixture templates",
+  "job": "Website",
+  "description": "A Draft Webflow Product for each fixture template that has none: name and slug from the template, type, category, series, brand and images, linked from the template. Nothing is published; the attribute links and sync state fill in when the product is saved.",
+  "body": {
+   "schema_version": 3,
+   "job": "Website",
+   "inputs": {
+    "templates": {
+     "type": "pick",
+     "many": true,
+     "doctype": "ilL-Fixture-Template",
+     "label": "Fixture templates",
+     "help": "Starts with the active templates that have no Webflow Product",
+     "default": {
+      "from": {
+       "doctype": "ilL-Fixture-Template",
+       "field": "name",
+       "filters": [
+        [
+         "webflow_product",
+         "is",
+         "not set"
+        ],
+        [
+         "is_active",
+         "=",
+         1
+        ]
+       ]
+      }
+     }
+    },
+    "category": {
+     "type": "pick",
+     "doctype": "ilL-Webflow-Category",
+     "label": "Category",
+     "required": false,
+     "help": "Leave empty to use each template's"
+    },
+    "badge": {
+     "type": "choice",
+     "label": "Badge",
+     "required": false,
+     "options": [
+      "New",
+      "On Sale",
+      "Quick Ship"
+     ]
+    }
+   },
+   "steps": [
+    {
+     "open": {
+      "doctype": "ilL-Fixture-Template",
+      "filters": [
+       [
+        "name",
+        "in",
+        "{templates}"
+       ],
+       [
+        "webflow_product",
+        "is",
+        "not set"
+       ]
+      ],
+      "as": "tpl"
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Webflow-Product",
+      "for_each": "tpl",
+      "as": "products",
+      "values": {
+       "product_name": "{tpl.template_name}",
+       "product_slug": "{tpl.template_code|slug}",
+       "product_type": "Fixture Template",
+       "product_category": "{tpl.product_category}",
+       "series": "{tpl.series}",
+       "webflow_status": "Webflow Draft",
+       "webflow_badge": "{badge}",
+       "sublabel": "{tpl.sublabel}",
+       "featured_image": "{tpl.hero_image}",
+       "dimensions_image": "{tpl.dimensions_image}",
+       "warranty_years": "{tpl.warranty_years}",
+       "target_brands": "{tpl.target_brands}"
+      }
+     }
+    },
+    {
+     "set": {
+      "to": "products",
+      "values": {
+       "product_category": "{category}"
+      }
+     },
+     "when": "category"
+    },
+    {
+     "set": {
+      "to": "tpl",
+      "values": {
+       "webflow_product": "{record.template_code|slug}"
+      }
+     }
+    }
+   ],
+   "after": [
+    "Each template needs exactly one enabled Target Brand to link",
+    "Review the products on the website preview before publishing them in Desk"
+   ]
+  },
+  "example": {
+   "templates": [
+    "ILL-DEMO-SW",
+    "ILL-DEMO-TW"
+   ],
+   "badge": "New"
+  }
+ },
+ {
+  "id": "W2",
+  "label": "Website copy for a series",
+  "job": "Website",
+  "description": "The features list and the short description of every Webflow Product in a series, from one entry. The description is a pattern, so each product gets its own: {record.product_name} with {record.sublabel}. Edit single products afterwards in the grid.",
+  "body": {
+   "schema_version": 3,
+   "job": "Website",
+   "inputs": {
+    "series": {
+     "type": "pick",
+     "doctype": "ilL-Attribute-Series",
+     "label": "Series"
+    },
+    "features": {
+     "type": "text",
+     "many": true,
+     "label": "Features",
+     "required": false,
+     "help": "One per line; each becomes a feature title"
+    },
+    "replace_features": {
+     "type": "yes_no",
+     "label": "Replace the features products already have",
+     "default": false
+    },
+    "short": {
+     "type": "text",
+     "label": "Short description",
+     "required": false,
+     "help": "A pattern: {record.product_name}, {record.sublabel} and any product field"
+    },
+    "intro": {
+     "type": "text",
+     "label": "Configurator intro",
+     "required": false
+    }
+   },
+   "steps": [
+    {
+     "open": {
+      "doctype": "ilL-Webflow-Product",
+      "filters": [
+       [
+        "series",
+        "=",
+        "{series}"
+       ],
+       [
+        "is_active",
+        "=",
+        1
+       ]
+      ],
+      "as": "products"
+     }
+    },
+    {
+     "set": {
+      "to": "products",
+      "values": {
+       "web_features": []
+      }
+     },
+     "when": "replace_features"
+    },
+    {
+     "add_rows": {
+      "to": "products",
+      "table": "web_features",
+      "for_each": "features",
+      "rows": [
+       {
+        "title": "{features}"
+       }
+      ],
+      "key": [
+       "title"
+      ]
+     },
+     "when": "features"
+    },
+    {
+     "set": {
+      "to": "products",
+      "values": {
+       "short_description": "{short|fill}"
+      }
+     },
+     "when": "short"
+    },
+    {
+     "set": {
+      "to": "products",
+      "values": {
+       "configurator_intro_text": "{intro|fill}"
+      }
+     },
+     "when": "intro"
+    }
+   ],
+   "after": [
+    "Look at two or three products in the website preview before publishing"
+   ]
+  },
+  "example": {
+   "series": "Example Series",
+   "features": [
+    "Field cuttable",
+    "5 year warranty"
+   ],
+   "short": "{record.product_name}: {record.sublabel} linear LED, made to length."
+  }
+ },
+ {
+  "id": "W3",
+  "label": "Move products to a category or badge",
+  "job": "Website",
+  "description": "Sets the category and the badge on several Webflow Products at once. Leave one empty to keep it.",
+  "body": {
+   "schema_version": 3,
+   "job": "Website",
+   "inputs": {
+    "products": {
+     "type": "pick",
+     "many": true,
+     "doctype": "ilL-Webflow-Product",
+     "label": "Webflow Products"
+    },
+    "category": {
+     "type": "pick",
+     "doctype": "ilL-Webflow-Category",
+     "label": "Category",
+     "required": false
+    },
+    "badge": {
+     "type": "choice",
+     "label": "Badge",
+     "required": false,
+     "options": [
+      "New",
+      "On Sale",
+      "Quick Ship"
+     ]
+    },
+    "clear_badge": {
+     "type": "yes_no",
+     "label": "Clear the badge",
+     "default": false
+    }
+   },
+   "steps": [
+    {
+     "open": {
+      "doctype": "ilL-Webflow-Product",
+      "names": "{products}",
+      "as": "chosen"
+     }
+    },
+    {
+     "set": {
+      "to": "chosen",
+      "values": {
+       "product_category": "{category}"
+      }
+     },
+     "when": "category"
+    },
+    {
+     "set": {
+      "to": "chosen",
+      "values": {
+       "webflow_badge": "{badge}"
+      }
+     },
+     "when": "badge"
+    },
+    {
+     "set": {
+      "to": "chosen",
+      "values": {
+       "webflow_badge": ""
+      }
+     },
+     "when": "clear_badge"
+    }
+   ],
+   "after": [
+    "Published products show the change after their next sync"
+   ]
+  },
+  "example": {
+   "products": [
+    "demo-surface",
+    "demo-recessed"
+   ],
+   "badge": "Quick Ship"
+  }
+ }
+]

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { missingLink } from './findings-model.js';
+import { cascadeGroups, missingLink } from './findings-model.js';
 import { deskUrl } from './schema-model.js';
 import { Progress } from './Power.jsx';
 import { bulkResults, describeFilters } from './bulk-model.js';
@@ -45,16 +45,64 @@ function Impact({ impact }) {
   </div>;
 }
 
-/** After Apply: the usual next steps for what was created or changed (PDR 7.9). */
-export function NextSteps({ results = [], impact }) {
+/** After Apply: the usual next steps for what was created or changed (PDR 7.9), and the after-steps
+ * of the recipes the changeset was made with (C5). */
+const FIXTURE = 'ilL-Fixture-Template';
+const FOLLOW_UP_CAP = 50;
+
+/**
+ * J2: run a template's own rebuild from here, on the templates this changeset touched: Apply
+ * Calculations (specifications, compatible power supplies, the Webflow Product) and, for fixture
+ * templates, filling the Part Number Builder.
+ */
+function FollowUps({ templates, onFollowUp }) {
+  const [state, setState] = useState({});
+  const fixtures = templates.filter(row => row.doctype === FIXTURE);
+  async function run(action, rows) {
+    setState(previous => ({ ...previous, [action]: { busy: true } }));
+    const groups = {};
+    for (const row of rows.slice(0, FOLLOW_UP_CAP)) (groups[row.doctype] ||= []).push(row.name);
+    const done = [];
+    const failed = [];
+    try {
+      for (const [doctype, names] of Object.entries(groups)) {
+        const result = await onFollowUp(action, doctype, names);
+        done.push(...result.done);
+        failed.push(...result.failed);
+      }
+      setState(previous => ({ ...previous, [action]: { done, failed } }));
+    } catch (error) { setState(previous => ({ ...previous, [action]: { error: error.message } })); }
+  }
+  const line = (action, label, rows) => {
+    const at = state[action] || {};
+    return <li className="follow-up">
+      <button type="button" disabled={at.busy || Boolean(at.done)} onClick={() => run(action, rows)}>
+        {at.busy ? 'Working…' : `${label} (${plural(Math.min(rows.length, FOLLOW_UP_CAP), 'template')})`}</button>
+      {rows.length > FOLLOW_UP_CAP && <span className="muted small"> The first {FOLLOW_UP_CAP}; run the rest from Desk.</span>}
+      {at.done && <span className="small" role="status"> Done on {plural(at.done.length, 'template')}.{at.failed.length ? ` Not done: ${at.failed.map(item => `${item.name} (${item.error})`).join(', ')}.` : ''}</span>}
+      {at.error && <span className="msg-error small"> {at.error}</span>}
+    </li>;
+  };
+  return <>
+    {line('calculations', 'Refresh compatible power supplies and specs', templates)}
+    {fixtures.length > 0 && line('part_numbers', 'Rebuild part number builder', fixtures)}
+  </>;
+}
+
+export function NextSteps({ results = [], impact, after = [], onFollowUp = null }) {
   const done = results.filter(row => ['created', 'updated', 'deactivated'].includes(row.status) && row.name);
   const templates = done.filter(row => isTemplate(row.doctype));
   const products = new Map(done.filter(row => row.doctype === PRODUCT).map(row => [row.name, row.name]));
   for (const row of impact?.products || []) if (!products.has(row.name)) products.set(row.name, row.product_name || row.name);
-  if (!templates.length && !products.size) return null;
+  if (!templates.length && !products.size && !after.length) return null;
   return <section className="next-steps">
     <h3>Next steps</h3>
     <ul>
+      {after.map(item => <li key={item.name} className="next-recipe">
+        <b>{item.label}</b> <span className="muted small">recipe</span>:
+        <ul>{item.steps.map(step => <li key={step}><label><input type="checkbox" /> {step}</label></li>)}</ul>
+      </li>)}
+      {onFollowUp && templates.length > 0 && <FollowUps templates={templates} onFollowUp={onFollowUp} />}
       {templates.map(row => <li key={`${row.doctype}:${row.name}`}>
         <b>{row.name}</b> <span className="muted small">{row.doctype}</span>:{' '}
         <a href={deskUrl(row.doctype, row.name)} target="_blank" rel="noreferrer">open the template</a> to <i>Generate Spec</i> and check <i>Readiness and Publication</i>.
@@ -65,6 +113,14 @@ export function NextSteps({ results = [], impact }) {
       </li>)}
     </ul>
   </section>;
+}
+
+/** Records skipped because one they depend on failed, once per record that failed (I3). */
+function Cascades({ groups, label, onLocate }) {
+  return <ul className="cascades" aria-label="Skipped because another record failed">{groups.map(group => <li key={group.root}>
+    <details><summary><b>{group.root}</b> failed, so {plural(group.count, 'record')} that depend{group.count === 1 ? 's' : ''} on it {group.count === 1 ? 'was' : 'were'} skipped. Fix it first.</summary>
+      <ul>{group.items.slice(0, 200).map((item, i) => <li key={i}><button type="button" className="link" onClick={() => onLocate(item)}>{label(item)}</button></li>)}</ul>
+    </details></li>)}</ul>;
 }
 
 function Results({ response, onLocate }) {
@@ -78,12 +134,14 @@ function Results({ response, onLocate }) {
     Refused: 'Not run.',
     Error: 'Nothing was saved: the run stopped on an unexpected error.',
   }[response.status] || response.status;
-  const rows = (response.results || []).filter(row => !row.where);
+  const { rest: rows, groups: cascades } = cascadeGroups((response.results || []).filter(row => !row.where),
+    row => (row.name ? `${row.doctype} ${row.name}` : ''), row => (row.status === 'skipped' ? row.message : ''));
   const bulk = bulkResults(response.results);
   return <div className={`results results-${applied || response.status === 'Passed' ? 'ok' : 'bad'}`} role="status">
     <p><strong>{headline}</strong></p>
     {response.receipt && <p>Receipt: <a href={`/app/ill-catalog-import/${encodeURIComponent(response.receipt)}`} target="_blank" rel="noreferrer">{response.receipt}</a></p>}
     {response.errors?.length > 0 && <ul className="messages">{response.errors.map((message, i) => <li key={i} className="msg-error">{message}</li>)}</ul>}
+    {cascades.length > 0 && <Cascades groups={cascades} label={row => `${row.doctype} ${row.name}`} onLocate={row => onLocate(String(row.id).split('/')[0])} />}
     {(rows.length > 0 || bulk.length > 0) && <table className="pick-table">
       <thead><tr><th>Result</th><th>Record</th><th>Message</th></tr></thead>
       <tbody>{rows.map(row => <tr key={row.id} className={`result-${row.status}`}>
@@ -106,7 +164,7 @@ function Results({ response, onLocate }) {
  * Every change, old → new, then Dry run or Apply. Apply checks everything again on the server in the
  * same transaction that commits (D3), so there is no separate Check step.
  */
-export default function Review({ groups, counts, index, readOnly, changesetName, initial = null, mediaCount = 0, loadImpact = null, onRun, onLocate, onClose, onAfterApply, onAddMissing, doctypes = [], bulk = [], onRemoveBulk = null, progress = null, onRevert = null }) {
+export default function Review({ groups, counts, index, readOnly, changesetName, initial = null, after = [], mediaCount = 0, loadImpact = null, onRun, onLocate, onClose, onAfterApply, onAddMissing, doctypes = [], bulk = [], onRemoveBulk = null, progress = null, onRevert = null, onFollowUp = null }) {
   const [busy, setBusy] = useState('');
   const [background, setBackground] = useState(false);
   const [response, setResponse] = useState(initial);
@@ -138,6 +196,7 @@ export default function Review({ groups, counts, index, readOnly, changesetName,
     ])];
   const labels = new Map([...groups.flatMap(group => group.items.map(item => [item.key, `${group.doctype} ${item.label}`])),
     ...bulk.map(item => [item.key, `Set field where… on ${item.doctype}`])]);
+  const { rest: listed, groups: blockedBy } = cascadeGroups(problems, item => (item.key && !item.field ? labels.get(item.key) || '' : ''), item => (item.field ? '' : item.message));
   return <div className="dialog-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget && !busy) onClose(); }}>
     <div className="dialog dialog-wide" role="dialog" aria-modal="true" aria-label="Review and apply" onKeyDown={event => event.key === 'Escape' && !busy && onClose()}>
       <header><h2>{applied ? 'Applied to ERPNext' : 'Review and apply'}</h2><button type="button" className="icon" aria-label="Close" disabled={Boolean(busy)} onClick={onClose}>×</button></header>
@@ -148,13 +207,14 @@ export default function Review({ groups, counts, index, readOnly, changesetName,
         {busy && <Progress job={progress} />}
         {!applied && loadImpact && <Impact impact={impact} />}
         {problems.length > 0 && !applied && <div className="problems" role="alert">
-          <strong>{plural(problems.length, 'problem')} to fix first</strong>
-          <ul>{problems.slice(0, 30).map((item, i) => <li key={i}>
+          <strong>{plural(listed.length + blockedBy.length, 'problem')} to fix first</strong>
+          {blockedBy.length > 0 && <Cascades groups={blockedBy} label={item => labels.get(item.key) || item.key} onLocate={item => onLocate(item.key)} />}
+          <ul>{listed.slice(0, 30).map((item, i) => <li key={i}>
             {item.key ? <button type="button" className="link" onClick={() => onLocate(item.key, item.field)}>{labels.get(item.key) || item.key}</button> : null} {item.message}
             <AddMissing missing={onAddMissing && !readOnly ? missingLink(item.raw || item.message, doctypes) : null} onAdd={onAddMissing} /></li>)}</ul>
         </div>}
         {response && <Results response={response} onLocate={onLocate} />}
-        {applied && <NextSteps results={response.results} impact={impact} />}
+        {applied && <NextSteps results={response.results} impact={impact} after={after} onFollowUp={onFollowUp} />}
         {failure && <p className="msg-error" role="alert">{failure}</p>}
         {!applied && groups.map(group => <section key={group.doctype} className="review-group">
           <h3>{group.doctype} <span className="muted">{group.items.length}</span></h3>

@@ -9,7 +9,7 @@
 </head>
 <body class="studio-page{% if embedded is defined and embedded %} embedded{% endif %}">
 	<div id="catalog-studio-root"></div>
-	<script src="{{ assets | e }}.js?v={{ asset_version | urlencode }}"></script>
-	<script>IllCatalogStudio.mount("catalog-studio-root", {{ mount_options | tojson }});</script>
+	<script type="module" src="{{ assets | e }}.js?v={{ asset_version | urlencode }}"></script>
+	<script type="module">IllCatalogStudio.mount("catalog-studio-root", {{ mount_options | tojson }});</script>
 </body>
 </html>

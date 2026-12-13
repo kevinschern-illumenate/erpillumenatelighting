@@ -19,7 +19,7 @@ from illumenate_lighting.illumenate_lighting.catalog_authoring.catalog import (
 	prepare_catalog,
 )
 from illumenate_lighting.illumenate_lighting.catalog_authoring.schema import PRODUCTS, build_schema
-from tools.catalog_recipes import ROOT, examples, starters
+from tools.catalog_recipes import ROOT, examples, library, starters
 from tools.catalog_recipes.examples import example_catalog
 from tools.catalog_recipes.starters import validate
 
@@ -63,6 +63,34 @@ class StarterLibrary(unittest.TestCase):
 		self.assertEqual(
 			starters.OUTPUT.parent, ROOT / "illumenate_lighting/illumenate_lighting/catalog_studio/builtin"
 		)
+
+
+class RecipeLibrary(unittest.TestCase):
+	"""The Steps recipes (speed PDR S4). The Studio's tests/library.test.js runs each example."""
+
+	@classmethod
+	def setUpClass(cls):
+		cls.recipes = library.load_library()
+		cls.schema = build_schema()
+
+	def test_every_recipe_checks_out_against_the_doctypes(self):
+		self.assertEqual(library.library_problems(self.recipes, self.schema), [])
+		self.assertEqual(len(self.recipes), 32)
+
+	def test_the_checks_catch_unknown_fields_and_names(self):
+		recipe = json.loads(json.dumps(next(item for item in self.recipes if item["id"] == "N1")))
+		recipe["steps"][0]["create"]["values"]["no_such_field"] = 1
+		recipe["steps"][1]["create"]["values"]["family"] = "{nobody}"
+		recipe["steps"].append({"set": {"to": "nowhere", "values": {}}})
+		del recipe["example"]["family"]
+		issues = library.problems(recipe, self.schema)
+		self.assertIn("N1 step 1 (create): Item has no field no_such_field", issues)
+		self.assertIn("N1 step 2 (create): {nobody} is not an input or an earlier record", issues)
+		self.assertTrue(any("to names no earlier record: nowhere" in issue for issue in issues))
+		self.assertIn("N1: the example has no family", issues)
+
+	def test_builtin_library_is_current(self):
+		self.assertEqual(library.OUTPUT.read_text(encoding="utf-8"), library.render(self.recipes))
 
 
 class Examples(unittest.TestCase):

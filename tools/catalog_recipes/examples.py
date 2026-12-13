@@ -251,34 +251,6 @@ def example_catalog(product_type):
 					endcap_item=f"EC-DEMO-WH-{suffix}",
 					endcap_spec=f"EC-DEMO-WH-{suffix}",
 				)
-			# Spec submittal fields. Attach the fillable PDF as spec_submittal_template in
-			# ERPNext; each row fills one of its form fields from the configured kit.
-			for field, source, source_field, extra in (
-				(
-					"part_number",
-					"ilL-Extrusion-Kit-Template",
-					"template_code",
-					{"webflow_field": "part_number"},
-				),
-				("project_name", "ilL-Project", "project_name", {"webflow_field": "project_name"}),
-				("finish", "ilL-Attribute-Finish", "finish_name", {}),
-				(
-					"profile_width",
-					"ilL-Spec-Profile",
-					"width_mm",
-					{"transformation": "MM_TO_INCHES", "suffix": '"'},
-				),
-				("lens", "ilL-Attribute-Lens Appearance", "label", {}),
-				("mounting", "ilL-Spec-Accessory", "mounting_method", {"kit_component": "Mounting"}),
-			):
-				add(
-					"ilL-Kit-Submittal-Mapping",
-					kit_template=code,
-					pdf_field_name=field,
-					source_doctype=source,
-					source_field=source_field,
-					**extra,
-				)
 	elif product_type in {"tape", "neon"}:
 		add(
 			template,

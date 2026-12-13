@@ -17,6 +17,9 @@
   "builtin",
   "source",
   "record_count",
+  "version",
+  "use_count",
+  "last_used",
   "section_names",
   "code",
   "series",
@@ -39,11 +42,11 @@
    "fieldname": "kind",
    "fieldtype": "Select",
    "label": "Kind",
-   "options": "Records\nRows",
+   "options": "Records\nRows\nSet\nSteps",
    "default": "Records",
    "in_list_view": 1,
    "in_standard_filter": 1,
-   "description": "Records: new records for a product, renamed with its code, series and name. Rows: a Generate rows pattern for one DocType."
+   "description": "Records: new records for a product, renamed with its code, series and name. Rows: a Generate rows pattern for one DocType. Set: a standard set of rows applied to many records (speed PDR B). Steps: inputs and steps that create, open and change records (speed PDR C)."
   },
   {
    "fieldname": "product_type",
@@ -96,6 +99,27 @@
    "read_only": 1
   },
   {
+   "default": "1",
+   "description": "Goes up each time the recipe is saved with a changed body.",
+   "fieldname": "version",
+   "fieldtype": "Int",
+   "label": "Version",
+   "read_only": 1
+  },
+  {
+   "description": "Applied changesets that used this recipe or set.",
+   "fieldname": "use_count",
+   "fieldtype": "Int",
+   "label": "Times Used",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_used",
+   "fieldtype": "Datetime",
+   "label": "Last Used",
+   "read_only": 1
+  },
+  {
    "fieldname": "section_names",
    "fieldtype": "Section Break",
    "label": "Names Used in the Records",
@@ -140,7 +164,7 @@
   }
  ],
  "links": [],
- "modified": "2026-12-12 00:00:00.000000",
+ "modified": "2026-12-13 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "ilLumenate Lighting",
  "name": "ilL-Catalog-Recipe",

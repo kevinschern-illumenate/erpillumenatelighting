@@ -8,7 +8,12 @@ import { AlsoEdited } from './Power.jsx';
 import { Menu } from './Layout.jsx';
 import { conditionMet } from './depends-model.js';
 import { chipCounts, CHIPS, fieldMatches, groupSections, isShort, sectionOf } from './inspector-model.js';
+import { SheetTable } from './SheetTable.jsx';
+import { CALCULATED_TABLES, calculatedRow } from './cells-model.js';
+import { copyTable, pickableLinks, sheetColumns } from './sheet-model.js';
+import { SIBLING_FIELDS, siblingHints } from './compare-model.js';
 
+const TEXT_TYPES = new Set(['Small Text', 'Text', 'Long Text', 'Text Editor', 'Markdown Editor']);
 const STATUS_TEXT = { new: 'New record', modified: 'Modified', deactivating: 'Will be deactivated', renamed: 'Will be renamed', existing: 'Unchanged' };
 
 /** Rename an existing record (System Managers, D6): ERPNext rewrites every link to it on Apply. */
@@ -43,40 +48,34 @@ function Messages({ items, onAddMissing, doctypes }) {
  * `onChange` is a fresh closure each render and `issues` a fresh list, so they are compared by
  * `record` and by content instead.
  */
-const ChildTable = memo(function ChildTable({ field, rows, schema, readOnly, onChange, issues, highlight }) {
+const ChildTable = memo(function ChildTable({ record, field, rows, schema, readOnly, onChange, issues, highlight, onTool, doctypes }) {
   const child = doctypeOf(schema, field.options);
   const ref = useRef(null);
   useEffect(() => { if (highlight) ref.current?.scrollIntoView({ block: 'nearest' }); }, [highlight]);
   if (!child) return <p className="muted">The {field.options} table is not in the schema.</p>;
-  const fields = child.fields.filter(item => !item.hidden && !TABLE_TYPES.has(item.fieldtype));
-  const list = Array.isArray(rows) ? rows : [];
+  // J1: a table the controller fills is shown, not edited; calculated rows are greyed and kept.
+  const calculated = CALCULATED_TABLES[field.fieldname] || '';
+  const lockRow = child.fields.some(item => item.fieldname === 'is_calculated') ? calculatedRow : null;
+  const anyLocked = lockRow && Array.isArray(rows) && rows.some(row => lockRow(row));
+  const cols = sheetColumns(child.fields.filter(item => !item.hidden && !TABLE_TYPES.has(item.fieldtype)))
+    .map(column => ({ ...column, readOnly: column.readOnly || column.key === 'is_calculated' || !editableField(child.fields.find(item => item.fieldname === column.key)) }));
   const messages = issues || [];
-  const edit = (i, fieldname, value) => onChange(list.map((row, at) => (at === i ? setValue(row, fieldname, value) : row)));
+  // Findings name child cells as table[i].field.
+  const cells = messages.map(message => /\[(\d+)\]\.(.+)$/.exec(message.path || ''))
+    .map((match, i) => (match ? { index: Number(match[1]), field: match[2], message: messages[i].message } : null)).filter(Boolean);
+  const links = pickableLinks(child.fields).filter(link => !doctypes || doctypes.includes(link.options));
+  const tools = onTool && !readOnly && !calculated ? <>
+    <button type="button" onClick={() => onTool('copy', record, field.fieldname)}>Copy from…</button>
+    {links.length > 0 && <button type="button" onClick={() => onTool('pick', record, field.fieldname)}>Pick {links[0].label || links[0].fieldname} rows…</button>}
+  </> : null;
   return <div className={`child-table${highlight ? ' is-highlighted' : ''}`} ref={ref}>
-    <table>
-      <thead><tr><th>#</th>{fields.map(item => <th key={item.fieldname} title={plainText(item.description) || undefined}>
-        {item.label || item.fieldname}{item.reqd ? <span className="reqd">*</span> : null}</th>)}{!readOnly && <th />}</tr></thead>
-      <tbody>
-        {list.map((row, i) => <tr key={row.name || `new-${i}`} className={row.name ? '' : 'row-new'}>
-          <td className="muted">{i + 1}</td>
-          {fields.map(item => {
-            const path = `${field.fieldname}[${i}].${item.fieldname}`;
-            const found = messages.filter(message => message.path === path);
-            return <td key={item.fieldname} className={found.length ? 'has-error' : ''} title={found.map(message => message.message).join('\n') || undefined}>
-              <FieldInput field={item} value={row[item.fieldname]} row={row} compact readOnly={readOnly || !editableField(item)}
-                label={`${item.label || item.fieldname}, row ${i + 1}`} onChange={value => edit(i, item.fieldname, value)} />
-            </td>;
-          })}
-          {!readOnly && <td><button type="button" className="icon" aria-label={`Remove row ${i + 1}`} onClick={() => onChange(list.filter((_, at) => at !== i))}>×</button></td>}
-        </tr>)}
-      </tbody>
-    </table>
-    {!list.length && <p className="muted">No rows.</p>}
-    {!readOnly && <button type="button" onClick={() => onChange([...list, {}])}>+ Add row</button>}
+    {calculated && <p className="muted small calc-note">{calculated}</p>}
+    {anyLocked && !readOnly && <p className="muted small calc-note">Grey rows are calculated and rebuilt when the template is saved; add a row to override one.</p>}
+    <SheetTable rows={rows} cols={cols} readOnly={readOnly || Boolean(calculated)} onChange={onChange} issues={cells} label={field.label || field.fieldname} tools={tools} locked={lockRow} />
     <Messages items={messages.filter(message => !/\[\d+\]\./.test(message.path || ''))} />
   </div>;
 }, (before, after) => before.record === after.record && before.field === after.field && before.rows === after.rows
-  && before.schema === after.schema && before.readOnly === after.readOnly && before.highlight === after.highlight
+  && before.schema === after.schema && before.readOnly === after.readOnly && before.highlight === after.highlight && before.onTool === after.onTool && before.doctypes === after.doctypes
   && JSON.stringify(before.issues) === JSON.stringify(after.issues));
 
 function Conflict({ field, conflict, onResolve, readOnly }) {
@@ -109,6 +108,42 @@ function UsedBy({ api, doctype, name, onOpen }) {
   </li>)}</ul>;
 }
 
+// Siblings found per DocType and family value, so stepping through a family asks once (CM3).
+const siblingCache = new Map();
+
+/**
+ * Sibling hints (CM3): a template whose table is empty while most templates of its profile family
+ * have rows says so, and offers to copy the rows from the sibling with the most.
+ */
+function SiblingHints({ api, entry, schema, onEdit }) {
+  const field = SIBLING_FIELDS[entry.doctype];
+  const family = field ? entry.values?.[field] : '';
+  const emptyTables = (doctypeOf(schema, entry.doctype)?.fields || []).some(item => TABLE_TYPES.has(item.fieldtype) && editableField(item)
+    && !(entry.values?.[item.fieldname] || []).length);
+  const cacheKey = `${entry.doctype}|${family}`;
+  const [siblings, setSiblings] = useState(() => siblingCache.get(cacheKey) || null);
+  useEffect(() => {
+    if (!family || !emptyTables || !api?.loadWhere) { setSiblings(null); return undefined; }
+    if (siblingCache.has(cacheKey)) { setSiblings(siblingCache.get(cacheKey)); return undefined; }
+    let live = true;
+    api.loadWhere(entry.doctype, [[field, '=', family]]).then(result => {
+      const found = (result.records || []).filter(row => !row.error).map(row => ({ name: row.name, values: row.record }));
+      siblingCache.set(cacheKey, found);
+      if (live) setSiblings(found);
+    }, () => live && setSiblings(null));
+    return () => { live = false; };
+  }, [cacheKey, emptyTables]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!siblings || !family) return null;
+  const others = siblings.filter(row => row.name !== entry.name);
+  const hints = siblingHints(entry.doctype, entry.values, others, schema);
+  if (!hints.length) return null;
+  return <div className="sibling-hint" role="note" aria-label="Sibling hints">{hints.map(hint => <p key={hint.table}>
+    <b>{hint.label}</b> is empty, but {hint.having === hint.of ? `all ${hint.of}` : `${hint.having} of ${hint.of}`} other {family} templates have rows.{' '}
+    <button type="button" onClick={() => onEdit([{ key: entry.key, field: hint.table,
+      value: copyTable(others.find(row => row.name === hint.from).values[hint.table], [], 'replace') }], { label: `Copy ${hint.label} from ${hint.from}` })}>
+      Copy from {hint.from} ({hint.rows} rows)</button></p>)}</div>;
+}
+
 /**
  * The selected record as a form, with every field and its description, change markers, conflicts,
  * child tables, and the records it links to and is used by.
@@ -119,7 +154,7 @@ function UsedBy({ api, doctype, name, onOpen }) {
  * by their `depends_on` condition (TD4) and two columns of short fields when the panel is wide.
  * In the medium and narrow layouts the header is compact and the record actions sit in a ⋯ menu.
  */
-export default function Inspector({ entry, schema, findings, readOnly, api, focus, authorable, doctypes = [], onEdit, onRevertField, onRevertRecord, onDeactivate, onRemove, onReload, onResolve, onOpen, onAddMissing, onFamily = null, onRename = null, alsoEdited = null,
+export default function Inspector({ entry, schema, findings, readOnly, api, focus, authorable, doctypes = [], onEdit, onRevertField, onRevertRecord, onDeactivate, onRemove, onReload, onResolve, onOpen, onAddMissing, onFamily = null, onLongText = null, onRename = null, alsoEdited = null, onTableTool = null, onSets = null, drift = null,
   mode = 'wide', wide = false, onBack = null, onStep = null, stepAt = -1, stepTotal = 0, prefs = null, onPrefs = null }) {
   const [showHidden, setShowHidden] = useState(false);
   const [needle, setNeedle] = useState('');
@@ -198,6 +233,10 @@ export default function Inspector({ entry, schema, findings, readOnly, api, focu
   const actions = [
     onFamily && <button key="family" type="button" onClick={() => onFamily('open')} title="Open the template or product with its specs, Items, maps and attributes">Open family</button>,
     onFamily && <button key="clone" type="button" onClick={() => onFamily('clone')} title="Copy the whole family under new names, as new records">Clone family…</button>,
+    onFamily && <button key="recipe" type="button" onClick={() => onFamily('recipe')} title="Save this family as a recipe to start new products from">Save family as a recipe…</button>,
+    onFamily && !readOnly && <button key="retire" type="button" onClick={() => onFamily('retire')} title="Discontinue the template and deactivate its rows, Webflow Product and, if you choose, its Items">Retire family…</button>,
+    onSets && !readOnly && <button key="apply-set" type="button" onClick={() => onSets('apply', entry.key)} title="Add a standard set of rows (a driver list, an endcap pattern…) to this record">Apply a set…</button>,
+    onSets && <button key="save-set" type="button" onClick={() => onSets('save', entry.key)} title="Save this record's rows as a set to apply to other records">Save rows as a set…</button>,
     entry.kind === 'existing' && !readOnly && <button key="reload" type="button" onClick={() => onReload(entry.key)} title="Load the latest version from ERPNext and keep your edits on top">Reload from ERPNext</button>,
     kind !== 'existing' && kind !== 'new' && !readOnly && <button key="revert" type="button" onClick={() => onRevertRecord(entry.key)}>Revert all changes</button>,
     entry.kind === 'existing' && off && !readOnly && <button key="deactivate" type="button" onClick={() => onDeactivate(entry.key, !entry.deactivate)}>
@@ -217,9 +256,11 @@ export default function Inspector({ entry, schema, findings, readOnly, api, focu
     return <div key={field.fieldname} id={`fw-${entry.key}-${field.fieldname}`}
       className={`field${short ? ' field-short' : ''}${field.fieldtype === 'Check' ? ' field-check' : ''}${isChanged ? ' is-changed' : ''}${conflict ? ' has-conflict' : ''}${hidden ? ' is-hidden' : ''}`}>
       <label htmlFor={`f-${entry.key}-${field.fieldname}`}>{field.label || field.fieldname}{field.reqd ? <span className="reqd">*</span> : null}
-        <span className="muted small"> {field.fieldtype}{field.options && field.fieldtype === 'Link' ? ` → ${field.options}` : ''}</span></label>
+        <span className="muted small"> {field.fieldtype}{field.options && field.fieldtype === 'Link' ? ` → ${field.options}` : ''}</span>
+        {onLongText && TEXT_TYPES.has(field.fieldtype) && <button type="button" className="icon field-expand" title="Open in a roomy editor"
+          aria-label={`Edit ${field.label || field.fieldname} in a larger editor`} onClick={event => { event.preventDefault(); onLongText(entry.key, field.fieldname); }}>⤢</button>}</label>
       {isTable
-        ? <ChildTable record={entry.key} field={field} rows={value} schema={schema} readOnly={locked(field)} issues={cell} highlight={focus === field.fieldname}
+        ? <ChildTable record={entry.key} field={field} rows={value} schema={schema} readOnly={locked(field)} issues={cell} highlight={focus === field.fieldname} onTool={onTableTool} doctypes={doctypes}
           onChange={rows => onEdit([{ key: entry.key, field: field.fieldname, value: rows }], { label: `Edit ${field.label}` })} />
         : <FieldInput id={`f-${entry.key}-${field.fieldname}`} field={field} value={value} row={entry.values} readOnly={locked(field)}
           onChange={next => editField(field.fieldname, next)} />}
@@ -268,8 +309,10 @@ export default function Inspector({ entry, schema, findings, readOnly, api, focu
         </Menu>}
       </div>
     </header>
+    {drift}
     <AlsoEdited items={alsoEdited} />
     <Messages items={findings?.row} doctypes={doctypes} onAddMissing={readOnly ? null : onAddMissing} />
+    {!readOnly && SIBLING_FIELDS[entry.doctype] && <SiblingHints key={entry.key} api={api} entry={entry} schema={schema} onEdit={onEdit} />}
     {entry.kind === 'existing' && (onRename && !readOnly ? <Rename entry={entry} onRename={onRename} />
       : rule.kind === 'field' && <p className="muted small">The name comes from {rule.field}{onRename ? '' : '; a System Manager can rename it'}.</p>)}
     <div className={`inspector-fields${wide ? ' is-two-col' : ''}`}>

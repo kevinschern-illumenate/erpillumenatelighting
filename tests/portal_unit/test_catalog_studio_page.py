@@ -1,6 +1,7 @@
 """The /catalog-studio page: login, catalog access, boot options, assets and route."""
 
 import ast
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -87,6 +88,7 @@ class CatalogStudioPage(unittest.TestCase):
 		self.assertIn('<body class="studio-page">', html)
 		self.assertIn("/a.js?v=7", html)
 		self.assertIn('IllCatalogStudio.mount("catalog-studio-root"', html)
+		self.assertIn('<script type="module" src="/a.js?v=7">', html)
 		self.assertNotIn("</script><script>x()", html)
 		self.assertIn('<body class="studio-page embedded">', template.render(embedded=True, **options))
 
@@ -100,5 +102,13 @@ class CatalogStudioPage(unittest.TestCase):
 		self.assertIn({"from_route": "/catalog-studio", "to_route": "catalog_studio"}, rules)
 		bundle = REPO / "illumenate_lighting/public/catalog_studio/catalog-studio.js"
 		self.assertTrue(bundle.exists(), "build tools/catalog_studio_ui and commit the bundle")
-		self.assertLess(bundle.stat().st_size, 380_000, "PDR 7.7 bundle budget (tablet PDR TD5)")
-		self.assertIn("IllCatalogStudio", bundle.read_text(encoding="utf-8"))
+		entry = bundle.read_text(encoding="utf-8")
+		self.assertIn("IllCatalogStudio", entry)
+		# The entry loads the Studio from a hashed main chunk; dialogs load later (speed PDR SD5).
+		main = re.search(r"catalog-studio-main-[\w-]+\.js", entry)
+		self.assertTrue(main, "the entry imports the main chunk")
+		size = bundle.stat().st_size + (bundle.parent / main.group(0)).stat().st_size
+		self.assertLess(size, 380_000, "PDR 7.7 bundle budget (tablet PDR TD5)")
+		for chunk in bundle.parent.glob("catalog-studio-*.js"):
+			# Chunks never import the entry, which the page loads with ?v=: React would load twice.
+			self.assertNotIn('"./catalog-studio.js"', chunk.read_text(encoding="utf-8"), chunk.name)

@@ -1,0 +1,23 @@
+# Catalog Studio built-in recipe (format 3). Build: python -m tools.catalog_recipes.library
+id: M5
+label: Bring sets in line
+job: Maintenance
+description: >-
+  Makes every active fixture template of a series match a standard set: rows the set has are added,
+  and rows it does not have are deactivated (relationship records) or removed (table rows).
+inputs:
+  series: {type: pick, doctype: ilL-Attribute-Series, label: Series}
+  set: {type: set, for: ilL-Fixture-Template, label: Set}
+  package: {type: text, label: Only templates whose code ends with, required: false, help: For example -SW}
+steps:
+  - open:
+      doctype: ilL-Fixture-Template
+      filters: [[series, "=", "{series}"], [template_code, "like?", "%{package}"], [is_active, "=", 1]]
+      as: templates
+  - apply_set: {set: "{set}", to: templates, exact: true}
+after:
+  - Review the deactivated rows before applying; a template that needs an exception can be left out in the review
+example:
+  series: Example Series
+  set: Driver list - Universal Dimming
+  package: -SW

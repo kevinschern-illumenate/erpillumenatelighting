@@ -1,0 +1,80 @@
+# Catalog Studio built-in recipe (format 3). Build: python -m tools.catalog_recipes.library
+id: E6
+label: Add a mounting method to a profile family
+job: Extend
+description: >-
+  A mounting accessory Item and spec for each method (ACC-RA01-MC), a mounting map with its quantity
+  rule on every fixture template of the family, and the kit mounting maps and options.
+inputs:
+  family: {type: text, label: Profile family code, help: For example RA01}
+  mount: {type: text, label: Mounting class, help: "SF, RC, SP and so on; names show it as [SF]"}
+  series: {type: pick, doctype: ilL-Attribute-Series, label: Series}
+  methods: {type: pick, many: true, doctype: ilL-Attribute-Mounting Method, label: New mounting methods}
+  rule:
+    type: choice
+    label: Quantity rule
+    options:
+      - {value: PER_X_MM, label: One per x mm, spec: Per x mm}
+      - {value: PER_FIXTURE, label: Per fixture, spec: Per Fixture}
+      - {value: PER_RUN, label: Per run, spec: Per Run}
+    default: PER_X_MM
+  every: {type: number, label: Quantity value, default: 333.33, help: The mm between clips, or the count per fixture or run}
+  minimum: {type: number, label: Minimum quantity, default: 2}
+steps:
+  - create:
+      doctype: Item
+      for_each: methods
+      values: {item_code: "ACC-{family}-{methods.code}", item_name: "{series} [{mount}]-{methods}", item_group: Mounting, stock_uom: Ea, is_stock_item: 1, is_sales_item: 1, is_purchase_item: 1}
+  - create:
+      doctype: ilL-Spec-Accessory
+      for_each: methods
+      values: {item: "ACC-{family}-{methods.code}", type: Mounting, profile_family: "{family}", mounting_method: "{methods}", qty_rule_type: "{rule.spec}", qty_rule_value: "{every}"}
+  - open:
+      doctype: ilL-Fixture-Template
+      filters: [[default_profile_family, "=", "{family}"]]
+      as: templates
+      optional: true
+  - add_rows:
+      to: templates
+      table: allowed_options
+      for_each: methods
+      rows: [{option_type: Mounting Method, mounting_method: "{methods}", is_active: 1}]
+      key: [option_type, mounting_method]
+      optional: true
+  - create:
+      doctype: ilL-Rel-Mounting-Accessory-Map
+      for_each: [templates, methods]
+      values:
+        template_type: ilL-Fixture-Template
+        fixture_template: "{templates}"
+        mounting_method: "{methods}"
+        accessory_item: "ACC-{family}-{methods.code}"
+        qty_rule_type: "{rule}"
+        qty_rule_value: "{every}"
+        min_qty: "{minimum}"
+        rounding: CEIL
+        is_active: 1
+  - open:
+      doctype: ilL-Extrusion-Kit-Template
+      filters: [[default_profile_family, "=", "{family}"]]
+      as: kits
+      optional: true
+  - add_rows:
+      to: kits
+      table: allowed_options
+      for_each: methods
+      rows: [{option_type: Mounting Method, mounting_method: "{methods}", is_active: 1}]
+      key: [option_type, mounting_method]
+      optional: true
+  - create:
+      doctype: ilL-Rel-Kit-Mounting-Map
+      for_each: [kits, methods]
+      values: {kit_template: "{kits}", mounting_method: "{methods}", accessory_spec: "ACC-{family}-{methods.code}", accessory_item: "ACC-{family}-{methods.code}", is_active: 1}
+after:
+  - Check the clip spacing and screw on the new accessory specs
+  - Generate Spec on the templates
+example:
+  family: DEMO
+  mount: SF
+  series: Example Series
+  methods: [Magnet]

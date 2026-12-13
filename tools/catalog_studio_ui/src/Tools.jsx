@@ -2,10 +2,15 @@
 // Each dialog works on plain data and hands its result to the App, which adds it to the changeset.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CORE_SCHEMA, dump, load } from 'js-yaml';
-import { applyReplace, findReplace } from './rename-model.js';
+import { findReplace } from './rename-model.js';
 import { axisDoctypes, blankRecipe, cleanRecipe, generateRows, patternColumns, presetsFor, recipeErrors, wanted } from './generator-model.js';
 import { COLUMNS, MAX_ROWS, ROLES, blankRow, cleanRows, rowProblems, rowsFromText } from './media-model.js';
 import * as files from './file-model.js';
+import { Dialog } from './Dialog.jsx';
+import { StepsRecipe } from './StepsRecipe.jsx';
+import { groupRecipes, guessCode, usedText } from './usage-model.js';
+
+export { Dialog };
 
 const plural = (n, word, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
 const short = doctype => doctype.replace(/^ilL-/, '');
@@ -14,18 +19,6 @@ const parseYaml = text => load(text, { schema: CORE_SCHEMA });
 const stringifyYaml = value => dump(value, { schema: CORE_SCHEMA, noRefs: true, lineWidth: 120 });
 const byDoctype = records => records.reduce((counts, row) => ({ ...counts, [row.doctype]: (counts[row.doctype] || 0) + 1 }), {});
 
-export function Dialog({ label, title, wide = true, busy = false, onClose, children, footer, tools }) {
-  return <div className="dialog-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget && !busy) onClose(); }}>
-    <div className={`dialog${wide ? ' dialog-wide' : ''}`} role="dialog" aria-modal="true" aria-label={label || title}
-      onKeyDown={event => event.key === 'Escape' && !busy && onClose()}>
-      <header><h2>{title}</h2><button type="button" className="icon" aria-label="Close" disabled={busy} onClick={onClose}>×</button></header>
-      {tools && <div className="dialog-tools">{tools}</div>}
-      <div className="dialog-body">{children}</div>
-      {footer && <footer>{footer}</footer>}
-    </div>
-  </div>;
-}
-
 function Counts({ records }) {
   const counts = byDoctype(records);
   return <ul className="count-list">{Object.entries(counts).map(([doctype, n]) => <li key={doctype}><b>{n}</b> {short(doctype)}</li>)}</ul>;
@@ -33,8 +26,14 @@ function Counts({ records }) {
 
 // ---------------------------------------------------------------- recipes (WP 2.1)
 
+/** Version and use (C6): "Version 3 · used 4 times, last 2 Dec". */
+function RecipeMeta({ row }) {
+  const parts = [Number(row.version) > 1 && `Version ${row.version}`, usedText(row)].filter(Boolean);
+  return parts.length ? <p className="muted small recipe-meta">{parts.join(' · ')}</p> : null;
+}
+
 /** Start from a recipe (a product's records, renamed for a new code) or save this changeset as one. */
-export function RecipesDialog({ api, changeset, hasNew, flush, onAdd, onClose, initialTab = 'start' }) {
+export function RecipesDialog({ api, changeset, hasNew, flush, onAdd, onPlan, entries = [], ensureSchema, onClose, initialTab = 'start', initialRecipe = '' }) {
   const [tab, setTab] = useState(initialTab);
   const [list, setList] = useState(null);
   const [error, setError] = useState('');
@@ -46,7 +45,13 @@ export function RecipesDialog({ api, changeset, hasNew, flush, onAdd, onClose, i
   const [save, setSave] = useState({ recipe_name: '', description: '', product_type: '', shared: false });
   const [saved, setSaved] = useState(null);
   const [armed, setArmed] = useState(null);
-  const refresh = () => api.recipeList({ kind: 'Records' }).then(setList, failure => setError(failure.message));
+  const refresh = () => api.recipeList().then(rows => {
+    const usable = rows.filter(row => row.kind === 'Records' || row.kind === 'Steps');
+    setList(usable);
+    // Opened from the command palette (K1) with a recipe chosen.
+    const wanted = initialRecipe && usable.find(row => row.name === initialRecipe);
+    if (wanted) setChosen(previous => previous || wanted);
+  }, failure => setError(failure.message));
   useEffect(() => { refresh(); }, [api]);
 
   const choose = recipe => {
@@ -78,22 +83,19 @@ export function RecipesDialog({ api, changeset, hasNew, flush, onAdd, onClose, i
     setArmed(null);
     api.deleteRecipe(name).then(() => { if (chosen?.name === name) setChosen(null); refresh(); }, failure => setError(failure.message));
   };
-  const groups = useMemo(() => {
-    const out = new Map();
-    for (const row of list || []) {
-      const group = row.builtin ? `Built in · ${row.product_type || 'Other'}` : 'Yours and shared';
-      (out.get(group) || out.set(group, []).get(group)).push(row);
-    }
-    return [...out];
-  }, [list]);
+  // By job, most used first (C6).
+  const groups = useMemo(() => groupRecipes(list), [list]);
 
-  const footer = tab === 'start'
+  const steps = chosen?.kind === 'Steps';
+  const footer = tab === 'start' && steps
+    ? <span className="muted small">Nothing is saved until you add the changes and apply the changeset.</span>
+    : tab === 'start'
     ? <>
       <span className="muted small">Nothing is saved until you add the records and apply the changeset.</span>
       <span className="grid-tools-gap" />
       <button type="button" disabled={!chosen || busy || !form.series.trim()} onClick={() => run()}>{busy ? 'Working…' : preview ? 'Preview again' : 'Preview'}</button>
       <button type="button" className="primary" disabled={!preview?.records.length || busy}
-        onClick={() => onAdd(preview.records, `${chosen.recipe_name} → ${form.code || form.series}`)}>Add {plural(preview?.records.length || 0, 'record')}</button>
+        onClick={() => onAdd(preview.records, `${chosen.recipe_name} → ${form.code || form.series}`, { recipe: chosen.name })}>Add {plural(preview?.records.length || 0, 'record')}</button>
     </>
     : <>
       <span className="grid-tools-gap" />
@@ -113,7 +115,7 @@ export function RecipesDialog({ api, changeset, hasNew, flush, onAdd, onClose, i
           <h3>{group}</h3>
           <ul className="pick-list">{rows.map(row => <li key={row.name}>
             <button type="button" className={`pick-item${chosen?.name === row.name ? ' is-active' : ''}`} onClick={() => choose(row)}>
-              <span>{row.recipe_name}</span><span className="muted small">{plural(row.record_count || 0, 'record')}</span></button>
+              <span>{row.recipe_name}</span><span className="muted small">{row.kind === 'Steps' ? plural(row.record_count || 0, 'step') : plural(row.record_count || 0, 'record')}{Number(row.use_count) ? ` · ${row.use_count}×` : ''}</span></button>
             {row.can_write && !row.builtin && <button type="button" className={armed === row.name ? 'danger' : 'icon'} aria-label={`Delete ${row.recipe_name}`}
               onClick={() => remove(row.name)}>{armed === row.name ? 'Delete?' : '×'}</button>}
           </li>)}</ul>
@@ -121,8 +123,15 @@ export function RecipesDialog({ api, changeset, hasNew, flush, onAdd, onClose, i
       </div>
       <div className="split-detail">
         {!chosen && <p className="muted">Pick a recipe: a complete product (template, specs, Items, maps and attributes) that the Studio renames for your new product.</p>}
-        {chosen && <>
+        {steps && <>
           <h3>{chosen.recipe_name}</h3>
+          <RecipeMeta row={chosen} />
+          {chosen.description && <p className="muted">{chosen.description}</p>}
+          <StepsRecipe api={api} recipe={chosen} entries={entries} ensureSchema={ensureSchema} onPlan={onPlan} />
+        </>}
+        {chosen && !steps && <>
+          <h3>{chosen.recipe_name}</h3>
+          <RecipeMeta row={chosen} />
           {chosen.description && <p className="muted">{chosen.description}</p>}
           <p className="small muted">Written for code <code>{chosen.code || '—'}</code>, series <code>{chosen.series || '—'}</code>{chosen.product_name ? <>, product <code>{chosen.product_name}</code></> : null}. Every name containing them is renamed.</p>
           <div className="form-grid">
@@ -173,6 +182,44 @@ export function RecipesDialog({ api, changeset, hasNew, flush, onAdd, onClose, i
 const MODE_TEXT = { copy: 'Copy', link: 'Link to original', existing: 'Link to existing' };
 
 /** Copy a template's or product's family under new names; the copies are added as new records. */
+/**
+ * C4: save an open template's or product's family as a recipe. The records whose names carry the
+ * family code are saved; running the recipe renames the code and series for a new product.
+ */
+export function FamilyRecipeDialog({ api, root, values = {}, onSaved, onClose }) {
+  const code0 = guessCode(root.name);
+  const [form, setForm] = useState({ recipe_name: `${values.series || code0} family`, code: code0, series: values.series || '', shared: true });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const set = (field, value) => setForm(previous => ({ ...previous, [field]: value }));
+  async function save() {
+    setBusy(true);
+    setError('');
+    try {
+      const code = form.code.trim();
+      const series = form.series.trim();
+      const row = await api.saveRecipe({ recipe_name: form.recipe_name.trim(), kind: 'Records', family: { doctype: root.doctype, name: root.name },
+        code, series, product_type: 'Saved family', shared: form.shared ? 1 : 0,
+        description: `Saved from the ${root.name} family. Running it renames ${code}${series ? ` and ${series}` : ''} for the new product.` });
+      onSaved(row);
+    } catch (failure) { setError(failure.message); setBusy(false); }
+  }
+  return <Dialog title="Save the family as a recipe" busy={busy} onClose={onClose}
+    footer={<>
+      <button type="button" onClick={onClose}>Cancel</button>
+      <button type="button" className="primary" disabled={busy || !form.recipe_name.trim() || !form.code.trim()} onClick={save}>{busy ? 'Saving…' : 'Save recipe'}</button>
+    </>}>
+    {error && <p className="msg-error" role="alert">{error}</p>}
+    <p className="muted">The records of <b>{root.name}</b>'s family whose names carry the family code are saved: the template or product, its specs, Items and maps. Shared records such as drivers and attributes stay links. Starting from the recipe asks for a new code and series.</p>
+    <div className="form-grid">
+      <label>Recipe name<input type="text" aria-label="Recipe name" value={form.recipe_name} onChange={event => set('recipe_name', event.target.value)} /></label>
+      <label><span>Family code<span className="reqd">*</span></span><input type="text" aria-label="Family code" value={form.code} onChange={event => set('code', event.target.value)} /></label>
+      <label>Series<input type="text" aria-label="Series" value={form.series} placeholder="Renamed too, if given" onChange={event => set('series', event.target.value)} /></label>
+    </div>
+    <label><input type="checkbox" checked={form.shared} onChange={event => set('shared', event.target.checked)} /> Share with every catalog publisher</label>
+  </Dialog>;
+}
+
 export function CloneDialog({ api, root, onAdd, onClose }) {
   const [rules, setRules] = useState([{ find: '', replace: '' }]);
   const [matchCase, setMatchCase] = useState(false);
@@ -402,7 +449,6 @@ export function FindReplaceDialog({ state, schema, onApply, onClose }) {
   </Dialog>;
 }
 
-export { applyReplace };
 
 // ---------------------------------------------------------------- media manifest (WP 2.4)
 

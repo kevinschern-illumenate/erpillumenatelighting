@@ -300,6 +300,18 @@ class Recipes(unittest.TestCase):
 		)
 		self.assertEqual(recipes.count(body), 2)
 
+	def test_a_saved_recipe_runs_without_its_submittal_mappings(self):
+		body = {
+			"records": {
+				"ilL-Spec-Submittal-Mapping": [{"fixture_template": "ILL-DEMO-SW", "pdf_field_name": "cct"}],
+				"ilL-Attribute-Series": [{"series_name": "Example Series"}],
+			}
+		}
+		source = {"code": "DEMO", "series": "Example Series", "product_name": "", "prefix": ""}
+		result = recipes.run(body, source, {"code": "QQ9", "series": "Qseries"}, SCHEMA, exists_from(set()))
+		self.assertEqual([row["doctype"] for row in result["records"]], ["ilL-Attribute-Series"])
+		self.assertIn("1 rows left out", result["skipped"][0])
+
 	def test_builtin_rows_come_from_the_builder_library(self):
 		starters = json.loads(recipes.STARTERS.read_text())
 		examples = json.loads(recipes.EXAMPLES.read_text())
@@ -312,7 +324,12 @@ class Recipes(unittest.TestCase):
 		self.assertEqual(len(sources), len(set(sources)))
 		fixture = next(row for row in rows if row["source"] == "library:fixture-family")
 		self.assertEqual((fixture["code"], fixture["product_type"]), ("DEMO", "Linear fixture"))
-		self.assertGreater(recipes.count(fixture["body"]), 100)
+		self.assertGreater(recipes.count(fixture["body"]), 80)
+		# Submittal mappings are legacy (speed PDR L1): no built-in recipe makes them.
+		for row in rows:
+			self.assertFalse(
+				[doctype for doctype in row["body"]["records"] if recipes.is_legacy(doctype)], row["source"]
+			)
 		example = next(row for row in rows if row["source"] == "example:driver")
 		self.assertEqual(example["prefix"], "Example")
 		# Every built-in recipe runs on the repository schema and renames its DEMO code away.

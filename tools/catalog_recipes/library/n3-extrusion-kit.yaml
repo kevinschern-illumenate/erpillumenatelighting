@@ -1,0 +1,129 @@
+# Catalog Studio built-in recipe (format 3). Build: python -m tools.catalog_recipes.library
+id: N3
+label: Extrusion kit for an existing fixture profile
+job: New
+description: >-
+  A sold-as-a-kit extrusion that reuses a fixture family's profile, lens, endcap and mounting
+  records: the kit template with its allowed options, and the four kit maps.
+inputs:
+  like: {type: pick, doctype: ilL-Fixture-Template, label: Fixture template of the profile, help: Its profile family, endcaps and mounting are used}
+  code: {type: text, label: Kit code, help: For example KIT-CA01}
+  name: {type: text, label: Kit name, help: "For example Castle [SF]-6.5ft Extrusion Kit"}
+  sublabel: {type: text, label: Sublabel, required: false, help: "Shown under the name on the website, for example 6.5 ft Extrusion Kit"}
+  finishes: {type: pick, many: true, doctype: ilL-Attribute-Finish, label: Finishes}
+  lenses: {type: pick, many: true, doctype: ilL-Attribute-Lens Appearance, label: Lenses}
+  price: {type: number, label: MSRP}
+  website: {type: yes_no, label: Also make a Draft Webflow Product, default: false}
+steps:
+  - find:
+      doctype: ilL-Rel-Endcap-Map
+      filters: [[fixture_template, "=", "{like}"], [is_active, "=", 1], [endcap_style, "=", Solid]]
+      as: solid
+      optional: true
+  - find:
+      doctype: ilL-Rel-Endcap-Map
+      filters: [[fixture_template, "=", "{like}"], [is_active, "=", 1], [endcap_style, "=", Feed Through]]
+      as: feed
+      optional: true
+  - find:
+      doctype: ilL-Rel-Mounting-Accessory-Map
+      filters: [[fixture_template, "=", "{like}"], [is_active, "=", 1]]
+      as: mounts
+  - find:
+      doctype: ilL-Spec-Lens
+      filters: [[lens_appearance, in, "{lenses}"], [series, "=", "{like.series}"]]
+      as: lens_specs
+  - create:
+      doctype: ilL-Extrusion-Kit-Template
+      as: kit
+      values:
+        template_code: "{code}"
+        template_name: "{name}"
+        sublabel: "{sublabel}"
+        series: "{like.series}"
+        product_category: "{like.product_category}"
+        default_profile_family: "{like.default_profile_family}"
+        default_profile_spec: "{like.default_profile_spec}"
+        product_status: Draft
+        base_price_msrp: "{price}"
+        target_brands: "{like.target_brands}"
+      tables:
+        allowed_options:
+          - {for_each: finishes, row: {option_type: Finish, finish: "{finishes}", is_active: 1}}
+          - {for_each: lenses, row: {option_type: Lens Appearance, lens_appearance: "{lenses}", is_active: 1}}
+          - {for_each: mounts, row: {option_type: Mounting Method, mounting_method: "{mounts.mounting_method}", is_active: 1}}
+          - {for_each: solid, row: {option_type: Endcap Style, endcap_style: "{solid.endcap_style}", is_active: 1}}
+          - {for_each: feed, row: {option_type: Endcap Style, endcap_style: "{feed.endcap_style}", is_active: 1}}
+          - {for_each: solid, row: {option_type: Endcap Color, endcap_color: "{solid.endcap_color}", is_active: 1}}
+  - create:
+      doctype: ilL-Rel-Kit-Profile-Map
+      for_each: finishes
+      values:
+        kit_template: "{code}"
+        finish: "{finishes}"
+        profile_spec: CH-{like.default_profile_family}-{finishes.code}
+        is_active: 1
+  - create:
+      doctype: ilL-Rel-Kit-Lens-Map
+      for_each: lens_specs
+      values:
+        kit_template: "{code}"
+        lens_appearance: "{lens_specs.lens_appearance}"
+        lens_spec: "{lens_specs}"
+        is_active: 1
+  - create:
+      doctype: ilL-Rel-Kit-Endcap-Map
+      for_each: solid
+      values:
+        kit_template: "{code}"
+        endcap_style: "{solid.endcap_style}"
+        endcap_color: "{solid.endcap_color}"
+        endcap_type: Solid
+        endcap_spec: "{solid.endcap_item}"
+        endcap_item: "{solid.endcap_item}"
+        is_active: 1
+  - create:
+      doctype: ilL-Rel-Kit-Endcap-Map
+      for_each: feed
+      values:
+        kit_template: "{code}"
+        endcap_style: "{feed.endcap_style}"
+        endcap_color: "{feed.endcap_color}"
+        endcap_type: Feed-Through
+        endcap_spec: "{feed.endcap_item}"
+        endcap_item: "{feed.endcap_item}"
+        is_active: 1
+  - create:
+      doctype: ilL-Rel-Kit-Mounting-Map
+      for_each: mounts
+      values:
+        kit_template: "{code}"
+        mounting_method: "{mounts.mounting_method}"
+        accessory_spec: "{mounts.accessory_item}"
+        accessory_item: "{mounts.accessory_item}"
+        is_active: 1
+  - create:
+      doctype: ilL-Webflow-Product
+      values:
+        product_name: "{name}"
+        product_slug: "{code|slug}"
+        product_type: Extrusion Kit
+        sublabel: "{sublabel}"
+        series: "{like.series}"
+        webflow_status: Webflow Draft
+        target_brands: "{like.target_brands}"
+    when: website
+  - set: {to: kit, values: {webflow_product: "{code|slug}"}}
+    when: website
+after:
+  - Fill Kit Components (profile, lens, endcaps and clips per finish), or copy them from another kit
+  - Generate Spec, then upload the hero and dimensions images
+example:
+  like: ILL-DEMO-SW
+  code: KIT-RA07
+  name: Example Series [SF]-6.5ft Extrusion Kit
+  sublabel: 6.5 ft Extrusion Kit
+  finishes: [Black, Anodized Silver]
+  lenses: [Black, Frosted]
+  price: 74
+  website: true

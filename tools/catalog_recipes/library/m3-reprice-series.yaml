@@ -1,0 +1,35 @@
+# Catalog Studio built-in recipe (format 3). Build: python -m tools.catalog_recipes.library
+id: M3
+label: Reprice a series
+job: Maintenance
+description: >-
+  Changes the MSRP per foot of a series' fixture (and optionally tape and neon) templates: by a
+  percent, or to one new price. Limit it to a package with the code ending, for example -SW.
+inputs:
+  series: {type: pick, doctype: ilL-Attribute-Series, label: Series}
+  percent: {type: number, label: Change by percent, required: false, help: "5 raises prices 5%; -10 lowers them 10%"}
+  msrp: {type: number, label: Or set this MSRP per ft, required: false}
+  package: {type: text, label: Only templates whose code ends with, required: false, help: For example -SW}
+  tapes: {type: yes_no, label: Also tape and neon templates, default: false}
+steps:
+  - open:
+      doctype: ilL-Fixture-Template
+      filters: [[series, "=", "{series}"], [template_code, "like?", "%{package}"], [is_active, "=", 1]]
+      as: templates
+      optional: true
+  - open:
+      doctype: ilL-Tape-Neon-Template
+      filters: [[series, "=", "{series}"], [template_code, "like?", "%{package}"], [is_active, "=", 1]]
+      as: templates
+      optional: true
+    when: tapes
+  - set: {to: templates, values: {price_per_ft_msrp: "{record.price_per_ft_msrp|percent:percent}"}}
+    when: percent
+  - set: {to: templates, values: {price_per_ft_msrp: "{msrp}"}}
+    when: msrp
+after:
+  - Item Prices are not changed; update the price lists in ERPNext if they carry these products
+  - Published products show the new price after their next sync
+example:
+  series: Example Series
+  percent: 5

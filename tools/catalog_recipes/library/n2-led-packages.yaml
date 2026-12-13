@@ -1,0 +1,90 @@
+# Catalog Studio built-in recipe (format 3). Build: python -m tools.catalog_recipes.library
+id: N2
+label: LED packages for an existing profile
+job: New
+description: >-
+  Fixture templates for a profile family that already has its profile, lens, endcap and mounting
+  records: one per LED package, with the tape offerings, options copied from a similar template,
+  and the driver, endcap and mounting sets. No submittal mappings.
+inputs:
+  profile: {type: pick, doctype: ilL-Spec-Profile, label: Profile, help: Any finish of the family; its family code and series are used}
+  name: {type: text, label: Product name, help: "As on the website, for example Castle [SF]"}
+  sublabel: {type: text, label: Sublabel, required: false, help: "Shown under the name on the website, for example Surface Flange"}
+  packages:
+    type: choice
+    many: true
+    label: LED packages
+    options:
+      - {value: SW, label: Static White}
+      - {value: DW, label: Dim to Warm}
+      - {value: TW, label: Tunable White}
+      - {value: FS, label: Full Spectrum}
+    default: [SW, DW, TW, FS]
+  like: {type: pick, doctype: ilL-Fixture-Template, label: Copy options from, required: false, help: "A template of a similar profile: its finishes, lenses, mounting, power feed, feed lengths, certifications and brand are copied"}
+  msrp: {type: number, label: MSRP per ft}
+  tape_family: {type: text, label: Tape spec prefix, default: LED-HD, help: "Offerings whose tape spec starts with <prefix>-<package>- are allowed"}
+  outputs: {type: pick, many: true, doctype: ilL-Attribute-Output Level, label: Outputs, required: false, help: Leave empty for every output the tape offers}
+  environments: {type: pick, many: true, doctype: ilL-Attribute-Environment Rating, label: Environment ratings, default: [Dry]}
+  drivers: {type: set, for: ilL-Fixture-Template, label: Driver list}
+  endcaps: {type: set, for: ilL-Fixture-Template, label: Endcap pattern, required: false}
+  mounting: {type: set, for: ilL-Fixture-Template, label: Mounting set, required: false}
+  website: {type: yes_no, label: Also make Draft Webflow Products, default: false}
+steps:
+  - create:
+      doctype: ilL-Fixture-Template
+      for_each: packages
+      as: templates
+      values:
+        template_code: ILL-{profile.family}-{packages}
+        template_name: "{name} {packages.label}"
+        series: "{profile.series}"
+        default_profile_family: "{profile.family}"
+        default_profile_spec: "{profile}"
+        price_per_ft_msrp: "{msrp}"
+        sublabel: "{sublabel}"
+        product_status: Draft
+      copy_tables_from: {name: "{like}", tables: [allowed_options, feed_lengths, certifications, target_brands]}
+      tables_from:
+        allowed_tape_offerings:
+          doctype: ilL-Rel-Tape Offering
+          for_each: environments
+          filters:
+            - [tape_spec, like, "{tape_family}-{packages}-%"]
+            - [output_level, "in?", "{outputs}"]
+            - [is_active, "=", 1]
+          values: {tape_offering: "{row}", environment_rating: "{environments}"}
+  - apply_set: {set: "{drivers}", to: templates, family: "{profile.family}"}
+  - apply_set: {set: "{endcaps}", to: templates, family: "{profile.family}"}
+    when: endcaps
+  - apply_set: {set: "{mounting}", to: templates, family: "{profile.family}"}
+    when: mounting
+  - create:
+      doctype: ilL-Webflow-Product
+      for_each: templates
+      values:
+        product_name: "{templates.template_name}"
+        product_slug: "{templates.template_code|slug}"
+        product_type: Fixture Template
+        sublabel: "{templates.sublabel}"
+        series: "{templates.series}"
+        webflow_status: Webflow Draft
+        target_brands: "{templates.target_brands}"
+    when: website
+  - set: {to: templates, values: {webflow_product: "{record.template_code|slug}"}}
+    when: website
+after:
+  - Generate Spec on each template
+  - Upload the hero and dimensions images
+  - Check the part number configurator once the templates are saved
+example:
+  profile: CH-RA09-SV
+  name: Radiant [SF]
+  sublabel: Surface Flange
+  packages: [TW, FS]
+  like: ILL-DEMO-SW
+  msrp: 28.5
+  tape_family: LED-HD
+  outputs: [300 lm/ft]
+  environments: [Dry, Damp]
+  drivers: Driver list - Universal Dimming
+  website: true

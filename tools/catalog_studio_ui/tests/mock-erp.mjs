@@ -1,9 +1,14 @@
 // An in-memory stand-in for catalog_studio/api.py, close enough to drive the real bundle in a
 // browser: records with `modified`, changesets with revisions, and runs that check required fields,
 // detect conflicts the way ops.conflicts does, and apply all-or-nothing.
+import { readFileSync } from 'node:fs';
+
+const LIBRARY = JSON.parse(readFileSync(new URL('../../../illumenate_lighting/illumenate_lighting/catalog_studio/builtin/library.json', import.meta.url), 'utf8'));
 const DRIVER = 'ilL-Spec-Driver';
 const CHILD = 'ilL-Child-Driver-Input-Protocol';
 const TEMPLATE = 'ilL-Fixture-Template';
+const ALLOWED = 'ilL-Child-Template-Allowed-Driver';
+const ELIGIBLE = 'ilL-Rel-Driver-Eligibility';
 
 export const SCHEMA = {
   [DRIVER]: { autoname: 'field:item', istable: 0, title_field: '', fields: [
@@ -20,12 +25,21 @@ export const SCHEMA = {
   Item: { autoname: 'field:item_code', istable: 0, allow_rename: 1, fields: [{ fieldname: 'item_code', label: 'Item Code', fieldtype: 'Data', reqd: 1 }, { fieldname: 'item_name', label: 'Item Name', fieldtype: 'Data' },
     { fieldname: 'image', label: 'Image', fieldtype: 'Attach Image' }, { fieldname: 'disabled', label: 'Disabled', fieldtype: 'Check' }] },
   [TEMPLATE]: { autoname: 'field:template_code', istable: 0, fields: [{ fieldname: 'template_code', label: 'Template Code', fieldtype: 'Data', reqd: 1 },
-    { fieldname: 'template_name', label: 'Template Name', fieldtype: 'Data' }, { fieldname: 'driver', label: 'Driver', fieldtype: 'Link', options: DRIVER }, { fieldname: 'is_active', label: 'Is Active', fieldtype: 'Check', default: '1' }] },
+    { fieldname: 'template_name', label: 'Template Name', fieldtype: 'Data' }, { fieldname: 'driver', label: 'Driver', fieldtype: 'Link', options: DRIVER }, { fieldname: 'is_active', label: 'Is Active', fieldtype: 'Check', default: '1' },
+    { fieldname: 'notes', label: 'Notes', fieldtype: 'Small Text' },
+    { fieldname: 'allowed_drivers', label: 'Allowed Drivers', fieldtype: 'Table', options: ALLOWED }] },
+  [ELIGIBLE]: { autoname: 'format:{template_type}-{fixture_template}-{driver_spec}', istable: 0, fields: [
+    { fieldname: 'template_type', label: 'Template Type', fieldtype: 'Select', options: `${TEMPLATE}\nilL-Tape-Neon-Template`, reqd: 1 },
+    { fieldname: 'fixture_template', label: 'Fixture Template', fieldtype: 'Dynamic Link', options: 'template_type', reqd: 1 },
+    { fieldname: 'driver_spec', label: 'Driver Spec', fieldtype: 'Link', options: DRIVER, reqd: 1 },
+    { fieldname: 'is_allowed', label: 'Is Allowed', fieldtype: 'Check', default: '1' }, { fieldname: 'is_active', label: 'Is Active', fieldtype: 'Check', default: '1' }] },
+  [ALLOWED]: { autoname: '', istable: 1, fields: [{ fieldname: 'driver', label: 'Driver', fieldtype: 'Link', options: DRIVER, reqd: 1 }, { fieldname: 'note', label: 'Note', fieldtype: 'Data' },
+    { fieldname: 'values_json', label: 'Values JSON', fieldtype: 'Long Text' }] },
 };
-const GROUPS = { [DRIVER]: 'Specs', UOM: 'Items', Item: 'Items', [TEMPLATE]: 'Templates' };
+const GROUPS = { [DRIVER]: 'Specs', UOM: 'Items', Item: 'Items', [TEMPLATE]: 'Templates', [ELIGIBLE]: 'Relationships' };
 const isEmpty = value => value === undefined || value === null || value === '' || (Array.isArray(value) && !value.length);
 const norm = value => JSON.stringify(isEmpty(value) ? null : value);
-const OFF = { [DRIVER]: ['is_active', 0], [TEMPLATE]: ['is_active', 0], Item: ['disabled', 1], UOM: ['enabled', 0] };
+const OFF = { [DRIVER]: ['is_active', 0], [TEMPLATE]: ['is_active', 0], Item: ['disabled', 1], UOM: ['enabled', 0], [ELIGIBLE]: ['is_active', 0] };
 
 /** The few filter operators the browser flows use, as frappe.get_list reads them. */
 function matches(name, record, filters) {
@@ -53,12 +67,38 @@ export function createMockErp() {
       'PS-150': { modified: stamp(), record: { item_code: 'PS-150' } }, 'DRV-NEW': { modified: stamp(), record: { item_code: 'DRV-NEW' } } },
     UOM: {},
     [TEMPLATE]: { 'TPL-60': { modified: stamp(), record: { template_code: 'TPL-60', template_name: 'TPL-60 Channel', driver: 'PS-60', is_active: 1 } } },
+    [ELIGIBLE]: { [`${TEMPLATE}-TPL-60-PS-60`]: { modified: stamp(), record: { template_type: TEMPLATE, fixture_template: 'TPL-60', driver_spec: 'PS-60', is_allowed: 1, is_active: 1 } } },
   };
   const recipes = {
     'RCP-00001': { name: 'RCP-00001', recipe_name: 'Driver kit', kind: 'Records', builtin: 1, shared: 1, product_type: 'Drivers', record_count: 2, code: 'KIT', series: 'KIT', product_name: '', prefix: '', can_write: false,
       body: { records: { Item: [{ item_code: 'KIT-ITEM' }], [DRIVER]: [{ item: 'KIT-ITEM', max_wattage: 30 }] }, external_links: {} } },
+    'RCP-00002': { name: 'RCP-00002', recipe_name: 'Driver list 1: PS-100, PS-150, PS-60', kind: 'Set', builtin: 1, shared: 1, product_type: 'Driver list', record_count: 3,
+      target_doctype: TEMPLATE, description: 'Seeded from production: the 3 rows 80 records share. Rename it to say what it is.', can_write: false,
+      body: { shape: 'records', doctype: ELIGIBLE, bind: 'fixture_template', type_field: 'template_type', for: TEMPLATE, keys: ['driver_spec'],
+        rows: [{ driver_spec: 'PS-100', is_allowed: 1 }, { driver_spec: 'PS-150', is_allowed: 1 }, { driver_spec: 'PS-60', is_allowed: 1 }] } },
+    'RCP-00003': { name: 'RCP-00003', recipe_name: 'Templates for a driver', kind: 'Steps', builtin: 1, shared: 1, product_type: 'Extend', record_count: 4,
+      target_doctype: TEMPLATE, description: 'One template per package, the standard driver list, and the driver set to DALI.', can_write: false,
+      body: { schema_version: 3, job: 'Extend',
+        inputs: {
+          code: { type: 'text', label: 'Code' },
+          driver: { type: 'pick', doctype: DRIVER, label: 'Driver' },
+          watts: { type: 'number', label: 'Watts', default: { from: { doctype: DRIVER, field: 'max_wattage', filters: [['item', '=', '{driver}']] } } },
+          packages: { type: 'choice', many: true, label: 'Packages', options: [{ value: 'SW', label: 'Static White' }, { value: 'TW', label: 'Tunable White' }], default: ['SW', 'TW'] },
+          drivers: { type: 'set', label: 'Driver list', for: TEMPLATE, default: 'Driver list 1: PS-100, PS-150, PS-60' },
+        },
+        steps: [
+          { create: { doctype: TEMPLATE, for_each: 'packages', values: { template_code: 'TPL-{code}-{packages}', template_name: '{code} {packages.label} {watts}W', driver: '{driver}' } } },
+          { apply_set: { set: '{drivers}', to: `created.${TEMPLATE}` } },
+          { open: { doctype: DRIVER, names: '{driver}' } },
+          { set: { to: `opened.${DRIVER}`, values: { dimming: 'DALI' } } },
+        ],
+        after: ['Generate Spec for each template'] } },
   };
-  let recipeSeq = 1;
+  // Speed PDR S4: a recipe from the library, exactly as the patch loads it.
+  const swap = LIBRARY.find(item => item.id === 'M2');
+  recipes['RCP-00004'] = { name: 'RCP-00004', recipe_name: swap.label, kind: 'Steps', builtin: 1, shared: 1, product_type: 'Maintenance', record_count: swap.body.steps.length,
+    target_doctype: ELIGIBLE, description: swap.description, can_write: false, body: swap.body };
+  let recipeSeq = 4;
   const changesets = {};
   const receipts = [];
   let seq = 0;
@@ -194,16 +234,24 @@ export function createMockErp() {
       }
       return { schema_version: 3, source: 'live', doctypes: out, skipped };
     },
-    search: ({ doctype, txt = '', page = '0', page_length: pageLength = '20' }) => {
+    search: ({ doctype, txt = '', filters, page = '0', page_length: pageLength = '20' }) => {
       if (!GROUPS[doctype]) throw Object.assign(new Error('Choose a catalog DocType'), { status: 417 });
-      const names = Object.keys(db[doctype]).filter(name => name.toLowerCase().includes(txt.toLowerCase())).sort();
+      const where = filters ? JSON.parse(filters) : [];
+      const names = Object.keys(db[doctype]).filter(name => name.toLowerCase().includes(txt.toLowerCase()) && matches(name, db[doctype][name].record, where)).sort();
       const start = Number(page) * Number(pageLength);
       const rows = names.slice(start, start + Number(pageLength)).map(name => ({ name, modified: db[doctype][name].modified, max_wattage: db[doctype][name].record.max_wattage }));
       return { doctype, fields: doctype === DRIVER ? ['item', 'max_wattage'] : [], rows, more: names.length > start + Number(pageLength) };
     },
     omnisearch: ({ txt = '' }) => Object.keys(GROUPS).flatMap(doctype => Object.keys(db[doctype]).filter(name => name.toLowerCase().includes(txt.toLowerCase()))
       .map(name => ({ doctype, group: GROUPS[doctype], name }))),
-    load: ({ doctype, names }) => ({ doctype, truncated: false, records: names.map(name => (db[doctype][name]
+    recipe_inputs: ({ name, values = {} }) => Object.fromEntries(Object.entries(recipes[name].body.inputs || {}).filter(([, input]) => input.default?.from).flatMap(([key, input]) => {
+      const { doctype, field, filters = [] } = input.default.from;
+      const filled = filters.map(([f, op, v]) => [f, op, String(v).replace(/\{(\w+)\}/g, (_, token) => values[token] ?? `{${token}}`)]);
+      if (filled.some(([, , v]) => /\{\w+\}/.test(v) || v === '')) return [];
+      const found = Object.entries(db[doctype]).filter(([n, row]) => matches(n, row.record, filled)).map(([, row]) => row.record[field]);
+      return [[key, input.many ? found : found[0] ?? '']];
+    })),
+    load: ({ doctype, names, filters }) => ({ doctype, truncated: false, records: (names || Object.keys(db[doctype]).filter(name => matches(name, db[doctype][name].record, filters || []))).map(name => (db[doctype][name]
       ? { name, modified: db[doctype][name].modified, record: structuredClone(db[doctype][name].record) } : { name, error: `${doctype} ${name} not found` })) }),
     references: ({ name }) => [{ doctype: 'ilL-Fixture-Template', field: 'driver', label: 'Allowed Drivers / Driver', count: 2, more: false, names: [`TPL-A-${name}`, `TPL-B-${name}`] }],
     changesets: () => Object.values(changesets).map(summary),
@@ -295,6 +343,28 @@ export function createMockErp() {
       ? [{ name: 'tpl-60-channel', product_name: 'TPL-60 Channel', slug: 'tpl-60-channel', active: true, published: true, sync_status: 'Synced', because: ['ilL-Spec-Driver PS-60'] }] : [] }),
     recipe_list: ({ kind, doctype }) => Object.values(recipes).filter(row => (!kind || row.kind === kind) && (!doctype || row.target_doctype === doctype)).map(recipeSummary),
     recipe: ({ name }) => recipes[name],
+    set_sources: ({ doctype }) => (doctype === TEMPLATE ? [{ doctype: ELIGIBLE, bind: 'fixture_template', type_field: 'template_type' }] : []),
+    related: ({ doctype, names }) => Object.entries(SCHEMA).filter(([, meta]) => !meta.istable).flatMap(([parent, meta]) => meta.fields.flatMap(df => {
+      const hits = test => Object.entries(db[parent] || {}).filter(([name, row]) => !(parent === doctype && names.includes(name)) && test(row.record)).map(([name]) => name);
+      let found = [];
+      if (df.fieldtype === 'Link' && df.options === doctype) found = hits(record => names.includes(record[df.fieldname]));
+      else if (df.fieldtype === 'Dynamic Link') found = hits(record => record[df.options] === doctype && names.includes(record[df.fieldname]));
+      else if (df.fieldtype === 'Table') {
+        const links = (SCHEMA[df.options]?.fields || []).filter(child => child.fieldtype === 'Link' && child.options === doctype);
+        return links.map(child => ({ child, found: hits(record => (record[df.fieldname] || []).some(row => names.includes(row[child.fieldname]))) }))
+          .filter(item => item.found.length).map(({ child, found: rows }) => ({ doctype: parent, field: child.fieldname, label: `${df.label} / ${child.label}`, count: rows.length, more: false, names: rows }));
+      }
+      return found.length ? [{ doctype: parent, field: df.fieldname, label: df.label, count: found.length, more: false, names: found }] : [];
+    })),
+    follow_up: ({ action, doctype, names = [] }) => ({ done: names.filter(name => db[doctype]?.[name]), failed: names.filter(name => !db[doctype]?.[name]).map(name => ({ name, error: 'not found' })), action }),
+    retire_impact: ({ templates = [], item_pattern: pattern = '' }) => ({
+      items: pattern ? Object.keys(db.Item).filter(name => name.includes(pattern)) : [], more_items: false,
+      uses: templates.length ? [{ doctype: 'Quotation', count: 1, more: false, names: ['SAL-QTN-2026-00001'] }] : [] }),
+    files: ({ txt = '', images = '0' }) => [{ file_name: 'PS-60_LIT.png', file_url: '/files/PS-60_LIT.png', file_size: 2048, modified: stamp() },
+      { file_name: 'PS-60 Spec.pdf', file_url: '/files/PS-60 Spec.pdf', file_size: 4096, modified: stamp() }]
+      .filter(row => row.file_name.toLowerCase().includes(String(txt).toLowerCase()) && (images !== '1' || row.file_url.endsWith('.png'))),
+    related_rows: ({ doctype, field, names }) => ({ truncated: false, rows: Object.entries(db[doctype] || {})
+      .filter(([, row]) => names.includes(row.record[field])).map(([name, row]) => ({ name, ...row.record })) }),
     recipe_run: ({ name, code, series }) => {
       if (!String(series || '').trim()) throw Object.assign(new Error('Enter the new series'), { status: 417 });
       const recipe = recipes[name];
@@ -302,12 +372,14 @@ export function createMockErp() {
         values: Object.fromEntries(Object.entries(values).map(([key, value]) => [key, typeof value === 'string' ? renameKit(value, code) : value])) })));
       return { records, reused: [], skipped: [], missing: [], truncated: false, source: { code: recipe.code } };
     },
-    save_recipe: ({ recipe_name: recipeName, kind, body, changeset }) => {
+    save_recipe: ({ recipe_name: recipeName, kind, body, changeset, family, code = '', series = '' }) => {
       recipeSeq += 1;
       const name = `RCP-${String(recipeSeq).padStart(5, '0')}`;
-      const made = changeset ? { records: changesets[changeset].ops.filter(op => op.op === 'create').reduce((out, op) => ({ ...out, [op.doctype]: [...(out[op.doctype] || []), op.values] }), {}) } : body;
+      // A family (C4): the root record only, in this mock.
+      const made = changeset ? { records: changesets[changeset].ops.filter(op => op.op === 'create').reduce((out, op) => ({ ...out, [op.doctype]: [...(out[op.doctype] || []), op.values] }), {}) }
+        : family ? { records: { [family.doctype]: [structuredClone(db[family.doctype][family.name].record)] } } : body;
       recipes[name] = { name, recipe_name: recipeName, kind, builtin: 0, shared: 0, can_write: true, record_count: Object.values(made.records || {}).flat().length,
-        target_doctype: kind === 'Rows' ? made.doctype : '', product_type: '', code: '', series: '', product_name: '', prefix: '', body: made };
+        target_doctype: kind === 'Rows' ? made.doctype : kind === 'Set' ? made.for : '', product_type: '', code, series, product_name: '', prefix: '', version: 1, use_count: 0, body: made };
       return recipeSummary(recipes[name]);
     },
     delete_recipe: ({ name }) => { delete recipes[name]; return { ok: true }; },

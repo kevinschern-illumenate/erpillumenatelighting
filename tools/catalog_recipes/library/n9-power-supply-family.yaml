@@ -1,0 +1,82 @@
+# Catalog Studio built-in recipe (format 3). Build: python -m tools.catalog_recipes.library
+id: N9
+label: Power supply family
+job: New
+description: >-
+  A constant voltage power supply family: one Item and driver spec per wattage with its electrical
+  ratings, protocols and certifications, the driver template with a variant per wattage, and
+  optionally the new drivers added to a driver list.
+inputs:
+  series: {type: pick, doctype: ilL-Attribute-Series, label: Series}
+  code: {type: text, label: Code prefix, help: "Codes are <prefix>-<wattage>W-<suffix>, for example PS-UNIV-24V"}
+  suffix: {type: text, label: Code suffix, default: IP66, help: For example IP66 or IP20}
+  name: {type: text, label: Family name, help: For example Universal Dimming Constant Voltage Power Supply}
+  wattages: {type: number, many: true, label: Wattages, help: "One per line: 30, 60, 100"}
+  voltage: {type: pick, doctype: ilL-Attribute-Output Voltage, label: Output voltage, default: 24VDC}
+  input_min: {type: number, label: Input voltage min (VAC), default: 120}
+  input_max: {type: number, label: Input voltage max (VAC), default: 277}
+  dimming: {type: pick, many: true, doctype: ilL-Attribute-Dimming Protocol, label: Input dimming protocols, required: false, help: Leave empty for non-dimming}
+  output_protocol: {type: pick, doctype: ilL-Attribute-Dimming Protocol, label: Output protocol, default: PWM}
+  location:
+    type: choice
+    label: Location rating
+    options: [Dry, Damp, Wet]
+    default: Wet
+  certifications: {type: pick, many: true, doctype: ilL-Attribute-Certification, label: Certifications, required: false}
+  msrp: {type: number, label: MSRP of the smallest, required: false, help: Set each variant's MSRP afterwards}
+steps:
+  - create:
+      doctype: Item
+      for_each: wattages
+      values: {item_code: "{code}-{wattages}W-{suffix}", item_name: "{name}-{voltage}-{wattages}W-{suffix}", item_group: Power Supplies, stock_uom: Ea, is_stock_item: 1, is_sales_item: 1, is_purchase_item: 1}
+  - create:
+      doctype: ilL-Spec-Driver
+      for_each: wattages
+      as: specs
+      values:
+        item: "{code}-{wattages}W-{suffix}"
+        input_voltage_min: "{input_min}"
+        input_voltage_max: "{input_max}"
+        input_voltage_type: VAC
+        voltage_output: "{voltage}"
+        outputs_count: 1
+        independent_outputs_count: 1
+        output_type: Constant Voltage
+        output_protocol: "{output_protocol}"
+        max_wattage: "{wattages}"
+        max_wattage_per_output: "{wattages}"
+        usable_load_factor: 0.8
+        location_rating: "{location}"
+        sku_wattage_output_code: "{wattages}W"
+        sku_form_code: "{suffix}"
+      tables:
+        input_protocols:
+          - {for_each: dimming, row: {protocol: "{dimming}"}}
+        certifications:
+          - {for_each: certifications, row: {certification: "{certifications}"}}
+  - create:
+      doctype: ilL-Driver-Template
+      values:
+        template_code: "{code}"
+        template_name: "{series} {name}"
+        series: "{series}"
+        sku_series_code: "{code}"
+        product_status: Draft
+        base_price_msrp: "{msrp}"
+      tables:
+        variants:
+          - for_each: wattages
+            row: {driver_spec: "{code}-{wattages}W-{suffix}", variant_code: "{wattages}W", wattage: "{wattages}", voltage_output: "{voltage}", output_protocol: "{output_protocol}", is_active: 1}
+after:
+  - Fill each spec's dimensions, efficiency, inrush and current from the datasheet
+  - Set each variant's MSRP and the default variant
+  - Add the new drivers to the driver-list sets that should offer them (Recipes, Sets)
+  - Generate Spec on the template
+example:
+  series: Example Series
+  code: PS-EX-24V
+  name: Universal Dimming Constant Voltage Power Supply
+  wattages: [30, 60, 100]
+  dimming: [0-10V, TRIAC]
+  certifications: [UL-Certified]
+  msrp: 115

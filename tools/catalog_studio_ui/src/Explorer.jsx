@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 
-const GROUPS = ['Specs', 'Templates', 'Attributes', 'Maps', 'Items', 'Webflow', 'Other'];
+const GROUPS = ['Specs', 'Templates', 'Attributes', 'Maps', 'Items', 'Webflow', 'Other', 'Legacy'];
+// Legacy DocTypes (submittal mappings, speed PDR L3) start folded and ask before a new record.
+const LEGACY = 'Legacy';
 const short = doctype => doctype.replace(/^ilL-/, '');
 
 /** Every authorable DocType, grouped, with live counts. Clicking one opens its record list. */
@@ -8,9 +10,9 @@ const short = doctype => doctype.replace(/^ilL-/, '');
  * `onHide` adds a « button that collapses the Explorer to a rail (wide layout) or closes the drawer
  * (medium and narrow layouts, tablet PDR 4.1).
  */
-export function Explorer({ doctypes, summary, active, error, onPick, onNew, onTab, onHide = null, hideLabel = 'Hide DocTypes' }) {
+export function Explorer({ doctypes, summary, active, error, onPick, onNew, onTab, onHide = null, hideLabel = 'Hide DocTypes', pinned = [], recent = [], onPin = null }) {
   const [filter, setFilter] = useState('');
-  const [closed, setClosed] = useState(() => new Set());
+  const [closed, setClosed] = useState(() => new Set([LEGACY]));
   const needle = filter.trim().toLowerCase();
   const rows = (doctypes || []).filter(row => !needle || row.doctype.toLowerCase().includes(needle));
   const groups = GROUPS.map(group => ({ group, rows: rows.filter(row => (GROUPS.includes(row.group) ? row.group : 'Other') === group) }))
@@ -30,6 +32,14 @@ export function Explorer({ doctypes, summary, active, error, onPick, onNew, onTa
           <span>{short(row.doctype)}</span><span className="count">{row.changes ? <b>{row.changes}</b> : null}{row.changes ? '/' : ''}{row.records}</span>
         </button></li>)}</ul>
     </section>}
+    {!needle && (pinned.length > 0 || recent.length > 0) && <section className="explorer-quick">
+      <h3>Pinned and recent</h3>
+      <ul>{[...pinned, ...recent.filter(doctype => !pinned.includes(doctype))].map(doctype => <li key={doctype} className="explorer-row">
+        <button type="button" className="explorer-item" title={`Open ${doctype} records`} aria-label={`${pinned.includes(doctype) ? 'Pinned' : 'Recent'}: ${doctype}`}
+          onClick={() => onPick(doctype)}><span>{short(doctype)}</span></button>
+        {onPin && <PinButton doctype={doctype} on={pinned.includes(doctype)} onPin={onPin} />}
+      </li>)}</ul>
+    </section>}
     <input type="search" className="explorer-filter" placeholder="Find a DocType" aria-label="Find a DocType" value={filter} onChange={event => setFilter(event.target.value)} />
     {error && <p className="msg-error small">{error}</p>}
     {!doctypes && !error && <p className="muted small">Loading DocTypes…</p>}
@@ -40,10 +50,20 @@ export function Explorer({ doctypes, summary, active, error, onPick, onNew, onTa
         <button type="button" className="explorer-item" title={`Open ${row.doctype} records`} aria-label={`Open ${row.doctype} records`} onClick={() => onPick(row.doctype)}>
           <span>{short(row.doctype)}</span><span className="count">{row.count ?? ''}</span>
         </button>
-        {row.can_create && <button type="button" className="icon" title={`New ${row.doctype}`} aria-label={`New ${row.doctype}`} onClick={() => onNew(row.doctype)}>+</button>}
+        {onPin && <PinButton doctype={row.doctype} on={pinned.includes(row.doctype)} onPin={onPin} hover />}
+        {row.can_create && <button type="button" className="icon" title={`New ${row.doctype}`} aria-label={`New ${row.doctype}`} onClick={() => {
+          if (row.group === LEGACY && !window.confirm(`${row.doctype} is no longer used: spec submittals come from Generate Spec and the configured spec sheets. Add one anyway?`)) return;
+          onNew(row.doctype);
+        }}>+</button>}
       </li>)}</ul>}
     </section>)}
   </nav>;
+}
+
+function PinButton({ doctype, on, onPin, hover = false }) {
+  const what = `${on ? 'Unpin' : 'Pin'} ${doctype}`;
+  return <button type="button" className={`icon pin${on ? ' is-on' : ''}${hover && !on ? ' on-hover' : ''}`} aria-pressed={on} aria-label={what} title={what}
+    onClick={() => onPin(doctype)}>{on ? '★' : '☆'}</button>;
 }
 
 /** Search names across every authorable DocType; Enter or a click opens the record. */

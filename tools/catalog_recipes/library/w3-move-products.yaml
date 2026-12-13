@@ -1,0 +1,28 @@
+# Catalog Studio built-in recipe (format 3). Build: python -m tools.catalog_recipes.library
+id: W3
+label: Move products to a category or badge
+job: Website
+description: >-
+  Sets the category and the badge on several Webflow Products at once. Leave one empty to keep it.
+inputs:
+  products: {type: pick, many: true, doctype: ilL-Webflow-Product, label: Webflow Products}
+  category: {type: pick, doctype: ilL-Webflow-Category, label: Category, required: false}
+  badge:
+    type: choice
+    label: Badge
+    required: false
+    options: [New, On Sale, Quick Ship]
+  clear_badge: {type: yes_no, label: Clear the badge, default: false}
+steps:
+  - open: {doctype: ilL-Webflow-Product, names: "{products}", as: chosen}
+  - set: {to: chosen, values: {product_category: "{category}"}}
+    when: category
+  - set: {to: chosen, values: {webflow_badge: "{badge}"}}
+    when: badge
+  - set: {to: chosen, values: {webflow_badge: ""}}
+    when: clear_badge
+after:
+  - Published products show the change after their next sync
+example:
+  products: [demo-surface, demo-recessed]
+  badge: Quick Ship

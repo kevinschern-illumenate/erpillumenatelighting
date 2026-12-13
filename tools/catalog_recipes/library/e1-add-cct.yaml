@@ -1,0 +1,68 @@
+# Catalog Studio built-in recipe (format 3). Build: python -m tools.catalog_recipes.library
+id: E1
+label: Add a CCT to a tape or neon family
+job: Extend
+description: >-
+  Copies the family's tape Items, specs, offerings and leader-cable maps at one CCT to each new
+  CCT (codes and names follow, 27K becomes 30K), and adds the CCT to the template's specs and options.
+inputs:
+  template: {type: pick, doctype: ilL-Tape-Neon-Template, label: Tape or neon template}
+  like: {type: pick, doctype: ilL-Attribute-CCT, label: Copy from this CCT, help: One the family already offers}
+  ccts: {type: pick, many: true, doctype: ilL-Attribute-CCT, label: New CCTs}
+steps:
+  - open: {doctype: ilL-Tape-Neon-Template, names: "{template}", as: tpl}
+  - find:
+      doctype: ilL-Spec-LED Tape
+      filters: [[name, in, "{tpl.allowed_tape_specs.tape_spec}"], [name, like, "%-{like.code}-%"]]
+      as: old_specs
+  - find: {doctype: Item, names: "{old_specs.item}", as: old_items}
+  - find: {doctype: ilL-Rel-Tape Offering, filters: [[tape_spec, in, "{old_specs}"]], as: old_offers}
+  - find: {doctype: ilL-Rel-Leader-Cable-Map, filters: [[tape_spec, in, "{old_specs}"]], as: old_leaders, optional: true}
+  - create:
+      doctype: Item
+      for_each: [old_items, ccts]
+      values:
+        item_code: "{old_items.item_code}"
+        item_name: "{old_items.item_name}"
+        item_group: "{old_items.item_group}"
+        stock_uom: "{old_items.stock_uom}"
+        is_stock_item: "{old_items.is_stock_item}"
+        is_sales_item: "{old_items.is_sales_item}"
+        is_purchase_item: "{old_items.is_purchase_item}"
+      replace: {"-{like.code}-": "-{ccts.code}-", "{like}": "{ccts}"}
+  - create:
+      doctype: ilL-Spec-LED Tape
+      for_each: [old_specs, ccts]
+      copy: old_specs
+      replace: {"-{like.code}-": "-{ccts.code}-", "{like}": "{ccts}"}
+  - create:
+      doctype: ilL-Rel-Tape Offering
+      for_each: [old_offers, ccts]
+      copy: old_offers
+      values: {cct: "{ccts}"}
+      replace: {"-{like.code}-": "-{ccts.code}-", "{like}": "{ccts}"}
+  - create:
+      doctype: ilL-Rel-Leader-Cable-Map
+      for_each: [old_leaders, ccts]
+      copy: old_leaders
+      replace: {"-{like.code}-": "-{ccts.code}-", "{like}": "{ccts}"}
+  - add_rows:
+      to: tpl
+      table: allowed_tape_specs
+      from_table: true
+      for_each: ccts
+      replace: {"-{like.code}-": "-{ccts.code}-"}
+      key: [tape_spec, environment_rating]
+  - add_rows:
+      to: tpl
+      table: allowed_options
+      for_each: ccts
+      rows: [{option_type: CCT, cct: "{ccts}", is_active: 1}]
+      key: [option_type, cct]
+after:
+  - Fixture templates that use this tape need the new offerings in Allowed Tape Offerings
+  - Generate Spec on the template
+example:
+  template: cob-demo-sw
+  like: 2700K
+  ccts: [5000K]

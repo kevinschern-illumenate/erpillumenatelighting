@@ -305,6 +305,16 @@ class EngineRuns(unittest.TestCase):
 			self.assertTrue(kwargs["update_modified"])
 			self.assertEqual(frappe.db.sql.call_args_list[-1].args[0], "select release_lock(%s)")
 
+	def test_an_apply_stamps_the_recipes_and_sets_it_used(self):
+		ops = [create("spec", "ilL-Spec-Driver", SPEC), create("item", "Item", ITEM)]
+		with studio(ops) as (engine, _frappe, _state, changeset):
+			changeset.get = lambda field: '{"recipes": {"RCP-1": 1}}' if field == "usage_json" else None
+			with patch.object(engine.usage, "stamp") as stamp:
+				engine.run("CS-2026-00001", "Dry Run", revision=3)
+				stamp.assert_not_called()
+				self.assertEqual(engine.run("CS-2026-00001", "Apply", revision=3)["status"], "Applied")
+			stamp.assert_called_once_with('{"recipes": {"RCP-1": 1}}')
+
 	def test_dry_run_rolls_back_and_writes_a_receipt_validate_writes_none(self):
 		for mode, receipts in (("Dry Run", 1), ("Validate", 0)):
 			with (
@@ -439,6 +449,8 @@ class Endpoints(unittest.TestCase):
 			("discard_changeset", ("CS-1",)),
 			("history", ()),
 			("references", ("Item", "X")),
+			("related", ("Item", '["X"]')),
+			("retire_impact", ()),
 			("recipe_list", ()),
 			("recipe", ("RCP-1",)),
 			("recipe_run", ("RCP-1",)),
@@ -447,7 +459,9 @@ class Endpoints(unittest.TestCase):
 			("family", ("ilL-Fixture-Template", "CA01")),
 			("clone_plan", ("ilL-Fixture-Template", "CA01")),
 			("upload", ("CS-1",)),
+			("files", ("spec",)),
 			("impact", ("CS-1",)),
+			("follow_up", ("calculations", "ilL-Fixture-Template", '["T"]')),
 		]
 		with api(roles=["Dealer"]) as (service, frappe):
 			for method, args in calls:
@@ -629,6 +643,229 @@ class UsedBy(unittest.TestCase):
 			with self.assertRaises(ValueError):
 				service.references("Item", "")
 
+	def test_related_finds_links_and_dynamic_links_to_several_records(self):
+		metas = dict(USED_BY_METAS)
+		metas["ilL-Rel"] = [
+			field("template_type", "Select", "ilL-Fixture-Template\nItem", "Template Type"),
+			field("fixture_template", "Dynamic Link", "template_type", "Fixture Template"),
+		]
+		authorable = ["ilL-Spec-Driver", "Item", "ilL-Fixture-Template", "ilL-Rel"]
+		with (
+			api() as (service, frappe),
+			patch.object(service.meta, "authorable_doctypes", return_value=authorable),
+		):
+			frappe.get_meta = MagicMock(
+				side_effect=lambda doctype: SimpleNamespace(fields=metas.get(doctype, []))
+			)
+			frappe.has_permission = MagicMock(return_value=True)
+			answers = {
+				"ilL-Spec-Driver": ["PS-60", "PS-100"],
+				"Item": ["PS-60", "PS-60-BK"],
+				"ilL-Fixture-Template": [],
+				"ilL-Rel": [f"R{n:03}" for n in range(501)],
+			}
+			frappe.get_list = MagicMock(side_effect=lambda doctype, **kw: answers[doctype])
+			rows = service.related("Item", '["PS-60", "PS-100", "PS-60"]')
+			self.assertEqual(
+				[(row["doctype"], row["count"], row["more"]) for row in rows],
+				[("ilL-Rel", 500, True), ("ilL-Spec-Driver", 2, False), ("Item", 1, False)],
+			)
+			self.assertEqual(rows[2]["names"], ["PS-60-BK"], "the records asked about are left out")
+			filters = {call.args[0]: call.kwargs["filters"] for call in frappe.get_list.call_args_list}
+			self.assertEqual(
+				filters["ilL-Fixture-Template"], [["ilL-Child-Allowed", "driver", "in", ["PS-60", "PS-100"]]]
+			)
+			self.assertEqual(
+				filters["ilL-Rel"],
+				[["fixture_template", "in", ["PS-60", "PS-100"]], ["template_type", "=", "Item"]],
+			)
+			self.assertEqual(service.related("Item", "[]"), [])
+			with self.assertRaises(ValueError):
+				service.related("Item", '[""]')
+			with self.assertRaises(ValueError):
+				service.related("User", '["x"]')
+
+	def test_retire_impact_finds_items_by_code_and_counts_what_uses_them(self):
+		with api() as (service, frappe):
+			frappe.db.exists = MagicMock(return_value=True)
+			frappe.has_permission = MagicMock(
+				side_effect=lambda doctype, ptype="read", **kw: doctype != "Sales Order"
+			)
+			answers = {
+				"Item": ["CH-RA01-BK", "CH-RA01-WH"],
+				"Quotation": ["QTN-2", "QTN-1"],
+				"ilL-Configured-Fixture": [],
+			}
+			frappe.get_list = MagicMock(side_effect=lambda doctype, **kw: answers[doctype])
+			result = service.retire_impact('["ILL-RA01-SW"]', "RA01-", '["EC-RA01"]')
+			self.assertEqual(result["items"], ["EC-RA01", "CH-RA01-BK", "CH-RA01-WH"])
+			self.assertFalse(result["more_items"])
+			self.assertEqual(
+				result["uses"],
+				[{"doctype": "Quotation", "count": 2, "more": False, "names": ["QTN-2", "QTN-1"]}],
+			)
+			filters = {call.args[0]: call.kwargs["filters"] for call in frappe.get_list.call_args_list}
+			self.assertEqual(filters["Item"], [["item_code", "like", "%RA01-%"], ["disabled", "=", 0]])
+			self.assertEqual(
+				filters["Quotation"],
+				[["Quotation Item", "item_code", "in", result["items"]], ["docstatus", "<", 2]],
+			)
+			self.assertNotIn("Sales Order", filters, "a DocType the user can't read is left out")
+			self.assertEqual(filters["ilL-Configured-Fixture"], [["fixture_template", "in", ["ILL-RA01-SW"]]])
+			for pattern in ("RA", "RA%01", "R_01"):
+				with self.assertRaises(ValueError):
+					service.retire_impact("[]", pattern)
+
+	def test_follow_up_runs_each_template_alone_and_reports_failures(self):
+		with api() as (service, frappe):
+			frappe.db.exists = MagicMock(side_effect=lambda doctype, name: name != "GONE")
+			frappe.has_permission = MagicMock(side_effect=lambda doctype, ptype, doc=None: doc != "LOCKED")
+			frappe.db.savepoint = MagicMock()
+			frappe.db.rollback = MagicMock()
+			ran = []
+
+			def run(action, doctype, name):
+				if name == "BAD":
+					raise RuntimeError("no series")
+				ran.append((action, doctype, name))
+
+			with patch.object(service, "_run_follow_up", side_effect=run):
+				result = service.follow_up(
+					"calculations", "ilL-Tape-Neon-Template", '["T1", "GONE", "LOCKED", "BAD", "T1", ""]'
+				)
+			self.assertEqual(result["done"], ["T1"])
+			self.assertEqual(
+				result["failed"],
+				[
+					{"name": "GONE", "error": "not found"},
+					{"name": "LOCKED", "error": "you can't edit it"},
+					{"name": "BAD", "error": "no series"},
+				],
+			)
+			self.assertEqual(ran, [("calculations", "ilL-Tape-Neon-Template", "T1")])
+			frappe.db.rollback.assert_called_once_with(save_point="catalog_follow_up")
+			self.assertEqual(service.follow_up.whitelist_options, {"methods": ["POST"]})
+			for args in (
+				("rebuild", "ilL-Fixture-Template", "[]"),
+				("part_numbers", "ilL-Tape-Neon-Template", "[]"),
+				("calculations", "ilL-Fixture-Template", "[1]"),
+				("calculations", "ilL-Fixture-Template", json.dumps([f"T{n}" for n in range(51)])),
+			):
+				with self.subTest(args=args), self.assertRaises(ValueError):
+					service.follow_up(*args)
+
+	def test_files_lists_public_files_once_per_url(self):
+		with api() as (service, frappe):
+			frappe.utils.cint = lambda value: int(value or 0)
+			frappe.get_all = MagicMock(
+				return_value=[
+					MagicMock(
+						file_name="RA01_LIT.png", file_url="/files/RA01_LIT.png", file_size=10, modified="b"
+					),
+					MagicMock(
+						file_name="RA01_LIT.png", file_url="/files/RA01_LIT.png", file_size=10, modified="a"
+					),
+					MagicMock(
+						file_name="RA01 Spec.pdf", file_url="/files/RA01 Spec.pdf", file_size=5, modified="a"
+					),
+					MagicMock(file_name="odd", file_url="https://cdn/x.png", file_size=1, modified="a"),
+				]
+			)
+			self.assertEqual(service.files("R"), [], "two characters at least")
+			frappe.get_all.assert_not_called()
+			rows = service.files("RA01")
+			self.assertEqual(
+				[row["file_url"] for row in rows], ["/files/RA01_LIT.png", "/files/RA01 Spec.pdf"]
+			)
+			filters = frappe.get_all.call_args.kwargs["filters"]
+			self.assertIn(["is_private", "=", 0], filters)
+			self.assertIn(["file_name", "like", "%RA01%"], filters)
+			images = service.files("RA01", images=1)
+			self.assertEqual([row["file_name"] for row in images], ["RA01_LIT.png"])
+
 
 if __name__ == "__main__":
 	unittest.main()
+
+
+class RecipesFromFamiliesAndUsage(unittest.TestCase):
+	def test_a_family_saves_as_a_records_recipe_of_its_own_records(self):
+		from test_catalog_studio_families import AUTHORABLE, family_site
+		from test_catalog_studio_families import SCHEMA as FAMILY_SCHEMA
+
+		from illumenate_lighting.illumenate_lighting.catalog_studio import graph
+
+		with (
+			api() as (service, _frappe),
+			patch.object(service, "_family", return_value=graph.Family(family_site(), AUTHORABLE)),
+			patch.object(service.meta, "schema", return_value=FAMILY_SCHEMA),
+			patch.object(service.meta, "authorable_doctypes", return_value=AUTHORABLE),
+		):
+			body = service._family_recipe({"doctype": "ilL-Fixture-Template", "name": "CA01"}, "CA01")
+			with self.assertRaisesRegex(ValueError, "not in the name"):
+				service._family_recipe({"doctype": "ilL-Fixture-Template", "name": "CA01"}, "ZZ")
+		records = body["records"]
+		self.assertEqual(records["ilL-Fixture-Template"][0]["template_code"], "CA01")
+		self.assertEqual(records["ilL-Webflow-Product"][0]["product_slug"], "cascade-ca01")
+		self.assertEqual(sorted(row["item_code"] for row in records["Item"]), ["CH-CA01-WH", "EC-CA01-WH"])
+		self.assertEqual(records["ilL-Rel-Driver-Eligibility"][0]["driver_spec"], "DRV-96")
+		self.assertNotIn("ilL-Spec-Driver", records, "a shared driver stays a link")
+		self.assertEqual(body["external_links"]["ilL-Spec-Driver"], ["DRV-96"])
+		self.assertNotIn("ZQX", json.dumps(body).upper())
+
+	def test_saving_a_changed_body_raises_the_version(self):
+		with api() as (service, frappe):
+			doc = MagicMock(body=json.dumps({"rows": [1]}), version=2)
+			frappe.get_doc.return_value = doc
+			service.save_recipe("Mine", kind="Set", body={"rows": [1]}, name="RCP-1")
+			self.assertEqual(doc.version, 2, "the same body keeps its version")
+			service.save_recipe("Mine", kind="Set", body={"rows": [1, 2]}, name="RCP-1")
+			self.assertEqual(doc.version, 3)
+			fresh = MagicMock()
+			frappe.new_doc = MagicMock(return_value=fresh)
+			service.save_recipe("New", kind="Set", body={"rows": []})
+			self.assertEqual(fresh.version, 1)
+
+	def test_autosaves_keep_what_the_changeset_was_made_with(self):
+		with api() as (service, frappe):
+			doc = MagicMock(status="Draft", revision=1)
+			frappe.get_doc.return_value = doc
+			ui = {
+				"v": 1,
+				"usage": {
+					"recipes": {"RCP-1": 2, "": 1},
+					"sets": {"RCP-2": "1"},
+					"bulk": 3,
+					"typed": -4,
+					"who": "x",
+				},
+			}
+			service.save_changeset("CS-1", 1, ui=ui)
+			self.assertEqual(
+				json.loads(doc.usage_json),
+				{"bulk": 3, "recipes": {"RCP-1": 2}, "sets": {"RCP-2": 1}, "typed": 0},
+			)
+			doc.usage_json = "kept"
+			service.save_changeset("CS-1", 2, ui={"v": 1})
+			self.assertEqual(doc.usage_json, "kept", "an editor state without usage leaves it alone")
+
+	def test_stamp_marks_each_recipe_used(self):
+		with api() as (service, frappe), patch.object(service.usage, "frappe", frappe):
+			usage = service.usage
+			frappe.get_all.return_value = [
+				SimpleNamespace(name="RCP-1", use_count=4),
+				SimpleNamespace(name="RCP-2", use_count=None),
+			]
+			when = datetime(2026, 12, 13, 9)
+			used = usage.stamp('{"recipes": {"RCP-1": 1}, "sets": {"RCP-2": 2, "RCP-9": 1}}', when)
+			self.assertEqual(used, ["RCP-1", "RCP-2"])
+			self.assertEqual(
+				frappe.get_all.call_args.kwargs["filters"], {"name": ["in", ["RCP-1", "RCP-2", "RCP-9"]]}
+			)
+			stamped = {call.args[1]: call.args[2] for call in frappe.db.set_value.call_args_list}
+			self.assertEqual(
+				stamped,
+				{"RCP-1": {"last_used": when, "use_count": 5}, "RCP-2": {"last_used": when, "use_count": 1}},
+			)
+			self.assertEqual(usage.stamp("not json"), [])
+			self.assertEqual(usage.stamp(None), [])

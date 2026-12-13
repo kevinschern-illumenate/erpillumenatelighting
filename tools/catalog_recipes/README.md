@@ -7,9 +7,13 @@ written to `illumenate_lighting/illumenate_lighting/catalog_studio/builtin/`:
 | --- | --- | --- |
 | `starters/*.yaml`: complete product families copied from active products by `tools/catalog_expansion/starters.py`, renamed to code `DEMO` and series `Example Series` | `python -m tools.catalog_recipes.starters` | `builtin/starters.json` |
 | `examples.py`: one minimal, illustrative catalog per product type | `python -m tools.catalog_recipes.examples` | `builtin/examples.json` |
+| `library/*.yaml`: recipes with inputs and steps (format 3, kind Steps), one per job in the speed PDR's library | `python -m tools.catalog_recipes.library` | `builtin/library.json` |
 
-Add `--check` to either command to fail when the JSON is stale; the tests do the same. The
-`catalog_studio_builtin_recipes` patch loads both files as recipes. After changing them, add a
+Add `--check` to any command to fail when the JSON is stale; the tests do the same. The
+`catalog_studio_builtin_recipes` patch loads the three files as recipes. Library recipes are
+described in [the format 3 reference](../../docs/CATALOG_STUDIO_RECIPES_FORMAT_3.md); the builder
+checks every field and pattern against the DocTypes, and the Studio's `tests/library.test.js` runs
+each recipe's `example`. After changing them, add a
 dated rerun line for that patch to `illumenate_lighting/patches.txt` and Migrate.
 
 This folder replaces the fixture builder CLI (`tools/fixture_builder`), which wrote ERPNext Data

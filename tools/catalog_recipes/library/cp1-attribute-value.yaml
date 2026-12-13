@@ -1,0 +1,39 @@
+# Catalog Studio built-in recipe (format 3). Build: python -m tools.catalog_recipes.library
+id: CP1
+label: New CCT, output level or certification
+job: Components
+description: >-
+  New attribute values: CCTs (code and label from the kelvin), output levels (code from the lumens)
+  and certifications. Fill only the parts you need. Run "Add a CCT" or "Add an output level" next to
+  use them on a family.
+inputs:
+  kelvins: {type: number, many: true, label: CCTs (kelvin), required: false, help: "One per line: 2400, 3500"}
+  lumens: {type: number, many: true, label: Output levels (lm/ft), required: false, help: "One per line: 200, 400"}
+  tape_level: {type: yes_no, label: Output levels are for tape, default: true}
+  fixture_level: {type: yes_no, label: Output levels are for fixtures, default: true}
+  certification: {type: text, label: Certification name, required: false, help: For example DLC Premium}
+  certification_code: {type: text, label: Certification code, required: false, help: For example DLC-P}
+  certification_body: {type: text, label: Certifying body, required: false}
+steps:
+  - create:
+      doctype: ilL-Attribute-CCT
+      for_each: kelvins
+      values: {cct_name: "{kelvins}K", code: "{kelvins|times:0.01}K", kelvin: "{kelvins}", label: "{kelvins}K", is_active: 1}
+    when: kelvins
+  - create:
+      doctype: ilL-Attribute-Output Level
+      for_each: lumens
+      values: {output_level_name: "{lumens} lm/ft", value: "{lumens}", sku_code: "{lumens}", is_tape_level: "{tape_level}", is_fixture_level: "{fixture_level}"}
+    when: lumens
+  - create:
+      doctype: ilL-Attribute-Certification
+      values: {certification_name: "{certification}", certification_code: "{certification_code}", certification_body: "{certification_body}", is_active: 1}
+    when: certification
+after:
+  - Upload the certification badge images (light and dark) after Apply
+  - Set the CCT colour and lumen multiplier if fixtures use them
+example:
+  kelvins: [2400]
+  lumens: [400]
+  certification: DLC Premium
+  certification_code: DLC-P

@@ -1,0 +1,28 @@
+# Catalog Studio built-in recipe (format 3). Build: python -m tools.catalog_recipes.library
+id: M2
+label: Swap a driver
+job: Maintenance
+description: >-
+  Replaces one driver with another on every template that allows it, or only on the templates you
+  pick: the old driver-eligibility rows are deactivated and new rows added with the same priority
+  (a template that already allows the new driver keeps its row).
+inputs:
+  old: {type: pick, doctype: ilL-Spec-Driver, label: Driver to replace}
+  new: {type: pick, doctype: ilL-Spec-Driver, label: New driver}
+  templates: {type: pick, many: true, doctype: ilL-Fixture-Template, label: Only these templates, required: false, help: Leave empty for every template}
+steps:
+  - open:
+      doctype: ilL-Rel-Driver-Eligibility
+      filters: [[driver_spec, "=", "{old}"], [is_active, "=", 1], [fixture_template, "in?", "{templates}"]]
+      as: old_rows
+  - deactivate: {to: old_rows}
+  - create:
+      doctype: ilL-Rel-Driver-Eligibility
+      for_each: old_rows
+      copy: old_rows
+      values: {driver_spec: "{new}", is_active: 1}
+after:
+  - Update the driver-list sets that name the old driver (Tools, Recipes, Sets)
+example:
+  old: PS-UNIV-24V-100W-IP66
+  new: PS-UNIV-24V-150W-IP66

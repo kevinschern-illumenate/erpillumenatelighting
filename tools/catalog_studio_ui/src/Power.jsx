@@ -1,7 +1,7 @@
 // Phase 3 power features (PDR §8): bulk "Set field where…", revert, sharing and comments, the
 // "also edited in" hint and background-run progress.
 import { useEffect, useState } from 'react';
-import { Dialog } from './Tools.jsx';
+import { Dialog } from './Dialog.jsx';
 import { TABLE_TYPES } from './grid-model.js';
 import { doctypeOf } from './schema-model.js';
 import { OPERATORS, typedValue } from './bulk-model.js';

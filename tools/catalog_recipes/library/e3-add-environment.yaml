@@ -1,0 +1,69 @@
+# Catalog Studio built-in recipe (format 3). Build: python -m tools.catalog_recipes.library
+id: E3
+label: Add an environment rating to a tape or neon family
+job: Extend
+description: >-
+  Copies the family's tape Items, specs, offerings and leader-cable maps at one environment rating
+  to each new rating (Dry becomes Wet, -20- becomes -67- in the codes), and adds the rating to the
+  template's specs and options.
+inputs:
+  template: {type: pick, doctype: ilL-Tape-Neon-Template, label: Tape or neon template}
+  like: {type: pick, doctype: ilL-Attribute-Environment Rating, label: Copy from this rating, help: One the family already offers}
+  ratings: {type: pick, many: true, doctype: ilL-Attribute-Environment Rating, label: New ratings}
+steps:
+  - open: {doctype: ilL-Tape-Neon-Template, names: "{template}", as: tpl}
+  - find:
+      doctype: ilL-Spec-LED Tape
+      filters: [[name, in, "{tpl.allowed_tape_specs.tape_spec}"], [name, like, "%-{like.code}-%"]]
+      as: old_specs
+  - find: {doctype: Item, names: "{old_specs.item}", as: old_items}
+  - find: {doctype: ilL-Rel-Tape Offering, filters: [[tape_spec, in, "{old_specs}"]], as: old_offers}
+  - find: {doctype: ilL-Rel-Leader-Cable-Map, filters: [[tape_spec, in, "{old_specs}"]], as: old_leaders, optional: true}
+  - create:
+      doctype: Item
+      for_each: [old_items, ratings]
+      values:
+        item_code: "{old_items.item_code}"
+        item_name: "{old_items.item_name}"
+        item_group: "{old_items.item_group}"
+        stock_uom: "{old_items.stock_uom}"
+        is_stock_item: "{old_items.is_stock_item}"
+        is_sales_item: "{old_items.is_sales_item}"
+        is_purchase_item: "{old_items.is_purchase_item}"
+      replace: {"-{like.code}-": "-{ratings.code}-"}
+  - create:
+      doctype: ilL-Spec-LED Tape
+      for_each: [old_specs, ratings]
+      copy: old_specs
+      replace: {"-{like.code}-": "-{ratings.code}-"}
+  - create:
+      doctype: ilL-Rel-Tape Offering
+      for_each: [old_offers, ratings]
+      copy: old_offers
+      replace: {"-{like.code}-": "-{ratings.code}-"}
+  - create:
+      doctype: ilL-Rel-Leader-Cable-Map
+      for_each: [old_leaders, ratings]
+      copy: old_leaders
+      values: {environment_rating: "{ratings}"}
+      replace: {"-{like.code}-": "-{ratings.code}-"}
+  - add_rows:
+      to: tpl
+      table: allowed_tape_specs
+      from_table: true
+      for_each: ratings
+      replace: {"-{like.code}-": "-{ratings.code}-", "{like}": "{ratings}"}
+      key: [tape_spec, environment_rating]
+  - add_rows:
+      to: tpl
+      table: allowed_options
+      for_each: ratings
+      rows: [{option_type: Environment Rating, environment_rating: "{ratings}", is_active: 1}]
+      key: [option_type, environment_rating]
+after:
+  - Check IP-specific values (max run, leader cable) on the new specs
+  - Generate Spec on the template
+example:
+  template: cob-demo-sw
+  like: Dry
+  ratings: [Submersible]

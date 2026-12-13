@@ -4,6 +4,7 @@
 import { NUMERIC_TYPES, TABLE_TYPES } from './grid-model.js';
 import { changedFields, status } from './changeset-model.js';
 import { doctypeOf, identity, naming } from './schema-model.js';
+import { typeFindings } from './type-rules.js';
 
 const isEmpty = value => value === undefined || value === null || value === '' || (Array.isArray(value) && value.length === 0);
 
@@ -74,5 +75,5 @@ export function localFindings(state, schema) {
       } else names.set(id, entry.key);
     }
   }
-  return out;
+  return [...out, ...typeFindings(state, schema)];
 }

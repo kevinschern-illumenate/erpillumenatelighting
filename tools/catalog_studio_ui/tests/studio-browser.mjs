@@ -22,8 +22,8 @@ const { chromium } = playwright();
 const assets = new URL('../../../illumenate_lighting/public/catalog_studio/', import.meta.url);
 const API = '/api/method/illumenate_lighting.illumenate_lighting.catalog_studio.api.';
 const PAGE = '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/assets/catalog-studio.css"></head>'
-  + '<body class="studio-page"><div id="root"></div><script src="/assets/catalog-studio.js"></script>'
-  + `<script>IllCatalogStudio.mount("root", {csrfToken: "test-token", apiBase: "${API}", user: "studio@example.com", manager: location.search.includes("manager=1")})</script></body></html>`;
+  + '<body class="studio-page"><div id="root"></div><script type="module" src="/assets/catalog-studio.js"></script>'
+  + `<script type="module">IllCatalogStudio.mount("root", {csrfToken: "test-token", apiBase: "${API}", user: "studio@example.com", manager: location.search.includes("manager=1")})</script></body></html>`;
 
 const erp = createMockErp();
 const browser = await chromium.launch({ executablePath: process.env.BROWSER_EXECUTABLE || undefined, args: ['--no-sandbox'] });
@@ -304,6 +304,12 @@ try {
   await review2.getByRole('button', { name: /Apply \d+ changes and images/ }).click();
   await review2.getByText(/Applied:/).waitFor();
   await review2.getByText('Next steps').waitFor();
+  // ---- Speed PDR J2: run the templates' own rebuilds from Next steps.
+  await review2.getByRole('button', { name: /^Refresh compatible power supplies and specs \(\d+ templates?\)$/ }).click();
+  await review2.getByText(/^ ?Done on \d+ templates?\.$/).first().waitFor();
+  await review2.getByRole('button', { name: /^Rebuild part number builder/ }).click();
+  await until(() => erp.calls.filter(call => call.method === 'follow_up').map(call => call.body.action).join() === 'calculations,part_numbers', 'both follow-ups ran');
+  assert.ok(erp.calls.find(call => call.method === 'follow_up').body.names.includes('TPL-61'));
   await shot(p2, 'applied');
   assert.equal(await review2.getByRole('link', { name: 'preview on the portal' }).first().getAttribute('href'), '/portal/products/tpl-60-channel');
   assert.ok(erp.db['ilL-Fixture-Template']['TPL-61'] && erp.db.Item['K3-ITEM'] && erp.db.Item['GEN-B']);
@@ -402,6 +408,370 @@ try {
   const mine = Object.keys(erp.changesets).filter(name => name.startsWith('CS-2026')).at(-1);
   assert.equal(erp.changesets[mine].assigned_to, 'pat@example.com');
   await sixth.close();
+
+  // ---- Speed PDR S1: child tables like a sheet, copy from, across records, duplicate, pick rows.
+  const { context: seventh, page: p5 } = await open('/catalog-studio');
+  await p5.getByRole('button', { name: 'Open ilL-Spec-Driver records' }).click();
+  const openDrivers = p5.getByRole('dialog', { name: 'Open ilL-Spec-Driver records' });
+  for (const name of ['PS-100', 'PS-150', 'PS-60']) await openDrivers.getByLabel(`Select ${name}`).check();
+  await openDrivers.getByRole('button', { name: 'Open 3 selected' }).click();
+  await until(async () => (await p5.locator('tbody .grid-row').count()) === 3, 'three drivers');
+  await cell(p5, 'Max Wattage, row 1').click(); // PS-100, which has no input protocols.
+  const inspector5 = p5.getByRole('complementary', { name: 'Inspector' });
+  await inspector5.getByRole('button', { name: 'Copy from…' }).click();
+  const copyDialog = p5.getByRole('dialog', { name: 'Copy Input Protocols from…' });
+  await copyDialog.getByLabel('Copy from record').selectOption({ label: 'PS-60 · 1 row' });
+  await copyDialog.getByRole('button', { name: 'Copy rows' }).click();
+  await until(async () => (await cell(inspector5, 'Protocol, Input Protocols row 1').inputValue()) === '0-10V', 'the copied row');
+  // Paste two lines into the table: the second line adds a row.
+  await cell(inspector5, 'Protocol, Input Protocols row 1').click();
+  await p5.evaluate(() => {
+    const data = new DataTransfer();
+    data.setData('text/plain', 'DALI\nDMX\n');
+    document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  });
+  await until(async () => (await cell(inspector5, 'Protocol, Input Protocols row 2').inputValue()) === 'DMX', 'pasted child rows');
+  assert.equal(await cell(inspector5, 'Protocol, Input Protocols row 1').inputValue(), 'DALI');
+  await inspector5.getByLabel('Rows to add to Input Protocols').fill('2');
+  await inspector5.getByRole('button', { name: 'Add rows' }).click();
+  await until(async () => (await inspector5.locator('.sheet-table tbody tr').count()) === 4, 'two more rows');
+  await shot(p5, 'child-sheet');
+  await inspector5.getByRole('button', { name: 'Row 4 actions' }).click();
+  await inspector5.getByRole('menuitem', { name: 'Remove row' }).click();
+  await inspector5.getByRole('button', { name: 'Row 3 actions' }).click();
+  await inspector5.getByRole('menuitem', { name: 'Remove row' }).click();
+  await until(async () => (await inspector5.locator('.sheet-table tbody tr').count()) === 2, 'back to two rows');
+  // One table across all three drivers.
+  await p5.getByRole('button', { name: 'Row tools' }).click();
+  await p5.getByRole('menuitem', { name: 'Edit Input Protocols across rows…' }).click();
+  const across = p5.getByRole('dialog', { name: 'Input Protocols across 3 records' });
+  await until(async () => (await across.locator('.sheet-table tbody tr').count()) === 3, 'every driver row in one sheet');
+  await cell(across, 'Protocol, Input Protocols row 3').fill('0-10V PWM');
+  await shot(p5, 'table-across');
+  await across.getByRole('button', { name: 'Apply to 1 record' }).click();
+  await until(async () => (await cell(p5, 'Max Wattage, row 3').count()) === 1, 'the dialog closed');
+  // Duplicate PS-150 as a new record named PS-150-COPY, with its values.
+  await p5.getByLabel('Select row 2').check();
+  await p5.getByRole('button', { name: 'Row tools' }).click();
+  await p5.getByRole('menuitem', { name: 'Duplicate 1 row' }).click();
+  await until(async () => (await p5.locator('tbody .grid-row').count()) === 4, 'a duplicated row');
+  assert.equal(await cell(p5, 'Driver Item, row 4').inputValue(), 'PS-150-COPY');
+  assert.equal(await cell(p5, 'Max Wattage, row 4').inputValue(), '150.5');
+  await until(() => {
+    const ops = erp.changesets[Object.keys(erp.changesets).filter(name => name.startsWith('CS-2026')).at(-1)]?.ops || [];
+    const ps100 = ops.find(op => op.op === 'update' && op.name === 'PS-100');
+    const ps60 = ops.find(op => op.op === 'update' && op.name === 'PS-60');
+    const copy = ops.find(op => op.op === 'create' && op.values.item === 'PS-150-COPY');
+    return ps100 && JSON.stringify(ps100.tables?.input_protocols?.rows) === JSON.stringify([{ protocol: 'DALI' }, { protocol: 'DMX' }])
+      && JSON.stringify(ps60?.tables?.input_protocols?.rows) === JSON.stringify([{ name: 'c1', protocol: '0-10V PWM' }]) && copy?.values.max_wattage === 150.5;
+  }, 'the table edits and the duplicate autosaved');
+  // Pick rows: allowed drivers on a template, from a filtered list.
+  await p5.getByRole('button', { name: 'Open ilL-Fixture-Template records' }).click();
+  await p5.getByRole('dialog', { name: 'Open ilL-Fixture-Template records' }).getByRole('button', { name: 'TPL-60' }).click();
+  await cell(p5, 'Template Name, row 1').click();
+  await inspector5.getByRole('button', { name: 'Pick Driver rows…' }).click();
+  const pick = p5.getByRole('dialog', { name: 'Pick rows into Allowed Drivers' });
+  await pick.getByLabel(`Search ilL-Spec-Driver`).fill('PS-');
+  await pick.getByLabel('Filter 1 field').selectOption('max_wattage');
+  await pick.getByLabel('Filter 1 values').fill('4.4');
+  await pick.getByRole('button', { name: 'Find' }).click();
+  await until(async () => (await pick.locator('tbody tr').count()) === 2, 'two 4.4 W drivers');
+  await pick.getByLabel('Pick all shown').check();
+  await shot(p5, 'pick-rows');
+  await pick.getByRole('button', { name: 'Add 2 rows' }).click();
+  await until(async () => (await cell(inspector5, 'Driver, Allowed Drivers row 2').inputValue()) === 'PS-60', 'picked rows');
+  assert.equal(await cell(inspector5, 'Driver, Allowed Drivers row 1').inputValue(), 'PS-100');
+  // ---- Speed PDR B3: the template's drift from its standard set, brought in line from the Inspector.
+  const drift = inspector5.getByRole('region', { name: 'Standard sets' });
+  await drift.getByText('Rel-Driver-Eligibility records: 2 missing against Driver list 1: PS-100, PS-150, PS-60').waitFor();
+  await drift.getByRole('button', { name: 'Show' }).click();
+  await drift.getByText('+ PS-100').waitFor();
+  await shot(p5, 'set-drift');
+  await drift.getByRole('button', { name: 'Bring in line' }).click();
+  await until(async () => (await p5.getByRole('tab', { name: /Rel-Driver-Eligibility/ }).getAttribute('aria-selected')) === 'true'
+    && (await p5.locator('tbody .grid-row').count()) === 2, 'two eligibility rows');
+  await until(() => {
+    const ops = erp.changesets[Object.keys(erp.changesets).filter(name => name.startsWith('CS-2026')).at(-1)]?.ops || [];
+    const made = ops.filter(op => op.op === 'create' && op.doctype === 'ilL-Rel-Driver-Eligibility').map(op => op.values);
+    return made.length === 2 && made.every(values => values.fixture_template === 'TPL-60' && values.template_type === 'ilL-Fixture-Template')
+      && made.map(values => values.driver_spec).sort().join() === 'PS-100,PS-150';
+  }, 'the set rows autosaved, bound to TPL-60');
+  await p5.getByRole('tab', { name: /Fixture-Template/ }).click();
+  await cell(p5, 'Template Name, row 1').click();
+  await drift.getByText('Rel-Driver-Eligibility records: matches Driver list 1: PS-100, PS-150, PS-60').waitFor();
+  // ---- Speed PDR S2: Apply a set now has nothing to add; Bring in line is offered.
+  await inspector5.getByRole('button', { name: 'Apply a set…' }).click();
+  const applySet = p5.getByRole('dialog', { name: 'Apply a set to 1 Fixture-Template' });
+  await applySet.getByText('0 rows to add; 3 already there').waitFor();
+  await applySet.getByLabel(/Bring in line: also take out rows/).check();
+  await shot(p5, 'apply-set');
+  assert.ok(await applySet.getByRole('button', { name: 'Add 0 rows' }).isDisabled());
+  await applySet.getByRole('button', { name: 'Cancel' }).click();
+  await inspector5.getByRole('button', { name: 'Save rows as a set…' }).click();
+  const saveSet = p5.getByRole('dialog', { name: 'Save rows as a set' });
+  await saveSet.getByText(/2 rows\. Rows are told apart by driver/).waitFor();
+  await saveSet.getByLabel('Set name').fill('Allowed drivers: 4.4 W');
+  await saveSet.getByRole('button', { name: 'Save set' }).click();
+  await until(() => {
+    const saved = erp.calls.filter(call => call.method === 'save_recipe').at(-1)?.body;
+    return saved?.kind === 'Set' && saved.body.shape === 'table' && saved.body.table === 'allowed_drivers'
+      && saved.body.rows.map(row => row.driver).join() === 'PS-100,PS-60' && saved.recipe_name === 'Allowed drivers: 4.4 W';
+  }, 'the table saved as a set');
+  // ---- Speed PDR S3: a Steps recipe with inputs, site defaults, a preview with counts, then Add.
+  await p5.getByRole('button', { name: 'Recipes' }).click();
+  const recipes5 = p5.getByRole('dialog', { name: 'Recipes' });
+  await recipes5.getByRole('button', { name: /Templates for a driver/ }).click();
+  await recipes5.getByLabel('Code', { exact: true }).fill('Z9');
+  await recipes5.getByLabel('Driver', { exact: true }).fill('PS-150');
+  await until(async () => (await recipes5.getByLabel('Watts', { exact: true }).inputValue()) === '150.5', 'watts read from the site');
+  assert.equal(await recipes5.getByLabel('Driver list').inputValue(), 'Driver list 1: PS-100, PS-150, PS-60');
+  await recipes5.getByRole('button', { name: 'Preview' }).click();
+  await recipes5.getByText('This creates 2 Fixture-Template, 6 Rel-Driver-Eligibility; changes 1 Spec-Driver.').waitFor();
+  await recipes5.getByText(/After applying: Generate Spec for each template/).waitFor();
+  await shot(p5, 'steps-recipe');
+  await recipes5.getByRole('button', { name: 'Add to the changeset' }).click();
+  await until(() => {
+    const ops = erp.changesets[Object.keys(erp.changesets).filter(name => name.startsWith('CS-2026')).at(-1)]?.ops || [];
+    const templates = ops.filter(op => op.op === 'create' && op.doctype === 'ilL-Fixture-Template').map(op => op.values);
+    const rows = ops.filter(op => op.op === 'create' && op.doctype === 'ilL-Rel-Driver-Eligibility' && /^TPL-Z9-/.test(op.values.fixture_template));
+    const driver = ops.find(op => op.op === 'update' && op.doctype === 'ilL-Spec-Driver' && op.name === 'PS-150');
+    return templates.some(values => values.template_code === 'TPL-Z9-TW' && values.template_name === 'Z9 Tunable White 150.5W' && values.driver === 'PS-150')
+      && rows.length === 6 && driver?.set?.dimming === 'DALI';
+  }, 'the recipe plan autosaved');
+  // ---- Speed PDR S4: a library recipe (M2 Swap a driver) deactivates the old rows and adds new ones.
+  await p5.getByRole('button', { name: 'Recipes' }).click();
+  const library5 = p5.getByRole('dialog', { name: 'Recipes' });
+  await library5.getByRole('heading', { name: 'Maintenance', exact: true }).waitFor();
+  await library5.getByRole('button', { name: /Swap a driver/ }).click();
+  await library5.getByLabel('Driver to replace', { exact: true }).fill('PS-60');
+  await library5.getByLabel('New driver', { exact: true }).fill('PS-100');
+  await library5.getByRole('button', { name: 'Preview' }).click();
+  await library5.getByText(/^This creates \d+ Rel-Driver-Eligibility; deactivates \d+ Rel-Driver-Eligibility\.$/).waitFor();
+  await library5.getByText(/After applying: Update the driver-list sets/).waitFor();
+  await shot(p5, 'library-recipe');
+  await library5.getByRole('button', { name: 'Add to the changeset' }).click();
+  await until(() => {
+    const ops = erp.changesets[Object.keys(erp.changesets).filter(name => name.startsWith('CS-2026')).at(-1)]?.ops || [];
+    const gone = ops.filter(op => op.op === 'deactivate' && op.doctype === 'ilL-Rel-Driver-Eligibility');
+    const added = ops.filter(op => op.op === 'create' && op.doctype === 'ilL-Rel-Driver-Eligibility' && op.values.driver_spec === 'PS-100');
+    return gone.some(op => op.name === 'ilL-Fixture-Template-TPL-60-PS-60') && added.some(op => op.values.fixture_template === 'TPL-60' && op.values.is_active === 1);
+  }, 'the swap autosaved');
+  // ---- Speed PDR SD6, C5: the changeset keeps what it was made with, and each recipe's after-steps.
+  await until(() => {
+    const usage = erp.changesets[Object.keys(erp.changesets).filter(name => name.startsWith('CS-2026')).at(-1)]?.ui?.usage;
+    return usage?.recipes?.['RCP-00003'] === 1 && usage.recipes['RCP-00004'] === 1 && usage.sets['RCP-00002'] === 1 && usage.typed > 0
+      && usage.after.map(item => item.label).join() === 'Templates for a driver,Swap a driver';
+  }, 'usage autosaved with the changeset');
+  // ---- Speed PDR C4: save the template's family as a recipe.
+  await p5.getByRole('tab', { name: /Fixture-Template/ }).click();
+  await p5.getByLabel('Filter rows').fill('TPL-60 Channel');
+  await cell(p5, 'Template Name, row 1').click();
+  await inspector5.getByRole('button', { name: 'Save family as a recipe…' }).click();
+  const familyRecipe = p5.getByRole('dialog', { name: 'Save the family as a recipe' });
+  await familyRecipe.getByLabel('Family code').fill('TPL-60');
+  await familyRecipe.getByLabel('Recipe name').fill('TPL-60 family');
+  await familyRecipe.getByRole('button', { name: 'Save recipe' }).click();
+  await p5.getByText('Saved the recipe TPL-60 family: 1 record. Start from it in Recipes.').waitFor();
+  const familySaved = erp.calls.filter(call => call.method === 'save_recipe').at(-1).body;
+  assert.deepEqual([familySaved.kind, familySaved.family, familySaved.code], ['Records', { doctype: 'ilL-Fixture-Template', name: 'TPL-60' }, 'TPL-60']);
+  await p5.getByLabel('Filter rows').fill('');
+  // ---- Speed PDR K1-K3: the command palette opens a recipe, ? shows the shortcuts, DocTypes pin.
+  await p5.keyboard.press('Control+k');
+  const palette = p5.getByRole('dialog', { name: 'Commands' });
+  await palette.getByLabel('Type a command, recipe, set or record').fill('swap driver');
+  await palette.getByRole('option', { name: /Swap a driver/ }).waitFor();
+  await shot(p5, 'palette');
+  await p5.keyboard.press('Enter');
+  const viaPalette = p5.getByRole('dialog', { name: 'Recipes' });
+  await viaPalette.getByLabel('Driver to replace', { exact: true }).waitFor();
+  await viaPalette.getByRole('button', { name: 'Close' }).click();
+  await p5.evaluate(() => document.activeElement?.blur());
+  await p5.keyboard.press('?');
+  const sheet = p5.getByRole('dialog', { name: 'Keyboard shortcuts' });
+  await sheet.getByText('Fill down').waitFor();
+  await sheet.getByRole('button', { name: 'Close' }).click();
+  await p5.getByRole('button', { name: 'Recent: ilL-Fixture-Template' }).waitFor();
+  await p5.getByRole('button', { name: 'Pin ilL-Fixture-Template' }).first().click();
+  await p5.getByRole('button', { name: 'Pinned: ilL-Fixture-Template' }).waitFor();
+  // ---- Speed PDR D4, D7: freeze another column, keep the columns shown as a view, bring it back.
+  await p5.getByRole('tab', { name: /Fixture-Template/ }).click();
+  const pinnedHead = async () => (await p5.locator('table.grid thead th.is-pinned').allTextContents()).join('|');
+  await p5.getByRole('button', { name: 'Views' }).click();
+  await p5.getByLabel('Frozen column').selectOption({ label: 'Template Name' });
+  await until(async () => (await pinnedHead()).startsWith('Template Name'), 'Template Name is frozen');
+  await p5.getByLabel('Find a column').fill('is active');
+  const headCount = async () => p5.locator('table.grid thead th:not(.grid-rowhead)').count();
+  await until(async () => (await headCount()) === 2, 'the frozen column and Is Active');
+  await p5.getByRole('button', { name: 'Views' }).click();
+  await p5.getByLabel('View name').fill('Active only');
+  await p5.getByRole('button', { name: 'Save view' }).click();
+  await p5.getByText('Saved the view Active only. Views ▾ brings it back on this device.').waitFor();
+  const stored = await p5.evaluate(() => JSON.parse(localStorage.getItem('ill-catalog-studio-layout')).views['ilL-Fixture-Template']);
+  assert.deepEqual(stored.map(view => [view.name, view.columns, view.frozen]), [['Active only', ['is_active'], 'template_name']]);
+  await shot(p5, 'saved-view');
+  await p5.getByRole('button', { name: 'Views' }).click();
+  await p5.getByRole('menuitem', { name: 'Show every column again' }).click();
+  await until(async () => (await headCount()) > 2 && !(await pinnedHead()).startsWith('Template Name'), 'every column again');
+  await p5.getByRole('button', { name: 'Views' }).click();
+  await p5.getByRole('menuitem', { name: 'Active only' }).click();
+  await until(async () => (await headCount()) === 2 && (await pinnedHead()).startsWith('Template Name'), 'the view is back');
+  await p5.getByRole('button', { name: 'Views' }).click();
+  await p5.getByRole('menuitem', { name: 'Show every column again' }).click();
+  // ---- Speed PDR D5: "={pattern}" typed in a cell opens the pattern fill; the cell keeps its value.
+  // Not the row filter: the typed "=" text would hide the row it filters on.
+  const nameLabel = await p5.locator('input[aria-label^="Template Name, row"]').evaluateAll(list => list.find(input => input.value === 'TPL-60 Channel')?.getAttribute('aria-label'));
+  const nameCell = cell(p5, nameLabel);
+  await nameCell.fill('={template_code} Special');
+  await nameCell.press('Enter');
+  const fillFromCell = p5.getByRole('dialog', { name: /^Fill a column from a pattern/ });
+  assert.equal(await fillFromCell.getByLabel('Pattern').inputValue(), '{template_code} Special');
+  assert.equal(await fillFromCell.getByLabel('Column').inputValue(), 'template_name');
+  await fillFromCell.getByText('TPL-60 Special').waitFor();
+  await fillFromCell.getByRole('button', { name: 'Cancel' }).click();
+  await until(async () => (await nameCell.inputValue()) === 'TPL-60 Channel', 'the cell keeps its value');
+  // ---- Speed PDR A5: a JSON list in a child cell, edited as rows.
+  await cell(p5, nameLabel).click();
+  await inspector5.getByRole('button', { name: 'Edit Values JSON, Allowed Drivers row 1 as rows' }).click();
+  const jsonRows = p5.getByRole('dialog', { name: 'Values JSON as rows' });
+  await jsonRows.getByRole('button', { name: '+ Add row' }).click();
+  await cell(jsonRows, 'value, Values JSON row 1').fill('A');
+  await cell(jsonRows, 'label, Values JSON row 1').fill('Amber');
+  await shot(p5, 'json-rows');
+  await jsonRows.getByRole('button', { name: 'Use these rows' }).click();
+  await until(async () => JSON.stringify(JSON.parse(await cell(inspector5, 'Values JSON, Allowed Drivers row 1').inputValue())) === '[{"value":"A","label":"Amber"}]', 'the list is written back');
+  // ---- Speed PDR A6: a table cell previews its rows on hover.
+  const preview = await p5.locator('table.grid button.grid-table').first().getAttribute('title');
+  assert.match(preview, /^1\. PS-100/);
+  // ---- Speed PDR D6: one field across the open DocTypes.
+  await p5.getByRole('button', { name: 'Tools ▾' }).click();
+  await p5.getByRole('menuitem', { name: 'Set a field across DocTypes…' }).click();
+  const fieldAcross = p5.getByRole('dialog', { name: 'Set a field across DocTypes' });
+  assert.equal(await fieldAcross.getByLabel('Field').inputValue(), 'is_active');
+  await fieldAcross.getByText('0 records will change; 17 already set').waitFor();
+  await fieldAcross.getByRole('checkbox', { name: /^Fixture-Template/ }).uncheck();
+  await fieldAcross.getByRole('checkbox', { name: /^Rel-Driver-Eligibility/ }).waitFor();
+  await fieldAcross.getByRole('checkbox', { name: 'Value' }).uncheck();
+  await fieldAcross.getByText('14 records will change').waitFor();
+  await shot(p5, 'field-across');
+  await fieldAcross.getByRole('button', { name: 'Cancel' }).click();
+  // ---- Speed PDR S5: sort and group (D1), compare and make like (CM1, CM2), open related (D3).
+  await p5.getByRole('tab', { name: /Spec-Driver/ }).click();
+  await until(async () => (await p5.locator('tbody .grid-row').count()) === 4, 'four drivers');
+  const shownWatts = async () => Promise.all((await p5.locator('tbody .grid-row').all())
+    .map(async row => Number(await row.locator('input[aria-label^="Max Wattage, row"]').inputValue())));
+  const unsorted = await shownWatts();
+  await p5.getByRole('button', { name: /^Sort by Max Wattage/ }).click();
+  await until(async () => JSON.stringify(await shownWatts()) === JSON.stringify([...unsorted].sort((a, b) => a - b)), 'sorted ascending');
+  await p5.getByRole('button', { name: /^Sort by Max Wattage/ }).click();
+  await until(async () => JSON.stringify(await shownWatts()) === JSON.stringify([...unsorted].sort((a, b) => b - a)), 'sorted descending');
+  await p5.getByLabel('Group by').selectOption('input_voltage_min');
+  // Earlier flows changed the voltages to 110, 115 and 115 (the fourth stays 100): one header per value.
+  await until(async () => (await p5.locator('tbody .grid-group').allTextContents()).join('|') === '100 · 1 row|110 · 1 row|115 · 2 rows', 'grouped by input voltage');
+  await shot(p5, 'grid-sort-group');
+  await p5.getByLabel('Group by').selectOption('');
+  await p5.getByRole('button', { name: /^Sort by Max Wattage/ }).click();
+  await until(async () => JSON.stringify(await shownWatts()) === JSON.stringify(unsorted), 'the sort is cleared');
+  const sourceWatts = unsorted[0];
+  await p5.getByLabel('Select row 1').check();
+  await p5.getByLabel('Select row 2').check();
+  await p5.getByRole('button', { name: 'Row tools' }).click();
+  await p5.getByRole('menuitem', { name: 'Compare 2 rows…' }).click();
+  const compare = p5.getByRole('dialog', { name: 'Compare 2 ilL-Spec-Driver records' });
+  await compare.getByLabel('Copy Max Wattage').check();
+  await shot(p5, 'compare');
+  await compare.getByRole('button', { name: 'Copy 1 field to 1 record' }).click();
+  await until(async () => Number(await cell(p5, 'Max Wattage, row 2').inputValue()) === sourceWatts, 'make like copied the wattage');
+  await p5.getByLabel('Select row 3').check();
+  await p5.getByLabel('Select row 4').check();
+  await p5.getByRole('button', { name: 'Row tools' }).click();
+  await p5.getByRole('menuitem', { name: 'Open related to 4 rows…' }).click();
+  const related = p5.getByRole('dialog', { name: 'Related to 4 ilL-Spec-Driver rows' });
+  const inbound = related.getByRole('list', { name: 'Records that link to these' });
+  await inbound.getByText('ilL-Rel-Driver-Eligibility').waitFor();
+  assert.deepEqual(lastCall('related').body.names.sort(), ['PS-100', 'PS-150', 'PS-60'], 'new records are not looked up');
+  await related.getByRole('list', { name: 'Records these link to' }).getByText('Item').waitFor();
+  await shot(p5, 'open-related');
+  await inbound.getByRole('listitem').filter({ hasText: 'ilL-Fixture-Template' }).getByRole('button', { name: /^Open \d+ records?$/ }).click();
+  await until(async () => (await p5.getByRole('tab', { name: /Fixture-Template/ }).getAttribute('aria-selected')) === 'true', 'the linking template opened');
+  // ---- Speed PDR S6: Retire family (LC1) on TPL-60 and Change status (LC3) on the drivers.
+  await cell(p5, 'Template Name, row 1').click();
+  await inspector5.getByRole('button', { name: 'Retire family…' }).click();
+  const retireDialog = p5.getByRole('dialog', { name: 'Retire TPL-60' });
+  const retireList = retireDialog.getByRole('list', { name: 'Records to retire' });
+  await retireList.getByText('ilL-Rel-Driver-Eligibility').waitFor();
+  await retireDialog.getByText('1 Quotation').waitFor();
+  await retireDialog.getByLabel('Also turn off the enabled Items whose code contains').check();
+  await retireDialog.getByLabel('Item code contains').fill('PS-60');
+  await retireDialog.getByText('1 Item', { exact: true }).waitFor();
+  await shot(p5, 'retire-family');
+  await retireDialog.getByRole('button', { name: 'Add to the changeset' }).click();
+  await until(() => {
+    const ops = erp.changesets[Object.keys(erp.changesets).filter(name => name.startsWith('CS-2026')).at(-1)]?.ops || [];
+    // A record with other edits is deactivated inside its update.
+    const off = ops.filter(op => op.op === 'deactivate' || op.set?.is_active === 0 || op.set?.disabled === 1).map(op => `${op.doctype} ${op.name}`);
+    return off.includes('ilL-Fixture-Template TPL-60') && off.includes('Item PS-60')
+      && ops.some(op => op.doctype === 'ilL-Rel-Driver-Eligibility' && op.name === 'ilL-Fixture-Template-TPL-60-PS-60' && ['deactivate', 'update'].includes(op.op));
+  }, 'the retire autosaved');
+  await p5.getByRole('tab', { name: /Spec-Driver/ }).click();
+  await p5.getByLabel('Select all rows').check();
+  await p5.getByRole('button', { name: 'Row tools' }).click();
+  await p5.getByRole('menuitem', { name: 'Change status of 4 rows…' }).click();
+  const statusDialog = p5.getByRole('dialog', { name: 'Change status of 4 rows' });
+  await statusDialog.getByLabel('New status').selectOption('Inactive');
+  await shot(p5, 'change-status');
+  await statusDialog.getByRole('button', { name: /^Change \d+ rows?$/ }).click();
+  await until(() => {
+    const ops = erp.changesets[Object.keys(erp.changesets).filter(name => name.startsWith('CS-2026')).at(-1)]?.ops || [];
+    return ['PS-100', 'PS-150'].every(name => ops.some(op => op.doctype === 'ilL-Spec-Driver' && op.name === name && (op.op === 'deactivate' || op.set?.is_active === 0)));
+  }, 'the drivers are deactivated');
+  // ---- Speed PDR S7: match files by name (G1), reuse a file on the site (G2), fill from a pattern
+  // (D5, H3) and the long-text editor (H2).
+  const latestOps = () => erp.changesets[Object.keys(erp.changesets).filter(name => name.startsWith('CS-2026')).at(-1)]?.ops || [];
+  await p5.getByRole('button', { name: 'Tools ▾' }).click();
+  await p5.getByRole('menuitem', { name: 'Match files to records…' }).click();
+  const matchDialog = p5.getByRole('dialog', { name: 'Match files to records' });
+  await matchDialog.getByLabel('Choose files').setInputFiles([
+    { name: 'ps-60.png', mimeType: 'image/png', buffer: Buffer.from('png') },
+    { name: 'readme.txt', mimeType: 'text/plain', buffer: Buffer.from('text') },
+  ]);
+  await matchDialog.getByRole('cell', { name: 'ps-60.png' }).waitFor();
+  await matchDialog.getByText('1 file matched no record').waitFor();
+  await shot(p5, 'match-files');
+  await matchDialog.getByRole('button', { name: 'Upload 1 file and fill 1 field' }).click();
+  await until(() => latestOps().some(op => op.doctype === 'Item' && op.name === 'PS-60' && op.set?.image === '/private/files/ps-60.png'), 'the matched file in the Item');
+  await p5.getByRole('tab', { name: /^Item/ }).click();
+  await p5.getByRole('button', { name: 'Show row 1' }).click();
+  await inspector5.getByRole('button', { name: 'Use an existing file for Image' }).click();
+  const pickDialog = p5.getByRole('dialog', { name: /^Use a file already on the site/ });
+  await pickDialog.getByLabel('Search files by name').fill('ps-60');
+  await pickDialog.getByRole('button', { name: /PS-60_LIT\.png/ }).waitFor();
+  assert.equal(await pickDialog.getByText('PS-60 Spec.pdf').count(), 0, 'an image field lists images only');
+  assert.equal(lastCall('files').query.images, '1');
+  await shot(p5, 'pick-file');
+  await pickDialog.getByRole('button', { name: /PS-60_LIT\.png/ }).click();
+  await until(() => latestOps().some(op => op.doctype === 'Item' && op.name === 'PS-60' && op.set?.image === '/files/PS-60_LIT.png'), 'the picked file in the Item');
+  await p5.getByRole('tab', { name: /Spec-Driver/ }).click();
+  await p5.getByRole('button', { name: 'Row tools' }).click();
+  await p5.getByRole('menuitem', { name: /^Fill a column from a pattern/ }).click();
+  const fillDialog = p5.getByRole('dialog', { name: /^Fill a column from a pattern · 4 rows$/ });
+  await fillDialog.getByLabel('Column').selectOption('dali_address');
+  await fillDialog.getByLabel('Pattern').fill('{nope}');
+  await fillDialog.getByText('has no field {nope}').waitFor();
+  await fillDialog.getByLabel('Pattern').fill('{item}-{input_voltage_min}V');
+  await fillDialog.getByRole('cell', { name: 'PS-60-115V' }).or(fillDialog.getByRole('cell', { name: /^PS-60-\d+V$/ })).first().waitFor();
+  await shot(p5, 'fill-pattern');
+  await fillDialog.getByRole('button', { name: /^Fill \d+ rows?$/ }).click();
+  await until(() => latestOps().some(op => op.doctype === 'ilL-Spec-Driver' && op.name === 'PS-100' && /^PS-100-\d+V$/.test(op.set?.dali_address || '')), 'the pattern filled the drivers');
+  await p5.getByRole('tab', { name: /Fixture-Template/ }).click();
+  await p5.getByRole('button', { name: 'Show row 1' }).click();
+  await inspector5.getByRole('button', { name: 'Edit Notes in a larger editor' }).click();
+  const textDialog = p5.getByRole('dialog', { name: /^Notes · / });
+  await textDialog.getByLabel('Notes', { exact: true }).fill('Retired in favour of TPL-61.');
+  await textDialog.getByText('28 characters · changed').waitFor();
+  await shot(p5, 'long-text');
+  await textDialog.getByRole('button', { name: 'Use this text' }).click();
+  await until(() => latestOps().some(op => op.name === 'TPL-60' && op.set?.notes === 'Retired in favour of TPL-61.'), 'the notes saved');
+  await seventh.close();
 
   // ---- Tablet PDR, iPad portrait (820 px): one pane at a time, DocTypes in a drawer.
   const { context: tablet, page: pad } = await open('/catalog-studio', { device: ipad(820, 1180) });
