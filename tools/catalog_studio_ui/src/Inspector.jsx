@@ -71,7 +71,7 @@ const ChildTable = memo(function ChildTable({ record, field, rows, schema, readO
   return <div className={`child-table${highlight ? ' is-highlighted' : ''}`} ref={ref}>
     {calculated && <p className="muted small calc-note">{calculated}</p>}
     {anyLocked && !readOnly && <p className="muted small calc-note">Grey rows are calculated and rebuilt when the template is saved; add a row to override one.</p>}
-    <SheetTable rows={rows} cols={cols} readOnly={readOnly || Boolean(calculated)} onChange={onChange} issues={cells} label={field.label || field.fieldname} tools={tools} locked={lockRow} />
+    <SheetTable rows={rows} cols={cols} readOnly={readOnly || Boolean(calculated)} onChange={onChange} issues={cells} label={field.label || field.fieldname} tools={tools} locked={lockRow} layoutKey={field.options} />
     <Messages items={messages.filter(message => !/\[\d+\]\./.test(message.path || ''))} />
   </div>;
 }, (before, after) => before.record === after.record && before.field === after.field && before.rows === after.rows
