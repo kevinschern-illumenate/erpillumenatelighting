@@ -1,14 +1,15 @@
-import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as model from './changeset-model.js';
 import { localFindings } from './checks.js';
 import { indexFindings, recordLevel } from './findings-model.js';
 import { review } from './diff-model.js';
-import { deactivateField, identity, namedValues } from './schema-model.js';
+import { deactivateField, identity, namedValues, naming } from './schema-model.js';
+import { duplicateValues } from './sheet-model.js';
 import { groupByDoctype, notifyParent, openList, parentMessage, startRequest } from './embed-bridge.js';
 import { emptyMedia } from './media-model.js';
 import { hasOldWork } from './file-model.js';
 import { LinkContext, UploadContext } from './FieldInput.jsx';
-import { CloneDialog, FilesDialog, FindReplaceDialog, GenerateDialog, MediaDialog, RecipesDialog, applyReplace } from './Tools.jsx';
+import { applyReplace } from './rename-model.js';
 import Grid from './Grid.jsx';
 import Inspector from './Inspector.jsx';
 import Review from './Review.jsx';
@@ -32,6 +33,20 @@ const short = doctype => doctype.replace(/^ilL-/, '');
 const FAMILY_ROOT = doctype => doctype.endsWith('-Template') || doctype === 'ilL-Webflow-Product';
 const POLL_MS = 1000;
 const recordKey = (doctype, name) => `${doctype}\n${name}`;
+
+// Dialogs load on first use, so the entry bundle stays inside its budget (speed PDR SD5).
+const loadTools = () => import('./Tools.jsx');
+const loadTables = () => import('./TableDialogs.jsx');
+const later = (load, name) => lazy(() => load().then(module => ({ default: module[name] })));
+const RecipesDialog = later(loadTools, 'RecipesDialog');
+const CloneDialog = later(loadTools, 'CloneDialog');
+const GenerateDialog = later(loadTools, 'GenerateDialog');
+const FindReplaceDialog = later(loadTools, 'FindReplaceDialog');
+const MediaDialog = later(loadTools, 'MediaDialog');
+const FilesDialog = later(loadTools, 'FilesDialog');
+const CopyTableDialog = later(loadTables, 'CopyTableDialog');
+const PickRowsDialog = later(loadTables, 'PickRowsDialog');
+const TableAcrossDialog = later(loadTables, 'TableAcrossDialog');
 
 function chunks(list, size) {
   const out = [];
@@ -458,6 +473,30 @@ export default function App({ api, options = {}, win = window }) {
       if (skipped) say(`${plural(skipped, 'row')} skipped: only existing records with an Is Active, Disabled or Enabled field can be deactivated.`, 'warning');
     }
   }, [change]);
+  // Child-table tools (speed PDR A2-A4) and Duplicate rows (D2).
+  const onTableTool = useCallback((kind, record, table) => {
+    const entry = model.find(stateRef.current, record);
+    if (!entry) return;
+    setDialog({ type: kind === 'pick' ? 'table-pick' : 'table-copy', doctype: entry.doctype, table, targets: [record] });
+  }, []);
+  const onGridTool = useCallback((kind, payload) => {
+    const doctype = activeRef.current;
+    if (kind === 'duplicate') {
+      const list = payload.keys.map(key => model.find(stateRef.current, key)).filter(Boolean);
+      if (!list.length) { say('Select or check the rows to duplicate.', 'warning'); return; }
+      const prompt = naming(list[0].doctype, schemaRef.current).kind === 'prompt';
+      addRecords(list[0].doctype, list.map(entry => duplicateValues(entry.doctype, entry.values, schemaRef.current)));
+      say(`Duplicated ${plural(list.length, 'row')} as new records${prompt ? '; give each a name before applying' : ''}.`);
+    }
+    if (kind === 'across') setDialog({ type: 'table-across', doctype, table: payload.table, keys: payload.keys });
+    if (kind === 'copy') setDialog({ type: 'table-copy', doctype, table: payload.table, targets: payload.keys || payload.targets });
+  }, [addRecords]);
+  const onTableApply = useCallback((edits, label, skipped = 0) => {
+    setDialog(null);
+    if (!edits.length) return;
+    onEdit(edits, { label });
+    say(`${label}.${skipped ? ` ${plural(skipped, 'row')} already there were skipped.` : ''} Ctrl+Z undoes it.`);
+  }, [onEdit]);
   const onReload = useCallback(async key => {
     const entry = model.find(stateRef.current, key);
     if (!entry || entry.kind !== 'existing') return;
@@ -779,6 +818,22 @@ export default function App({ api, options = {}, win = window }) {
         : index.errors ? `${plural(index.errors, 'problem')} found in the browser` : 'Will be checked after saving';
 
   const tool = (type, extra = {}) => setDialog({ type, ...extra });
+  const tableDialogs = () => {
+    const close = () => setDialog(null);
+    if (dialog?.type === 'table-copy') {
+      return <CopyTableDialog api={api} doctype={dialog.doctype} table={dialog.table} targets={dialog.targets} entries={state.records}
+        schema={schema} onApply={onTableApply} onClose={close} />;
+    }
+    if (dialog?.type === 'table-pick') {
+      return <PickRowsDialog api={api} doctype={dialog.doctype} table={dialog.table} targetKey={dialog.targets[0]} entries={state.records}
+        schema={schema} ensureSchema={ensureSchema} doctypes={doctypeNames} onApply={onTableApply} onClose={close} />;
+    }
+    if (dialog?.type === 'table-across') {
+      return <TableAcrossDialog doctype={dialog.doctype} table={dialog.table} keys={dialog.keys} entries={state.records}
+        schema={schema} onApply={onTableApply} onClose={close} />;
+    }
+    return null;
+  };
   // ---- layout
   const fontSize = prefs.font || defaultFont(touch);
   const total = mainWidth || width || 1500;
@@ -909,7 +964,7 @@ export default function App({ api, options = {}, win = window }) {
           </div>}
           {active && schema.doctypes[active]
             ? <Grid doctype={active} entries={activeEntries} schema={schema} index={index} readOnly={readOnly}
-              mode={mode} touch={touch} selectedKey={selected?.key} reveal={selected?.nonce} onSelect={onSelect} onEdit={onEdit} onAddRows={onAddRows} onBulk={onBulk} />
+              mode={mode} touch={touch} selectedKey={selected?.key} reveal={selected?.nonce} onSelect={onSelect} onEdit={onEdit} onAddRows={onAddRows} onBulk={onBulk} onTool={readOnly ? null : onGridTool} />
             : <div className="empty">
               <h2>Edit catalog records in ERPNext</h2>
               <ol>
@@ -933,6 +988,7 @@ export default function App({ api, options = {}, win = window }) {
           onDeactivate={(key, on) => change(current => model.setDeactivate(current, key, on))}
           onRemove={key => change(current => model.remove(current, key))}
           onReload={onReload} onResolve={onResolve} onOpen={openRecords} onAddMissing={onAddMissing} doctypes={doctypeNames}
+          onTableTool={readOnly ? null : onTableTool}
           onRename={canRename ? (key, name) => change(current => model.setRename(current, key, name)) : null}
           alsoEdited={selectedEntry?.kind === 'existing' ? overlaps.get(recordKey(selectedEntry.doctype, selectedEntry.name)) : null}
           onFamily={selectedEntry?.kind === 'existing' && FAMILY_ROOT(selectedEntry.doctype)
@@ -954,6 +1010,7 @@ export default function App({ api, options = {}, win = window }) {
         </button>
         <span className={`check-state${index.errors ? ' has-errors' : ''}`}>{checkText}</span>
       </footer>
+      <Suspense fallback={<div className="dialog-loading" role="status">Loading…</div>}>
       {dialog?.type === 'open' && <OpenDialog api={api} doctype={dialog.doctype} canCreate={canCreate(dialog.doctype)}
         onOpen={openRecords} onNew={doctype => addRecords(doctype)} onClose={() => setDialog(null)} />}
       {dialog?.type === 'changesets' && <ChangesetsDialog api={api} current={changeset?.name} onOpenChangeset={openChangeset}
@@ -977,6 +1034,8 @@ export default function App({ api, options = {}, win = window }) {
       {dialog?.type === 'media' && <MediaDialog media={media} readOnly={readOnly} upload={upload} onChange={next => setMedia(next)} onClose={() => setDialog(null)} />}
       {dialog?.type === 'files' && <FilesDialog win={win} api={api} title={changeset?.title || changeset?.name || 'changeset'} ops={model.toOps(state, schema)} media={media}
         authorable={authorable} onImport={result => { setOfferOld(false); onImport(result); }} onClose={() => { setDialog(null); setOfferOld(old => old && hasOldWork(win.localStorage)); }} />}
+      {tableDialogs()}
+      </Suspense>
     </div>
   </UploadContext.Provider></LinkContext.Provider>;
 

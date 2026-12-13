@@ -8,6 +8,8 @@ import { AlsoEdited } from './Power.jsx';
 import { Menu } from './Layout.jsx';
 import { conditionMet } from './depends-model.js';
 import { chipCounts, CHIPS, fieldMatches, groupSections, isShort, sectionOf } from './inspector-model.js';
+import { SheetTable } from './SheetTable.jsx';
+import { pickableLinks, sheetColumns } from './sheet-model.js';
 
 const STATUS_TEXT = { new: 'New record', modified: 'Modified', deactivating: 'Will be deactivated', renamed: 'Will be renamed', existing: 'Unchanged' };
 
@@ -43,40 +45,28 @@ function Messages({ items, onAddMissing, doctypes }) {
  * `onChange` is a fresh closure each render and `issues` a fresh list, so they are compared by
  * `record` and by content instead.
  */
-const ChildTable = memo(function ChildTable({ field, rows, schema, readOnly, onChange, issues, highlight }) {
+const ChildTable = memo(function ChildTable({ record, field, rows, schema, readOnly, onChange, issues, highlight, onTool, doctypes }) {
   const child = doctypeOf(schema, field.options);
   const ref = useRef(null);
   useEffect(() => { if (highlight) ref.current?.scrollIntoView({ block: 'nearest' }); }, [highlight]);
   if (!child) return <p className="muted">The {field.options} table is not in the schema.</p>;
-  const fields = child.fields.filter(item => !item.hidden && !TABLE_TYPES.has(item.fieldtype));
-  const list = Array.isArray(rows) ? rows : [];
+  const cols = sheetColumns(child.fields.filter(item => !item.hidden && !TABLE_TYPES.has(item.fieldtype)))
+    .map(column => ({ ...column, readOnly: column.readOnly || !editableField(child.fields.find(item => item.fieldname === column.key)) }));
   const messages = issues || [];
-  const edit = (i, fieldname, value) => onChange(list.map((row, at) => (at === i ? setValue(row, fieldname, value) : row)));
+  // Findings name child cells as table[i].field.
+  const cells = messages.map(message => /\[(\d+)\]\.(.+)$/.exec(message.path || ''))
+    .map((match, i) => (match ? { index: Number(match[1]), field: match[2], message: messages[i].message } : null)).filter(Boolean);
+  const links = pickableLinks(child.fields).filter(link => !doctypes || doctypes.includes(link.options));
+  const tools = onTool && !readOnly ? <>
+    <button type="button" onClick={() => onTool('copy', record, field.fieldname)}>Copy from…</button>
+    {links.length > 0 && <button type="button" onClick={() => onTool('pick', record, field.fieldname)}>Pick {links[0].label || links[0].fieldname} rows…</button>}
+  </> : null;
   return <div className={`child-table${highlight ? ' is-highlighted' : ''}`} ref={ref}>
-    <table>
-      <thead><tr><th>#</th>{fields.map(item => <th key={item.fieldname} title={plainText(item.description) || undefined}>
-        {item.label || item.fieldname}{item.reqd ? <span className="reqd">*</span> : null}</th>)}{!readOnly && <th />}</tr></thead>
-      <tbody>
-        {list.map((row, i) => <tr key={row.name || `new-${i}`} className={row.name ? '' : 'row-new'}>
-          <td className="muted">{i + 1}</td>
-          {fields.map(item => {
-            const path = `${field.fieldname}[${i}].${item.fieldname}`;
-            const found = messages.filter(message => message.path === path);
-            return <td key={item.fieldname} className={found.length ? 'has-error' : ''} title={found.map(message => message.message).join('\n') || undefined}>
-              <FieldInput field={item} value={row[item.fieldname]} row={row} compact readOnly={readOnly || !editableField(item)}
-                label={`${item.label || item.fieldname}, row ${i + 1}`} onChange={value => edit(i, item.fieldname, value)} />
-            </td>;
-          })}
-          {!readOnly && <td><button type="button" className="icon" aria-label={`Remove row ${i + 1}`} onClick={() => onChange(list.filter((_, at) => at !== i))}>×</button></td>}
-        </tr>)}
-      </tbody>
-    </table>
-    {!list.length && <p className="muted">No rows.</p>}
-    {!readOnly && <button type="button" onClick={() => onChange([...list, {}])}>+ Add row</button>}
+    <SheetTable rows={rows} cols={cols} readOnly={readOnly} onChange={onChange} issues={cells} label={field.label || field.fieldname} tools={tools} />
     <Messages items={messages.filter(message => !/\[\d+\]\./.test(message.path || ''))} />
   </div>;
 }, (before, after) => before.record === after.record && before.field === after.field && before.rows === after.rows
-  && before.schema === after.schema && before.readOnly === after.readOnly && before.highlight === after.highlight
+  && before.schema === after.schema && before.readOnly === after.readOnly && before.highlight === after.highlight && before.onTool === after.onTool && before.doctypes === after.doctypes
   && JSON.stringify(before.issues) === JSON.stringify(after.issues));
 
 function Conflict({ field, conflict, onResolve, readOnly }) {
@@ -119,7 +109,7 @@ function UsedBy({ api, doctype, name, onOpen }) {
  * by their `depends_on` condition (TD4) and two columns of short fields when the panel is wide.
  * In the medium and narrow layouts the header is compact and the record actions sit in a ⋯ menu.
  */
-export default function Inspector({ entry, schema, findings, readOnly, api, focus, authorable, doctypes = [], onEdit, onRevertField, onRevertRecord, onDeactivate, onRemove, onReload, onResolve, onOpen, onAddMissing, onFamily = null, onRename = null, alsoEdited = null,
+export default function Inspector({ entry, schema, findings, readOnly, api, focus, authorable, doctypes = [], onEdit, onRevertField, onRevertRecord, onDeactivate, onRemove, onReload, onResolve, onOpen, onAddMissing, onFamily = null, onRename = null, alsoEdited = null, onTableTool = null,
   mode = 'wide', wide = false, onBack = null, onStep = null, stepAt = -1, stepTotal = 0, prefs = null, onPrefs = null }) {
   const [showHidden, setShowHidden] = useState(false);
   const [needle, setNeedle] = useState('');
@@ -219,7 +209,7 @@ export default function Inspector({ entry, schema, findings, readOnly, api, focu
       <label htmlFor={`f-${entry.key}-${field.fieldname}`}>{field.label || field.fieldname}{field.reqd ? <span className="reqd">*</span> : null}
         <span className="muted small"> {field.fieldtype}{field.options && field.fieldtype === 'Link' ? ` → ${field.options}` : ''}</span></label>
       {isTable
-        ? <ChildTable record={entry.key} field={field} rows={value} schema={schema} readOnly={locked(field)} issues={cell} highlight={focus === field.fieldname}
+        ? <ChildTable record={entry.key} field={field} rows={value} schema={schema} readOnly={locked(field)} issues={cell} highlight={focus === field.fieldname} onTool={onTableTool} doctypes={doctypes}
           onChange={rows => onEdit([{ key: entry.key, field: field.fieldname, value: rows }], { label: `Edit ${field.label}` })} />
         : <FieldInput id={`f-${entry.key}-${field.fieldname}`} field={field} value={value} row={entry.values} readOnly={locked(field)}
           onChange={next => editField(field.fieldname, next)} />}

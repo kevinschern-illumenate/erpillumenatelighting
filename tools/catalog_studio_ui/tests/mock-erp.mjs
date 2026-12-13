@@ -4,6 +4,7 @@
 const DRIVER = 'ilL-Spec-Driver';
 const CHILD = 'ilL-Child-Driver-Input-Protocol';
 const TEMPLATE = 'ilL-Fixture-Template';
+const ALLOWED = 'ilL-Child-Template-Allowed-Driver';
 
 export const SCHEMA = {
   [DRIVER]: { autoname: 'field:item', istable: 0, title_field: '', fields: [
@@ -20,7 +21,9 @@ export const SCHEMA = {
   Item: { autoname: 'field:item_code', istable: 0, allow_rename: 1, fields: [{ fieldname: 'item_code', label: 'Item Code', fieldtype: 'Data', reqd: 1 }, { fieldname: 'item_name', label: 'Item Name', fieldtype: 'Data' },
     { fieldname: 'image', label: 'Image', fieldtype: 'Attach Image' }, { fieldname: 'disabled', label: 'Disabled', fieldtype: 'Check' }] },
   [TEMPLATE]: { autoname: 'field:template_code', istable: 0, fields: [{ fieldname: 'template_code', label: 'Template Code', fieldtype: 'Data', reqd: 1 },
-    { fieldname: 'template_name', label: 'Template Name', fieldtype: 'Data' }, { fieldname: 'driver', label: 'Driver', fieldtype: 'Link', options: DRIVER }, { fieldname: 'is_active', label: 'Is Active', fieldtype: 'Check', default: '1' }] },
+    { fieldname: 'template_name', label: 'Template Name', fieldtype: 'Data' }, { fieldname: 'driver', label: 'Driver', fieldtype: 'Link', options: DRIVER }, { fieldname: 'is_active', label: 'Is Active', fieldtype: 'Check', default: '1' },
+    { fieldname: 'allowed_drivers', label: 'Allowed Drivers', fieldtype: 'Table', options: ALLOWED }] },
+  [ALLOWED]: { autoname: '', istable: 1, fields: [{ fieldname: 'driver', label: 'Driver', fieldtype: 'Link', options: DRIVER, reqd: 1 }, { fieldname: 'note', label: 'Note', fieldtype: 'Data' }] },
 };
 const GROUPS = { [DRIVER]: 'Specs', UOM: 'Items', Item: 'Items', [TEMPLATE]: 'Templates' };
 const isEmpty = value => value === undefined || value === null || value === '' || (Array.isArray(value) && !value.length);
@@ -194,9 +197,10 @@ export function createMockErp() {
       }
       return { schema_version: 3, source: 'live', doctypes: out, skipped };
     },
-    search: ({ doctype, txt = '', page = '0', page_length: pageLength = '20' }) => {
+    search: ({ doctype, txt = '', filters, page = '0', page_length: pageLength = '20' }) => {
       if (!GROUPS[doctype]) throw Object.assign(new Error('Choose a catalog DocType'), { status: 417 });
-      const names = Object.keys(db[doctype]).filter(name => name.toLowerCase().includes(txt.toLowerCase())).sort();
+      const where = filters ? JSON.parse(filters) : [];
+      const names = Object.keys(db[doctype]).filter(name => name.toLowerCase().includes(txt.toLowerCase()) && matches(name, db[doctype][name].record, where)).sort();
       const start = Number(page) * Number(pageLength);
       const rows = names.slice(start, start + Number(pageLength)).map(name => ({ name, modified: db[doctype][name].modified, max_wattage: db[doctype][name].record.max_wattage }));
       return { doctype, fields: doctype === DRIVER ? ['item', 'max_wattage'] : [], rows, more: names.length > start + Number(pageLength) };

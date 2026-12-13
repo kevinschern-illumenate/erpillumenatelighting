@@ -1,6 +1,6 @@
 # Catalog Studio: faster building, bulk editing and the recipe library (PDR)
 
-Status: proposed, 2026-12-13. Follows `CATALOG_STUDIO_PDR_2026_12.md` (phases 0 to 4 shipped) and
+Status: in progress, 2026-12-13 (S0 and S1 shipped). Follows `CATALOG_STUDIO_PDR_2026_12.md` (phases 0 to 4 shipped) and
 `CATALOG_STUDIO_TABLET_PDR_2026_12.md` (shipped). Scope: Catalog Studio (`/catalog-studio`,
 `tools/catalog_studio_ui`, `catalog_studio/`). It does not change DocType definitions, the
 publication flow or how an Apply commits. Everything here is still a changeset that is reviewed and
@@ -538,8 +538,8 @@ first use, and keep the main bundle under 380 KB (decision SD5).
 
 | WP | Contents | Size | Depends on |
 |---|---|---|---|
-| **S0. Retire submittal mappings** | L1, L2, L3, L4 | S | — |
-| **S1. Child tables** | A1, A2, A3, A4; D2 (insert, duplicate, add N rows) | L | — |
+| **S0. Retire submittal mappings** ✅ | L1, L2, L3, L4 | S | — |
+| **S1. Child tables** ✅ | A1, A2, A3, A4; D2 (insert, duplicate, add N rows). Shipped: the build is now ES modules, so dialogs load on first use (SD5) | L | — |
 | **S2. Standard sets** | B1, B2, B4 (seed S3–S8 and S13–S15), the `Set` kind | M | S1 for table sets |
 | **S3. Recipes 2 engine** | C1, C2, C3; format 3; `api.recipe_inputs` | L | S2 for `apply_set` |
 | **S4. Recipe library, wave 1 (P1)** | N1, N2, N3, N5, N7, E1, E2, E4, E8, E9, W1, M1, M2, M6 (14 recipes); C7 upgrades | L | S3 |

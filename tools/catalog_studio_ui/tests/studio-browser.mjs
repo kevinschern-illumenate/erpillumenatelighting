@@ -22,8 +22,8 @@ const { chromium } = playwright();
 const assets = new URL('../../../illumenate_lighting/public/catalog_studio/', import.meta.url);
 const API = '/api/method/illumenate_lighting.illumenate_lighting.catalog_studio.api.';
 const PAGE = '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/assets/catalog-studio.css"></head>'
-  + '<body class="studio-page"><div id="root"></div><script src="/assets/catalog-studio.js"></script>'
-  + `<script>IllCatalogStudio.mount("root", {csrfToken: "test-token", apiBase: "${API}", user: "studio@example.com", manager: location.search.includes("manager=1")})</script></body></html>`;
+  + '<body class="studio-page"><div id="root"></div><script type="module" src="/assets/catalog-studio.js"></script>'
+  + `<script type="module">IllCatalogStudio.mount("root", {csrfToken: "test-token", apiBase: "${API}", user: "studio@example.com", manager: location.search.includes("manager=1")})</script></body></html>`;
 
 const erp = createMockErp();
 const browser = await chromium.launch({ executablePath: process.env.BROWSER_EXECUTABLE || undefined, args: ['--no-sandbox'] });
@@ -402,6 +402,80 @@ try {
   const mine = Object.keys(erp.changesets).filter(name => name.startsWith('CS-2026')).at(-1);
   assert.equal(erp.changesets[mine].assigned_to, 'pat@example.com');
   await sixth.close();
+
+  // ---- Speed PDR S1: child tables like a sheet, copy from, across records, duplicate, pick rows.
+  const { context: seventh, page: p5 } = await open('/catalog-studio');
+  await p5.getByRole('button', { name: 'Open ilL-Spec-Driver records' }).click();
+  const openDrivers = p5.getByRole('dialog', { name: 'Open ilL-Spec-Driver records' });
+  for (const name of ['PS-100', 'PS-150', 'PS-60']) await openDrivers.getByLabel(`Select ${name}`).check();
+  await openDrivers.getByRole('button', { name: 'Open 3 selected' }).click();
+  await until(async () => (await p5.locator('tbody .grid-row').count()) === 3, 'three drivers');
+  await cell(p5, 'Max Wattage, row 1').click(); // PS-100, which has no input protocols.
+  const inspector5 = p5.getByRole('complementary', { name: 'Inspector' });
+  await inspector5.getByRole('button', { name: 'Copy from…' }).click();
+  const copyDialog = p5.getByRole('dialog', { name: 'Copy Input Protocols from…' });
+  await copyDialog.getByLabel('Copy from record').selectOption({ label: 'PS-60 · 1 row' });
+  await copyDialog.getByRole('button', { name: 'Copy rows' }).click();
+  await until(async () => (await cell(inspector5, 'Protocol, Input Protocols row 1').inputValue()) === '0-10V', 'the copied row');
+  // Paste two lines into the table: the second line adds a row.
+  await cell(inspector5, 'Protocol, Input Protocols row 1').click();
+  await p5.evaluate(() => {
+    const data = new DataTransfer();
+    data.setData('text/plain', 'DALI\nDMX\n');
+    document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  });
+  await until(async () => (await cell(inspector5, 'Protocol, Input Protocols row 2').inputValue()) === 'DMX', 'pasted child rows');
+  assert.equal(await cell(inspector5, 'Protocol, Input Protocols row 1').inputValue(), 'DALI');
+  await inspector5.getByLabel('Rows to add to Input Protocols').fill('2');
+  await inspector5.getByRole('button', { name: 'Add rows' }).click();
+  await until(async () => (await inspector5.locator('.sheet-table tbody tr').count()) === 4, 'two more rows');
+  await shot(p5, 'child-sheet');
+  await inspector5.getByRole('button', { name: 'Row 4 actions' }).click();
+  await inspector5.getByRole('menuitem', { name: 'Remove row' }).click();
+  await inspector5.getByRole('button', { name: 'Row 3 actions' }).click();
+  await inspector5.getByRole('menuitem', { name: 'Remove row' }).click();
+  await until(async () => (await inspector5.locator('.sheet-table tbody tr').count()) === 2, 'back to two rows');
+  // One table across all three drivers.
+  await p5.getByRole('button', { name: 'Row tools' }).click();
+  await p5.getByRole('menuitem', { name: 'Edit Input Protocols across rows…' }).click();
+  const across = p5.getByRole('dialog', { name: 'Input Protocols across 3 records' });
+  await until(async () => (await across.locator('.sheet-table tbody tr').count()) === 3, 'every driver row in one sheet');
+  await cell(across, 'Protocol, Input Protocols row 3').fill('0-10V PWM');
+  await shot(p5, 'table-across');
+  await across.getByRole('button', { name: 'Apply to 1 record' }).click();
+  await until(async () => (await cell(p5, 'Max Wattage, row 3').count()) === 1, 'the dialog closed');
+  // Duplicate PS-150 as a new record named PS-150-COPY, with its values.
+  await p5.getByLabel('Select row 2').check();
+  await p5.getByRole('button', { name: 'Row tools' }).click();
+  await p5.getByRole('menuitem', { name: 'Duplicate 1 row' }).click();
+  await until(async () => (await p5.locator('tbody .grid-row').count()) === 4, 'a duplicated row');
+  assert.equal(await cell(p5, 'Driver Item, row 4').inputValue(), 'PS-150-COPY');
+  assert.equal(await cell(p5, 'Max Wattage, row 4').inputValue(), '150.5');
+  await until(() => {
+    const ops = erp.changesets[Object.keys(erp.changesets).filter(name => name.startsWith('CS-2026')).at(-1)]?.ops || [];
+    const ps100 = ops.find(op => op.op === 'update' && op.name === 'PS-100');
+    const ps60 = ops.find(op => op.op === 'update' && op.name === 'PS-60');
+    const copy = ops.find(op => op.op === 'create' && op.values.item === 'PS-150-COPY');
+    return ps100 && JSON.stringify(ps100.tables?.input_protocols?.rows) === JSON.stringify([{ protocol: 'DALI' }, { protocol: 'DMX' }])
+      && JSON.stringify(ps60?.tables?.input_protocols?.rows) === JSON.stringify([{ name: 'c1', protocol: '0-10V PWM' }]) && copy?.values.max_wattage === 150.5;
+  }, 'the table edits and the duplicate autosaved');
+  // Pick rows: allowed drivers on a template, from a filtered list.
+  await p5.getByRole('button', { name: 'Open ilL-Fixture-Template records' }).click();
+  await p5.getByRole('dialog', { name: 'Open ilL-Fixture-Template records' }).getByRole('button', { name: 'TPL-60' }).click();
+  await cell(p5, 'Template Name, row 1').click();
+  await inspector5.getByRole('button', { name: 'Pick Driver rows…' }).click();
+  const pick = p5.getByRole('dialog', { name: 'Pick rows into Allowed Drivers' });
+  await pick.getByLabel(`Search ilL-Spec-Driver`).fill('PS-');
+  await pick.getByLabel('Filter 1 field').selectOption('max_wattage');
+  await pick.getByLabel('Filter 1 values').fill('4.4');
+  await pick.getByRole('button', { name: 'Find' }).click();
+  await until(async () => (await pick.locator('tbody tr').count()) === 2, 'two 4.4 W drivers');
+  await pick.getByLabel('Pick all shown').check();
+  await shot(p5, 'pick-rows');
+  await pick.getByRole('button', { name: 'Add 2 rows' }).click();
+  await until(async () => (await cell(inspector5, 'Driver, Allowed Drivers row 2').inputValue()) === 'PS-60', 'picked rows');
+  assert.equal(await cell(inspector5, 'Driver, Allowed Drivers row 1').inputValue(), 'PS-100');
+  await seventh.close();
 
   // ---- Tablet PDR, iPad portrait (820 px): one pane at a time, DocTypes in a drawer.
   const { context: tablet, page: pad } = await open('/catalog-studio', { device: ipad(820, 1180) });

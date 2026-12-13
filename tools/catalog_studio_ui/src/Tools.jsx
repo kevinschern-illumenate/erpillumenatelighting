@@ -2,10 +2,13 @@
 // Each dialog works on plain data and hands its result to the App, which adds it to the changeset.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CORE_SCHEMA, dump, load } from 'js-yaml';
-import { applyReplace, findReplace } from './rename-model.js';
+import { findReplace } from './rename-model.js';
 import { axisDoctypes, blankRecipe, cleanRecipe, generateRows, patternColumns, presetsFor, recipeErrors, wanted } from './generator-model.js';
 import { COLUMNS, MAX_ROWS, ROLES, blankRow, cleanRows, rowProblems, rowsFromText } from './media-model.js';
 import * as files from './file-model.js';
+import { Dialog } from './Dialog.jsx';
+
+export { Dialog };
 
 const plural = (n, word, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
 const short = doctype => doctype.replace(/^ilL-/, '');
@@ -13,18 +16,6 @@ const short = doctype => doctype.replace(/^ilL-/, '');
 const parseYaml = text => load(text, { schema: CORE_SCHEMA });
 const stringifyYaml = value => dump(value, { schema: CORE_SCHEMA, noRefs: true, lineWidth: 120 });
 const byDoctype = records => records.reduce((counts, row) => ({ ...counts, [row.doctype]: (counts[row.doctype] || 0) + 1 }), {});
-
-export function Dialog({ label, title, wide = true, busy = false, onClose, children, footer, tools }) {
-  return <div className="dialog-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget && !busy) onClose(); }}>
-    <div className={`dialog${wide ? ' dialog-wide' : ''}`} role="dialog" aria-modal="true" aria-label={label || title}
-      onKeyDown={event => event.key === 'Escape' && !busy && onClose()}>
-      <header><h2>{title}</h2><button type="button" className="icon" aria-label="Close" disabled={busy} onClick={onClose}>×</button></header>
-      {tools && <div className="dialog-tools">{tools}</div>}
-      <div className="dialog-body">{children}</div>
-      {footer && <footer>{footer}</footer>}
-    </div>
-  </div>;
-}
 
 function Counts({ records }) {
   const counts = byDoctype(records);
@@ -402,7 +393,6 @@ export function FindReplaceDialog({ state, schema, onApply, onClose }) {
   </Dialog>;
 }
 
-export { applyReplace };
 
 // ---------------------------------------------------------------- media manifest (WP 2.4)
 

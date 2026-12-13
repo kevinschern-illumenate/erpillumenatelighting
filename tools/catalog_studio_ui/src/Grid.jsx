@@ -1,9 +1,9 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Menu } from './Layout.jsx';
+import { Menu, MenuItem, MenuSeparator } from './Layout.jsx';
 import { FieldInput, shown } from './FieldInput.jsx';
-import { coerceCell, LONG_TEXT_TYPES, NUMERIC_TYPES, parseTSV, rangeBounds, toTSV } from './grid-model.js';
+import { coerceCell, LONG_TEXT_TYPES, NUMERIC_TYPES, parseTSV, rangeBounds, TABLE_TYPES, toTSV } from './grid-model.js';
 import { same, status } from './changeset-model.js';
-import { columns as schemaColumns, identity, naming } from './schema-model.js';
+import { columns as schemaColumns, doctypeOf, identity, naming } from './schema-model.js';
 import { recordLevel } from './findings-model.js';
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -94,7 +94,7 @@ const Row = memo(function Row({ entry, number, r, cols, doctype, schema, readOnl
  * The records of one DocType as a spreadsheet. Edits go to `onEdit(edits, change)` as
  * [{key, field, value}]; pasted rows past the end become new records through `onAddRows`.
  */
-export default function Grid({ doctype, entries, schema, index, readOnly, selectedKey, reveal, onSelect, onEdit, onAddRows, onBulk, mode = 'wide', touch = false }) {
+export default function Grid({ doctype, entries, schema, index, readOnly, selectedKey, reveal, onSelect, onEdit, onAddRows, onBulk, onTool = null, mode = 'wide', touch = false }) {
   const wrap = useRef(null);
   const all = useMemo(() => schemaColumns(doctype, schema), [doctype, schema]);
   const [dataOnly, setDataOnly] = useState(() => all.length > 16);
@@ -243,6 +243,7 @@ export default function Grid({ doctype, entries, schema, index, readOnly, select
     const atStart = !text || (control.selectionStart === 0 && control.selectionEnd === 0);
     const atEnd = !text || (control.selectionStart === control.value.length && control.selectionEnd === control.value.length);
     const mod = event.ctrlKey || event.metaKey;
+    if (mod && event.shiftKey && event.key.toLowerCase() === 'd') { event.preventDefault(); if (!readOnly && onTool) onTool('duplicate', { keys: targetKeys }); return; }
     if (mod && event.key.toLowerCase() === 'd') { event.preventDefault(); fillDown(); return; }
     if ((event.key === 'Delete' || event.key === 'Backspace') && multi) { event.preventDefault(); clearSelection(); return; }
     if (event.key === 'Escape') { setSel({ ar: r, ac: c, fr: r, fc: c }); return; }
@@ -349,6 +350,8 @@ export default function Grid({ doctype, entries, schema, index, readOnly, select
     setTipAt({ top: inner.bottom - outer.top + box.scrollTop + 2, left: Math.max(0, inner.left - outer.left + box.scrollLeft) });
   }, [tip?.r, tip?.c, tip?.entry.key, Boolean(tip)]); // eslint-disable-line react-hooks/exhaustive-deps
   const allChecked = order.length > 0 && order.every(i => checked.has(entries[i].key));
+  const tables = (doctypeOf(schema, doctype)?.fields || []).filter(field => TABLE_TYPES.has(field.fieldtype) && !field.read_only);
+  const shownKeys = order.map(i => entries[i].key);
 
   return <div className="grid-wrap">
     <div className="grid-tools">
@@ -365,6 +368,20 @@ export default function Grid({ doctype, entries, schema, index, readOnly, select
       </Menu>}
       <span className="grid-tools-gap" />
       {!readOnly && <button type="button" onClick={() => onAddRows([{}])}>+ New row</button>}
+      {!readOnly && onTool && <Menu label="Rows ▾" ariaLabel="Row tools" className="rows-menu">
+        <MenuItem disabled={!targetKeys.length} title="Ctrl/Cmd+Shift+D" onClick={() => onTool('duplicate', { keys: targetKeys })}>
+          Duplicate {targetKeys.length ? plural(targetKeys.length, 'row') : 'selected rows'}</MenuItem>
+        <MenuItem onClick={() => onAddRows(Array.from({ length: 5 }, () => ({})))}>Add 5 new rows</MenuItem>
+        <MenuItem onClick={() => onAddRows(Array.from({ length: 10 }, () => ({})))}>Add 10 new rows</MenuItem>
+        {tables.length > 0 && <MenuSeparator />}
+        {tables.map(field => <MenuItem key={`across-${field.fieldname}`} disabled={!shownKeys.length}
+          onClick={() => onTool('across', { table: field.fieldname, keys: targetKeys.length > 1 ? targetKeys : shownKeys })}>
+          Edit {field.label || field.fieldname} across {targetKeys.length > 1 ? plural(targetKeys.length, 'row') : 'rows'}…</MenuItem>)}
+        {tables.map(field => <MenuItem key={`copy-${field.fieldname}`} disabled={targetKeys.length < 2}
+          title={targetKeys.length < 2 ? 'Check two or more rows first' : undefined}
+          onClick={() => onTool('copy', { table: field.fieldname, targets: targetKeys })}>
+          Copy {field.label || field.fieldname} from one row to the others…</MenuItem>)}
+      </Menu>}
       {!readOnly && <button type="button" disabled={!targetKeys.length} onClick={() => setSetter({ field: settable[0]?.key || '', value: '' })}>Set field{targetKeys.length ? ` (${targetKeys.length})` : ''}…</button>}
       {checkedKeys.length > 0 && !readOnly && <>
         <button type="button" onClick={() => onBulk('revert', checkedKeys)}>Revert</button>

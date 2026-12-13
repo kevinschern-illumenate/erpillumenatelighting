@@ -150,6 +150,35 @@ span.changeset-title { padding: 5px 0; }
 .child-table td input:not([type="checkbox"]), .child-table td select { border: 0 !important; border-radius: 0 !important; min-width: 90px; }
 .child-table .row-new td { background: var(--new-soft); }
 .child-table .has-error { box-shadow: inset 0 0 0 2px var(--err); }
+.sheet { margin-bottom: 4px; }
+.sheet-scroll { overflow-x: auto; }
+.sheet-table { border-collapse: collapse; width: 100%; font-size: var(--fs-grid, 12px); }
+.sheet-table th, .sheet-table td { border: 1px solid var(--line); padding: 0; text-align: left; }
+.sheet-table th { padding: 3px 5px; background: #f6f2ea; font-weight: 600; white-space: nowrap; }
+.sheet-table td input:not([type="checkbox"]), .sheet-table td select { border: 0 !important; border-radius: 0 !important; min-width: 90px; }
+.sheet-table .row-new td { background: var(--new-soft); }
+.sheet-table td.in-range { background: var(--accent-soft); }
+.sheet-table td.has-error { box-shadow: inset 0 0 0 2px var(--err); }
+.sheet-num { width: 28px; padding: 0 5px !important; text-align: right; font-variant-numeric: tabular-nums; }
+.sheet-lead select { min-width: 140px; }
+.sheet-actions { width: 30px; }
+.sheet-actions .menu > button { border: 0; background: none; padding: 2px 8px; }
+.sheet-actions .menu-list { right: 0; left: auto; }
+.sheet-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; }
+.sheet-many { display: inline-flex; gap: 4px; align-items: center; }
+.studio .sheet-many input { width: 64px; }
+.sheet-hint { margin-left: auto; }
+.choice { border: 0; padding: 0; margin: 10px 0; display: flex; flex-direction: column; gap: 4px; }
+.choice legend { font-weight: 600; margin-bottom: 2px; }
+label.stack { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6px; }
+.pick-form { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; }
+.studio .pick-form > input[type="search"] { flex: 1 1 220px; width: auto; }
+.pick-filter { display: inline-flex; gap: 4px; }
+.studio .pick-filter select, .studio .pick-filter input { width: 160px; }
+.pick-table { border-collapse: collapse; width: 100%; font-size: var(--fs-grid, 12px); }
+.pick-table th, .pick-table td { border-bottom: 1px solid var(--line); padding: 3px 6px; text-align: left; }
+.pick-table tr.is-present td { color: var(--muted); }
+.dialog-loading { position: fixed; inset: auto 0 60px; margin: auto; width: max-content; padding: 6px 12px; background: var(--paper); border: 1px solid var(--line); border-radius: 6px; z-index: 60; }
 .conflict { border: 1px solid var(--conflict); border-radius: 6px; padding: 8px; background: var(--paper); font-size: var(--fs-grid, 12px); }
 .conflict-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 6px; }
 .conflict-choices > div { display: grid; gap: 4px; align-content: start; }
@@ -359,6 +388,7 @@ span.changeset-title { padding: 5px 0; }
 .studio.is-touch .explorer-item { padding: 8px 6px !important; }
 .studio.is-touch .explorer-row .icon { opacity: 1; }
 .studio.is-touch .child-table td input:not([type="checkbox"]), .studio.is-touch .child-table td select { min-height: 40px; }
+.studio.is-touch .sheet-table td input:not([type="checkbox"]), .studio.is-touch .sheet-table td select { min-height: 40px; }
 .studio.is-touch .chip-button { min-height: 32px; padding: 4px 12px; }
 .studio.is-touch .section-toggle { min-height: 44px; }
 .studio.is-touch .menu-list button { min-height: 40px; }

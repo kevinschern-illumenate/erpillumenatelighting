@@ -254,6 +254,8 @@ Steps:
 
 - **Share** gives another publisher view or edit access to the changeset, and can assign it to them. Comments sit in the same dialog. A banner says when another open changeset edits the same records.
 - Records are never deleted: **Deactivate** sets Disabled or Is Active, or the record's status field.
+- **Child tables** (Allowed Options, Feed Lengths, Specifications…) in the Inspector work like the grid: click a cell, paste a block from Excel (extra lines add rows), Shift+click or Shift+↓ selects a block, Ctrl/Cmd+D fills down, Delete clears. Each row's **⋯** inserts a row above or below, duplicates, moves or removes it; **Add rows** adds several at once. **Copy from…** copies the table from another record (in the changeset, or by name from ERPNext), replacing the rows or adding the ones missing. **Pick … rows…** searches the linked DocType with filters (several values separated by commas) and adds one row per ticked record; rows already in the table are skipped.
+- **Rows ▾** in the grid toolbar: **Duplicate** the selected or ticked rows as new records (Ctrl/Cmd+Shift+D; a name field gets "-COPY"), add 5 or 10 new rows, **Edit {table} across rows…** (one sheet with every row of that table from the ticked records, with the record in the first column) and **Copy {table} from one row to the others…** (tick two or more rows first).
 - **Revert…** on an applied changeset builds a new draft that undoes it. Review and apply it like any other changeset. It restores ERPNext records only: attached images stay.
 - If someone changed a record in the Desk after you opened it, the review shows a conflict on that field: **Keep mine** or **Use ERPNext's value**. Changes to other fields merge.
 - **Export / import a file…** downloads the changeset as YAML, or imports a Studio file or an old Catalog Builder catalog as a new changeset. **Import my browser drafts** brings drafts from the old builder over once.
@@ -693,7 +695,7 @@ This run used the retired Catalog Builder; in Catalog Studio the same work is **
 
 ## Tips and shortcuts
 
-- In the Studio grid, Ctrl+C / Ctrl+V copy and paste blocks, Ctrl+D fills down; Undo / Redo cover every change.
+- In the Studio grid and in child tables, Ctrl+C / Ctrl+V copy and paste blocks, Ctrl+D fills down; Ctrl+Shift+D duplicates grid rows; Undo / Redo cover every change.
 - **Recipes → Save this changeset as a recipe** after a clean family; the next product of that type starts from it.
 - Problems show on their cells as you type. A **Dry run** costs nothing and leaves a receipt that shows exactly which record failed.
 - The Publish Job list's Product filter is the fastest history view: `/app/ill-publish-job?product=<slug>`.
