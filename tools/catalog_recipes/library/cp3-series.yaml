@@ -1,0 +1,20 @@
+# Catalog Studio built-in recipe (format 3). Build: python -m tools.catalog_recipes.library
+id: CP3
+label: New series
+job: Components
+description: >-
+  A series attribute, ready for "New profile family", "Static white tape family" or "Static white neon family".
+inputs:
+  name: {type: text, label: Series name, help: For example Radiant}
+  code: {type: text, label: Series code, help: For example RA}
+  short: {type: text, label: Short description, required: false}
+  order: {type: number, label: Sort order, required: false}
+steps:
+  - create:
+      doctype: ilL-Attribute-Series
+      values: {series_name: "{name}", code: "{code}", short_description: "{short}", sort_order: "{order}", is_active: 1}
+after:
+  - Upload the series featured image and write its description
+example:
+  name: Kestrel
+  code: KS

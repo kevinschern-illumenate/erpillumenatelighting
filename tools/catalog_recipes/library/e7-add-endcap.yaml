@@ -1,0 +1,62 @@
+# Catalog Studio built-in recipe (format 3). Build: python -m tools.catalog_recipes.library
+id: E7
+label: Add an endcap color or style to a profile family
+job: Extend
+description: >-
+  Endcap Items and specs for each new color and type (EC-RA01-GR-HO), an endcap map on every fixture
+  template of the family, and the kit endcap maps and options.
+inputs:
+  family: {type: text, label: Profile family code, help: For example RA01}
+  mount: {type: text, label: Mounting class, help: "SF, RC, SP and so on; names show it as [SF]"}
+  series: {type: pick, doctype: ilL-Attribute-Series, label: Series}
+  colors: {type: pick, many: true, doctype: ilL-Attribute-Endcap Color, label: Endcap colors}
+  types:
+    type: choice
+    many: true
+    label: Endcap types
+    options:
+      - {value: Solid, label: Solid, style: Solid, code: NO}
+      - {value: Feed-Through, label: Feed through, style: Feed Through, code: HO}
+    default: [Solid, Feed-Through]
+steps:
+  - create:
+      doctype: Item
+      for_each: [types, colors]
+      values: {item_code: "EC-{family}-{colors.code}-{types.code}", item_name: "{series} [{mount}]-Endcaps-{colors.code}-{types.code}", item_group: Endcaps, stock_uom: Ea, is_stock_item: 1, is_sales_item: 1, is_purchase_item: 1}
+  - create:
+      doctype: ilL-Spec-Accessory
+      for_each: [types, colors]
+      values: {item: "EC-{family}-{colors.code}-{types.code}", type: Endcap, profile_family: "{family}", endcap_style: "{types.style}", qty_rule_type: Per Fixture}
+  - open:
+      doctype: ilL-Fixture-Template
+      filters: [[default_profile_family, "=", "{family}"]]
+      as: templates
+      optional: true
+  - add_rows:
+      to: templates
+      table: allowed_options
+      for_each: types
+      rows: [{option_type: Endcap Style, endcap_style: "{types.style}", is_active: 1}]
+      key: [option_type, endcap_style]
+      optional: true
+  - create:
+      doctype: ilL-Rel-Endcap-Map
+      for_each: [templates, types, colors]
+      values: {fixture_template: "{templates}", endcap_style: "{types.style}", endcap_color: "{colors}", endcap_item: "EC-{family}-{colors.code}-{types.code}", is_active: 1}
+  - open:
+      doctype: ilL-Extrusion-Kit-Template
+      filters: [[default_profile_family, "=", "{family}"]]
+      as: kits
+      optional: true
+  - create:
+      doctype: ilL-Rel-Kit-Endcap-Map
+      for_each: [kits, types, colors]
+      values: {kit_template: "{kits}", endcap_style: "{types.style}", endcap_color: "{colors}", endcap_type: "{types}", endcap_spec: "EC-{family}-{colors.code}-{types.code}", endcap_item: "EC-{family}-{colors.code}-{types.code}", is_active: 1}
+after:
+  - Check the endcap allowance on the new accessory specs
+  - Generate Spec on the templates
+example:
+  family: DEMO
+  mount: SF
+  series: Example Series
+  colors: [BZ]

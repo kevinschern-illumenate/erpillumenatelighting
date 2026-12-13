@@ -35,11 +35,14 @@ const matches = (row, other, keys) => keys.every(key => same(row[key], other[key
  * - table sets: each target's `rows` is its table; returns `edits` ([{ key, field, value }]).
  * `family` overrides {family} for every target; otherwise it comes from each target's name.
  * Rows a target already has (same keys) are skipped; targets without a name are reported.
+ * With `exact` (Bring in line, B3) rows the set does not have are taken out too: table rows are
+ * dropped and active relationship records come back in `removes` ([{ doctype, name }]) to deactivate.
  */
-export function planSet(set, targets, { existing = [], family = '' } = {}) {
+export function planSet(set, targets, { existing = [], family = '', exact = false } = {}) {
   const keys = setKeys(set);
   const creates = [];
   const edits = [];
+  const removes = [];
   const unnamed = [];
   const missingFamily = [];
   let skipped = 0;
@@ -51,19 +54,47 @@ export function planSet(set, targets, { existing = [], family = '' } = {}) {
     if (set.shape === 'table') {
       const current = Array.isArray(target.rows) ? target.rows : [];
       const added = rows.filter(row => !current.some(other => matches(row, other, keys)));
+      const kept = exact ? current.filter(other => rows.some(row => matches(row, other, keys))) : current;
       skipped += rows.length - added.length;
-      if (added.length) edits.push({ key: target.key, field: set.table, value: [...current, ...added.map(row => structuredClone(row))] });
+      if (added.length || kept.length < current.length) edits.push({ key: target.key, field: set.table, value: [...kept, ...added.map(row => structuredClone(row))] });
     } else {
-      const have = existing.filter(row => row[set.bind] === target.name);
+      const have = existing.filter(row => row[set.bind] === target.name && isActive(row));
       for (const row of rows) {
         if (have.some(other => matches(row, other, keys))) { skipped += 1; continue; }
         const values = { ...row, [set.bind]: target.name };
         if (set.type_field) values[set.type_field] = set.for;
         creates.push({ doctype: set.doctype, values });
       }
+      if (exact) {
+        for (const other of have) if (other.name && !rows.some(row => matches(row, other, keys))) removes.push({ doctype: set.doctype, name: other.name });
+      }
     }
   }
-  return { creates, edits, skipped, unnamed, missingFamily };
+  return { creates, edits, removes, skipped, unnamed, missingFamily };
+}
+
+// A relationship record that is still in use (no Is Active field counts as active).
+const isActive = row => row.is_active === undefined || row.is_active === null || Number(row.is_active) === 1;
+
+/**
+ * How a target's rows differ from a set (B3): { missing: [set rows it lacks], extra: [its rows the
+ * set lacks] }. `rows` is the target's table (table sets) or its active relationship rows.
+ */
+export function setDrift(set, name, rows, family = '') {
+  const keys = setKeys(set);
+  const token = family || familyOf(set, name);
+  const wanted = (set.rows || []).map(row => fillRow(row, token));
+  const have = (rows || []).filter(row => set.shape === 'table' || isActive(row));
+  return {
+    missing: wanted.filter(row => !have.some(other => matches(row, other, keys))),
+    extra: have.filter(other => !wanted.some(row => matches(row, other, keys))),
+  };
+}
+
+/** A short line for the drift: "matches" or "2 missing, 1 extra". */
+export function driftText({ missing, extra }) {
+  if (!missing.length && !extra.length) return 'matches';
+  return [missing.length && `${missing.length} missing`, extra.length && `${extra.length} extra`].filter(Boolean).join(', ');
 }
 
 /** A table set from one record's child table (B2). */

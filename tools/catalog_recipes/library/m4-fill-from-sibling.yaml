@@ -1,0 +1,31 @@
+# Catalog Studio built-in recipe (format 3). Build: python -m tools.catalog_recipes.library
+id: M4
+label: Fill missing tables from a sibling
+job: Maintenance
+description: >-
+  Copies feed lengths, documents, certifications or specifications from one fixture template to the
+  other templates of its series, only where their table is empty. Nothing that is filled changes.
+inputs:
+  source: {type: pick, doctype: ilL-Fixture-Template, label: Copy from this template}
+  templates: {type: pick, many: true, doctype: ilL-Fixture-Template, label: Only these templates, required: false, help: Empty means every active template of the series}
+  feed_lengths: {type: yes_no, label: Feed lengths, default: true}
+  documents: {type: yes_no, label: Other documents, default: false}
+  certifications: {type: yes_no, label: Certifications, default: true}
+  specifications: {type: yes_no, label: Specifications, default: false}
+steps:
+  - open:
+      doctype: ilL-Fixture-Template
+      filters: [[series, "=", "{source.series}"], [name, "!=", "{source}"], [name, "in?", "{templates}"], [is_active, "=", 1]]
+      as: targets
+  - copy_table: {table: feed_lengths, from: {doctype: ilL-Fixture-Template, name: "{source}"}, to: targets, mode: fill_empty}
+    when: feed_lengths
+  - copy_table: {table: other_documents, from: {doctype: ilL-Fixture-Template, name: "{source}"}, to: targets, mode: fill_empty}
+    when: documents
+  - copy_table: {table: certifications, from: {doctype: ilL-Fixture-Template, name: "{source}"}, to: targets, mode: fill_empty}
+    when: certifications
+  - copy_table: {table: specifications, from: {doctype: ilL-Fixture-Template, name: "{source}"}, to: targets, mode: fill_empty}
+    when: specifications
+after:
+  - Templates whose tables were already filled are unchanged; compare them (Rows ▾ → Compare) if they look off
+example:
+  source: ILL-DEMO-SW

@@ -1,0 +1,84 @@
+# Catalog Studio built-in recipe (format 3). Build: python -m tools.catalog_recipes.library
+id: N11
+label: LED sheet
+job: New
+description: >-
+  An LED sheet family: one Item and LED-sheet spec per size and CCT, the sheet template with its
+  specs and options, and optionally a Draft Webflow Product. Driver eligibility comes from a driver list.
+inputs:
+  series: {type: pick, doctype: ilL-Attribute-Series, label: Series}
+  code: {type: text, label: Template code, help: For example SHT-LM-SW}
+  name: {type: text, label: Product name, help: For example Lumasheet Static White LED Sheet}
+  sizes:
+    type: choice
+    many: true
+    label: Sizes
+    options:
+      - {value: 1x2, label: 1 ft × 2 ft, width: 1, height: 2}
+      - {value: 2x2, label: 2 ft × 2 ft, width: 2, height: 2}
+      - {value: 2x4, label: 2 ft × 4 ft, width: 2, height: 4}
+  ccts: {type: pick, many: true, doctype: ilL-Attribute-CCT, label: CCTs}
+  led_package: {type: pick, doctype: ilL-Attribute-LED Package, label: LED package, default: ilLumenate Static White}
+  voltage: {type: pick, doctype: ilL-Attribute-Output Voltage, label: Input voltage, default: 24VDC}
+  cri: {type: pick, doctype: ilL-Attribute-CRI, label: CRI, required: false}
+  watts: {type: number, label: Watts per sq ft}
+  lumens: {type: number, label: Lumens per sq ft}
+  price: {type: number, label: MSRP per sheet, required: false}
+  drivers: {type: set, for: ilL-LED-Sheet-Template, label: Driver list, required: false}
+  website: {type: yes_no, label: Also make a Draft Webflow Product, default: false}
+steps:
+  - create:
+      doctype: Item
+      for_each: [sizes, ccts]
+      values: {item_code: "{code}-{sizes}-{ccts.code}", item_name: "{name}-{sizes.label}-{ccts}", item_group: LED Sheets, stock_uom: Ea, is_stock_item: 1, is_sales_item: 1, is_purchase_item: 1}
+  - create:
+      doctype: ilL-Spec-LED-Sheet
+      for_each: [sizes, ccts]
+      values:
+        item: "{code}-{sizes}-{ccts.code}"
+        led_package: "{led_package}"
+        is_active: 1
+        sheet_width_ft: "{sizes.width}"
+        sheet_height_ft: "{sizes.height}"
+        watts_per_sqft: "{watts}"
+        lumens_per_sqft: "{lumens}"
+        input_voltage: "{voltage}"
+        cct: "{ccts}"
+        cri: "{cri}"
+        sku_series_code: "{code}"
+  - create:
+      doctype: ilL-LED-Sheet-Template
+      as: sheet
+      values:
+        template_code: "{code}"
+        template_name: "{name}"
+        series: "{series}"
+        sku_series_code: "{code}"
+        product_status: Draft
+        price_per_sheet_msrp: "{price}"
+      tables:
+        allowed_specs:
+          - {for_each: [sizes, ccts], row: {spec: "{code}-{sizes}-{ccts.code}", is_active: 1}}
+        allowed_options:
+          - {for_each: ccts, row: {option_type: CCT, attribute_doctype: ilL-Attribute-CCT, attribute_link: "{ccts}", option_code: "{ccts.code}", is_active: 1}}
+  - apply_set: {set: "{drivers}", to: sheet}
+    when: drivers
+  - create:
+      doctype: ilL-Webflow-Product
+      values: {product_name: "{name}", product_slug: "{code|slug}", product_type: LED Sheet, series: "{series}", webflow_status: Webflow Draft}
+    when: website
+  - set: {to: sheet, values: {webflow_product: "{code|slug}"}}
+    when: website
+after:
+  - Fill cut intervals and max sheets per feed on each spec
+  - Add the jumper and leader cable Items on the template
+  - Generate Spec, then upload the hero and dimensions images
+example:
+  series: Example Series
+  code: SHT-EX-SW
+  name: Example LED Sheet
+  sizes: [1x2, 2x4]
+  ccts: [3000K]
+  watts: 4.5
+  lumens: 450
+  price: 189

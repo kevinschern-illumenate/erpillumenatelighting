@@ -28,7 +28,7 @@ example: {...}              # input values for the tests (library only)
 | Key | Meaning |
 |---|---|
 | `type` | `text`, `number`, `pick` (a record of `doctype`), `choice` (one of `options`), `set` (a standard set; `for` limits it to sets for that DocType) or `yes_no` |
-| `many` | A list: several picks or choices |
+| `many` | A list: several picks or choices. A `text` or `number` input with `many` is a box with one value per line; blank lines are dropped |
 | `label`, `help` | Shown on the form |
 | `required` | `false` for an optional input. Everything else must be filled before Preview |
 | `default` | A value, or `{from: {doctype, field, filters}}`: the distinct values of `field` on the site. Its filters may name other inputs (`{family}`) |
@@ -41,6 +41,11 @@ example: {...}              # input values for the tests (library only)
 - `{name.field}` reads a field of the picked record, choice or loop item; `{a.table.field}` reads a
   child table's column (a list).
 - `{name|slug}`, `|lower` and `|upper` change the text (`ILL-CA01-SW|slug` is `ill-ca01-sw`).
+- Some pipes take an argument after a colon, a number or another input's name:
+  `{record.price_per_ft_msrp|percent:percent}` raises a price by the `percent` input (`-5` lowers it;
+  rounded to cents), and `{kelvin|times:0.01}` multiplies (`2700` gives `27`).
+- `{name|fill}` reads an input that is itself a pattern and fills it, so a person can type
+  `{record.series}: {record.sublabel}` on the form and have it filled per record.
 - Inside `set` and `add_rows`, `{record.field}` is the record being changed. Inside `tables_from`,
   `{row}` is the record found.
 
@@ -56,8 +61,8 @@ Every step may carry `when: <input>` (run only when the input is filled or ticke
 | `find` | Reads records the same way without opening them: for loops, copies and patterns only |
 | `set` | Sets `values` on records made or opened earlier (`to: <as name>`, `created.<DocType>` or `opened.<DocType>`) |
 | `add_rows` | Adds `rows` to `table` on those records, or with `from_table: true` copies their own rows through `replace`. A row whose `key` fields match an existing row is skipped |
-| `apply_set` | Applies a standard set (`set: "{drivers}"`) to records; `family` fills `{family}` in the set |
-| `copy_table` | Copies `table` from one record (`from: {doctype, name}`) to others, replacing or appending (`mode`) |
+| `apply_set` | Applies a standard set (`set: "{drivers}"`) to records; `family` fills `{family}` in the set. `exact: true` also takes out what the set lacks: extra table rows are dropped and extra active relationship records are deactivated (Bring sets in line, M5) |
+| `copy_table` | Copies `table` from one record (`from: {doctype, name}`) to others, replacing, appending missing rows, or `fill_empty`: only records whose table is still empty (`mode`) |
 | `deactivate` | Deactivates opened records (Is Active off, or Disabled on) |
 
 `optional: true` on `open`, `find`, `set` or `add_rows` keeps the preview quiet when nothing matches.

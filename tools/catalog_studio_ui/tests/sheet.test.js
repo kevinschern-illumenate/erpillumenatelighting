@@ -72,6 +72,8 @@ test('copy a table replaces or appends only missing rows', () => {
   assert.deepEqual(copyTable(source, [{ name: 't1', protocol: 'Z' }], 'replace'), [{ protocol: 'A' }, { protocol: 'B' }]);
   assert.deepEqual(copyTable(source, [{ name: 't1', protocol: 'A' }], 'append'), [{ name: 't1', protocol: 'A' }, { protocol: 'B' }]);
   assert.notEqual(copyTable(source, [])[0], source[0], 'rows are copies');
+  assert.deepEqual(copyTable(source, [], 'fill_empty'), [{ protocol: 'A' }, { protocol: 'B' }], 'an empty table is filled');
+  assert.deepEqual(copyTable(source, [{ name: 't1', protocol: 'Z' }], 'fill_empty'), [{ name: 't1', protocol: 'Z' }], 'a filled table is kept');
 });
 
 test('pick rows adds one row per new link and skips linked ones', () => {

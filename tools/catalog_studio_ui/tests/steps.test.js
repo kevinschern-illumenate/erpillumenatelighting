@@ -108,3 +108,17 @@ test('open, set, copy a table, apply a set and deactivate on existing records', 
   assert.ok(sw.deactivate);
   assert.equal(state.records.filter(entry => entry.kind === 'new').length, 3);
 });
+
+test('pipes take an argument, |fill re-fills an input, and many text inputs are lists', async () => {
+  const scope = { price: 10, by: 5, kelvin: 2700, code: 'RA{n}', n: '01' };
+  assert.equal(fill('{price|percent:10}', scope), 11);
+  assert.equal(fill('{price|percent:by}', scope), 10.5);
+  assert.equal(fill('{price|percent:-12.5}', scope), 8.75);
+  assert.equal(fill('{kelvin|times:0.01}K', scope), '27K');
+  assert.equal(fill('{code|fill}', scope), 'RA01');
+  const body = { schema_version: 3, inputs: { codes: { type: 'text', many: true, label: 'Codes' } },
+    steps: [{ create: { doctype: 'Profile', for_each: 'codes', values: { family: '{codes}', series: 'S' } } }] };
+  assert.deepEqual(missingInputs(body.inputs, { codes: ['', ' '] }), ['Codes']);
+  const plan = await runSteps(body, { codes: [' ZZ1 ', '', 'ZZ2'] }, io);
+  assert.deepEqual(plan.creates.map(row => row.values.family), ['ZZ1', 'ZZ2']);
+});

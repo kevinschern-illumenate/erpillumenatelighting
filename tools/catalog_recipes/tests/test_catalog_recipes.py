@@ -75,7 +75,7 @@ class RecipeLibrary(unittest.TestCase):
 
 	def test_every_recipe_checks_out_against_the_doctypes(self):
 		self.assertEqual(library.library_problems(self.recipes, self.schema), [])
-		self.assertEqual(len(self.recipes), 14)
+		self.assertEqual(len(self.recipes), 32)
 
 	def test_the_checks_catch_unknown_fields_and_names(self):
 		recipe = json.loads(json.dumps(next(item for item in self.recipes if item["id"] == "N1")))

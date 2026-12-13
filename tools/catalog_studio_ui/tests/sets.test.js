@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultKeys, familyOf, familySegment, planSet, setFromRecords, setFromTable, setKeys, usesFamily } from '../src/set-model.js';
+import { defaultKeys, driftText, familyOf, familySegment, planSet, setDrift, setFromRecords, setFromTable, setKeys, usesFamily } from '../src/set-model.js';
 
 const driverList = { shape: 'records', doctype: 'Elig', bind: 'fixture_template', type_field: 'template_type', for: 'Tpl', keys: ['driver_spec'],
   rows: [{ driver_spec: 'PS-30', is_allowed: 1 }, { driver_spec: 'PS-60', is_allowed: 1 }] };
@@ -53,4 +53,23 @@ test('save as set leaves out the binding and turns the family code into {family}
   assert.equal(familySegment('ILL-BN01-DW', [{ x: 'PS-30W' }]), null);
   assert.deepEqual(setFromTable('Tpl', 'feed_lengths', [{ name: 'f1', parent: 'T', idx: 1, code: '2F', step: 2, label: '' }]),
     { shape: 'table', doctype: 'Tpl', table: 'feed_lengths', for: 'Tpl', keys: [], rows: [{ code: '2F', step: 2 }] });
+});
+
+test('bring in line: exact plans take out what the set lacks, and drift says how far off', () => {
+  const existing = [
+    { name: 'e1', fixture_template: 'ILL-A-SW', driver_spec: 'PS-30', is_active: 1 },
+    { name: 'e2', fixture_template: 'ILL-A-SW', driver_spec: 'PS-99', is_active: 1 },
+    { name: 'e3', fixture_template: 'ILL-A-SW', driver_spec: 'PS-60', is_active: 0 },
+  ];
+  const plan = planSet(driverList, [{ key: 'k', name: 'ILL-A-SW' }], { existing, exact: true });
+  assert.deepEqual(plan.creates.map(row => row.values.driver_spec), ['PS-60'], 'an inactive row does not count');
+  assert.deepEqual(plan.removes, [{ doctype: 'Elig', name: 'e2' }]);
+  assert.deepEqual(planSet(driverList, [{ key: 'k', name: 'ILL-A-SW' }], { existing }).removes, [], 'not exact: nothing taken out');
+  const drift = setDrift(driverList, 'ILL-A-SW', existing);
+  assert.deepEqual([drift.missing.map(row => row.driver_spec), drift.extra.map(row => row.name)], [['PS-60'], ['e2']]);
+  assert.equal(driftText(drift), '1 missing, 1 extra');
+  assert.equal(driftText(setDrift(driverList, 'X', [{ driver_spec: 'PS-30' }, { driver_spec: 'PS-60' }])), 'matches');
+  const certs = { shape: 'table', doctype: 'Tpl', table: 'certifications', keys: ['certification'], rows: [{ certification: 'Dry' }] };
+  const table = planSet(certs, [{ key: 'k', name: 'T1', rows: [{ name: 'c1', certification: 'Dry' }, { name: 'c2', certification: 'Wet' }] }], { exact: true });
+  assert.deepEqual(table.edits, [{ key: 'k', field: 'certifications', value: [{ name: 'c1', certification: 'Dry' }] }]);
 });

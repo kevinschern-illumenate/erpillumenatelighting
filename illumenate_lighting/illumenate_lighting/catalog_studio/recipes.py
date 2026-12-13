@@ -260,6 +260,10 @@ SUCCESSORS = {
 	"extrusion-kit": "Extrusion kit for an existing fixture profile",
 	"tape-static-white": "Static white tape family",
 	"neon-static-white": "Static white neon family",
+	"tape-tunable-white": "Tunable white tape family",
+	"driver-family": "Power supply family",
+	"controller-decoder": "Controller",
+	"controller-wall": "Controller",
 }
 
 

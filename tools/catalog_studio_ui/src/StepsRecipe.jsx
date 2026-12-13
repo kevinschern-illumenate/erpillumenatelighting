@@ -56,6 +56,10 @@ function InputField({ api, name, input, value, sets, onChange }) {
     control = <PickMany api={api} input={input} name={name} value={value} onChange={onChange} />;
   } else if (input.type === 'pick') {
     control = <FieldInput field={{ fieldname: name, fieldtype: 'Link', options: input.doctype }} value={value} label={label} onChange={onChange} />;
+  } else if (input.many) {
+    // Several texts or numbers: one per line.
+    control = <textarea aria-label={label} rows={3} value={asList(value).join('\n')} placeholder="One per line"
+      onChange={event => onChange(event.target.value.split('\n'))} />;
   } else {
     control = <input type={input.type === 'number' ? 'number' : 'text'} aria-label={label} value={value ?? ''}
       onChange={event => onChange(input.type === 'number' ? (event.target.value === '' ? '' : Number(event.target.value)) : event.target.value)} />;

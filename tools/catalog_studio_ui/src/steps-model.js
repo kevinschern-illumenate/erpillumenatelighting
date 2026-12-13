@@ -17,9 +17,9 @@ import { copyTable, stripIdentity } from './sheet-model.js';
 
 export const INPUT_TYPES = ['text', 'number', 'pick', 'choice', 'set', 'yes_no'];
 const STEP_KINDS = ['create', 'open', 'find', 'set', 'add_rows', 'apply_set', 'copy_table', 'deactivate'];
-// {name}, {name.field.field} and {name|pipe}.
-const WHOLE = /^\{([A-Za-z_]\w*)((?:\.\w+)*)(?:\|(\w+))?\}$/;
-const PART = /\{([A-Za-z_]\w*)((?:\.\w+)*)(?:\|(\w+))?\}/g;
+// {name}, {name.field.field}, {name|pipe} and {name|pipe:arg} (arg: a number or an input's name).
+const WHOLE = /^\{([A-Za-z_]\w*)((?:\.\w+)*)(?:\|(\w+)(?::([\w.-]+))?)?\}$/;
+const PART = /\{([A-Za-z_]\w*)((?:\.\w+)*)(?:\|(\w+)(?::([\w.-]+))?)?\}/g;
 const isEmpty = value => value === undefined || value === null || value === '' || (Array.isArray(value) && !value.length);
 const isRecord = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 const list = value => (Array.isArray(value) ? value : isEmpty(value) ? [] : [value]);
@@ -29,7 +29,11 @@ const PIPES = {
   slug: value => String(value).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, ''),
   lower: value => String(value).toLowerCase(),
   upper: value => String(value).toUpperCase(),
+  // A number raised (or, below zero, lowered) by a percent, to the cent: {record.msrp|percent:pct}.
+  percent: (value, by) => (Number.isFinite(Number(value)) && Number.isFinite(Number(by)) ? Math.round(Number(value) * (100 + Number(by))) / 100 : value),
+  times: (value, by) => (Number.isFinite(Number(value)) && Number.isFinite(Number(by)) ? Math.round(Number(value) * Number(by) * 100) / 100 : value),
 };
+const pipeArg = (arg, scope) => (arg === undefined ? undefined : /^-?\d+(\.\d+)?$/.test(arg) ? Number(arg) : scalar(arg.split('.').reduce((value, key) => (isRecord(value) ? value[key] : undefined), scope)));
 
 /** Problems with a Steps body, as messages. */
 export function stepsProblems(body) {
@@ -64,7 +68,8 @@ export function initialValues(inputs = {}, siteDefaults = {}) {
 
 /** Required inputs still empty, as labels. */
 export function missingInputs(inputs = {}, values = {}) {
-  return Object.entries(inputs).filter(([name, input]) => input.type !== 'yes_no' && input.required !== false && isEmpty(values[name]))
+  const blank = value => isEmpty(value) || (Array.isArray(value) && value.every(item => isEmpty(typeof item === 'string' ? item.trim() : item)));
+  return Object.entries(inputs).filter(([name, input]) => input.type !== 'yes_no' && input.required !== false && blank(values[name]))
     .map(([name, input]) => input.label || name);
 }
 
@@ -75,7 +80,7 @@ export function choices(input) {
 
 // A record's name, or a choice's value.
 const scalar = value => (isRecord(value) ? value.name ?? value.value ?? '' : value);
-function lookup(scope, name, path, pipe) {
+function lookup(scope, name, path, pipe, arg) {
   if (!(name in scope)) return undefined;
   let value = scope[name];
   const fields = path ? path.split('.').filter(Boolean) : [];
@@ -84,9 +89,12 @@ function lookup(scope, name, path, pipe) {
     const one = item => (isRecord(item) ? item[field] ?? null : null);
     value = Array.isArray(value) ? value.flatMap(item => list(one(item))) : one(value);
   }
+  // {input|fill}: an input that is itself a pattern ("{record.series} {record.sublabel}").
+  if (pipe === 'fill') return isEmpty(value) ? value : fill(value, scope);
   const run = PIPES[pipe];
   if (!run || isEmpty(value)) return value;
-  return Array.isArray(value) ? value.map(item => run(item)) : run(value);
+  const by = pipeArg(arg, scope);
+  return Array.isArray(value) ? value.map(item => run(item, by)) : run(value, by);
 }
 
 /** A pattern filled from `scope`. Unknown names stay as written. */
@@ -98,11 +106,11 @@ export function fill(pattern, scope) {
   }
   const whole = WHOLE.exec(pattern);
   if (whole) {
-    const value = lookup(scope, whole[1], whole[2], whole[3]);
+    const value = lookup(scope, whole[1], whole[2], whole[3], whole[4]);
     return value === undefined ? pattern : value;
   }
-  return pattern.replace(PART, (text, name, path, pipe) => {
-    const value = lookup(scope, name, path, pipe);
+  return pattern.replace(PART, (text, name, path, pipe, arg) => {
+    const value = lookup(scope, name, path, pipe, arg);
     if (value === undefined) return text;
     return Array.isArray(value) ? value.join(', ') : String(value ?? '');
   });
@@ -224,6 +232,10 @@ export async function runSteps(body, values, io) {
   const scope = { ...values };
   const inputs = body.inputs || {};
   for (const [name, input] of Object.entries(inputs)) {
+    // Several texts or numbers, one per line on the form.
+    if ((input.type === 'text' || input.type === 'number') && input.many) {
+      scope[name] = list(values[name]).map(item => String(item).trim()).filter(Boolean).map(item => (input.type === 'number' && Number.isFinite(Number(item)) ? Number(item) : item));
+    }
     if (input.type === 'choice') {
       const byValue = new Map(choices(input).map(option => [option.value, option]));
       scope[name] = Array.isArray(values[name]) ? values[name].map(item => byValue.get(item) || item) : byValue.get(values[name]) || values[name];
@@ -404,11 +416,12 @@ export async function runSteps(body, values, io) {
         ...targets.opened.map((target, i) => ({ key: `o${i}`, name: target.name, rows: target.values?.[set.table], target }))];
       let existing = [];
       if (set.shape === 'records' && targets.opened.length) {
-        existing = await io.relatedRows(set.doctype, set.bind, targets.opened.map(target => target.name), setKeys(set));
+        existing = await io.relatedRows(set.doctype, set.bind, targets.opened.map(target => target.name), [...setKeys(set), 'is_active']);
       }
       existing = [...existing, ...plan.creates.filter(row => row.doctype === set.doctype).map(row => row.values)];
-      const result = planSet(set, all, { existing, family });
+      const result = planSet(set, all, { existing, family, exact: Boolean(spec.exact) });
       for (const create of result.creates) { plan.creates.push(create); remember(created, [create.doctype], create); }
+      for (const off of result.removes) if (!plan.deactivate.some(item => item.doctype === off.doctype && item.name === off.name)) plan.deactivate.push(off);
       for (const change of result.edits) {
         const target = all.find(item => item.key === change.key);
         if (target.row) target.row.values = { ...target.row.values, [change.field]: change.value };

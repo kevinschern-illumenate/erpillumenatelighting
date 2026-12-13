@@ -146,6 +146,8 @@ export function unflatten(entries, table, flat) {
 export function copyTable(source, target, mode = 'replace') {
   const copies = (source || []).map(row => stripIdentity(structuredClone(row)));
   if (mode === 'replace') return copies;
+  // Fill an empty table only (M4: fill missing feed lengths from a sibling).
+  if (mode === 'fill_empty') return (target || []).length ? target : copies;
   const have = new Set((target || []).map(row => JSON.stringify(stripIdentity(row))));
   return [...(target || []), ...copies.filter(row => !have.has(JSON.stringify(row)))];
 }

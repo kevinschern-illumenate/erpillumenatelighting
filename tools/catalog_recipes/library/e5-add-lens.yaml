@@ -1,0 +1,77 @@
+# Catalog Studio built-in recipe (format 3). Build: python -m tools.catalog_recipes.library
+id: E5
+label: Add a lens appearance to a profile family
+job: Extend
+description: >-
+  A new lens Item and spec for each appearance (LNS-RA01-WH-FR gives LNS-RA01-WH-CL), added to the
+  profile-lens relationships, the allowed options of every fixture template and kit of the family,
+  and the kit lens maps.
+inputs:
+  like: {type: pick, doctype: ilL-Spec-Lens, label: Copy from this lens, help: A lens the family already has}
+  prefix: {type: text, label: Lens code without the appearance, help: "For example LNS-RA01-WH; the new codes are <prefix>-<appearance code>"}
+  lenses: {type: pick, many: true, doctype: ilL-Attribute-Lens Appearance, label: New lens appearances}
+steps:
+  - find: {doctype: Item, names: "{like.item}", as: old_item}
+  - create:
+      doctype: Item
+      for_each: [old_item, lenses]
+      values:
+        item_code: "{prefix}-{lenses.code}"
+        item_name: "{old_item.item_name}"
+        item_group: "{old_item.item_group}"
+        stock_uom: "{old_item.stock_uom}"
+        is_stock_item: "{old_item.is_stock_item}"
+        is_sales_item: "{old_item.is_sales_item}"
+        is_purchase_item: "{old_item.is_purchase_item}"
+      replace: {"{like.lens_appearance}": "{lenses}"}
+  - create:
+      doctype: ilL-Spec-Lens
+      for_each: [like, lenses]
+      as: new_lenses
+      copy: {from: like, except: [item]}
+      values: {item: "{prefix}-{lenses.code}", lens_appearance: "{lenses}"}
+  - find: {doctype: ilL-Spec-Profile, filters: [[family, "=", "{like.family}"]], as: profiles, optional: true}
+  - open: {doctype: ilL-Rel-Profile Lens, names: "{profiles}", as: pairs, optional: true}
+  - add_rows:
+      to: pairs
+      table: compatible_lenses
+      for_each: lenses
+      rows: [{lens_spec: "{prefix}-{lenses.code}"}]
+      key: [lens_spec]
+      optional: true
+  - open:
+      doctype: ilL-Fixture-Template
+      filters: [[default_profile_family, "=", "{like.family}"]]
+      as: templates
+      optional: true
+  - add_rows:
+      to: templates
+      table: allowed_options
+      for_each: lenses
+      rows: [{option_type: Lens Appearance, lens_appearance: "{lenses}", is_active: 1}]
+      key: [option_type, lens_appearance]
+      optional: true
+  - open:
+      doctype: ilL-Extrusion-Kit-Template
+      filters: [[default_profile_family, "=", "{like.family}"]]
+      as: kits
+      optional: true
+  - add_rows:
+      to: kits
+      table: allowed_options
+      for_each: lenses
+      rows: [{option_type: Lens Appearance, lens_appearance: "{lenses}", is_active: 1}]
+      key: [option_type, lens_appearance]
+      optional: true
+  - create:
+      doctype: ilL-Rel-Kit-Lens-Map
+      for_each: [kits, lenses]
+      values: {kit_template: "{kits}", lens_appearance: "{lenses}", lens_spec: "{prefix}-{lenses.code}", is_active: 1}
+after:
+  - Add the lens code to the part-number steps on the templates if they list lens codes
+  - Check transmission and diffusion on the new lens specs
+  - Generate Spec on the templates
+example:
+  like: LNS-DEMO-WH-CL
+  prefix: LNS-DEMO-WH
+  lenses: [Opal]
