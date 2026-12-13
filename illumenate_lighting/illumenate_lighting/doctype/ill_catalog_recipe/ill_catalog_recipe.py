@@ -31,6 +31,14 @@ class ilLCatalogRecipe(Document):
 				frappe.throw("; ".join(problems))
 			self.target_doctype = body["for"]
 			self.record_count = len(body["rows"])
+		elif self.kind == "Steps":
+			from illumenate_lighting.illumenate_lighting.catalog_studio import steps
+
+			problems = steps.validate(body)
+			if problems:
+				frappe.throw("; ".join(problems))
+			self.target_doctype = steps.target_doctype(body)
+			self.record_count = len(body["steps"])
 		elif self.kind == "Rows":
 			if not body.get("doctype") or not isinstance(body.get("axes"), list):
 				frappe.throw(_("A Rows recipe needs a DocType and its axes"))

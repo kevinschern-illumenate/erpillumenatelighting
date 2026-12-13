@@ -71,8 +71,25 @@ export function createMockErp() {
       target_doctype: TEMPLATE, description: 'Seeded from production: the 3 rows 80 records share. Rename it to say what it is.', can_write: false,
       body: { shape: 'records', doctype: ELIGIBLE, bind: 'fixture_template', type_field: 'template_type', for: TEMPLATE, keys: ['driver_spec'],
         rows: [{ driver_spec: 'PS-100', is_allowed: 1 }, { driver_spec: 'PS-150', is_allowed: 1 }, { driver_spec: 'PS-60', is_allowed: 1 }] } },
+    'RCP-00003': { name: 'RCP-00003', recipe_name: 'Templates for a driver', kind: 'Steps', builtin: 1, shared: 1, product_type: 'Extend', record_count: 4,
+      target_doctype: TEMPLATE, description: 'One template per package, the standard driver list, and the driver set to DALI.', can_write: false,
+      body: { schema_version: 3, job: 'Extend',
+        inputs: {
+          code: { type: 'text', label: 'Code' },
+          driver: { type: 'pick', doctype: DRIVER, label: 'Driver' },
+          watts: { type: 'number', label: 'Watts', default: { from: { doctype: DRIVER, field: 'max_wattage', filters: [['item', '=', '{driver}']] } } },
+          packages: { type: 'choice', many: true, label: 'Packages', options: [{ value: 'SW', label: 'Static White' }, { value: 'TW', label: 'Tunable White' }], default: ['SW', 'TW'] },
+          drivers: { type: 'set', label: 'Driver list', for: TEMPLATE, default: 'Driver list 1: PS-100, PS-150, PS-60' },
+        },
+        steps: [
+          { create: { doctype: TEMPLATE, for_each: 'packages', values: { template_code: 'TPL-{code}-{packages}', template_name: '{code} {packages.label} {watts}W', driver: '{driver}' } } },
+          { apply_set: { set: '{drivers}', to: `created.${TEMPLATE}` } },
+          { open: { doctype: DRIVER, names: '{driver}' } },
+          { set: { to: `opened.${DRIVER}`, values: { dimming: 'DALI' } } },
+        ],
+        after: ['Generate Spec for each template'] } },
   };
-  let recipeSeq = 2;
+  let recipeSeq = 3;
   const changesets = {};
   const receipts = [];
   let seq = 0;
@@ -218,7 +235,14 @@ export function createMockErp() {
     },
     omnisearch: ({ txt = '' }) => Object.keys(GROUPS).flatMap(doctype => Object.keys(db[doctype]).filter(name => name.toLowerCase().includes(txt.toLowerCase()))
       .map(name => ({ doctype, group: GROUPS[doctype], name }))),
-    load: ({ doctype, names }) => ({ doctype, truncated: false, records: names.map(name => (db[doctype][name]
+    recipe_inputs: ({ name, values = {} }) => Object.fromEntries(Object.entries(recipes[name].body.inputs || {}).filter(([, input]) => input.default?.from).flatMap(([key, input]) => {
+      const { doctype, field, filters = [] } = input.default.from;
+      const filled = filters.map(([f, op, v]) => [f, op, String(v).replace(/\{(\w+)\}/g, (_, token) => values[token] ?? `{${token}}`)]);
+      if (filled.some(([, , v]) => /\{\w+\}/.test(v) || v === '')) return [];
+      const found = Object.entries(db[doctype]).filter(([n, row]) => matches(n, row.record, filled)).map(([, row]) => row.record[field]);
+      return [[key, input.many ? found : found[0] ?? '']];
+    })),
+    load: ({ doctype, names, filters }) => ({ doctype, truncated: false, records: (names || Object.keys(db[doctype]).filter(name => matches(name, db[doctype][name].record, filters || []))).map(name => (db[doctype][name]
       ? { name, modified: db[doctype][name].modified, record: structuredClone(db[doctype][name].record) } : { name, error: `${doctype} ${name} not found` })) }),
     references: ({ name }) => [{ doctype: 'ilL-Fixture-Template', field: 'driver', label: 'Allowed Drivers / Driver', count: 2, more: false, names: [`TPL-A-${name}`, `TPL-B-${name}`] }],
     changesets: () => Object.values(changesets).map(summary),

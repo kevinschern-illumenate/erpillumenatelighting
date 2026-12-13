@@ -18,7 +18,7 @@ from illumenate_lighting.illumenate_lighting.catalog_authoring.catalog import id
 from illumenate_lighting.illumenate_lighting.catalog_studio import ops
 
 DOCTYPE = "ilL-Catalog-Recipe"
-KINDS = ("Records", "Rows", "Set")
+KINDS = ("Records", "Rows", "Set", "Steps")
 MAX_RECORDS = 500
 # The starter library and minimal examples, loaded as built-in recipes. Rebuilt from
 # tools/catalog_recipes (python -m tools.catalog_recipes.starters / .examples).

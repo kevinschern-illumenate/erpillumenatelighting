@@ -476,6 +476,23 @@ export default function App({ api, options = {}, win = window }) {
       if (skipped) say(`${plural(skipped, 'row')} skipped: only existing records with an Is Active, Disabled or Enabled field can be deactivated.`, 'warning');
     }
   }, [change]);
+  /** A Steps recipe's plan (speed PDR C3): open, change, deactivate and create in one undoable step. */
+  const onPlan = useCallback(async (plan, title = '') => {
+    setDialog(null);
+    ensureWritable();
+    try {
+      const { applyPlan, planCounts } = await import('./steps-model.js');
+      const touched = [...new Set([...Object.keys(plan.opened || {}), ...plan.creates.map(row => row.doctype), ...plan.edits.map(row => row.doctype)])];
+      const current = await ensureSchema(touched);
+      const creates = plan.creates.filter(row => current.doctypes[row.doctype]);
+      change(state0 => applyPlan(state0, current, { ...plan, creates }));
+      if (title && !changesetRef.current && pendingTitle.current === null) pendingTitle.current = title;
+      const first = creates[0]?.doctype || Object.keys(plan.opened || {})[0];
+      if (first) setActive(first);
+      const left = plan.creates.length - creates.length;
+      say(`${title ? `${title}: ` : ''}${planCounts({ ...plan, creates }).sentence}.${left ? ` ${plural(left, 'record')} of DocTypes you can't edit here were left out.` : ''} Review, then apply.`, left ? 'warning' : 'info');
+    } catch (error) { say(error.message, 'error'); }
+  }, [change, ensureSchema, ensureWritable]);
   // Child-table tools (speed PDR A2-A4) and Duplicate rows (D2).
   const onTableTool = useCallback((kind, record, table) => {
     const entry = model.find(stateRef.current, record);
@@ -1044,7 +1061,7 @@ export default function App({ api, options = {}, win = window }) {
         bulk={state.bulk || []} onRemoveBulk={key => change(current => model.removeBulk(current, key))} progress={progress}
         onRevert={changesetRef.current && ['Applied'].includes(changesetRef.current.status) ? () => setDialog({ type: 'revert', changeset: changesetRef.current }) : null} />}
       {dialog?.type === 'recipes' && <RecipesDialog api={api} changeset={changeset?.name} hasNew={counts.create > 0} flush={save}
-        onAdd={addMany} onClose={() => setDialog(null)} />}
+        onAdd={addMany} onPlan={onPlan} entries={state.records} ensureSchema={ensureSchema} onClose={() => setDialog(null)} />}
       {dialog?.type === 'clone' && <CloneDialog api={api} root={dialog.root} onAdd={addMany} onClose={() => setDialog(null)} />}
       {dialog?.type === 'generate' && <GenerateDialog api={api} doctype={dialog.doctype} schema={schema} entries={state.records}
         ensureSchema={ensureSchema} lookupLocal={lookupLocal} onAdd={addMany} onClose={() => setDialog(null)} />}

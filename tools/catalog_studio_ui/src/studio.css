@@ -178,6 +178,10 @@ label.stack { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6p
 .pick-table { border-collapse: collapse; width: 100%; font-size: var(--fs-grid, 12px); }
 .pick-table th, .pick-table td { border-bottom: 1px solid var(--line); padding: 3px 6px; text-align: left; }
 .pick-table tr.is-present td { color: var(--muted); }
+.pick-many { display: flex; flex-direction: column; gap: 4px; }
+.pick-many-list { display: flex; flex-wrap: wrap; gap: 2px 12px; max-height: 140px; overflow: auto; padding: 4px; border: 1px solid var(--line); border-radius: 5px; color: var(--ink); }
+.choice-row { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--ink); }
+.steps-recipe .preview { margin-top: 8px; }
 .dialog-loading { position: fixed; inset: auto 0 60px; margin: auto; width: max-content; padding: 6px 12px; background: var(--paper); border: 1px solid var(--line); border-radius: 6px; z-index: 60; }
 .conflict { border: 1px solid var(--conflict); border-radius: 6px; padding: 8px; background: var(--paper); font-size: var(--fs-grid, 12px); }
 .conflict-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 6px; }

@@ -7,6 +7,7 @@ import { axisDoctypes, blankRecipe, cleanRecipe, generateRows, patternColumns, p
 import { COLUMNS, MAX_ROWS, ROLES, blankRow, cleanRows, rowProblems, rowsFromText } from './media-model.js';
 import * as files from './file-model.js';
 import { Dialog } from './Dialog.jsx';
+import { StepsRecipe } from './StepsRecipe.jsx';
 
 export { Dialog };
 
@@ -25,7 +26,7 @@ function Counts({ records }) {
 // ---------------------------------------------------------------- recipes (WP 2.1)
 
 /** Start from a recipe (a product's records, renamed for a new code) or save this changeset as one. */
-export function RecipesDialog({ api, changeset, hasNew, flush, onAdd, onClose, initialTab = 'start' }) {
+export function RecipesDialog({ api, changeset, hasNew, flush, onAdd, onPlan, entries = [], ensureSchema, onClose, initialTab = 'start' }) {
   const [tab, setTab] = useState(initialTab);
   const [list, setList] = useState(null);
   const [error, setError] = useState('');
@@ -37,7 +38,7 @@ export function RecipesDialog({ api, changeset, hasNew, flush, onAdd, onClose, i
   const [save, setSave] = useState({ recipe_name: '', description: '', product_type: '', shared: false });
   const [saved, setSaved] = useState(null);
   const [armed, setArmed] = useState(null);
-  const refresh = () => api.recipeList({ kind: 'Records' }).then(setList, failure => setError(failure.message));
+  const refresh = () => api.recipeList().then(rows => setList(rows.filter(row => row.kind === 'Records' || row.kind === 'Steps')), failure => setError(failure.message));
   useEffect(() => { refresh(); }, [api]);
 
   const choose = recipe => {
@@ -78,7 +79,10 @@ export function RecipesDialog({ api, changeset, hasNew, flush, onAdd, onClose, i
     return [...out];
   }, [list]);
 
-  const footer = tab === 'start'
+  const steps = chosen?.kind === 'Steps';
+  const footer = tab === 'start' && steps
+    ? <span className="muted small">Nothing is saved until you add the changes and apply the changeset.</span>
+    : tab === 'start'
     ? <>
       <span className="muted small">Nothing is saved until you add the records and apply the changeset.</span>
       <span className="grid-tools-gap" />
@@ -104,7 +108,7 @@ export function RecipesDialog({ api, changeset, hasNew, flush, onAdd, onClose, i
           <h3>{group}</h3>
           <ul className="pick-list">{rows.map(row => <li key={row.name}>
             <button type="button" className={`pick-item${chosen?.name === row.name ? ' is-active' : ''}`} onClick={() => choose(row)}>
-              <span>{row.recipe_name}</span><span className="muted small">{plural(row.record_count || 0, 'record')}</span></button>
+              <span>{row.recipe_name}</span><span className="muted small">{row.kind === 'Steps' ? plural(row.record_count || 0, 'step') : plural(row.record_count || 0, 'record')}</span></button>
             {row.can_write && !row.builtin && <button type="button" className={armed === row.name ? 'danger' : 'icon'} aria-label={`Delete ${row.recipe_name}`}
               onClick={() => remove(row.name)}>{armed === row.name ? 'Delete?' : '×'}</button>}
           </li>)}</ul>
@@ -112,7 +116,12 @@ export function RecipesDialog({ api, changeset, hasNew, flush, onAdd, onClose, i
       </div>
       <div className="split-detail">
         {!chosen && <p className="muted">Pick a recipe: a complete product (template, specs, Items, maps and attributes) that the Studio renames for your new product.</p>}
-        {chosen && <>
+        {steps && <>
+          <h3>{chosen.recipe_name}</h3>
+          {chosen.description && <p className="muted">{chosen.description}</p>}
+          <StepsRecipe api={api} recipe={chosen} entries={entries} ensureSchema={ensureSchema} onPlan={onPlan} />
+        </>}
+        {chosen && !steps && <>
           <h3>{chosen.recipe_name}</h3>
           {chosen.description && <p className="muted">{chosen.description}</p>}
           <p className="small muted">Written for code <code>{chosen.code || '—'}</code>, series <code>{chosen.series || '—'}</code>{chosen.product_name ? <>, product <code>{chosen.product_name}</code></> : null}. Every name containing them is renamed.</p>

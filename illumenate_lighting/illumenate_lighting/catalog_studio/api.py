@@ -17,6 +17,7 @@ from illumenate_lighting.illumenate_lighting.catalog_studio import (
 	meta,
 	recipes,
 	sets,
+	steps,
 )
 from illumenate_lighting.illumenate_lighting.catalog_studio import ops as op_model
 from illumenate_lighting.illumenate_lighting.catalog_studio import (
@@ -900,7 +901,7 @@ def save_recipe(
 	changeset's new records (``changeset``) instead of a ``body``."""
 	require("catalog")
 	if kind not in recipes.KINDS:
-		frappe.throw(_("Kind must be Records, Rows or Set"))
+		frappe.throw(_("Kind must be Records, Rows, Set or Steps"))
 	if changeset:
 		source = frappe.get_doc(CHANGESET, changeset)
 		source.check_permission("read")
@@ -942,6 +943,22 @@ def delete_recipe(name):
 	doc.check_permission("delete")
 	frappe.delete_doc(RECIPE, doc.name)
 	return {"ok": True}
+
+
+@frappe.whitelist(methods=["POST"])
+def recipe_inputs(name, values=None):
+	"""Defaults a Steps recipe's inputs read from the site, given the values entered so far (C1)."""
+	require("catalog")
+	doc = frappe.get_doc(RECIPE, name)
+	doc.check_permission("read")
+	body = _json(doc.body, {})
+	authorable = set(meta.authorable_doctypes())
+	return steps.site_defaults(
+		body.get("inputs") or {},
+		_json(values, {}) or {},
+		frappe.get_list,
+		lambda doctype: doctype in authorable and frappe.has_permission(doctype, "read"),
+	)
 
 
 # ---------------------------------------------------------------- standard sets (speed PDR B)

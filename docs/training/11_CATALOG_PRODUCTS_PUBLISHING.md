@@ -244,6 +244,7 @@ Steps:
 2. Start the work:
    - **Change existing records:** search for them or pick a DocType on the left, open them, and edit in the grid or the inspector.
    - **A new product:** **Recipes** → pick a starter or example, enter the new code, series and product name, preview, then add the records.
+   - **A recipe with a form** (listed with a step count): fill in its inputs (some are filled from the site, such as the CCTs a family already offers), **Preview** to see what it creates, changes and deactivates, then **Add to the changeset**. These recipes can also open existing records and change them, apply standard sets and copy tables.
    - **A copy of a family:** select a template or website product → **Clone family…**, set the rename rules, and choose copy or link for each record.
    - **One new record:** **+** next to its DocType. A spec needs no template.
 3. Fill in the records. Use **Generate rows** for variant grids, **Find & replace** to rename new records (links follow them) and **Set field where…** to change one field on every record that matches a filter. Problems show on their cells as you type.

@@ -501,6 +501,27 @@ try {
     return saved?.kind === 'Set' && saved.body.shape === 'table' && saved.body.table === 'allowed_drivers'
       && saved.body.rows.map(row => row.driver).join() === 'PS-100,PS-60' && saved.recipe_name === 'Allowed drivers: 4.4 W';
   }, 'the table saved as a set');
+  // ---- Speed PDR S3: a Steps recipe with inputs, site defaults, a preview with counts, then Add.
+  await p5.getByRole('button', { name: 'Recipes' }).click();
+  const recipes5 = p5.getByRole('dialog', { name: 'Recipes' });
+  await recipes5.getByRole('button', { name: /Templates for a driver/ }).click();
+  await recipes5.getByLabel('Code', { exact: true }).fill('Z9');
+  await recipes5.getByLabel('Driver', { exact: true }).fill('PS-150');
+  await until(async () => (await recipes5.getByLabel('Watts', { exact: true }).inputValue()) === '150.5', 'watts read from the site');
+  assert.equal(await recipes5.getByLabel('Driver list').inputValue(), 'Driver list 1: PS-100, PS-150, PS-60');
+  await recipes5.getByRole('button', { name: 'Preview' }).click();
+  await recipes5.getByText('This creates 2 Fixture-Template, 6 Rel-Driver-Eligibility; changes 1 Spec-Driver.').waitFor();
+  await recipes5.getByText(/After applying: Generate Spec for each template/).waitFor();
+  await shot(p5, 'steps-recipe');
+  await recipes5.getByRole('button', { name: 'Add to the changeset' }).click();
+  await until(() => {
+    const ops = erp.changesets[Object.keys(erp.changesets).filter(name => name.startsWith('CS-2026')).at(-1)]?.ops || [];
+    const templates = ops.filter(op => op.op === 'create' && op.doctype === 'ilL-Fixture-Template').map(op => op.values);
+    const rows = ops.filter(op => op.op === 'create' && op.doctype === 'ilL-Rel-Driver-Eligibility' && /^TPL-Z9-/.test(op.values.fixture_template));
+    const driver = ops.find(op => op.op === 'update' && op.doctype === 'ilL-Spec-Driver' && op.name === 'PS-150');
+    return templates.some(values => values.template_code === 'TPL-Z9-TW' && values.template_name === 'Z9 Tunable White 150.5W' && values.driver === 'PS-150')
+      && rows.length === 6 && driver?.set?.dimming === 'DALI';
+  }, 'the recipe plan autosaved');
   await seventh.close();
 
   // ---- Tablet PDR, iPad portrait (820 px): one pane at a time, DocTypes in a drawer.

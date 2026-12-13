@@ -39,11 +39,11 @@
    "fieldname": "kind",
    "fieldtype": "Select",
    "label": "Kind",
-   "options": "Records\nRows\nSet",
+   "options": "Records\nRows\nSet\nSteps",
    "default": "Records",
    "in_list_view": 1,
    "in_standard_filter": 1,
-   "description": "Records: new records for a product, renamed with its code, series and name. Rows: a Generate rows pattern for one DocType. Set: a standard set of rows applied to many records (speed PDR B)."
+   "description": "Records: new records for a product, renamed with its code, series and name. Rows: a Generate rows pattern for one DocType. Set: a standard set of rows applied to many records (speed PDR B). Steps: inputs and steps that create, open and change records (speed PDR C)."
   },
   {
    "fieldname": "product_type",
