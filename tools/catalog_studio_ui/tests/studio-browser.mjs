@@ -31,7 +31,7 @@ const errors = [];
 
 // An iPad: touch, a coarse pointer and the viewport in CSS pixels.
 const ipad = (width, height) => ({ viewport: { width, height }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
-async function open(path = '/catalog-studio', { storage = null, device = { viewport: { width: 1500, height: 950 } } } = {}) {
+async function open(path = '/catalog-studio', { storage = null, device = { viewport: { width: 1500, height: 950 } }, mock = erp } = {}) {
   const context = await browser.newContext(device);
   if (storage) await context.addInitScript(items => { for (const [key, value] of Object.entries(items)) localStorage.setItem(key, value); }, storage);
   await context.route('http://studio.test/**', async route => {
@@ -44,10 +44,10 @@ async function open(path = '/catalog-studio', { storage = null, device = { viewp
         const form = request.postData() || '';
         const changeset = /name="changeset"\r\n\r\n([^\r]+)/.exec(form)?.[1];
         const file = /filename="([^"]+)"/.exec(form)?.[1];
-        erp.calls.push({ method, body: { changeset, file } });
+        mock.calls.push({ method, body: { changeset, file } });
         return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ message: { name: 'F1', file_url: `/private/files/${file}`, file_name: file, file_size: 3 } }) });
       }
-      const [status, body] = erp.handle(method, Object.fromEntries(url.searchParams), request.method() === 'POST' ? request.postDataJSON() : null);
+      const [status, body] = mock.handle(method, Object.fromEntries(url.searchParams), request.method() === 'POST' ? request.postDataJSON() : null);
       return route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
     }
     if (url.pathname.startsWith('/assets/')) {
@@ -887,6 +887,60 @@ try {
   assert.equal(prefs.inspectorWidth.medium, 440);
   await shot(land, 'ipad-landscape');
   await wideTablet.close();
+
+  // ---- Readiness worklist: every report's records in one list, ticked and opened, a field jump, and
+  // the fixed record gone after Apply. Its own mock ERP, so the earlier flows' edits don't matter.
+  const ready = createMockErp();
+  const readyCalls = (refresh = '0') => ready.calls.filter(call => call.method === 'readiness' && call.query.refresh === refresh).map(call => call.query.source);
+  const { context: readyContext, page: work } = await open('/catalog-studio?readiness=1', { mock: ready });
+  const worklist = work.getByRole('dialog', { name: 'Readiness worklist' });
+  await worklist.waitFor();
+  await until(async () => (await worklist.locator('tbody tr').count()) === 3, 'three records');
+  await worklist.getByText('Products: This report could not be read: timeout').waitFor();
+  assert.deepEqual(readyCalls().sort(), ['cad', 'products'], 'the slower reports are off until turned on');
+  assert.deepEqual(await worklist.locator('tbody tr .readiness-record > :first-child').allTextContents(), ['GONE-1', 'TPL-60 Channel', 'PS-150']);
+  await worklist.getByText('Not found: renamed, deleted or not visible to you').waitFor();
+  await until(async () => /Readiness\s*2/.test(await work.locator('.top-actions').getByRole('button', { name: /^Readiness/ }).textContent()), 'two records with errors on the badge');
+  await worklist.getByRole('button', { name: /^Spec sheet/ }).click();
+  await until(() => readyCalls().includes('spec_sheet'), 'the spec sheet report read on demand');
+  await until(async () => /Spec sheet 1/.test(await worklist.locator('tbody tr', { hasText: 'TPL-60' }).textContent()), 'TPL-60 in two reports');
+  await worklist.getByLabel('In 2+ reports').check();
+  await until(async () => (await worklist.locator('tbody tr').count()) === 1, 'only the record in two reports');
+  await worklist.getByLabel('In 2+ reports').uncheck();
+  await worklist.getByRole('button', { name: /^Spec sheet/ }).click();
+  await worklist.getByRole('button', { name: 'Linear fixtures' }).click();
+  await until(async () => (await worklist.locator('tbody tr').count()) === 1, 'linear fixtures only');
+  await worklist.getByRole('button', { name: 'Linear fixtures' }).click();
+  await shot(work, 'readiness');
+  await worklist.getByRole('checkbox', { name: 'Tick every record shown (2)' }).check();
+  await worklist.getByRole('button', { name: 'Open 2 records in the Studio' }).click();
+  await worklist.waitFor({ state: 'detached' });
+  await until(async () => /Fixture-Template\s*1/.test(await work.locator('.tabs').textContent()) && /Spec-Driver\s*1/.test(await work.locator('.tabs').textContent()), 'both records opened');
+  await work.getByText('Opened 2 records from the readiness worklist.').waitFor();
+
+  await work.locator('.top-actions').getByRole('button', { name: /^Readiness/ }).click();
+  await until(async () => (await worklist.locator('tbody .chip', { hasText: 'open' }).count()) === 2, 'open records marked');
+  assert.equal(await worklist.getByRole('button', { name: 'Open in the Studio' }).isDisabled(), true, 'nothing ticked any more');
+  await worklist.locator('tbody tr', { hasText: 'TPL-60' }).getByRole('button', { name: 'Notes' }).click();
+  const readyInspector = work.getByRole('complementary', { name: 'Inspector' });
+  await until(async () => /TPL-60/.test(await readyInspector.locator('h2').textContent()), 'TPL-60 in the Inspector');
+  const notes = readyInspector.locator('textarea[id^="f-"][id$="-notes"]');
+  await until(() => notes.isVisible(), 'the Notes field in view');
+  await notes.fill('Drafted for AutoCAD');
+  await until(async () => /No problems/.test(await work.locator('.check-state').textContent()), 'a clean check');
+  await work.getByRole('button', { name: /Review & apply \(1\)/ }).click();
+  const readyReview = work.getByRole('dialog', { name: 'Review and apply' });
+  await readyReview.getByRole('button', { name: 'Apply 1 change' }).click();
+  await readyReview.getByText(/Applied/).first().waitFor();
+  assert.equal(ready.db['ilL-Fixture-Template']['TPL-60'].record.notes, 'Drafted for AutoCAD');
+  await until(() => readyCalls('1').length === 2, 'the reports read again after Apply');
+  assert.deepEqual(readyCalls('1').sort(), ['cad', 'products'], 'a report turned off is not read again');
+  await readyReview.getByRole('button', { name: 'Close' }).click();
+  await until(async () => /Readiness\s*1/.test(await work.locator('.top-actions').getByRole('button', { name: /^Readiness/ }).textContent()), 'one record with errors left');
+  await work.locator('.top-actions').getByRole('button', { name: /^Readiness/ }).click();
+  await until(async () => (await worklist.locator('tbody tr').count()) === 2, 'the fixed record gone');
+  assert.equal(await worklist.locator('tbody tr', { hasText: 'TPL-60' }).count(), 0);
+  await readyContext.close();
 
   assert.deepEqual(errors, []);
   console.log('Catalog Studio browser flows passed.');

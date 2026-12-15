@@ -1,8 +1,20 @@
 # Catalog Studio: Readiness worklist (plan)
 
-2026-12-15 · status: **plan, nothing built** · for the engineer or coding agent who implements it.
+2026-12-15 · status: **built** (D1 modal, D2 four reports on by default with Spec sheet and Website
+listing on demand, D3 every record type plus a "Linear fixtures" filter) · for the engineer who maintains it.
 Claims about the code were read at HEAD `682bba4`. Paths are relative to the repository root.
 Nothing was run on a Frappe site (this container has none), so no load times are measured. See section 7.
+
+Where the build differs from this plan:
+
+- `excluded_templates` stays in the CAD report module: `test_resources_drawing_tools.py` stubs it there.
+  `catalog_studio/readiness.py` imports it from the report, as `templates/pages/resources.py` does.
+- The Spec sheet and listing labels map to fieldnames inside `readiness.py`, so "jump to field" works
+  for them too. `spec_sheet_check` is unchanged.
+- The cache is not cleared on the server after Apply. The Studio reads the reports it has open again
+  with `refresh=1`.
+- The CAD Catalog Readiness report has an "Open the worklist in Catalog Studio" button, shown to
+  Catalog Publishers and System Managers. It opens `/catalog-studio?readiness=1`, not a long `?open=` URL.
 
 ## 1. What Kevin asked for
 

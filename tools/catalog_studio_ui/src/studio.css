@@ -517,3 +517,28 @@ label.stack { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6p
 .calc-note { margin: 2px 0 6px; }
 .grid-table.is-calculated { color: var(--muted); font-style: italic; }
 .json-add { margin-top: 8px; max-width: 360px; }
+
+/* Readiness worklist */
+.badge.is-error { background: var(--err); }
+.readiness-sources { display: flex; flex-wrap: wrap; gap: 6px; flex: 1 1 100%; }
+.studio .readiness-chip { border-radius: 14px; color: var(--muted); }
+.studio .readiness-chip.is-on { background: var(--accent-soft); border-color: var(--accent); color: var(--ink); }
+.studio .readiness-chip.has-error { border-color: var(--err); color: var(--err); }
+.readiness-count { font-variant-numeric: tabular-nums; font-weight: 600; }
+.studio .dialog-tools button[aria-pressed="true"]:not(.readiness-chip) { background: var(--accent-soft); border-color: var(--accent); }
+.readiness-check { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.readiness-message { padding: 6px 10px; border-radius: 5px; }
+.readiness-summary { font-variant-numeric: tabular-nums; }
+.readiness-table th:first-child, .readiness-table td:first-child { width: 28px; }
+.readiness-record { min-width: 160px; overflow-wrap: anywhere; }
+.readiness-tags { min-width: 110px; }
+.readiness-tag { display: inline-block; margin: 0 4px 3px 0; padding: 0 7px; border-radius: 9px; font-size: var(--fs-small, 12px); white-space: nowrap; background: #eee9df; color: var(--muted); }
+.readiness-tag.sev-error { background: var(--err-soft); color: var(--err); }
+.readiness-tag.sev-warning { background: var(--warn-soft); color: var(--warn); }
+.readiness-problems { list-style: none; margin: 0; padding: 0; }
+.readiness-problem { margin: 0 0 3px; overflow-wrap: anywhere; }
+.sev-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--off); vertical-align: middle; }
+.sev-dot.sev-error { background: var(--err); }
+.sev-dot.sev-warning { background: var(--mod); }
+.sev-text-warning { color: var(--warn); }
+.studio.is-narrow .readiness-tags { min-width: 0; }

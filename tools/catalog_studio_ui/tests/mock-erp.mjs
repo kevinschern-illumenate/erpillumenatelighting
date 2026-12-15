@@ -221,7 +221,37 @@ export function createMockErp() {
     return response;
   }
 
+  // The readiness worklist: three reports, one of which fails. The AutoCAD gap on TPL-60 goes away
+  // once its Notes are filled in, so a refresh after Apply drops it.
+  const READINESS = [
+    { key: 'cad', label: 'AutoCAD', report: 'CAD Catalog Readiness', description: 'What AutoCAD cannot draw or check yet', url: '/app/query-report/CAD Catalog Readiness', default: true },
+    { key: 'products', label: 'Products', report: 'Product Readiness', description: 'Active Webflow Products', url: '/app/product-readiness', default: true },
+    { key: 'spec_sheet', label: 'Spec sheet', report: 'Spec Sheet Readiness', description: 'What stops Generate Spec', url: '/app/query-report/Spec Sheet Readiness', default: false },
+  ];
+  const gapRow = (source, severity, doctype, name, problem, extra = {}) => ({ source, severity, doctype, name, label: name, family: '', field: null, problem, fix: '',
+    access: 'studio', openable: true, focus: null, field_label: '', ...extra });
+  const readinessRows = source => {
+    if (source === 'cad') {
+      return [
+        ...(isEmpty(db[TEMPLATE]['TPL-60']?.record.notes) ? [gapRow('cad', 'error', TEMPLATE, 'TPL-60', 'No notes for the drafter',
+          { label: 'TPL-60 Channel', family: 'Linear Fixture', field: 'notes', focus: 'notes', field_label: 'Notes', fix: 'Write them' })] : []),
+        gapRow('cad', 'warning', DRIVER, 'PS-150', 'No output count', { family: 'Driver', field: 'max_wattage', focus: 'max_wattage', field_label: 'Max Wattage' }),
+        gapRow('cad', 'error', 'Item', 'GONE-1', 'Not in the catalog', { family: 'Control', access: 'missing', openable: false }),
+      ];
+    }
+    if (source === 'spec_sheet') return [gapRow('spec_sheet', 'error', TEMPLATE, 'TPL-60', 'Hero Image is missing', { label: 'TPL-60 Channel', field: 'hero_image', field_label: 'hero_image' })];
+    throw new Error('This report could not be read: timeout');
+  };
+
   const handlers = {
+    readiness_sources: () => READINESS,
+    readiness: ({ source }) => {
+      try {
+        return { source, rows: readinessRows(source), generated_at: stamp(), took_ms: 5, error: null, cached: false };
+      } catch (error) {
+        return { source, rows: [], generated_at: null, took_ms: 5, error: error.message, cached: false };
+      }
+    },
     doctypes: () => Object.keys(GROUPS).map(doctype => ({ doctype, group: GROUPS[doctype], count: Object.keys(db[doctype]).length, can_create: true, can_write: true })),
     schema: ({ doctypes }) => {
       const wanted = JSON.parse(doctypes);
