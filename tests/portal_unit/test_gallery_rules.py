@@ -116,7 +116,7 @@ class DoctypeJsonTest(unittest.TestCase):
 		self.assertEqual(fields["status_guide"]["fieldtype"], "HTML")
 		guide = fields["status_guide"]["options"]
 		# Every status the pill can show is explained, and the template has no placeholders to render.
-		for label in ("Needs staging", "Changes not staged", "Queued", "Staged", "Live", "Failed", "Retired"):
+		for label in ("Needs staging", "Changes not staged", "Queued", "Staged", "Live (hidden)", "Live", "Failed", "Retired"):
 			self.assertIn(">" + label + "<", guide)
 		self.assertNotIn("{", guide)
 
@@ -146,6 +146,7 @@ class PublicationStatusTest(unittest.TestCase):
 		self.assertEqual(status("QUEUED"), "Queued")
 		self.assertEqual(status("STAGED"), "Staged")
 		self.assertEqual(status("LIVE"), "Live")
+		self.assertEqual(status("LIVE", live_hidden=1), "Live (hidden)")
 		self.assertEqual(status("FAILED"), "Failed")
 		self.assertEqual(status("RETIRED"), "Retired")
 		self.assertEqual(status("NEEDS_REVIEW"), "Needs staging")
@@ -162,6 +163,9 @@ class PublicationStatusTest(unittest.TestCase):
 		self.assertEqual(schema.gallery_status([live, stale]), "Changes not staged")
 		self.assertEqual(schema.gallery_status([live, {"state": "STAGED"}]), "Staged")
 		self.assertEqual(schema.gallery_status([live, live]), "Live")
+		hidden = {"state": "LIVE", "live_hidden": 1}
+		self.assertEqual(schema.gallery_status([hidden]), "Live (hidden)")
+		self.assertEqual(schema.gallery_status([hidden, live]), "Live (hidden)")
 
 
 class FormLayoutTest(unittest.TestCase):

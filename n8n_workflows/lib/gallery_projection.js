@@ -18,12 +18,16 @@ function projectWebflowGallery(payload, options) {
 //   order, only the credits that have a name: [{"type":"Integrator","name":"Acme","website":"https://..."}, ...].
 //   `website` is null when there is none. No credits at all sends '' (not '[]'), so the field reads as empty
 //   and a conditional "Credits is set" hides the section.
+// - `hidden-from-public` (the switch that keeps a live gallery off the public list) is sent only when
+//   options.hiddenField names it (Webflow rejects a field the collection does not have) and the payload carries
+//   `hidden_from_public` (set on a PUBLISH job only); a STAGE job leaves the switch as it is.
 // - `completion-date` is midnight Pacific Time on the ERP date (an ISO instant: 07:00Z in daylight time, 08:00Z
 //   otherwise), so the date reads the same on a site shown in Pacific Time. Omitted (not sent) when ERP has no date.
 if (!options || typeof options.isDraft !== 'boolean') throw new Error('isDraft must be true or false');
 
 const heroField = options.heroField || 'featured-image';
 const seoField = options.seoField || 'short-description';
+const hiddenField = options.hiddenField || '';
 const CREDIT_TYPES = ['Integrator', 'Architect', 'Designer', 'Contractor', 'Owner', 'Photographer'];
 
 const text = (value) => (typeof value === 'string' ? value : '');
@@ -57,6 +61,7 @@ if (Array.isArray(payload.products)) {
   }));
   fieldData['products-used'] = rows.length ? JSON.stringify(rows) : '';
 }
+if (hiddenField && typeof payload.hidden_from_public === 'boolean') fieldData[hiddenField] = payload.hidden_from_public;
 if (!fieldData.name || !fieldData.slug || !fieldData['erp-sync-id']) throw new Error('Gallery name, slug and erp-sync-id are required');
 
 if (payload.completion_date) {

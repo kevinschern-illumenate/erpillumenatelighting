@@ -23,7 +23,7 @@ const receipt = (extra = {}) => ({
   ...extra,
 });
 
-function setup(t, { inspect = receipt(), jobs = [], doc = {}, isNew = false, dirty = false, requestError = null, inspectError = null, noBrands = false, gate = null, siteUrl = 'https://stage.example.com/', legacy = false } = {}) {
+function setup(t, { inspect = receipt(), jobs = [], doc = {}, isNew = false, dirty = false, requestError = null, inspectError = null, noBrands = false, gate = null, siteUrl = 'https://stage.example.com/', stagingUrl = 'https://staging.example.com/', legacy = false } = {}) {
   const dom = new JSDOM('<html><body></body></html>');
   t.after(() => dom.window.close());
   const $ = jquery(dom.window);
@@ -48,7 +48,7 @@ function setup(t, { inspect = receipt(), jobs = [], doc = {}, isNew = false, dir
     db: {
       async get_value(doctype, name, field) {
         calls.push({ value: doctype, name, field });
-        return { message: { [field]: siteUrl } };
+        return { message: { webflow_site_url: siteUrl, webflow_staging_url: stagingUrl } };
       },
       async get_list(doctype, opts) {
         calls.push({ list: doctype, opts });
@@ -79,17 +79,19 @@ function setup(t, { inspect = receipt(), jobs = [], doc = {}, isNew = false, dir
   // The Images section: the table's wrapper sits in a parent, where the hero card is inserted before it.
   const $imagesSection = $('<div class="section-body"><div class="frappe-control"></div></div>');
   const $tableHost = $imagesSection.find('.frappe-control');
+  const groups = {};
   const frm = {
     page: { wrapper: $page },
     doc: { name: 'g1', is_active: 0, target_brands: [{ brand: 'lighting_206', enabled: 1 }], ...doc },
     is_new: () => isNew,
     is_dirty: () => dirty,
-    add_custom_button(label, fn) {
+    add_custom_button(label, fn, group) {
       const $button = $('<button>');
       buttons[label] = { fn, $button };
+      groups[label] = group;
       return $button;
     },
-    remove_custom_button(label) { delete buttons[label]; },
+    remove_custom_button(label) { delete buttons[label]; delete groups[label]; },
     async reload_doc() { reloads.push(1); },
     dashboard: {
       wrapper: $wrapper,
@@ -112,7 +114,7 @@ function setup(t, { inspect = receipt(), jobs = [], doc = {}, isNew = false, dir
   const mod = { exports: {} };
   factory(context.window, frappe, context.__, context.document, mod, mod.exports);
   return {
-    opened, $imagesSection, api: mod.exports, frm, buttons, calls, shows, $wrapper, $panelHost, $page, alerts, messages, reloads, frappe, events, $, legacy,
+    opened, $imagesSection, api: mod.exports, frm, buttons, groups, calls, shows, $wrapper, $panelHost, $page, alerts, messages, reloads, frappe, events, $, legacy,
     // the element(s) holding the panel: the field's wrapper, or the dashboard sections on a form without the field
     get sections() { return legacy ? dashboardSections : [$panelHost]; },
   };
@@ -132,7 +134,7 @@ test('no buttons or panel for an unsaved gallery', async t => {
 test('saved gallery gets the three buttons and Publish Live is disabled until staged', async t => {
   const s = setup(t);
   await s.api.refresh(s.frm);
-  for (const label of ['Approve and Stage', 'Publish Live', 'Retire']) assert.ok(s.buttons[label], label);
+  for (const label of ['Sync to Webflow (draft)', 'Publish Live', 'Retire']) assert.ok(s.buttons[label], label);
   assert.equal(s.buttons['Publish Live'].$button.prop('disabled'), true);
   assert.equal(s.buttons['Retry'], undefined);
 });
@@ -169,16 +171,16 @@ test('Retire is disabled while the gallery is active', async t => {
   assert.equal(off.buttons.Retire.$button.prop('disabled'), false);
 });
 
-test('Approve and Stage inspects first, then requests with the hash inspect returned', async t => {
+test('Sync to Webflow (draft) inspects first, then requests with the hash inspect returned', async t => {
   const s = setup(t, { inspect: receipt({ current_hash: 'abc123' }) });
   await s.api.refresh(s.frm);
   s.calls.length = 0;
-  await s.buttons['Approve and Stage'].fn();
+  await s.buttons['Sync to Webflow (draft)'].fn();
   await flush();
   const methods = s.calls.filter(c => c.method).map(c => c.method);
   assert.deepEqual(methods, [API + 'inspect', API + 'request']);
   const request = s.calls.find(c => c.method === API + 'request');
-  assert.deepEqual(request.args, { gallery: 'g1', brand: 'lighting_206', operation: 'STAGE', expected_hash: 'abc123' });
+  assert.deepEqual(request.args, { gallery: 'g1', brand: 'lighting_206', operation: 'STAGE', expected_hash: 'abc123', hidden: 0 });
   assert.equal(request.type, 'POST');
 });
 
@@ -263,11 +265,11 @@ test('a dirty form blocks every action: no server call, a message, buttons disab
   const s = setup(t, { dirty: true, jobs: [{ name: 'JOB-3', state: 'FAILED', operation: 'STAGE', last_error: 'x' }],
     inspect: receipt({ state: 'STAGED', approved_hash: 'cur', staged_hash: 'cur' }) });
   await s.api.refresh(s.frm);
-  for (const label of ['Approve and Stage', 'Publish Live', 'Retire', 'Retry']) {
+  for (const label of ['Sync to Webflow (draft)', 'Publish Live', 'Retire', 'Retry']) {
     assert.equal(s.buttons[label].$button.prop('disabled'), true, label);
   }
   s.calls.length = 0;
-  for (const label of ['Approve and Stage', 'Publish Live', 'Retire', 'Retry']) await s.buttons[label].fn();
+  for (const label of ['Sync to Webflow (draft)', 'Publish Live', 'Retire', 'Retry']) await s.buttons[label].fn();
   assert.equal(s.calls.length, 0);
   assert.equal(s.messages.length, 4);
   assert.match(s.messages[0], /Save the gallery first/);
@@ -283,9 +285,9 @@ test('a second click while an action is in flight sends nothing', async t => {
   // Hold the first action inside inspect by making the next inspect wait.
   const original = s.frappe.call;
   s.frappe.call = async args => { if (args.method === API + 'inspect') await gate; return original(args); };
-  const first = s.buttons['Approve and Stage'].fn();
+  const first = s.buttons['Sync to Webflow (draft)'].fn();
   await flush();
-  await s.buttons['Approve and Stage'].fn();
+  await s.buttons['Sync to Webflow (draft)'].fn();
   await s.buttons.Retire.fn();
   release();
   await first;
@@ -311,19 +313,19 @@ test('a failed request clears the busy flag, shows the escaped message and does 
     if (args.method === API + 'request') throw { message: 'Hash <b>changed</b>' };
     return orig(args);
   })(s.frappe.call);
-  await s.buttons['Approve and Stage'].fn();
+  await s.buttons['Sync to Webflow (draft)'].fn();
   assert.equal(s.frm.__ill_gallery_busy, false);
   assert.equal(s.messages.length, 1);
   assert.equal(s.messages[0], 'Hash &lt;b&gt;changed&lt;/b&gt;');
   assert.equal(s.reloads.length, 0);
-  await s.buttons['Approve and Stage'].fn();
+  await s.buttons['Sync to Webflow (draft)'].fn();
   assert.equal(s.messages.length, 2, 'a later click is not blocked');
 });
 
 test('the form reloads after a successful request and after a retry', async t => {
   const s = setup(t, { jobs: [{ name: 'JOB-3', state: 'FAILED', operation: 'STAGE', last_error: 'x' }] });
   await s.api.refresh(s.frm);
-  await s.buttons['Approve and Stage'].fn();
+  await s.buttons['Sync to Webflow (draft)'].fn();
   assert.equal(s.reloads.length, 1);
   assert.equal(s.alerts.length, 1);
   await s.buttons.Retry.fn();
@@ -491,7 +493,7 @@ test('a sidebar the page does not expose is left alone', async t => {
   s.frm.page = {};
   await s.api.refresh(s.frm);
   assert.equal(s.$page.find('.ill-gallery-status').length, 0);
-  assert.ok(s.buttons['Approve and Stage'], 'the panel and buttons still work');
+  assert.ok(s.buttons['Sync to Webflow (draft)'], 'the panel and buttons still work');
 });
 
 const hero = s => s.$imagesSection.find('> .ill-gallery-hero');
@@ -541,23 +543,31 @@ test('the form refreshes the hero preview when rows or the image change', () => 
 
 const LIVE = { state: 'LIVE', approved_hash: 'cur', staged_hash: 'cur', live_hash: 'cur' };
 
-test('View in Webflow sits with the Publication buttons and opens the live gallery page', async t => {
+test('View in Webflow sits left of the Publication group and opens the public page once live', async t => {
   const s = setup(t, { inspect: receipt(LIVE), doc: { slug: 'ode-wellness' } });
   await s.api.refresh(s.frm);
   assert.ok(s.buttons['View in Webflow'], 'button missing');
+  assert.equal(s.groups['View in Webflow'], undefined, 'it is not inside the Publication group');
   assert.equal(s.buttons['View in Webflow'].$button.prop('disabled'), false);
   await s.buttons['View in Webflow'].fn();
   assert.deepEqual(s.opened, [['https://stage.example.com/gallery/ode-wellness', '_blank', 'noopener']]);
-  assert.ok(s.calls.some(c => c.value === 'ilL-Webflow-Brand' && c.name === 'lighting_206' && c.field === 'webflow_site_url'));
+  assert.ok(s.calls.some(c => c.value === 'ilL-Webflow-Brand' && c.name === 'lighting_206'));
 });
 
-test('View in Webflow explains itself for a gallery that is not live, and opens nothing', async t => {
-  for (const extra of [{ state: 'STAGED', staged_hash: 'cur' }, { state: 'RETIRED', live_hash: '' }, {}]) {
+test('View in Webflow opens the staging site while the gallery is staged but not live', async t => {
+  const s = setup(t, { inspect: receipt({ state: 'STAGED', staged_hash: 'cur' }), doc: { slug: 'ode-wellness' } });
+  await s.api.refresh(s.frm);
+  await s.buttons['View in Webflow'].fn();
+  assert.deepEqual(s.opened, [['https://staging.example.com/gallery/ode-wellness', '_blank', 'noopener']]);
+});
+
+test('View in Webflow explains itself for a gallery that is not in Webflow, and opens nothing', async t => {
+  for (const extra of [{ state: 'RETIRED', live_hash: '' }, {}]) {
     const s = setup(t, { inspect: receipt(extra), doc: { slug: 'ode-wellness' } });
     await s.api.refresh(s.frm);
     await s.buttons['View in Webflow'].fn();
     assert.equal(s.opened.length, 0, JSON.stringify(extra));
-    assert.match(s.messages[0], /not live in Webflow yet/);
+    assert.match(s.messages[0], /not in Webflow yet/);
   }
 });
 
@@ -567,8 +577,34 @@ test('View in Webflow asks for the brand site URL when it is missing or unusable
     await s.api.refresh(s.frm);
     await s.buttons['View in Webflow'].fn();
     assert.equal(s.opened.length, 0, siteUrl);
-    assert.match(s.messages[0], /Webflow Site URL/);
+    assert.match(s.messages[0], /Public Site URL/);
+    const staged = setup(t, { inspect: receipt({ state: 'STAGED', staged_hash: 'cur' }), stagingUrl: siteUrl, doc: { slug: 'ode-wellness' } });
+    await staged.api.refresh(staged.frm);
+    await staged.buttons['View in Webflow'].fn();
+    assert.equal(staged.opened.length, 0, siteUrl);
+    assert.match(staged.messages[0], /Staging Site URL/);
   }
+});
+
+test('Publish Live (hidden) asks for a hidden publication, Publish Live for a public one', async t => {
+  const s = setup(t, { inspect: receipt({ state: 'STAGED', approved_hash: 'cur', staged_hash: 'cur' }) });
+  await s.api.refresh(s.frm);
+  assert.equal(s.buttons['Publish Live (hidden)'].$button.prop('disabled'), false);
+  await s.buttons['Publish Live (hidden)'].fn();
+  await s.buttons['Publish Live'].fn();
+  const asked = s.calls.filter(c => c.method && /\.request$/.test(c.method)).map(c => [c.args.operation, c.args.hidden]);
+  assert.deepEqual(asked, [['PUBLISH', 1], ['PUBLISH', 0]]);
+});
+
+test('a live gallery can be switched between hidden and public without staging again', async t => {
+  const hidden = setup(t, { inspect: receipt({ ...LIVE, live_hidden: 1 }) });
+  await hidden.api.refresh(hidden.frm);
+  assert.equal(hidden.buttons['Publish Live (hidden)'].$button.prop('disabled'), true);
+  assert.equal(hidden.buttons['Publish Live'].$button.prop('disabled'), false);
+  const pub = setup(t, { inspect: receipt({ ...LIVE, live_hidden: 0 }) });
+  await pub.api.refresh(pub.frm);
+  assert.equal(pub.buttons['Publish Live'].$button.prop('disabled'), true);
+  assert.equal(pub.buttons['Publish Live (hidden)'].$button.prop('disabled'), false);
 });
 
 test('the gallery address is the site URL, the gallery path and the encoded slug', () => {

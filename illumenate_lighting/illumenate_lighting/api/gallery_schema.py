@@ -80,18 +80,19 @@ PUBLICATION_STATUSES = (
 	"Changes not staged",
 	"Needs staging",
 	"Staged",
+	"Live (hidden)",
 	"Live",
 	"Retired",
 )
 DEFAULT_PUBLICATION_STATUS = "Needs staging"
 
 
-def publication_status(state, staged_hash=None, live_hash=None):
+def publication_status(state, staged_hash=None, live_hash=None, live_hidden=False):
 	"""The status label for one brand's publication record."""
 	label = {
 		"QUEUED": "Queued",
 		"STAGED": "Staged",
-		"LIVE": "Live",
+		"LIVE": "Live (hidden)" if live_hidden else "Live",
 		"FAILED": "Failed",
 		"RETIRED": "Retired",
 	}.get(state)
@@ -103,7 +104,8 @@ def publication_status(state, staged_hash=None, live_hash=None):
 def gallery_status(publications):
 	"""One status for a gallery from its publication records (dicts); no record means not staged."""
 	labels = {
-		publication_status(p.get("state"), p.get("staged_hash"), p.get("live_hash")) for p in publications
+		publication_status(p.get("state"), p.get("staged_hash"), p.get("live_hash"), p.get("live_hidden"))
+		for p in publications
 	}
 	for label in PUBLICATION_STATUSES:
 		if label in labels:

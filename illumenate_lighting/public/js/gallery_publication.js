@@ -1,6 +1,6 @@
 /**
  * Gallery publication panel (plan 6): a brand picker, the readiness list and
- * the Approve and Stage / Publish Live / Retire / Retry buttons on the
+ * the Sync to Webflow (draft) / Publish Live / Retire / Retry buttons on the
  * ilL-Webflow-Gallery form. Every server string is escaped before it is
  * written into the panel. Mirrors public/js/product_publication.js.
  *
@@ -17,7 +17,7 @@
 
 	var API = 'illumenate_lighting.illumenate_lighting.api.gallery_publication.';
 	var JOB = 'ilL-Gallery-Publish-Job';
-	var LABELS = ['Approve and Stage', 'Publish Live', 'Retire', 'Retry', 'View in Webflow'];
+	var LABELS = ['Sync to Webflow (draft)', 'Publish Live (hidden)', 'Publish Live', 'Retire', 'Retry'];
 	// The Galleries collection page on the Webflow site is /gallery (its template page slug is detail_gallery).
 	var GALLERY_PATH = '/gallery/';
 	var SECTION = 'ill-gallery-publication-section';
@@ -28,13 +28,15 @@
 	// Frappe's indicator-pill classes.
 	var STATUS = {
 		needs_staging: { label: 'Needs staging', color: 'orange',
-			hint: 'Not in Webflow yet. Approve and Stage to send it.' },
+			hint: 'Not in Webflow yet. Sync to Webflow (draft) to send it.' },
 		changes: { label: 'Changes not staged', color: 'orange',
-			hint: 'Edited since it was last staged. Approve and Stage again to send the changes.' },
+			hint: 'Edited since it was last staged. Sync to Webflow (draft) again to send the changes.' },
 		queued: { label: 'Queued', color: 'blue',
 			hint: 'Waiting for the n8n workflow to pick it up.' },
 		staged: { label: 'Staged', color: 'yellow',
 			hint: 'Saved as a draft in Webflow. Publish Live to make it public.' },
+		live_hidden: { label: 'Live (hidden)', color: 'purple',
+			hint: 'Published on the Webflow site but kept off the public gallery list. Publish Live to make it public.' },
 		live: { label: 'Live', color: 'green', hint: 'Published on the Webflow site.' },
 		failed: { label: 'Failed', color: 'red',
 			hint: 'The last Webflow job failed. See the Webflow publication section for the error.' },
@@ -56,6 +58,7 @@
 		var key = {
 			QUEUED: 'queued', STAGED: 'staged', LIVE: 'live', FAILED: 'failed', RETIRED: 'retired'
 		}[result.state];
+		if (key === 'live' && result.live_hidden) key = 'live_hidden';
 		if (!key) key = (result.staged_hash || result.live_hash) ? 'changes' : 'needs_staging';
 		return { key: key, label: STATUS[key].label, color: STATUS[key].color, hint: STATUS[key].hint };
 	}
@@ -129,21 +132,25 @@
 		return base + GALLERY_PATH + encodeURIComponent(slug);
 	}
 
-	// Opens the gallery's page on the brand's Webflow site. A staged draft has no public page yet.
-	function viewInWebflow(frm, brand, live) {
+	// Opens the gallery's page on the brand's Webflow site: the public site once the gallery has been
+	// published, the brand's staging site while it is only staged.
+	function viewInWebflow(frm, brand, live, staged) {
 		return async function () {
-			if (!live) {
-				frappe.msgprint(__('This gallery is not live in Webflow yet. Use Publish Live first, then it can be viewed.'));
+			if (!live && !staged) {
+				frappe.msgprint(__('This gallery is not in Webflow yet. Use Sync to Webflow (draft) first.'));
 				return;
 			}
-			var siteUrl = '';
+			var found = {};
 			try {
-				var found = await frappe.db.get_value('ilL-Webflow-Brand', brand, 'webflow_site_url');
-				siteUrl = found && found.message && found.message.webflow_site_url;
-			} catch (error) { siteUrl = ''; }
+				var reply = await frappe.db.get_value('ilL-Webflow-Brand', brand, ['webflow_site_url', 'webflow_staging_url']);
+				found = (reply && reply.message) || {};
+			} catch (error) { found = {}; }
+			var siteUrl = live ? found.webflow_site_url : found.webflow_staging_url;
 			var url = webflowUrl(siteUrl, frm.doc.slug);
 			if (!url) {
-				frappe.msgprint(__('Set the Webflow Site URL on the brand {0} to view galleries in Webflow.', [brand]));
+				frappe.msgprint(live
+					? __('Set the Webflow Public Site URL on the brand {0} to view galleries in Webflow.', [brand])
+					: __('Set the Webflow Staging Site URL on the brand {0} to view staged galleries in Webflow.', [brand]));
 				return;
 			}
 			window.open(url, '_blank', 'noopener');
@@ -256,12 +263,12 @@
 		};
 	}
 
-	function request(frm, brand, operation) {
+	function request(frm, brand, operation, hidden) {
 		return guarded(frm, async function () {
 			var current = await call('inspect', { gallery: frm.doc.name, brand: brand });
 			var receipt = await call('request', {
 				gallery: frm.doc.name, brand: brand, operation: operation,
-				expected_hash: current.message.current_hash,
+				expected_hash: current.message.current_hash, hidden: hidden ? 1 : 0,
 			}, true);
 			frappe.show_alert({ message: __('Publication job: {0}', [receipt.message.job]), indicator: 'green' });
 		});
@@ -271,6 +278,7 @@
 		LABELS.forEach(function (label) {
 			if (frm.remove_custom_button) frm.remove_custom_button(__(label), __('Publication'));
 		});
+		if (frm.remove_custom_button) frm.remove_custom_button(__('View in Webflow'));
 		var brands = await brandChoices();
 		var brand = frm.__ill_gallery_brand || defaultBrand(frm, brands);
 		if (!brand) { setStatusPill(frm, null); renderPanel(frm, brands, '', null, null); return; }
@@ -291,17 +299,24 @@
 		setStatusPill(frm, statusOf(result), brand);
 		renderPanel(frm, brands, brand, result, job);
 		var group = __('Publication');
-		var stage = frm.add_custom_button(__('Approve and Stage'), request(frm, brand, 'STAGE'), group);
+		var stage = frm.add_custom_button(__('Sync to Webflow (draft)'), request(frm, brand, 'STAGE'), group);
 		if (stage && stage.prop) stage.prop('disabled', dirty);
-		var publish = frm.add_custom_button(__('Publish Live'), request(frm, brand, 'PUBLISH'), group);
+		var publishHidden = frm.add_custom_button(__('Publish Live (hidden)'), request(frm, brand, 'PUBLISH', true), group);
+		var publish = frm.add_custom_button(__('Publish Live'), request(frm, brand, 'PUBLISH', false), group);
 		// By hashes only, as on the product form: a save that changed nothing sent leaves the
 		// state NEEDS_REVIEW until the next inspect, but the staged revision is still current.
 		var ready = !!result.current_hash && result.approved_hash === result.current_hash &&
-			result.staged_hash === result.current_hash && result.live_hash !== result.current_hash;
-		if (publish && publish.prop) publish.prop('disabled', dirty || !ready);
+			result.staged_hash === result.current_hash;
+		// The staged revision is already live: the same buttons only change whether it is hidden.
+		var isLive = result.live_hash === result.current_hash && result.state === 'LIVE';
+		var hiddenNow = !!result.live_hidden;
+		if (publishHidden && publishHidden.prop) publishHidden.prop('disabled', dirty || !ready || (isLive && hiddenNow));
+		if (publish && publish.prop) publish.prop('disabled', dirty || !ready || (isLive && !hiddenNow));
 		var retire = frm.add_custom_button(__('Retire'), request(frm, brand, 'RETIRE'), group);
 		if (retire && retire.prop) retire.prop('disabled', dirty || !!frm.doc.is_active);
-		frm.add_custom_button(__('View in Webflow'), viewInWebflow(frm, brand, !!result.live_hash && result.state !== 'RETIRED'), group);
+		// Not in the Publication group, so it sits to the left of it.
+		frm.add_custom_button(__('View in Webflow'),
+			viewInWebflow(frm, brand, !!result.live_hash && result.state !== 'RETIRED', !!result.staged_hash && result.state !== 'RETIRED'));
 		if (job && job.state === 'FAILED') {
 			var retry = frm.add_custom_button(__('Retry'), guarded(frm, async function () {
 				await call('retry', { job: job.name }, true);
