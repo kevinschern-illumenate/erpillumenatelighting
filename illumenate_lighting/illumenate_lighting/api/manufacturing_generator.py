@@ -26,6 +26,7 @@ import frappe
 from frappe import _
 from frappe.utils import flt
 
+from illumenate_lighting.illumenate_lighting.api import tape_strips
 from illumenate_lighting.illumenate_lighting.api.configuration_contract import (
 	DEFAULT_UOM,
 	is_count_uom,
@@ -1022,8 +1023,9 @@ def build_fixture_bom_items(fixture) -> list[dict[str, Any]]:
 	# --- Role 5: LED Tape (calculate from ALL segments for multi-segment) ---
 	tape_item = _get_tape_item(fixture)
 	if tape_item:
-		# For multi-segment fixtures, sum tape from all segments
-		total_tape_mm = _calculate_total_tape_length(fixture)
+		# For multi-segment fixtures, sum tape from all segments; every parallel
+		# strip in the extrusion is bought and cut (tape material = per strip x strips).
+		total_tape_mm = _calculate_tape_material_length(fixture)
 		tape_length_ft = total_tape_mm / 304.8
 		if tape_length_ft > 0:
 			tape_uom = "Foot"
@@ -1409,6 +1411,7 @@ def _generate_item_description(fixture) -> str:
 		f"Total Watts: {fixture.total_watts or 0}W",
 		f"Assembly Mode: {fixture.assembly_mode or 'N/A'}",
 	]
+	lines.extend(_strip_lines(fixture))
 	
 	# Add multi-segment info if applicable
 	if is_multi_segment:
@@ -1447,6 +1450,7 @@ def _generate_bom_remarks(fixture) -> str:
 		f"Total Tape Length: {tape_cut_inches:.1f}\" / {tape_cut_length}mm ({tape_cut_length / 304.8:.2f}ft)",
 		f"Number of Runs: {runs_count}",
 	]
+	lines.extend(_strip_lines(fixture))
 	
 	# Add multi-segment summary
 	if is_multi_segment:
@@ -1473,6 +1477,7 @@ def _generate_bom_remarks(fixture) -> str:
 			segment_info = f" (Segment {segment_idx})" if segment_idx else ""
 			lines.append(
 				f"  Run {run.run_index}: {run_len_inches:.1f}\" / {run_len}mm ({run_len / 304.8:.2f}ft) - {run_watts}W{segment_info}"
+				+ _circuit_label(run)
 			)
 	else:
 		lines.append("  No run data available")
@@ -1571,7 +1576,8 @@ def _generate_traveler_notes(fixture) -> str:
 		"--- LENGTH SPECIFICATIONS ---",
 		f"Requested Length: {requested_inches:.1f}\" / {requested_length}mm",
 		f"Manufacturable Length: {mfg_inches:.1f}\" / {mfg_length}mm",
-		f"Tape Cut Length: {tape_inches:.1f}\" / {tape_cut_length}mm ({tape_cut_length / 304.8:.2f}ft)",
+		f"Tape Cut Length: {tape_inches:.1f}\" / {tape_cut_length}mm ({tape_cut_length / 304.8:.2f}ft)"
+		+ (" per strip" if tape_strips.is_multi_strip(fixture) else ""),
 		f"Difference: {(requested_length - mfg_length) / 25.4:.2f}\" / {requested_length - mfg_length}mm",
 		"",
 		"--- SEGMENT CUT LIST ---",
@@ -1612,6 +1618,7 @@ def _generate_traveler_notes(fixture) -> str:
 		f"Total Tape Length: {tape_inches:.1f}\" / {tape_cut_length}mm ({tape_cut_length / 304.8:.2f}ft)",
 		f"Number of Runs: {runs_count}",
 	])
+	lines.extend(_strip_lines(fixture))
 
 	if fixture.runs:
 		for run in fixture.runs:
@@ -1619,7 +1626,10 @@ def _generate_traveler_notes(fixture) -> str:
 			run_inches = run_mm / 25.4
 			segment_idx = getattr(run, 'segment_index', None)
 			segment_info = f" (Segment {segment_idx})" if segment_idx else ""
-			lines.append(f"  Run {run.run_index}: {run_inches:.1f}\" / {run_mm}mm - {run.run_watts or 0}W{segment_info}")
+			lines.append(
+				f"  Run {run.run_index}: {run_inches:.1f}\" / {run_mm}mm - {run.run_watts or 0}W{segment_info}"
+				+ _circuit_label(run)
+			)
 	else:
 		lines.append("  No run data available")
 
@@ -1627,7 +1637,10 @@ def _generate_traveler_notes(fixture) -> str:
 		from illumenate_lighting.illumenate_lighting.api.linear_build import snapshot
 		lines.extend(["", "--- PHYSICAL CABLE CUTS ---"])
 		for cut in snapshot(fixture)["cables"]:
-			lines.append(f"{cut['key']}: {cut['role']} | {cut['item_code']} | {cut['length_mm']} mm | {cut['qty']:g} {cut['stock_uom']}")
+			quantity = f"{cut['qty']:g} {cut['stock_uom']}" if "qty" in cut else "built to length"
+			lines.append(
+				f"{cut['key']}: {cut['role']}{_cut_strip_label(cut)} | {cut['item_code']} | {cut['length_mm']} mm | {quantity}"
+			)
 
 	# Driver information
 	lines.extend([
@@ -1921,6 +1934,52 @@ def _explicit_endcap_types(fixture) -> bool:
 	)
 
 
+def _strip_lines(fixture) -> list[str]:
+	"""Tape strip lines for a multi-strip build's description, remarks and traveler."""
+	count, mode = tape_strips.strip_setup(fixture)
+	if count <= 1:
+		return []
+	physical = len(tape_strips.physical_runs(fixture.runs or [])) or (fixture.runs_count or 0)
+	return [
+		f"Tape Strips: {count} ({mode}). {tape_strips.feed_summary(count, mode)}",
+		tape_strips.tape_text(_calculate_total_tape_length(fixture), count),
+		f"Physical Runs: {physical}; Leader Cables / Circuits: {fixture.runs_count or 0}",
+	]
+
+
+def _circuit_label(run) -> str:
+	"""' - Run 1, strip A' for a multi-strip circuit row; '' otherwise."""
+	group = run.get("run_group") if hasattr(run, "get") else getattr(run, "run_group", None)
+	if not group:
+		return ""
+	strip = run.get("strip_index") if hasattr(run, "get") else getattr(run, "strip_index", None)
+	strips = run.get("strip_count") if hasattr(run, "get") else getattr(run, "strip_count", None)
+	if strip:
+		return f" - Run {group}, strip {tape_strips.strip_letter(strip)}"
+	return f" - Run {group}, all {strips} strips" if strips and strips > 1 else f" - Run {group}"
+
+
+def _cut_strip_label(cut) -> str:
+	"""' (run 1, strip A)' for a multi-strip cable cut; '' otherwise."""
+	parts = []
+	if cut.get("run_group"):
+		parts.append(f"run {cut['run_group']}")
+	if cut.get("strip"):
+		parts.append(f"strip {tape_strips.strip_letter(cut['strip'])}")
+	return f" ({', '.join(parts)})" if parts else ""
+
+
+def _calculate_tape_material_length(fixture) -> float:
+	"""Tape bought and cut (mm): the per-strip length times the template's parallel strips.
+
+	``_calculate_total_tape_length`` stays the per-strip length, which pricing,
+	descriptions and the preview use.
+	"""
+	count, _mode = tape_strips.strip_setup(fixture)
+	per_strip = _calculate_total_tape_length(fixture)
+	return tape_strips.tape_material_mm(per_strip, count) if count > 1 else per_strip
+
+
 def _calculate_total_tape_length(fixture) -> float:
 	"""
 	Calculate total tape length from all segments for multi-segment fixtures.
@@ -1973,7 +2032,8 @@ def _calculate_jumper_cable_items(fixture) -> list:
 		if end_jumper_item and end_jumper_len > 0:
 			if end_jumper_item not in jumper_by_item:
 				jumper_by_item[end_jumper_item] = 0
-			jumper_by_item[end_jumper_item] += 1
+			# Separate Feeds: one jumper per strip at each joint (tape_strips).
+			jumper_by_item[end_jumper_item] += tape_strips.cables_per_joint(*tape_strips.strip_setup(fixture))
 	
 	# If no jumper items found on segments, try to determine from user_segments
 	if not jumper_by_item and hasattr(fixture, 'user_segments') and fixture.user_segments:

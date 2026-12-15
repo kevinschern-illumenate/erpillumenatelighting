@@ -1839,6 +1839,36 @@ class Model(unittest.TestCase):
 		self.assertIsNone(hint["watts"])
 		self.assertEqual(hint["snapped_in"], 96.0)
 
+	def test_a_two_strip_linear_run_splits_on_the_circuit_watts(self):
+		"""Separate Feeds: watts are the fixture's (both strips), the 85 W split caps one strip's circuit;
+		Single Feed: one leader carries both strips, so the split caps the fixture watts."""
+		sample = json.loads((FIXTURES / "catalog.sample.json").read_text(encoding="utf-8"))
+		for mode, circuit in (("Separate Feeds", 4.4), ("Single Feed", 8.8)):
+			catalog = json.loads(json.dumps(sample))
+			template = catalog["fixture_templates"][0]
+			template.update(tape_strips=2, strip_feed_mode=mode)
+			for combo in template["linear"]["combos"]:
+				for tape in combo["tapes"]:
+					tape["w_per_ft_circuit"] = round(tape["w_per_ft"] * (1 if mode == "Separate Feeds" else 2), 4)
+					tape["w_per_ft"] = round(tape["w_per_ft"] * 2, 4)
+			with tempfile.TemporaryDirectory() as folder:
+				path = Path(folder) / "catalog.json"
+				path.write_text(json.dumps(catalog), encoding="utf-8")
+				loaded = self.lisp.call("il-catalog-read", str(path))
+			lisp_template = self.lisp.call("il-cat-template", loaded, "Linear Fixture", "ILL-RA01-SW")
+			choices = to_alist({"package": "SW-2835", "environment": "Dry", "cct": "2700K", "lens": "White", "output": 350})
+			style = self.lisp.call("il-linear-style", lisp_template, choices, "Shelf light")
+			with self.subTest(mode=mode):
+				hint = plain(self.lisp.call("il-run-hint", run("F1-01", [[0, 0, 0], [480, 0, 0]], "custom:Shelf light"), style, loaded))
+				endcap = to_python_json(lisp_template)["endcap_allowance_in"]
+				leader = to_python_json(lisp_template)["leader_allowance_in"]
+				lit = cad_subset.linear_lit([480.0], endcap, leader, 50)
+				variant = {"w_per_ft": 8.8, "w_per_ft_circuit": circuit}
+				split = cad_subset.run_split(lit["lit_in"], cad_subset.split_w_per_ft(variant), 50, False, 32.8)
+				self.assertEqual(hint["watts"], cad_subset.run_watts(lit["lit_in"], 8.8))
+				self.assertEqual((hint["max_run_ft"], hint["runs_count"]), (split["max_run_ft"], split["runs_count"]))
+				self.assertEqual(hint["max_run_ft"], round(min(85 / circuit, 32.8), 2))
+
 	def test_a_linear_run_counts_toward_its_drawn_supply(self):
 		_template, style = self.linear_style()
 		values = alist(self.model)

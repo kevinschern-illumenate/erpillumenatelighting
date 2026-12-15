@@ -18,7 +18,7 @@
     <li>
       <strong>{{ member.label | e }}</strong>:
       {% if member.get('length') %}
-        {{ member.length | e }}{% if member.pieces | length > 1 %} ({{ member.pieces | join(' + ') | e }}){% endif %}{% if member.get('leader') %} · {{ member.leader | e }} {{ _('leader') }}{% endif %}
+        {{ member.length | e }}{% if member.pieces | length > 1 %} ({{ member.pieces | join(' + ') | e }}){% endif %}{% if member.get('leader') %} · {{ member.leader | e }} {{ _('leader') }}{% if member.get('leader_count') %} x{{ member.leader_count | e }}{% endif %}{% endif %}
       {% else %}
         {{ member.get('area') | e }}{% if member.panels %} · {{ member.panels | e }} {{ _('panels') }}{% endif %}
       {% endif %}

@@ -23,6 +23,11 @@
   "column_break_defaults",
   "assembled_max_len_mm",
   "leader_allowance_mm_per_fixture",
+  "tape_strips_section",
+  "tape_strip_count",
+  "column_break_tape_strips",
+  "tape_strip_feed_mode",
+  "tape_strip_summary",
   "spec_sheet_details_section",
   "minimum_side_bend_diameter_mm",
   "spec_sheet_details_column",
@@ -208,6 +213,39 @@
    "fieldname": "leader_allowance_mm_per_fixture",
    "fieldtype": "Int",
    "label": "Leader Allowance per Fixture (mm)"
+  },
+  {
+   "description": "Extrusions that hold more than one parallel strip of LED tape. Wattage, tape quantity, leaders and light output follow the strips; the run length limit stays the tape's own.",
+   "fieldname": "tape_strips_section",
+   "fieldtype": "Section Break",
+   "label": "Tape Strips"
+  },
+  {
+   "default": "1",
+   "description": "1 for a normal extrusion. 2 if the extrusion holds two parallel strips of tape.",
+   "fieldname": "tape_strip_count",
+   "fieldtype": "Int",
+   "label": "Tape strips per fixture",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "column_break_tape_strips",
+   "fieldtype": "Column Break"
+  },
+  {
+   "depends_on": "eval:doc.tape_strip_count > 1",
+   "description": "Single Feed: strips are wired together inside the extrusion; one leader feeds all of them. Separate Feeds: each strip needs its own leader.",
+   "fieldname": "tape_strip_feed_mode",
+   "fieldtype": "Select",
+   "label": "Tape strip feed",
+   "mandatory_depends_on": "eval:doc.tape_strip_count > 1",
+   "options": "\nSingle Feed\nSeparate Feeds"
+  },
+  {
+   "depends_on": "eval:doc.tape_strip_count > 1",
+   "fieldname": "tape_strip_summary",
+   "fieldtype": "HTML",
+   "label": "Tape strip summary"
   },
   {
    "collapsible": 1,
@@ -647,7 +685,7 @@
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-01 12:00:00.000000",
+ "modified": "2026-12-15 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "ilLumenate Lighting",
  "name": "ilL-Fixture-Template",

@@ -356,6 +356,11 @@
       "exclusiveMinimum": 0,
       "maximum": 9007199254740991
      },
+     "strips": {
+      "type": "integer",
+      "minimum": 2,
+      "maximum": 4
+     },
      "spaceId": {
       "type": "string",
       "minLength": 1,
@@ -2343,6 +2348,11 @@
         "type": "integer",
         "exclusiveMinimum": 0,
         "maximum": 9007199254740991
+       },
+       "strips": {
+        "type": "integer",
+        "minimum": 2,
+        "maximum": 4
        },
        "env": {
         "type": "string",

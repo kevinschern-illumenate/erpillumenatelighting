@@ -5,6 +5,7 @@ import frappe
 from frappe.model.document import Document
 
 from illumenate_lighting.illumenate_lighting import template_link, template_listing
+from illumenate_lighting.illumenate_lighting.api import tape_strips
 from illumenate_lighting.illumenate_lighting.web_listing import apply_product_status
 
 # Maps each allowed-option type to the Link field that carries its value.
@@ -32,6 +33,37 @@ class ilLFixtureTemplate(Document):
 		template_link.validate_template(self)
 		template_listing.refresh_template(self)
 		self._dedupe_allowed_options()
+		self._validate_tape_strips()
+
+	def _validate_tape_strips(self):
+		"""Normalise the strip count (blank or 0 = 1) and feed mode; refuse bad values.
+
+		A count above 1 needs a feed mode; a count of 1 clears it. Changing the
+		count on a template that open Quotations or Sales Orders already use only
+		affects builds made from now on, so warn the author.
+		"""
+		try:
+			count, mode = tape_strips.validate_fields(self.get("tape_strip_count"), self.get("tape_strip_feed_mode"))
+		except ValueError as exc:
+			frappe.throw(str(exc))
+		self.tape_strip_count = count
+		self.tape_strip_feed_mode = mode
+		if self.is_new():
+			return
+		before = self.get_doc_before_save()
+		if not before:
+			return
+		if tape_strips.strip_setup(before) == (count, mode):
+			return
+		open_documents = _open_documents_using(self.name)
+		if open_documents:
+			frappe.msgprint(
+				f"Tape strips changed to {tape_strips.describe(count, mode) or '1 tape strip'}. "
+				f"{open_documents} open Quotation or Sales Order line(s) use this template: their saved "
+				"builds keep the old strip count; only fixtures configured from now on use the new one.",
+				title="Tape strips changed",
+				indicator="orange",
+			)
 
 	def _dedupe_allowed_options(self):
 		"""Remove duplicate ``(option_type, value)`` rows from allowed_options.
@@ -62,6 +94,31 @@ class ilLFixtureTemplate(Document):
 
 		if len(kept) != len(rows):
 			self.set("allowed_options", kept)
+
+
+def _open_documents_using(template):
+	"""Open (draft or submitted, not closed) Quotation / Sales Order lines whose build uses ``template``."""
+	total = 0
+	for parent, child, statuses in (
+		("Quotation", "Quotation Item", ("Lost", "Ordered", "Expired", "Cancelled")),
+		("Sales Order", "Sales Order Item", ("Completed", "Closed", "Cancelled")),
+	):
+		try:
+			rows = frappe.db.sql(
+				f"""
+				select count(*) from `tab{child}` child
+				join `tab{parent}` parent on parent.name = child.parent
+				join `tabilL-Configured-Fixture` build on build.name = child.ill_configured_fixture
+				where build.fixture_template = %s and parent.docstatus < 2
+					and parent.status not in %s
+				""",
+				(template, statuses),
+			)
+		except Exception:
+			# The custom link column is missing on a site without the commercial fields.
+			continue
+		total += int(rows[0][0] if rows else 0)
+	return total
 
 
 # ──────────────────────────────────────────────────────────

@@ -102,6 +102,59 @@ class CadCatalog(unittest.TestCase):
 		)
 		self.assertEqual([row["value"] for row in linear["feed_directions"]], ["Back", "End"])
 
+	def test_one_strip_templates_carry_no_strip_keys(self):
+		linear = self.payload["fixture_templates"][0]
+		self.assertNotIn("tape_strips", linear)
+		self.assertNotIn("strip_feed_mode", linear)
+		for combo in linear["linear"]["combos"]:
+			for tape in combo["tapes"]:
+				self.assertNotIn("w_per_ft_circuit", tape)
+
+	def two_strips(self, mode):
+		data = records()
+		data["fixture_templates"][0].update(tape_strip_count=2, tape_strip_feed_mode=mode)
+		return self.module.build_payload(data)["fixture_templates"][0]
+
+	def test_two_strip_templates_give_fixture_watts_and_the_circuit_watts(self):
+		single = {
+			(c["led_package"], c["environment"], c["cct"], c["lens"]): c
+			for c in self.payload["fixture_templates"][0]["linear"]["combos"]
+		}
+		for mode, per_circuit in (("Separate Feeds", 1), ("Single Feed", 2)):
+			template = self.two_strips(mode)
+			self.assertEqual((template["tape_strips"], template["strip_feed_mode"]), (2, mode))
+			for combo in template["linear"]["combos"]:
+				one = single[(combo["led_package"], combo["environment"], combo["cct"], combo["lens"])]
+				w = one["tapes"][0]["w_per_ft"]
+				for tape in combo["tapes"]:
+					self.assertEqual(tape["w_per_ft"], round(w * 2, 4))
+					self.assertEqual(tape["w_per_ft_circuit"], round(w * per_circuit, 4))
+					self.assertEqual(tape["max_run_vd_ft"], one["tapes"][0]["max_run_vd_ft"])
+
+	def test_two_strips_deliver_twice_the_light(self):
+		# 600 lm/ft tape behind White (56 %): one strip 336 -> 350; two strips 672 -> 500 (the top level).
+		combos = {
+			(c["led_package"], c["cct"], c["lens"], c["environment"]): c["outputs"]
+			for c in self.two_strips("Separate Feeds")["linear"]["combos"]
+		}
+		self.assertIn(500, combos[("SW-2835", "2700K", "White", "Dry")])
+		self.assertNotIn(150, combos[("SW-2835", "2700K", "White", "Dry")])
+
+	def test_templates_load_the_strip_fields_only_where_the_site_has_them(self):
+		fields = [
+			"leader_allowance_mm_per_fixture",
+			"tape_strip_count",
+			"tape_strip_feed_mode",
+			*self.module.META_FIELDS,
+		]
+		self.assertNotIn("tape_strip_count", self.module.META_FIELDS)
+		with load_service(MODULE) as (module, frappe):
+			frappe.db.has_column.side_effect = lambda doctype, field: field != "tape_strip_count"
+			self.assertEqual(
+				module._present(module.FIXTURE_TEMPLATE, fields),
+				[field for field in fields if field != "tape_strip_count"],
+			)
+
 	def test_linear_template_without_buildable_tape_has_no_options(self):
 		data = records()
 		data["linear"]["tape_rows"]["ILL-RA01-SW"] = [{"tape_offering": "OFF-GONE"}]
@@ -288,7 +341,10 @@ class CadCatalog(unittest.TestCase):
 		self.assertNotIn("environments", profiles["CH-RA01-BK"])
 
 	def test_features_are_listed_and_hashed(self):
-		self.assertEqual(self.payload["features"], ["ip_rating", "kit_options", "kit_tapes", "styles_scope", "template_meta"])
+		self.assertEqual(
+			self.payload["features"],
+			["ip_rating", "kit_options", "kit_tapes", "styles_scope", "tape_strips", "template_meta"],
+		)
 		self.assertNotIn("features", self.module.PER_USER_KEYS)
 
 	def test_templates_stay_compact(self):

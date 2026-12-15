@@ -92,6 +92,7 @@
   "kit_options",
   "kit_tapes",
   "styles_scope",
+  "tape_strips",
   "template_meta"
  ],
  "fixture_templates": [
@@ -428,7 +429,7 @@
   }
  ],
  "generated_at": "2026-11-20 09:00:00",
- "hash": "8fc160b08eaa133603b8f8970907a7206bcc42a5637fc4847a1fc990457e42f6",
+ "hash": "c6fbb1f2c16fcde86b6abc1f7bfc976b7733df5c2f74f2aa05b9ca6cb5828708",
  "kit_templates": [
   {
    "code": "KIT-AZ01",

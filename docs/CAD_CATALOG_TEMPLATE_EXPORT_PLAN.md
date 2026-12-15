@@ -277,6 +277,13 @@ Rules (mirror `extrusion_kit_configurator`, not re-invent):
 Same metadata as 4.2: `feed_lengths`, length limits, `leader_allowance_in`, `top_bend_radius_in`,
 `series`, `spec_sheet_url`, `compatible_psus`, `updated_on`. The `linear` cascade is unchanged.
 
+Multi-strip templates (feature `tape_strips`, toolkit 0.13.0): a template with more than one tape strip
+per extrusion carries `tape_strips` and `strip_feed_mode` (absent for one strip). Its delivered outputs
+are the fixture's (tape lm/ft x transmission x strips) and each `combos[].tapes` entry gives `w_per_ft`
+for the whole fixture (every strip) and `w_per_ft_circuit`, what one leader carries (one strip in
+Separate Feeds, every strip in Single Feed). The toolkit's run split and Bluebeam's max run use
+`w_per_ft_circuit`; watts and the profile heat check use `w_per_ft`.
+
 ### 4.4 `profiles[]` additions
 
 `max_w_per_ft` (thermal limit, already on `ilL-Spec-Profile`) and `environments` (from

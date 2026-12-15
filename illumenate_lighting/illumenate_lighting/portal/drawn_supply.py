@@ -77,6 +77,8 @@ def circuits_by_supply(rows, covered):
 				)
 			continue
 		build = next((part for part in row.get("parts") or [] if part.get("part") != KIT_PART), None)
+		# runs_count is circuits (one leader, one driver output each), also for a multi-strip
+		# fixture (api/tape_strips.py), so its watts split evenly over them.
 		if build:
 			add(covered.get(row.get("id")), row.get("id"), build.get("watts"), build.get("runs_count"))
 	return circuits

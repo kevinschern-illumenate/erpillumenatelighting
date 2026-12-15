@@ -1303,6 +1303,19 @@ function copyToClipboard(elementId) {
 	});
 }
 
+// Multi-strip extrusions (api/tape_strips.py): run rows are circuits, one leader each.
+function tapeStripsSummary(computed) {
+	if (!computed || !computed.tape_strip_count) return '';
+	var mode = String(computed.tape_strip_feed_mode || '').toLowerCase();
+	return ' (' + __('{0} runs; {1} tape strips, {2}', [computed.physical_runs_count, computed.tape_strip_count, mode]) + ')';
+}
+
+function tapeStripCell(run) {
+	if (!run.run_group) return '';
+	var letter = run.strip_index ? ('ABCD'.charAt(run.strip_index - 1) || String(run.strip_index)) : __('all');
+	return run.run_group + ' / ' + letter;
+}
+
 function copyBothToClipboard() {
 	var partNumber = $('#' + 'partNumberValue')[0].innerText;
 	var description = $('#' + 'partDescriptionValue')[0].innerText;
@@ -1408,7 +1421,8 @@ function displayResults(result) {
 		
 		$('#manufacturingResults').show();
 		$('#profileSegmentsCount').text(result.computed.segments_count);
-		$('#runsCount').text(result.computed.runs_count);
+		$('#runsCount').text(result.computed.runs_count + tapeStripsSummary(result.computed));
+		$('#runsCount').closest('tr').find('td').first().text(result.computed.tape_strip_count ? __('Leader cables / circuits') : __('LED Tape Runs'));
 		$('#endcapsCount').text(result.computed.total_endcaps);
 		$('#mountingCount').text(result.computed.total_mounting_accessories);
 		$('#totalWatts').text(result.computed.total_watts + ' W');
@@ -1438,9 +1452,11 @@ function displayResults(result) {
 		// Display LED run details for complex fixtures
 		if (result.computed.runs && result.computed.runs.length > 0) {
 			$('#ledRunDetailsPanel').show();
+			var strips = !!result.computed.tape_strip_count;
 			var runsHtml = '<table class="table table-sm table-bordered mb-0">';
 			runsHtml += '<thead class="thead-light"><tr>';
-			runsHtml += '<th>' + __('Run') + '</th>';
+			runsHtml += '<th>' + (strips ? __('Leader') : __('Run')) + '</th>';
+			if (strips) runsHtml += '<th>' + __('Run / Strip') + '</th>';
 			runsHtml += '<th>' + __('Segment') + '</th>';
 			runsHtml += '<th>' + __('Length') + '</th>';
 			runsHtml += '<th>' + __('Watts') + '</th>';
@@ -1452,6 +1468,7 @@ function displayResults(result) {
 				var lengthFt = (run.run_len_mm / MM_PER_FOOT).toFixed(2);
 				runsHtml += '<tr>';
 				runsHtml += '<td class="text-center">' + run.run_index + '</td>';
+				if (strips) runsHtml += '<td class="text-center">' + tapeStripCell(run) + '</td>';
 				runsHtml += '<td class="text-center">' + run.segment_index + '</td>';
 				runsHtml += '<td class="text-right">' + lengthIn + '" (' + lengthFt + ' ft)</td>';
 				runsHtml += '<td class="text-right">' + run.run_watts.toFixed(1) + ' W</td>';

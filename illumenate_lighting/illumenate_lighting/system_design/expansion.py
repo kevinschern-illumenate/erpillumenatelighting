@@ -147,7 +147,7 @@ def _allocations(plan):
 	return rows
 
 
-def _run(index, length_mm, watts, method, feeds=None, part_number=None):
+def _run(index, length_mm, watts, method, feeds=None, part_number=None, strips=None):
 	run = {
 		"runIndex": int(index),
 		"lengthFt": round(float(length_mm) / units.MM_PER_FT, units.PAYLOAD_DECIMALS) if length_mm else None,
@@ -158,7 +158,19 @@ def _run(index, length_mm, watts, method, feeds=None, part_number=None):
 		run["feeds"] = feeds
 	if part_number:
 		run["partNumber"] = part_number
+	if strips:
+		run["strips"] = strips
 	return run
+
+
+def _run_strips(row):
+	"""Parallel strips one ``runs`` row carries (``api/tape_strips.py``): a Single Feed row of a
+	multi-strip build (no ``strip_index``) carries every strip; a Separate Feeds row is one strip, as is
+	every single-strip row. None when it is one, so one-strip builds expand exactly as before."""
+	count = int((row or {}).get("strip_count") or 0)
+	if count > 1 and not (row or {}).get("strip_index"):
+		return count
+	return None
 
 
 def _member_offering(member):
@@ -214,11 +226,20 @@ def _build(doc, family, runs, context, **extra):
 
 
 def linear_build(doc, context):
-	"""``ilL-Configured-Fixture``: the runs table, each run fed by its own leader."""
+	"""``ilL-Configured-Fixture``: the runs table, each run fed by its own leader.
+
+	A runs row is one circuit (``api/tape_strips.py``), so a multi-strip build is one design run per
+	circuit: Separate Feeds rows are one strip each, a Single Feed row carries ``strips`` of them."""
 	feed = context["feed_types"].get(doc.get("power_feed_type"))
 	method = feed_method(feed, end_fed=bool(str(doc.get("feed_direction_end") or "").strip()))
 	runs = [
-		_run(row.get("run_index") or i, row.get("run_len_mm"), row.get("run_watts"), method)
+		_run(
+			row.get("run_index") or i,
+			row.get("run_len_mm"),
+			row.get("run_watts"),
+			method,
+			strips=_run_strips(row),
+		)
 		for i, row in enumerate(sorted(doc.get("runs") or [], key=lambda r: r.get("run_index") or 0), 1)
 	]
 	return _build(
@@ -318,8 +339,18 @@ def group_build(doc, context):
 		if part_number and part_number not in part_numbers:
 			part_numbers.append(part_number)
 		for position, circuit in enumerate(member.get("circuits") or []):
-			length = member_runs[position].get("run_len_mm") if position < len(member_runs) else None
-			runs.append(_run(len(runs) + 1, length, circuit.get("watts"), "end", part_number=part_number))
+			member_run = member_runs[position] if position < len(member_runs) else {}
+			length = member_run.get("run_len_mm")
+			runs.append(
+				_run(
+					len(runs) + 1,
+					length,
+					circuit.get("watts"),
+					"end",
+					part_number=part_number,
+					strips=_run_strips(member_run),
+				)
+			)
 			keys[str(circuit.get("run_key"))] = len(runs)
 		offering = _member_offering(member)
 		if offering:

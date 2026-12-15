@@ -126,6 +126,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, now
 
+from illumenate_lighting.illumenate_lighting.api import tape_strips
 from illumenate_lighting.illumenate_lighting.api.cable_materials import jumper_item
 from illumenate_lighting.illumenate_lighting.api.item_availability import (
 	allowed_tape_offering_rows,
@@ -858,6 +859,7 @@ def validate_and_quote(
 		return response
 
 	response["resolved_items"].update(resolved_result)
+	response["messages"].extend(_tape_strip_messages(computed_result, resolved_result.get("profile_item")))
 
 	# If no mounting accessory resolved (e.g. screw-through-back method),
 	# ensure total_mounting_accessories is 0 since there's nothing to ship.
@@ -1639,6 +1641,7 @@ def validate_and_quote_multisegment(
 		return response
 
 	response["resolved_items"].update(resolved_result)
+	response["messages"].extend(_tape_strip_messages(computed_result, resolved_result.get("profile_item")))
 
 	# If no mounting accessory resolved (e.g. screw-through-back method),
 	# ensure total_mounting_accessories is 0 since there's nothing to ship.
@@ -1857,8 +1860,14 @@ def _compute_multisegment_outputs(
 		fixture_template_code, endcap_color_code
 	)
 
-	# Compute max run length
-	if watts_per_ft > 0:
+	# Parallel tape strips (template): the run rows below are circuits (one leader each).
+	strip_count, strip_mode = tape_strips.strip_setup(template_doc)
+
+	# Compute max run length. The watt cap is the load on one circuit: in Single
+	# Feed one leader carries every strip.
+	if strip_count > 1:
+		max_run_ft_by_watts = tape_strips.watt_cap_run_ft(MAX_WATTS_PER_RUN, watts_per_ft, strip_count, strip_mode)
+	elif watts_per_ft > 0:
 		max_run_ft_by_watts = MAX_WATTS_PER_RUN / watts_per_ft
 	else:
 		max_run_ft_by_watts = float("inf")
@@ -2145,6 +2154,7 @@ def _compute_multisegment_outputs(
 	all_runs = []
 	total_runs = 0
 	total_watts = 0.0
+	exact_run_lengths_mm = []
 
 	if not has_errors and total_tape_length > 0:
 		# Calculate total runs needed based on total tape length
@@ -2179,6 +2189,7 @@ def _compute_multisegment_outputs(
 				run_len = remaining_tape_to_process
 
 			remaining_tape_to_process -= run_len
+			exact_run_lengths_mm.append(run_len)
 			run_watts = (run_len / MM_PER_FOOT) * watts_per_ft
 			total_watts += run_watts
 
@@ -2203,6 +2214,24 @@ def _compute_multisegment_outputs(
 			})
 
 		total_runs = total_runs_needed
+
+	# Multi-strip: each physical run becomes one circuit (Single Feed) or one circuit
+	# per strip (Separate Feeds); every circuit of physical run 1 - and, for strip
+	# builds, of every later run - is fed with segment 1's start leader length.
+	physical_runs_count = total_runs
+	if strip_count > 1 and all_runs:
+		first_leader_mm = int(segment_data_list[0]["start_cable_len"]) if segment_data_list else int(leader_allowance_mm)
+		all_runs = tape_strips.expand_runs(
+			[
+				{**run, "run_len_mm": exact, "leader_len_mm": first_leader_mm}
+				for run, exact in zip(all_runs, exact_run_lengths_mm, strict=True)
+			],
+			strip_count,
+			strip_mode,
+			watts_per_ft,
+		)
+		total_runs = len(all_runs)
+		total_watts = sum(run["run_watts"] for run in all_runs)
 
 	# Calculate mounting accessories (based on total length, typically every 600mm)
 	mounting_spacing_mm = 600  # Standard mounting clip spacing
@@ -2271,6 +2300,8 @@ def _compute_multisegment_outputs(
 		"override_max_run_ft_active": override_max_run_ft_active,
 		# Only present when chosen, so default builds keep their identity.
 		**({"equal_length_runs": True} if equal_length_runs else {}),
+		# Only present for a multi-strip template, so single-strip builds keep their identity.
+		**tape_strips.computed_keys(strip_count, strip_mode, physical_runs_count, total_tape_length, watts_per_ft),
 		"segments": profile_lens_segments,
 		"user_segments": all_segments,
 		"runs": all_runs,
@@ -2590,6 +2621,24 @@ def _resolve_multisegment_items(
 	return resolved, messages, is_valid
 
 
+def _set_tape_strips(doc, computed: dict) -> None:
+	"""Seal the template's strip setup on a multi-strip build (read by cables, BOM, travelers)."""
+	if computed.get("tape_strip_count"):
+		doc.tape_strip_count = int(computed["tape_strip_count"])
+		doc.tape_strip_feed_mode = computed.get("tape_strip_feed_mode")
+
+
+def _strip_run_fields(run: dict) -> dict:
+	"""Circuit columns of a multi-strip run row; {} for a single-strip build."""
+	if not run.get("run_group"):
+		return {}
+	return {
+		"run_group": run.get("run_group"),
+		"strip_index": run.get("strip_index") or 0,
+		"strip_count": run.get("strip_count") or 1,
+	}
+
+
 def _create_or_update_multisegment_fixture(
 	fixture_template_code: str,
 	finish_code: str,
@@ -2752,6 +2801,7 @@ def _create_or_update_multisegment_fixture(
 		})
 
 	# Clear and set runs
+	_set_tape_strips(doc, computed)
 	doc.runs = []
 	for run in computed.get("runs", []):
 		doc.append("runs", {
@@ -2761,6 +2811,7 @@ def _create_or_update_multisegment_fixture(
 			"run_watts": run.get("run_watts", 0.0),
 			"leader_item": run.get("leader_item") or resolved_items.get("leader_item"),
 			"leader_len_mm": run.get("leader_len_mm", 0),
+			**_strip_run_fields(run),
 		})
 
 	# Set driver allocations
@@ -3188,10 +3239,16 @@ def _compute_manufacturable_outputs(
 	# Convert tape length to feet: total_ft = mm_to_ft(L_tape_cut_mm)
 	total_ft = L_tape_cut / MM_PER_FOOT
 
+	# Parallel tape strips (template): the run rows below are circuits (one leader each).
+	strip_count, strip_mode = tape_strips.strip_setup(template_doc)
+
 	# Compute watts-based max run length: max_run_ft_by_watts = MAX_WATTS_PER_RUN / watts_per_ft
 	# Note: If watts_per_ft is 0 or negative (invalid), we use infinity which results in
 	# a single run for the entire tape. Validation should catch invalid tape specs upstream.
-	if watts_per_ft > 0:
+	# The cap is the load on one circuit: in Single Feed one leader carries every strip.
+	if strip_count > 1:
+		max_run_ft_by_watts = tape_strips.watt_cap_run_ft(MAX_WATTS_PER_RUN, watts_per_ft, strip_count, strip_mode)
+	elif watts_per_ft > 0:
 		max_run_ft_by_watts = MAX_WATTS_PER_RUN / watts_per_ft
 	else:
 		max_run_ft_by_watts = float("inf")
@@ -3235,6 +3292,7 @@ def _compute_manufacturable_outputs(
 		equal_lengths_mm = equal_run_lengths(L_tape_cut, max_run_mm, cut_increment_mm)
 		runs_count = len(equal_lengths_mm)
 
+	exact_run_lengths_mm = []
 	for i in range(runs_count):
 		run_index = i + 1
 		if equal_lengths_mm:
@@ -3247,6 +3305,7 @@ def _compute_manufacturable_outputs(
 			run_len_mm = max(0, remaining_tape_mm)
 
 		remaining_tape_mm = max(0, remaining_tape_mm - run_len_mm)
+		exact_run_lengths_mm.append(run_len_mm)
 
 		# Calculate watts for this run
 		run_ft = run_len_mm / MM_PER_FOOT
@@ -3260,7 +3319,19 @@ def _compute_manufacturable_outputs(
 			"leader_len_mm": int(leader_allowance_mm_per_fixture),
 		})
 
-	# Leader cable rule (locked): leader_qty = runs_count
+	# Multi-strip: the rows above are physical runs; each becomes one circuit (Single
+	# Feed) or one circuit per strip (Separate Feeds), watts counting every strip.
+	physical_runs_count = runs_count
+	if strip_count > 1:
+		runs = tape_strips.expand_runs(
+			[{**run, "run_len_mm": exact} for run, exact in zip(runs, exact_run_lengths_mm, strict=True)],
+			strip_count,
+			strip_mode,
+			watts_per_ft,
+		)
+		runs_count = len(runs)
+
+	# Leader cable rule (locked): leader_qty = runs_count (one leader per circuit)
 	leader_qty = runs_count
 
 	# Total watts
@@ -3308,10 +3379,51 @@ def _compute_manufacturable_outputs(
 		"override_max_run_ft_active": override_max_run_ft_active,
 		# Only present when chosen, so default builds keep their identity.
 		**({"equal_length_runs": True} if equal_length_runs else {}),
+		# Only present for a multi-strip template, so single-strip builds keep their identity.
+		**tape_strips.computed_keys(strip_count, strip_mode, physical_runs_count, L_tape_cut, watts_per_ft),
 		# Task 3.4 outputs
 		"assembly_mode": assembly_mode,
 		"assembled_max_len_mm": int(assembled_max_len_mm),
 	}
+
+
+def _tape_strip_messages(computed: dict[str, Any], profile_item: str | None) -> list[dict[str, str]]:
+	"""Notes for a multi-strip build: how it is fed and the extrusion's heat rating.
+
+	Two strips double the load on the extrusion. ``ilL-Spec-Profile.max_w_per_ft``
+	is its rating; going over it is a warning (not a block) until production
+	confirms the ratings are authored for every multi-strip profile.
+	"""
+	count = computed.get("tape_strip_count")
+	if not count:
+		return []
+	mode = computed.get("tape_strip_feed_mode")
+	messages = [{
+		"severity": "info",
+		"text": (
+			f"{tape_strips.describe(count, mode).capitalize()}: {tape_strips.feed_summary(count, mode)} "
+			f"{computed.get('runs_count', 0)} leader cable(s) over {computed.get('physical_runs_count', 0)} run(s)."
+		),
+		"field": None,
+	}]
+	total = computed.get("watts_per_ft_total") or 0
+	rated = None
+	if profile_item:
+		rated = frappe.db.get_value("ilL-Spec-Profile", {"item": profile_item}, "max_w_per_ft")
+	try:
+		rated = float(rated or 0)
+	except (TypeError, ValueError):
+		rated = 0
+	if rated > 0 and total > rated + 1e-9:
+		messages.append({
+			"severity": "warning",
+			"text": (
+				f"{count} strips x {computed.get('watts_per_ft_per_strip')} W/ft = {total:g} W/ft of fixture, "
+				f"over the extrusion's rated {rated:g} W/ft (Max Tape Load). Engineering review is advised."
+			),
+			"field": "tape_offering_id",
+		})
+	return messages
 
 
 def _validate_computed_edge_cases(
@@ -3406,12 +3518,21 @@ def _validate_computed_edge_cases(
 			"field": None,
 		})
 
+	# Run guards count circuits (leaders). A multi-strip build names its physical runs too.
+	if computed.get("tape_strip_count"):
+		runs_text = (
+			f"{runs_count} circuits ({computed.get('physical_runs_count')} physical runs x "
+			f"{computed.get('tape_strip_count')} tape strips)"
+		)
+	else:
+		runs_text = f"{runs_count} runs"
+
 	# Check 4: Runs count is excessively high (warning)
 	if runs_count > MAX_REASONABLE_RUNS:
 		messages.append({
 			"severity": "warning",
 			"text": (
-				f"Configuration requires {runs_count} runs, which is unusually high. "
+				f"Configuration requires {runs_text}, which is unusually high. "
 				f"Consider checking the tape wattage and length configuration."
 			),
 			"field": None,
@@ -3422,7 +3543,7 @@ def _validate_computed_edge_cases(
 		messages.append({
 			"severity": "error",
 			"text": (
-				f"Configuration requires {runs_count} runs, which exceeds the maximum of {MAX_ABSOLUTE_RUNS}. "
+				f"Configuration requires {runs_text}, which exceeds the maximum of {MAX_ABSOLUTE_RUNS}. "
 				f"This fixture cannot be manufactured as specified."
 			),
 			"field": "requested_overall_length_mm",
@@ -3884,7 +4005,13 @@ def _calculate_pricing(
 		{"component": "base", "description": "Base fixture price", "amount": round(base_price, 2)},
 		{
 			"component": "length",
-			"description": f"Length adder ({length_basis_description}: {length_mm:.0f}mm = {length_ft:.2f}ft × ${price_per_ft:.2f}/ft)",
+			"description": f"Length adder ({length_basis_description}: {length_mm:.0f}mm = {length_ft:.2f}ft × ${price_per_ft:.2f}/ft)"
+			# $/ft is authored per fixture foot, so it already prices every parallel strip.
+			+ (
+				f"; {computed['tape_strip_count']} tape strips ({computed.get('tape_strip_feed_mode')}) in the $/ft rate"
+				if computed.get("tape_strip_count")
+				else ""
+			),
 			"amount": round(length_adder, 2),
 		},
 	]
@@ -4259,6 +4386,7 @@ def _create_or_update_configured_fixture(
 		doc.append("segments", seg_data)
 
 	# Set runs
+	_set_tape_strips(doc, computed)
 	doc.runs = []
 	for run in computed["runs"]:
 		doc.append(
@@ -4270,6 +4398,7 @@ def _create_or_update_configured_fixture(
 				"run_watts": run["run_watts"],
 				"leader_item": run.get("leader_item") or resolved_items.get("leader_item"),
 				"leader_len_mm": run["leader_len_mm"],
+				**_strip_run_fields(run),
 			},
 		)
 
@@ -4761,6 +4890,8 @@ def get_delivered_outputs_for_template(
 			return {"success": False, "delivered_outputs": [], "compatible_tapes": [], "lens_transmission_pct": 100, "error": f"Template '{fixture_template_code}' not found"}
 
 		template_doc = frappe.get_cached_doc("ilL-Fixture-Template", fixture_template_code)
+		# Parallel tape strips multiply the light per foot of fixture.
+		strip_count = tape_strips.strip_setup(template_doc)[0]
 
 		# Fetch all fixture-level output levels upfront for matching
 		fixture_output_levels = frappe.get_all(
@@ -4875,8 +5006,10 @@ def get_delivered_outputs_for_template(
 				continue
 
 			tape_output_lm_ft = output_level_values[tape.output_level]["value"]
-			# Calculate delivered lumens: tape output × transmission (decimal)
+			# Calculate delivered lumens: tape output x transmission (decimal) x strips
 			delivered_lm_ft = tape_output_lm_ft * lens_transmission_decimal
+			if strip_count > 1:
+				delivered_lm_ft *= strip_count
 
 			# Find closest fixture-level output level instead of rounding to 50
 			closest_level = _find_closest_fixture_output_level(delivered_lm_ft, fixture_output_levels)
@@ -4903,7 +5036,7 @@ def get_delivered_outputs_for_template(
 		# The tape that builds each level is the one whose delivered output is closest
 		# to it (see tape_selection); report that tape's output.
 		for data in delivered_output_map.values():
-			chosen = closest_tape(data["matching_tapes"], data["value"], lens_transmission_decimal)
+			chosen = closest_tape(data["matching_tapes"], data["value"], lens_transmission_decimal, strips=strip_count)
 			data["tape_output_lm_ft"] = chosen["output_value_lm_ft"]
 
 		# Build result sorted by output value
@@ -5004,6 +5137,8 @@ def auto_select_tape_for_configuration(
 		return {"success": False, "tape_offering_id": None, "tape_details": None, "error": f"Template '{fixture_template_code}' not found"}
 
 	template_doc = frappe.get_cached_doc("ilL-Fixture-Template", fixture_template_code)
+	# Parallel tape strips multiply the light per foot of fixture.
+	strip_count = tape_strips.strip_setup(template_doc)[0]
 
 	# Fetch all fixture-level output levels for matching
 	fixture_output_levels = frappe.get_all(
@@ -5111,8 +5246,10 @@ def auto_select_tape_for_configuration(
 			continue
 
 		tape_output_lm_ft = output_level_values[tape.output_level]["value"]
-		# Calculate delivered lumens: tape output × transmission (decimal)
+		# Calculate delivered lumens: tape output × transmission (decimal) × strips
 		delivered_lm_ft = tape_output_lm_ft * lens_transmission_decimal
+		if strip_count > 1:
+			delivered_lm_ft *= strip_count
 
 		# Find closest fixture-level output level instead of rounding to 50
 		closest_level = _find_closest_fixture_output_level(delivered_lm_ft, fixture_output_levels)
@@ -5138,7 +5275,7 @@ def auto_select_tape_for_configuration(
 	if len(matching_tapes) > 1:
 		# Multiple tapes round to this level: use the one whose delivered output is
 		# closest to it (owner decision 2026-09-29; matches the published spec sheets).
-		selected = closest_tape(matching_tapes, delivered_output_value, lens_transmission_decimal)
+		selected = closest_tape(matching_tapes, delivered_output_value, lens_transmission_decimal, strips=strip_count)
 		return {
 			"success": True,
 			"tape_offering_id": selected["tape_offering_id"],

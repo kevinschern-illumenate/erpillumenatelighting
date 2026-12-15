@@ -2,7 +2,7 @@ import type { LibrarySnapshot } from '@ill/core-schemas/library';
 import type { Project, Equipment, Load, ValidationMessage } from '@ill/core-schemas/project';
 import type { Protocol, RunType, AWG } from '@ill/core-schemas/common';
 import { buildGraph, type Edge, type GraphNode } from './graph';
-import { loadProfile, inputCurrent, suggestedFeeds } from './loads';
+import { loadProfile, inputCurrent, suggestedFeeds, tapeFeet } from './loads';
 import { selectWire } from './wireSelect';
 import { dmxSegments, patchDmx } from './dmx';
 import { buildBom } from './bom';
@@ -983,11 +983,7 @@ export function calculate(project: Project, library: LibrarySnapshot): EngineRes
       return (
         sum +
         (s?.kind === 'tape' && s.pixel && 'lengthFt' in target.entity
-          ? Math.ceil(
-              (target.entity.lengthFt ?? 0) *
-                (1 + project.settings.tapeLengthMarginPct / 100) *
-                s.pixel.pixelsPerFt,
-            )
+          ? Math.ceil(tapeFeet(target.entity, project.settings) * s.pixel.pixelsPerFt)
           : 0)
       );
     }, 0);

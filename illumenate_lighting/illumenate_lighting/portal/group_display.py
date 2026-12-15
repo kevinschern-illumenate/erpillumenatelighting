@@ -49,6 +49,10 @@ def _member(index, member, label):
 			pieces=[feet_inches(s["requested_length_mm"]) for s in segments],
 			leader=feet_inches(leader) if leader else None,
 		)
+		# A multi-strip fixture (api/tape_strips.py) has a leader per circuit, all this length.
+		computed = value.get("computed") or value
+		if computed.get("tape_strip_count") and leader:
+			row["leader_count"] = computed.get("leader_qty") or len(computed.get("runs") or []) or None
 	else:
 		row["area"] = f"{geometry['coverage_width_ft']:g} x {geometry['coverage_height_ft']:g} ft"
 	return row

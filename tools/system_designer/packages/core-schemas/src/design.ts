@@ -114,6 +114,8 @@ export const RunSchema = z
     watts: PositiveSchema, // ERP or dealer (D8)
     feedMethod: FeedMethodSchema,
     feeds: CountSchema.optional(),
+    /** Parallel tape strips one run (circuit) carries: a Single Feed multi-strip linear fixture (`api/tape_strips.py`). Absent = 1. Watts and tape scale by it; lengthFt stays the run's own length. */
+    strips: z.number().int().min(2).max(4).optional(),
     spaceId: IdSchema,
     env: EnvSchema,
     envChoice: EnvChoiceSchema.optional(),

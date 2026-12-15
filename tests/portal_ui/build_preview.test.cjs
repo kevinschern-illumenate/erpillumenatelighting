@@ -78,6 +78,32 @@ test('jumpered segments show where a new run takes its own feed', () => {
   assert.deepEqual(shapes(model, 'ill-bp-jumper').map(j => /continues/.test(j.title)), [true, false, true]);
 });
 
+test('two tape strips draw one block per physical run and count a feed per circuit', () => {
+  // The worked example (tape_strips.py): 20 ft, 2 strips, Separate Feeds, 16.4 ft voltage-drop runs.
+  const segment = { segment_index: 1, user_segment_index: 1, profile_cut_len_mm: 6096, tape_cut_len_mm: 6000, start_leader_len_mm: 1524 };
+  const row = (index, group, strip, length, watts) => ({ run_index: index, segment_index: 1, run_len_mm: length, run_watts: watts,
+    run_group: group, strip_index: strip, strip_count: 2 });
+  const separate = preview.model({ computed: { user_segments: [segment], runs: [
+    row(1, 1, 1, 5000, 65.6), row(2, 1, 2, 5000, 65.6), row(3, 2, 1, 1000, 14.4), row(4, 2, 2, 1000, 14.4),
+  ] } }, 'linear');
+  assert.deepEqual(separate.counts, { segments: 1, pieces: 1, runs: 2, feeds: 4, jumpers: 0 });
+  assert.equal(separate.summary, '1 segment, 2 runs, 4 feed points, 0 jumpers');
+  const bars = shapes(separate, 'ill-bp-run');
+  assert.equal(bars.length, 4, 'each physical run draws one thin bar per strip');
+  assert.equal(bars[0].x, bars[1].x);
+  assert.ok(bars[1].y > bars[0].y && bars[0].height < 8);
+  assert.match(bars[0].title, /Run 1: .*131\.2 W, 2 tape strips/);
+  const feeds = shapes(separate, 'ill-bp-feed');
+  assert.equal(feeds.length, 2);
+  assert.match(feeds[0].title, /2 leader cables/);
+
+  const single = preview.model({ computed: { user_segments: [segment], runs: [
+    row(1, 1, null, 3000, 85), row(2, 2, null, 3000, 75),
+  ] } }, 'linear');
+  assert.deepEqual(single.counts, { segments: 1, pieces: 1, runs: 2, feeds: 2, jumpers: 0 });
+  assert.doesNotMatch(shapes(single, 'ill-bp-feed')[0].title, /leader cables/);
+});
+
 test('single-segment linear falls back to computed.segments', () => {
   const model = preview.model({ computed: {
     segments: [{ segment_index: 1, profile_cut_len_mm: 1219.2, lens_cut_len_mm: 1210 }],

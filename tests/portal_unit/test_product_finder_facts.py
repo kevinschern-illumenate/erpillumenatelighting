@@ -132,6 +132,18 @@ class Facts(unittest.TestCase):
 			self.assertEqual(by_family["Controller"]["facets"]["channels"], (4.0,))
 			frappe.get_doc.assert_not_called()
 
+	def test_two_tape_strips_double_the_linear_brightness(self):
+		with self.context() as (service, frappe):
+			frappe._dict = Record
+			tables = self.table_data(service)
+			for row in tables["ilL-Fixture-Template"]:
+				row.update(tape_strip_count=2, tape_strip_feed_mode="Single Feed")
+			frappe.get_all.side_effect = lambda dt, **kw: tables.get(dt, [])
+			by_family = {p["family"]: p for p in service.build_facts()}
+			self.assertEqual(by_family["Linear Fixture"]["facets"]["lumens_per_ft"], (900.0,))
+			# Tape products are one strip whatever a fixture template says.
+			self.assertEqual(by_family["LED Tape"]["facets"]["lumens_per_ft"], (420.0,))
+
 	def test_queries_are_bounded_above_500_products(self):
 		with self.context() as (service, frappe):
 			frappe._dict = Record

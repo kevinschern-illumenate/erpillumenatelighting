@@ -5,6 +5,8 @@ Drafts remain saveable. Findings prevent channel approval, not ordinary editing.
 
 import math
 
+from illumenate_lighting.illumenate_lighting.api.tape_strips import COUNT_FIELD, MODE_FIELD, validate_fields
+
 
 def record_issues(doctype, record):
 	errors = []
@@ -110,6 +112,10 @@ def record_issues(doctype, record):
 			required("default_profile_spec")
 			for field in ("default_profile_stock_len_mm", "assembled_max_len_mm"):
 				number(field)
+			try:
+				validate_fields(record.get(COUNT_FIELD), record.get(MODE_FIELD))
+			except ValueError as exc:
+				error(MODE_FIELD if "feed" in str(exc).lower() else COUNT_FIELD, str(exc))
 	elif doctype == "ilL-LED-Sheet-Template":
 		required("sku_series_code", "leader_cable_item", "jumper_cable_item")
 		number("price_per_sheet_msrp", positive=False)

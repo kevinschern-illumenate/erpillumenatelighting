@@ -280,6 +280,23 @@ def _project_source_value(project, source_field):
 	return value
 
 
+# Tape per-foot values a submittal reads; a multi-strip fixture's are tape x strips.
+PER_FOOT_TAPE_FIELDS = frozenset(("watts_per_foot", "lumens_per_foot", "watts_per_ft_override"))
+
+
+def _per_fixture_foot(configured_fixture, source_field, value):
+	"""A tape's per-foot value as the fixture delivers it (x the build's sealed tape strips)."""
+	if source_field not in PER_FOOT_TAPE_FIELDS or value in (None, ""):
+		return value
+	strips = int(getattr(configured_fixture, "tape_strip_count", None) or 1)
+	if strips <= 1:
+		return value
+	try:
+		return round(float(value) * strips, 2)
+	except (TypeError, ValueError):
+		return value
+
+
 def _get_source_value(
 	source_doctype: str,
 	source_field: str,
@@ -339,6 +356,24 @@ def _get_source_value(
 				_debug(
 					f"_get_source_value: {source_doctype}.{source_field} → {val!r} "
 					f"(doc={configured_fixture.name}, segments={len(segs) if segs else 0})",
+					warnings,
+				)
+				return val
+			if source_field == "__leader_cable_count":
+				# One leader per circuit: two per run for a Separate Feeds multi-strip fixture.
+				runs = getattr(configured_fixture, "runs", None) or []
+				val = len(runs) or getattr(configured_fixture, "runs_count", None)
+				_debug(
+					f"_get_source_value: {source_doctype}.{source_field} → {val!r} "
+					f"(doc={configured_fixture.name})",
+					warnings,
+				)
+				return val
+			if source_field == "__tape_strip_count":
+				val = int(getattr(configured_fixture, "tape_strip_count", None) or 1)
+				_debug(
+					f"_get_source_value: {source_doctype}.{source_field} → {val!r} "
+					f"(doc={configured_fixture.name})",
 					warnings,
 				)
 				return val
@@ -406,6 +441,7 @@ def _get_source_value(
 				val = frappe.db.get_value(
 					"ilL-Rel-Tape Offering", tape_offering, source_field
 				)
+				val = _per_fixture_foot(configured_fixture, source_field, val)
 				_debug(f"_get_source_value: {source_doctype}.{source_field} → {val!r}", warnings)
 				return val
 
@@ -429,6 +465,7 @@ def _get_source_value(
 					val = frappe.db.get_value(
 						"ilL-Spec-LED Tape", tape_spec, source_field
 					)
+					val = _per_fixture_foot(configured_fixture, source_field, val)
 					_debug(f"_get_source_value: {source_doctype}.{source_field} → {val!r}", warnings)
 					return val
 

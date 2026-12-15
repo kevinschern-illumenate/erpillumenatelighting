@@ -77,6 +77,8 @@ BUILD_FIELDS = {
 		"max_run_ft_effective",
 		"override_max_run_ft_enabled",
 		"override_max_run_ft",
+		# Parallel tape strips sealed on a multi-strip build: its W/ft is tape W/ft x strips.
+		"tape_strip_count",
 	),
 	TAPE_NEON: (
 		"name",
@@ -297,11 +299,18 @@ def resolve_builds(rows) -> dict[tuple[str, str], dict]:
 				length_mm = record.get("manufacturable_overall_length_mm") or record.get(
 					"manufacturable_length_mm"
 				)
+				watts_per_ft = (
+					record.get("watts_per_foot")
+					or offering.get("watts_per_ft_override")
+					or spec.get("watts_per_foot")
+				)
+				strips = cint(record.get("tape_strip_count"))
+				if watts_per_ft and strips > 1:
+					# Fixture W/ft, so the Rating (W/ft x length) matches the build's W each.
+					watts_per_ft = round(float(watts_per_ft) * strips, 4)
 				build = {
 					"input_voltage": spec.get("input_voltage"),
-					"watts_per_ft": record.get("watts_per_foot")
-					or offering.get("watts_per_ft_override")
-					or spec.get("watts_per_foot"),
+					"watts_per_ft": watts_per_ft,
 					"max_run_ft": _max_run(record, spec.get("max_run_ft")),
 					"length_ft_each": (float(length_mm) / MM_PER_FT) if length_mm else None,
 					"watts_each": record.get("total_watts"),

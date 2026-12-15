@@ -302,6 +302,10 @@ def _get_fixture_export_details(configured_fixture_id: str) -> dict:
 						# Calculate delivered output if not already stored on fixture
 						if not details.get("estimated_delivered_output") and tape_spec_data.lumens_per_foot:
 							delivered = tape_spec_data.lumens_per_foot * lens_transmission
+							# Every parallel tape strip sealed on the build adds its light.
+							strips = int(cf.get("tape_strip_count") or 1)
+							if strips > 1:
+								delivered *= strips
 							details["estimated_delivered_output"] = round(delivered, 1)
 						# Get fixture input voltage (tape voltage)
 						if tape_spec_data.input_voltage:

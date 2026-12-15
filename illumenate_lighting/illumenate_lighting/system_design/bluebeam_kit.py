@@ -148,16 +148,19 @@ def run_hints(variant, settings):
 
 	Max run is the tape configurator's effective split length, as the toolkit's hint computes it
 	(``tools/cad_toolkit/reference/cad_subset.max_run_ft``): the lesser of the catalog's max watts per
-	run over W/ft and the variant's voltage-drop run, rounded down to 0.1 ft.
+	run over W/ft and the variant's voltage-drop run, rounded down to 0.1 ft. A multi-strip linear tape
+	shows the fixture's W/ft (every strip) and caps the run on ``w_per_ft_circuit``, what one leader
+	carries (``cad_subset.split_w_per_ft``).
 	"""
 	hints = {}
 	watts = _number((variant or {}).get("w_per_ft"))
 	if watts:
 		hints["ilL W-ft"] = watts
+	circuit = _number((variant or {}).get("w_per_ft_circuit")) or watts
 	limits = []
 	max_watts = _number((settings or {}).get("max_watts_per_run"))
-	if watts and max_watts:
-		limits.append(max_watts / watts)
+	if circuit and max_watts:
+		limits.append(max_watts / circuit)
 	vd = _number((variant or {}).get("max_run_vd_ft"))
 	if vd:
 		limits.append(float(vd))

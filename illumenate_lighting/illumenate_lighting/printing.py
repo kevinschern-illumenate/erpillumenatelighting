@@ -633,6 +633,9 @@ def ill_print_build(doc) -> dict:
 			record = frappe.get_doc(doctype, name)
 			build["ref"], build["kind"] = name, doctype
 			if doctype == "ilL-Configured-Fixture":
+				from illumenate_lighting.illumenate_lighting.api import tape_strips
+
+				strip_count, strip_mode = tape_strips.strip_setup(record)
 				build["facts"] = [
 					("Template", record.fixture_template),
 					("Finish", record.finish),
@@ -652,8 +655,28 @@ def ill_print_build(doc) -> dict:
 					("Total watts", f"{record.total_watts:g} W" if record.total_watts else ""),
 					("Assembly", (record.assembly_mode or "").replace("_", " ").title()),
 				]
+				if strip_count > 1:
+					# The cut lengths are one strip's; the cutter cuts every strip.
+					per_strip = float(record.tape_cut_length_mm or 0)
+					build["facts"][9] = ("Tape cut length", f"{_mm(per_strip)} per strip")
+					build["facts"][10] = ("Circuits / leaders", record.runs_count)
+					build["facts"][9:9] = [
+						("Tape strips", tape_strips.describe(strip_count, strip_mode)),
+						(
+							"Tape",
+							f"{strip_count} strips x {_mm(per_strip)} = "
+							f"{_mm(tape_strips.tape_material_mm(per_strip, strip_count))}",
+						),
+					]
 				build["cuts"] = {
-					"columns": ["Profile cut", "Lens cut", "Tape cut", "Start leader", "End jumper", "Notes"],
+					"columns": [
+						"Profile cut",
+						"Lens cut",
+						"Tape cut" + (f" (x{strip_count} strips)" if strip_count > 1 else ""),
+						"Start leader",
+						"End jumper",
+						"Notes",
+					],
 					"rows": [
 						[
 							seg.segment_index,
@@ -674,8 +697,19 @@ def ill_print_build(doc) -> dict:
 						f"{run.run_watts:g} W" if run.run_watts else "",
 						_mm(run.leader_len_mm),
 					]
+					+ (
+						[
+							f"Run {run.get('run_group')}, strip {tape_strips.strip_letter(run.get('strip_index'))}"
+							if run.get("strip_index")
+							else f"Run {run.get('run_group')}, all {strip_count} strips"
+						]
+						if strip_count > 1
+						else []
+					)
 					for run in record.runs or []
 				]
+				if strip_count > 1:
+					build["run_columns"] = ["Strip length", "Watts", "Leader", "Feeds"]
 			else:
 				build["facts"] = [
 					("Category", record.product_category),

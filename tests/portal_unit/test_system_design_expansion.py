@@ -93,6 +93,29 @@ class Expansion(unittest.TestCase):
 		self.assertEqual((wet["environment"], wet["runs"][0]["feedMethod"]), ("wet", "center"))
 		self.assertEqual(wet["catalogId"], "tape:TEST-TAPE-24:6.2:100")
 
+	def test_tape_strip_circuits_expand_one_design_run_each(self):
+		doc = copy.deepcopy(next(d for d in RECORDS["docs"] if d["name"] == "ILL-CF-LINEAR"))
+		# Separate Feeds: one row per strip, each its own circuit of one strip.
+		doc["runs"] = [
+			{"run_index": 1, "run_len_mm": 1828.8, "run_watts": 26.4, "run_group": 1, "strip_index": 1, "strip_count": 2},
+			{"run_index": 2, "run_len_mm": 1828.8, "run_watts": 26.4, "run_group": 1, "strip_index": 2, "strip_count": 2},
+		]
+		runs = self.module.linear_build(doc, RECORDS["context"])["runs"]
+		self.assertEqual([run["runIndex"] for run in runs], [1, 2])
+		self.assertTrue(all("strips" not in run for run in runs))
+		# Single Feed: one row carries both strips on one leader.
+		doc["runs"] = [
+			{"run_index": 1, "run_len_mm": 1828.8, "run_watts": 52.8, "run_group": 1, "strip_index": None, "strip_count": 2}
+		]
+		runs = self.module.linear_build(doc, RECORDS["context"])["runs"]
+		self.assertEqual(runs, [{"runIndex": 1, "lengthFt": 6, "watts": 52.8, "feedMethod": "end", "strips": 2}])
+
+	def test_single_strip_rows_carry_no_strips(self):
+		for row in ({}, {"strip_count": 1}, {"strip_count": 0, "strip_index": None}):
+			self.assertIsNone(self.module._run_strips(row))
+		self.assertEqual(self.module._run_strips({"strip_count": 3}), 3)
+		self.assertIsNone(self.module._run_strips({"strip_count": 3, "strip_index": 2}))
+
 	def test_part_number_is_the_configured_products_own(self):
 		# A fixture shows its own part number, never its tape's; other builds fall back in order.
 		self.assertEqual(self.builds["ILL-CF-LINEAR"]["partNumber"], "TEST-FX-LINEAR-30K-12FT")

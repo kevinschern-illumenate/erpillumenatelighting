@@ -61,7 +61,7 @@
 	{%- if build.runs -%}
 	<div class="ill-label">Run plan</div>
 	<table class="ill-items ill-block">
-		<thead><tr><th class="ill-idx">Run</th><th class="ill-num">Run length</th><th class="ill-num">Watts</th><th class="ill-num">Leader</th><th class="ill-center" style="width: 7%;">Done</th></tr></thead>
+		<thead><tr><th class="ill-idx">Run</th>{% for column in (build.run_columns or ["Run length", "Watts", "Leader"]) %}<th class="ill-num">{{ column | e }}</th>{% endfor %}<th class="ill-center" style="width: 7%;">Done</th></tr></thead>
 		<tbody>
 		{%- for run in build.runs -%}
 			<tr>{% for value in run %}<td{% if loop.first %} class="ill-idx"{% else %} class="ill-num"{% endif %}>{{ value | e }}</td>{% endfor %}<td class="ill-center"><span class="ill-check"></span></td></tr>

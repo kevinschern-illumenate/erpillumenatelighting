@@ -87,7 +87,9 @@ SETTINGS_KEYS = (
 )
 STALE_DAYS = 30
 # What this catalog carries beyond cad-catalog/1 as first released (additive; old toolkits ignore it).
-FEATURES = ("ip_rating", "kit_options", "kit_tapes", "styles_scope", "template_meta")
+# "tape_strips": a linear template may carry tape_strips/strip_feed_mode, its tapes then give the
+# fixture W/ft (all strips) and w_per_ft_circuit, the W/ft one leader carries, for the run split.
+FEATURES = ("ip_rating", "kit_options", "kit_tapes", "styles_scope", "tape_strips", "template_meta")
 # Kit option type -> (selection key, attribute doctype). The kit configurator's own keys.
 KIT_OPTIONS = {
 	"Finish": ("finish", "ilL-Attribute-Finish"),
@@ -344,18 +346,30 @@ def _closest_level(lm_ft, levels):
 	return best
 
 
-def linear_tape(output, offering, specs):
+def linear_tape(output, offering, specs, strips=(1, None)):
 	"""The tape behind one delivered OUTPUT of a linear combination, as the configurator picks it
 	(``auto_select_tape_for_configuration``): its W/ft and cut increment (the offering's overrides, else
-	the spec's) and voltage-drop run, for the toolkit's watts and max-run hints. None without the spec."""
+	the spec's) and voltage-drop run, for the toolkit's watts and max-run hints. None without the spec.
+
+	``strips`` is the template's ``(tape_strip_count, feed mode)``. With more than one strip
+	``w_per_ft`` is the fixture's (every strip) and ``w_per_ft_circuit`` what one leader carries (one
+	strip in Separate Feeds, all of them in Single Feed), which is what the run split caps."""
+	from illumenate_lighting.illumenate_lighting.api import tape_strips
+
 	spec = specs.get(offering.get("tape_spec"))
 	if not spec:
 		return None
 	watts, cut_mm = catalog.tape_group(spec, offering)
+	count, mode = strips
+	circuit_watts = None
+	if count > 1 and watts:
+		circuit_watts = round(watts * tape_strips.strips_per_circuit(count, mode), 4)
+		watts = round(tape_strips.fixture_watts_per_ft(watts, count), 4)
 	return _compact(
 		{
 			"output": output,
 			"w_per_ft": watts,
+			"w_per_ft_circuit": circuit_watts,
 			"free_cut": bool(spec.get("is_free_cutting")) or None,
 			"cut_mm": cut_mm,
 			"max_run_vd_ft": _num(spec.get("voltage_drop_max_run_length_ft")),
@@ -363,7 +377,7 @@ def linear_tape(output, offering, specs):
 	)
 
 
-def linear_options(template_name, data):
+def linear_options(template_name, data, strips=(1, None)):
 	"""The portal linear configurator's cascade for one template, precomputed for AutoCAD.
 
 	Mirrors ``configurator_engine``: LED packages come from the template's allowed tape offerings;
@@ -374,7 +388,8 @@ def linear_options(template_name, data):
 	lens transmission, matched to the nearest fixture-level output). ``combos`` lists only the
 	(package, environment, CCT, lens) choices that deliver an output, so every style ILSTYLE builds is
 	one the configurator can build; the portal's "all output levels" fallback, which no tape can
-	build, is left out. Returns None when the template has no buildable combination.
+	build, is left out. Returns None when the template has no buildable combination. ``strips`` is the
+	template's ``(tape_strip_count, feed mode)``: delivered outputs and W/ft are the fixture's, every strip.
 	"""
 	from illumenate_lighting.illumenate_lighting.api.tape_selection import closest_tape, transmission_fraction
 
@@ -457,7 +472,7 @@ def linear_options(template_name, data):
 						level = data["output_levels"].get(off.get("output_level"))
 						if not level or level.get("value") in (None, ""):
 							continue
-						closest = _closest_level(float(level["value"]) * transmission, levels)
+						closest = _closest_level(float(level["value"]) * transmission * strips[0], levels)
 						if closest:
 							by_output.setdefault(int(float(closest["value"])), []).append(
 								{"output_value_lm_ft": float(level["value"]), "offering": off}
@@ -466,8 +481,9 @@ def linear_options(template_name, data):
 						tapes = [
 							linear_tape(
 								output,
-								closest_tape(candidates, output, transmission)["offering"],
+								closest_tape(candidates, output, transmission, strips=strips[0])["offering"],
 								data.get("tape_specs") or {},
+								strips,
 							)
 							for output, candidates in sorted(by_output.items())
 						]
@@ -533,6 +549,9 @@ def linear_options(template_name, data):
 
 
 def fixture_template(template, linear=None, children=None):
+	from illumenate_lighting.illumenate_lighting.api import tape_strips
+
+	strips = tape_strips.strip_setup(template)
 	return _compact(
 		{
 			"family": "Linear Fixture",
@@ -548,7 +567,10 @@ def fixture_template(template, linear=None, children=None):
 			"endcap_allowance_in": _inches(
 				((linear or {}).get("endcap_allowance_mm") or {}).get(template["name"])
 			),
-			"linear": linear_options(template["name"], linear) if linear else None,
+			# Parallel tape strips in the extrusion (absent for one strip, as before).
+			"tape_strips": strips[0] if strips[0] > 1 else None,
+			"strip_feed_mode": strips[1],
+			"linear": linear_options(template["name"], linear, strips) if linear else None,
 			**template_meta(template, children),
 		}
 	)
@@ -1378,7 +1400,10 @@ def load_data(staff, user=None):
 			"default_profile_stock_len_mm",
 			"assembled_max_len_mm",
 			"minimum_side_bend_diameter_mm",
-			*_present(FIXTURE_TEMPLATE, ("leader_allowance_mm_per_fixture", *META_FIELDS)),
+			*_present(
+				FIXTURE_TEMPLATE,
+				("leader_allowance_mm_per_fixture", "tape_strip_count", "tape_strip_feed_mode", *META_FIELDS),
+			),
 		],
 		ignore_permissions=True,
 	)

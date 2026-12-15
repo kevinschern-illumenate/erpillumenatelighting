@@ -125,6 +125,7 @@ export function expandRuns(lines: Line[], builds: Builds, options: ExpandOptions
         };
         if (run.lengthFt !== null) designRun.lengthFt = run.lengthFt;
         if (run.feeds !== undefined) designRun.feeds = run.feeds;
+        if (run.strips !== undefined) designRun.strips = run.strips;
         runs.push(designRun);
       }
   }

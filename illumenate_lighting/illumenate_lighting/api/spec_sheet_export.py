@@ -32,7 +32,6 @@ from illumenate_lighting.illumenate_lighting.doctype.ill_spec_profile.ill_spec_p
 	compute_profile_dimensions,
 )
 
-
 # ──────────────────────────────────────────────────────────
 # CSV Column Headers
 # ──────────────────────────────────────────────────────────
@@ -784,6 +783,9 @@ def _collect_variant_rows(wp_doc, product_data):
 	available_lenses = _get_available_lenses(ft_doc)
 
 	# ── Step 2: Pre-fetch all tape offering data ──
+	from illumenate_lighting.illumenate_lighting.api.tape_strips import strip_setup
+
+	strip_count, strip_mode = strip_setup(ft_doc)
 	tape_data = []
 	for ato in ft_doc.allowed_tape_offerings:
 		tape_offering = frappe.get_cached_doc("ilL-Rel-Tape Offering", ato.tape_offering)
@@ -820,6 +822,20 @@ def _collect_variant_rows(wp_doc, product_data):
 			"max_run_ft": tape_spec.voltage_drop_max_run_length_ft or "",
 			"led_pitch_mm": tape_spec.led_pitch_mm or "",
 		})
+		if strip_count > 1:
+			# Fixture values for a multi-strip extrusion: light and W/ft x strips; the max
+			# run is the tape's own (Separate Feeds) or also held to one leader's watt cap.
+			from illumenate_lighting.illumenate_lighting.template_output_options import multi_strip_tape
+
+			td = tape_data[-1]
+			lumens, _lens, watts, run = multi_strip_tape(
+				(td["tape_lumens"], None, td["watts_per_foot"], td["max_run_ft"] or None),
+				strip_count,
+				strip_mode,
+			)
+			td["tape_lumens"] = lumens or 0
+			td["watts_per_foot"] = watts or 0
+			td["max_run_ft"] = run or ""
 
 	# ── Step 3: Fixture-level output levels ──
 	fixture_levels_raw = frappe.get_all(

@@ -58,6 +58,8 @@ export const BuildRunSchema = z
     watts: NonnegativeSchema,
     feedMethod: FeedMethodSchema,
     feeds: z.number().int().positive().optional(),
+    /** Parallel tape strips one run (circuit) carries: a Single Feed multi-strip linear fixture (`api/tape_strips.py`). Absent = 1. */
+    strips: z.number().int().min(2).max(4).optional(),
     /** A multi-run group member's own part number, when it differs per run. */
     partNumber: z.string().nullable().optional(),
   })
