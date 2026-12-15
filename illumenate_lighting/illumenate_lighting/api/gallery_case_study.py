@@ -29,6 +29,7 @@ LAYOUTS = {
 	"Two images": ("two-images", {"images": 2, "side": None, "width": False}),
 	"Three images": ("three-images", {"images": 3, "side": None, "width": False}),
 	"Quote + Image": ("quote-image", {"quote": 1, "images": 1, "side": "choose", "default": "left", "width": True}),
+	"Text + Image + Image": ("text-image-image", {"text": 1, "images": 2, "side": None, "width": True}),
 	"Image / Text / Image": ("image-text-image", {"text": 1, "images": 2, "side": None, "width": True}),
 	"Quote only": ("quote", {"quote": 1, "images": 0, "side": None, "width": False}),
 }

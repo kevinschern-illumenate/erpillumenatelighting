@@ -26,7 +26,7 @@
    "fieldname": "layout",
    "fieldtype": "Select",
    "label": "Layout",
-   "options": "Text only\nHeading only\nHeading & Text + Image\nImage + Text\nText + Image\nFull width image\nTwo images\nThree images\nQuote + Image\nImage / Text / Image\nQuote only",
+   "options": "Text only\nHeading only\nHeading & Text + Image\nImage + Text\nText + Image\nFull width image\nTwo images\nThree images\nQuote + Image\nText + Image + Image\nImage / Text / Image\nQuote only",
    "reqd": 1,
    "in_list_view": 1,
    "columns": 2
@@ -42,7 +42,7 @@
    "fieldname": "text",
    "fieldtype": "Text Editor",
    "label": "Text",
-   "depends_on": "eval:['Text only', 'Heading & Text + Image', 'Image + Text', 'Text + Image', 'Image / Text / Image'].includes(doc.layout)"
+   "depends_on": "eval:['Text only', 'Heading & Text + Image', 'Image + Text', 'Text + Image', 'Text + Image + Image', 'Image / Text / Image'].includes(doc.layout)"
   },
   {
    "fieldname": "quote",
@@ -65,26 +65,26 @@
    "fieldname": "image",
    "fieldtype": "Attach Image",
    "label": "Image",
-   "depends_on": "eval:['Heading & Text + Image', 'Image + Text', 'Text + Image', 'Full width image', 'Two images', 'Three images', 'Quote + Image', 'Image / Text / Image'].includes(doc.layout)"
+   "depends_on": "eval:['Heading & Text + Image', 'Image + Text', 'Text + Image', 'Full width image', 'Two images', 'Three images', 'Quote + Image', 'Text + Image + Image', 'Image / Text / Image'].includes(doc.layout)"
   },
   {
    "fieldname": "alt_text",
    "fieldtype": "Data",
    "label": "Alt Text",
    "description": "Describes the image for screen readers",
-   "depends_on": "eval:['Heading & Text + Image', 'Image + Text', 'Text + Image', 'Full width image', 'Two images', 'Three images', 'Quote + Image', 'Image / Text / Image'].includes(doc.layout)"
+   "depends_on": "eval:['Heading & Text + Image', 'Image + Text', 'Text + Image', 'Full width image', 'Two images', 'Three images', 'Quote + Image', 'Text + Image + Image', 'Image / Text / Image'].includes(doc.layout)"
   },
   {
    "fieldname": "image_2",
    "fieldtype": "Attach Image",
    "label": "Second Image",
-   "depends_on": "eval:['Two images', 'Three images', 'Image / Text / Image'].includes(doc.layout)"
+   "depends_on": "eval:['Two images', 'Three images', 'Text + Image + Image', 'Image / Text / Image'].includes(doc.layout)"
   },
   {
    "fieldname": "alt_text_2",
    "fieldtype": "Data",
    "label": "Second Image Alt Text",
-   "depends_on": "eval:['Two images', 'Three images', 'Image / Text / Image'].includes(doc.layout)"
+   "depends_on": "eval:['Two images', 'Three images', 'Text + Image + Image', 'Image / Text / Image'].includes(doc.layout)"
   },
   {
    "fieldname": "image_3",
@@ -114,13 +114,13 @@
    "description": "Width of the image. For Image / Text / Image it is the text column's width. Blank: 50, or 100 for a wide image.",
    "in_list_view": 1,
    "columns": 1,
-   "depends_on": "eval:['Heading & Text + Image', 'Image + Text', 'Text + Image', 'Full width image', 'Quote + Image', 'Image / Text / Image'].includes(doc.layout)"
+   "depends_on": "eval:['Heading & Text + Image', 'Image + Text', 'Text + Image', 'Full width image', 'Quote + Image', 'Text + Image + Image', 'Image / Text / Image'].includes(doc.layout)"
   }
  ],
  "index_web_pages_for_search": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-12-16 15:00:00.000000",
+ "modified": "2026-12-16 16:00:00.000000",
  "modified_by": "Administrator",
  "module": "ilLumenate Lighting",
  "name": "ilL-Child-Gallery-Case-Study-Block",

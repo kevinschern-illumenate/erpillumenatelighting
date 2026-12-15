@@ -76,6 +76,14 @@ function test_image_text_image_is_three_columns_around_the_text_width() {
   assert.ok(render([{ layout: 'image-text-image', text: 'T', width: 100, images: [0, 1] }], IMAGES).includes('--cs-mid:50fr'));
 }
 
+function test_text_image_image_is_three_columns_with_the_text_first() {
+  const html = render([{ layout: 'text-image-image', text: 'T', width: 40, images: [0, 1] }], IMAGES);
+  assert.ok(html.includes('ill-cs-trio ill-cs-trio-first') && html.includes('--cs-side:30fr;--cs-mid:40fr'));
+  assert.ok(html.indexOf('ill-cs-richtext') < html.indexOf('a.jpg') && html.indexOf('a.jpg') < html.indexOf('b.jpg'));
+  assert.ok(render([{ layout: 'text-image-image', text: 'T', images: [0, 1] }], IMAGES).includes('--cs-mid:50fr'));
+  assert.ok(/\.ill-cs-trio-first\{grid-template-columns:minmax\(0,var\(--cs-mid\)\) /.test(css));
+}
+
 function test_two_and_three_images_share_a_row_equally() {
   const two = render([{ layout: 'two-images', images: [0, 1] }], IMAGES);
   assert.ok(two.includes('ill-cs-row ill-cs-row-2') && (two.match(/<figure/g) || []).length === 2);
@@ -113,7 +121,7 @@ const tests = [
   test_side_by_side_uses_the_width_and_the_side, test_heading_text_and_quote_layouts_put_both_items_in_the_text_column,
   test_a_full_width_image_stacks_above_its_text, test_a_block_whose_picture_is_missing_keeps_its_text,
   test_wide_image_width_and_defaults, test_image_text_image_is_three_columns_around_the_text_width,
-  test_two_and_three_images_share_a_row_equally, test_text_lines_up_with_the_top_of_the_picture,
+  test_text_image_image_is_three_columns_with_the_text_first, test_two_and_three_images_share_a_row_equally, test_text_lines_up_with_the_top_of_the_picture,
   test_the_stylesheet_stacks_on_phones_and_mount_adds_it_once,
 ];
 for (const run of tests) { run(); console.log('ok ' + run.name); }

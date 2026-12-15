@@ -609,6 +609,7 @@ places: the preview on the gallery form and the Webflow gallery page (a code emb
 | Three images | none | three pictures of equal width in one row |
 | Quote + Image | quote, attribution | Image side (blank: left), Width |
 | Image / Text / Image | text between two images | Width = the text column (blank = 50) |
+| Text + Image + Image | text, then two images, each in its own column | Width = the text column (blank = 50) |
 | Quote only | quote, attribution | none |
 
 - Text in a side-by-side row lines up with the top of the picture. Two and three images stack on a narrow column.

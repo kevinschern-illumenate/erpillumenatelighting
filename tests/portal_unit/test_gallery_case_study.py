@@ -78,6 +78,15 @@ class BuildTest(unittest.TestCase):
 		)
 		self.assertEqual(got["Quote only"], {"layout": "quote", "quote": "Q", "attribution": "A, B", "images": []})
 
+	def test_text_image_image_has_text_then_two_pictures_and_a_text_width(self):
+		block = cs.build(
+			[row("Text + Image + Image", text="<p>t</p>", image="/files/1.jpg", image_2="/files/2.jpg", image_width="40", heading="x")],
+			absolute,
+		)["blocks"][0]
+		self.assertEqual(block, {"layout": "text-image-image", "text": "<p>t</p>", "width": 40, "images": [0, 1]})
+		errors, _ = ProblemsTest().run_problems([row("Text + Image + Image", text="t", image="/files/1.jpg")])
+		self.assertEqual(errors, ["Case study block 1 (Text + Image + Image) needs the image 2."])
+
 	def test_two_and_three_images_rows(self):
 		built = cs.build(
 			[

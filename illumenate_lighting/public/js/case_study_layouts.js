@@ -42,6 +42,7 @@
 		".ill-cs-side-right.ill-cs-split{grid-template-columns:minmax(0,var(--cs-b)) minmax(0,var(--cs-a))}",
 		".ill-cs-side-right.ill-cs-split .ill-cs-media{order:2}",
 		".ill-cs-trio{display:grid;grid-template-columns:minmax(0,var(--cs-side)) minmax(0,var(--cs-mid)) minmax(0,var(--cs-side));gap:var(--cs-col-gap);align-items:start}",
+		".ill-cs-trio-first{grid-template-columns:minmax(0,var(--cs-mid)) minmax(0,var(--cs-side)) minmax(0,var(--cs-side))}",
 		".ill-cs-row{display:grid;gap:var(--cs-col-gap);align-items:start}",
 		".ill-cs-row-2{grid-template-columns:repeat(2,minmax(0,1fr))}",
 		".ill-cs-row-3{grid-template-columns:repeat(3,minmax(0,1fr))}",
@@ -52,7 +53,7 @@
 		"@container (max-width:700px){",
 		".ill-cs-block{margin-bottom:40px}",
 		".ill-cs-split,.ill-cs-trio,.ill-cs-row{gap:24px}",
-		".ill-cs-split,.ill-cs-side-right.ill-cs-split,.ill-cs-trio,.ill-cs-row-2,.ill-cs-row-3{grid-template-columns:minmax(0,1fr)}",
+		".ill-cs-split,.ill-cs-side-right.ill-cs-split,.ill-cs-trio,.ill-cs-trio-first,.ill-cs-row-2,.ill-cs-row-3{grid-template-columns:minmax(0,1fr)}",
 		".ill-cs-side-right.ill-cs-split .ill-cs-media{order:0}",
 		".ill-cs-wide .ill-cs-media{width:100%}",
 		"}",
@@ -142,6 +143,13 @@
 		return pictures ? wrap(count + "-images", "ill-cs-row ill-cs-row-" + count, "", pictures) : "";
 	}
 
+	// Three columns: the text takes the row's width setting and the two images share the rest equally.
+	function trio(block, layout, extra, inner) {
+		var middle = pct(block.width, 50);
+		if (middle >= 100) middle = 50;
+		return wrap(layout, extra, "--cs-side:" + (100 - middle) / 2 + "fr;--cs-mid:" + middle + "fr", inner);
+	}
+
 	var BLOCKS = {
 		text: function (b) {
 			return wrap("text-block", "", "", copy(b));
@@ -173,15 +181,11 @@
 		},
 		"image-text-image": function (b, images) {
 			var ids = b.images || [];
-			var middle = pct(b.width, 50);
-			if (middle >= 100) middle = 50;
-			var side = (100 - middle) / 2;
-			return wrap(
-				"image-text-image",
-				"ill-cs-trio",
-				"--cs-side:" + side + "fr;--cs-mid:" + middle + "fr",
-				media(images, ids[0]) + "<div>" + copy(b) + "</div>" + media(images, ids[1])
-			);
+			return trio(b, "image-text-image", "ill-cs-trio", media(images, ids[0]) + "<div>" + copy(b) + "</div>" + media(images, ids[1]));
+		},
+		"text-image-image": function (b, images) {
+			var ids = b.images || [];
+			return trio(b, "text-image-image", "ill-cs-trio ill-cs-trio-first", "<div>" + copy(b) + "</div>" + media(images, ids[0]) + media(images, ids[1]));
 		},
 		quote: function (b) {
 			return wrap("quote-only", "", "", quote(b));
