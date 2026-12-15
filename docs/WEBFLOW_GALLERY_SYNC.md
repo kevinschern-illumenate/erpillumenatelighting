@@ -595,3 +595,8 @@ Still open: nothing.
   PUBLISH job already writes the whole item to Webflow before publishing it. Staging first is still required for a
   gallery that was never published, or was retired since. Use `Sync to Webflow (draft)` when you want to preview a
   change before it goes out. A publish also records its revision as the staged one.
+- 2026-12-15: **Pictures inside the Case Study now import.** A picture added in the Case Study editor is stored with a
+  site path (`<img src="/files/szZMkBw.jpg">`), and Webflow refused it when the item was published ("Remote image
+  failed to import: Invalid file url"). The payload now turns `<img src>` paths in the case study into absolute,
+  encoded URLs, the same as the gallery images. Links and absolute or `data:` sources are left alone. A gallery
+  with such a picture shows **Changes not staged** after deploy: Sync to Webflow (draft) again.
