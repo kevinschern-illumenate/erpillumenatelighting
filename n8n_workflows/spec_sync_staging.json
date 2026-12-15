@@ -1316,7 +1316,7 @@
         "nodeCredentialType": "erpNextApi",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={\n  \"spec_sheet\": \"{{ $('Upload Spec to File Manager').first().json.message.file_url }}\"\n}",
+        "jsonBody": "={\n  \"spec_sheet_pending\": \"{{ $('Upload Spec to File Manager').first().json.message.file_url }}\"\n}",
         "options": {}
       },
       "type": "n8n-nodes-base.httpRequest",

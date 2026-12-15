@@ -3464,6 +3464,13 @@
           "options": "ilL-Child-Webflow-Document"
         },
         {
+          "fieldname": "spec_sheet_pending",
+          "label": "Spec Sheet (Pending Approval)",
+          "fieldtype": "Attach",
+          "description": "A new spec sheet waiting for approval. Spec Sheet > Sync to Webflow (or Publish Spec Sheet) makes it the Spec Sheet; until then the stable link and the portal keep the current one.",
+          "read_only": 1
+        },
+        {
           "fieldname": "warranty",
           "label": "Warranty",
           "fieldtype": "Data"
@@ -3767,6 +3774,13 @@
           "options": "ilL-Child-Webflow-Document"
         },
         {
+          "fieldname": "spec_sheet_pending",
+          "label": "Spec Sheet (Pending Approval)",
+          "fieldtype": "Attach",
+          "description": "A new spec sheet waiting for approval. Spec Sheet > Sync to Webflow (or Publish Spec Sheet) makes it the Spec Sheet; until then the stable link and the portal keep the current one.",
+          "read_only": 1
+        },
+        {
           "fieldname": "warranty",
           "label": "Warranty",
           "fieldtype": "Data"
@@ -4021,6 +4035,13 @@
           "label": "Other Documents",
           "fieldtype": "Table",
           "options": "ilL-Child-Webflow-Document"
+        },
+        {
+          "fieldname": "spec_sheet_pending",
+          "label": "Spec Sheet (Pending Approval)",
+          "fieldtype": "Attach",
+          "description": "A new spec sheet waiting for approval. Spec Sheet > Sync to Webflow (or Publish Spec Sheet) makes it the Spec Sheet; until then the stable link and the portal keep the current one.",
+          "read_only": 1
         },
         {
           "fieldname": "webflow_product",
@@ -4352,6 +4373,13 @@
           "label": "Spec Sheet",
           "fieldtype": "Attach",
           "description": "Static product specification sheet PDF for this fixture template"
+        },
+        {
+          "fieldname": "spec_sheet_pending",
+          "label": "Spec Sheet (Pending Approval)",
+          "fieldtype": "Attach",
+          "description": "A new spec sheet waiting for approval. Spec Sheet > Sync to Webflow (or Publish Spec Sheet) makes it the Spec Sheet; until then the stable link and the portal keep the current one.",
+          "read_only": 1
         },
         {
           "fieldname": "spec_submittal_template",
@@ -4923,6 +4951,13 @@
           "label": "Other Documents",
           "fieldtype": "Table",
           "options": "ilL-Child-Webflow-Document"
+        },
+        {
+          "fieldname": "spec_sheet_pending",
+          "label": "Spec Sheet (Pending Approval)",
+          "fieldtype": "Attach",
+          "description": "A new spec sheet waiting for approval. Spec Sheet > Sync to Webflow (or Publish Spec Sheet) makes it the Spec Sheet; until then the stable link and the portal keep the current one.",
+          "read_only": 1
         },
         {
           "fieldname": "warranty",
@@ -7820,6 +7855,13 @@
           "label": "Spec Sheet",
           "fieldtype": "Attach",
           "description": "Static product specification sheet PDF"
+        },
+        {
+          "fieldname": "spec_sheet_pending",
+          "label": "Spec Sheet (Pending Approval)",
+          "fieldtype": "Attach",
+          "description": "A new spec sheet waiting for approval. Spec Sheet > Sync to Webflow (or Publish Spec Sheet) makes it the Spec Sheet; until then the stable link and the portal keep the current one.",
+          "read_only": 1
         },
         {
           "fieldname": "spec_submittal_template",

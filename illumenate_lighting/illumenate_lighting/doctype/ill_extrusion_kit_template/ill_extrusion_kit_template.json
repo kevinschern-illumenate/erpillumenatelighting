@@ -34,6 +34,7 @@
   "spec_submittal_template",
   "spec_sheet",
   "other_documents",
+  "spec_sheet_pending",
   "webflow_product",
   "allowed_options_section",
   "allowed_options",
@@ -260,6 +261,14 @@
    "fieldtype": "Table",
    "label": "Other Documents",
    "options": "ilL-Child-Webflow-Document"
+  },
+  {
+   "depends_on": "eval:doc.spec_sheet_pending",
+   "description": "A new spec sheet waiting for approval. Spec Sheet > Sync to Webflow (or Publish Spec Sheet) makes it the Spec Sheet; until then the stable link and the portal keep the current one.",
+   "fieldname": "spec_sheet_pending",
+   "fieldtype": "Attach",
+   "label": "Spec Sheet (Pending Approval)",
+   "read_only": 1
   },
   {
    "fieldname": "webflow_product",

@@ -1,4 +1,4 @@
-/* Actions > Preview Spec Sheet on the six templates (owner, 2026-12-11): the spec sheet page
+/* Spec Sheet > Preview on the six templates (owner, 2026-12-11): the spec sheet page
    filled with the saved template's data, to check the data before Generate Spec. It runs the
    spec workflow's own scripts in the browser, so no n8n run and no PDF; nothing is saved.
    The PDF generator lays the page out in a 1920px-wide window, so the page's desktop styles
@@ -103,7 +103,9 @@ font-size:13px !important;line-height:1.45 !important;letter-spacing:normal !imp
             title: __('Spec Sheet Preview: {0}', [frm.doc.name]),
             size: 'extra-large',
             fields: [{fieldtype: 'HTML', fieldname: 'body'}],
-            primary_action_label: frm.doc.webflow_product ? __('Generate Spec & Sync to Webflow') : __('Generate Spec'),
+            secondary_action_label: __('Cancel'),
+            secondary_action() { dialog.hide(); },
+            primary_action_label: __('Generate'),
             primary_action() {
                 if (blocked) return;
                 dialog.hide();
@@ -144,12 +146,6 @@ font-size:13px !important;line-height:1.45 !important;letter-spacing:normal !imp
     }
 
     window.illSpecPreviewPage = filledPage;
-
-    ['ilL-Fixture-Template', 'ilL-Tape-Neon-Template', 'ilL-LED-Sheet-Template', 'ilL-Driver-Template',
-        'ilL-Controller-Template', 'ilL-Extrusion-Kit-Template'].forEach(doctype => {
-        frappe.ui.form.on(doctype, {refresh(frm) {
-            if (frm.is_new()) return;
-            frm.add_custom_button(__('Preview Spec Sheet'), () => preview(frm), __('Actions'));
-        }});
-    });
+    // The Spec Sheet menu's Preview (template_spec_sheet.js).
+    window.illSpecPreview = preview;
 })();

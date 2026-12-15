@@ -13,6 +13,12 @@ points at that file, sets the stable link (``spec_sheet_route``), unattaches the
 sheet files (they stay in File Manager) and saves the linked Webflow Product so its Spec Sheet row uses the link.
 
 Nothing here talks to Webflow. Syncing stays with the Webflow sync (Phase 5 decides when).
+
+Approval (owner, 2026-12-11): a generated sheet waits in Spec Sheet (Pending Approval)
+(``spec_sheet_pending``; n8n writes it there) until ``publish_spec_sheet`` makes it the Spec Sheet.
+Until then the stable link, the configurators and the portal keep the current sheet. Bulk
+regeneration publishes straight away. A workflow that still writes the Spec Sheet itself is
+treated as before: that sheet is already live.
 """
 
 import frappe
@@ -104,7 +110,7 @@ def spec_sheet_job_status(job_id):
 		return {"status": "Unknown"}
 	if status.get("user") not in (frappe.session.user, None) and "System Manager" not in frappe.get_roles():
 		frappe.throw(_("Not permitted."), frappe.PermissionError)
-	return {key: status.get(key) for key in ("status", "message", "file_url")}
+	return {key: status.get(key) for key in ("status", "message", "file_url", "pending")}
 
 
 def call_n8n(template_doctype, template_id, brand):
@@ -138,20 +144,27 @@ def answer_error(answer):
 	return text or None
 
 
-def run(spec_job, template_doctype, template_id, brand, notify=True):
-	"""Background job. ``notify``: push to who pressed the button when it is done."""
+def run(spec_job, template_doctype, template_id, brand, notify=True, publish=False):
+	"""Background job. ``notify``: push to who pressed the button when it is done. ``publish``:
+	make the new sheet the Spec Sheet at once (bulk regeneration) instead of holding it."""
 	_set_status(spec_job, status="Running", message=_("Generating the spec sheet..."))
 	try:
 		answer = call_n8n(template_doctype, template_id, brand)
 		if not answer.get("success") or not answer.get("file_url"):
 			raise ValueError(answer_error(answer) or _("n8n did not return a file."))
-		register_spec_sheet(template_doctype, template_id, answer["file_url"])
+		pending = register_generated(template_doctype, template_id, answer["file_url"], publish)
 	except Exception as error:
 		frappe.log_error(title=f"Spec sheet generation failed: {template_doctype} {template_id}")
 		_set_status(spec_job, status="Failed", message=str(error))
 		return
 	status = _set_status(
-		spec_job, status="Done", message=_("Spec sheet generated."), file_url=answer["file_url"]
+		spec_job,
+		status="Done",
+		message=_("Spec sheet generated. It is waiting for approval.")
+		if pending
+		else _("Spec sheet generated."),
+		file_url=answer["file_url"],
+		pending=pending,
 	)
 	if notify:
 		from illumenate_lighting.illumenate_lighting import webflow_notify
@@ -173,6 +186,132 @@ def show_without_tag(file_url):
 	for row in frappe.get_all("File", filters={"file_url": file_url}, fields=["name", "file_name"]):
 		if row.file_name != name:
 			frappe.db.set_value("File", row.name, "file_name", name, update_modified=False)
+
+
+PENDING = "spec_sheet_pending"
+
+
+def register_generated(template_doctype, template_id, file_url, publish=False):
+	"""After n8n has uploaded the PDF: hold it for approval, or publish it. Returns True when
+	it is held (Spec Sheet (Pending Approval)), False when it is the Spec Sheet."""
+	current = frappe.db.get_value(template_doctype, template_id, "spec_sheet")
+	pending = frappe.db.get_value(template_doctype, template_id, PENDING)
+	if publish or current == file_url:
+		# Bulk regeneration, or a workflow that still writes the Spec Sheet itself (it is live).
+		if pending == file_url and current != file_url:
+			_clear_pending(template_doctype, template_id)
+		register_spec_sheet(template_doctype, template_id, file_url)
+		return False
+	if pending != file_url:
+		if not frappe.db.exists("File", {"file_url": file_url}):
+			raise ValueError(_("The spec sheet file {0} was not found.").format(file_url))
+		frappe.db.set_value(template_doctype, template_id, PENDING, file_url, update_modified=False)
+	try:
+		show_without_tag(file_url)
+	except Exception:
+		frappe.log_error(title=f"Spec sheet file name not tidied: {file_url}")
+	_detach(template_doctype, template_id, PENDING, keep=file_url)
+	frappe.db.commit()
+	return True
+
+
+def _clear_pending(template_doctype, template_id):
+	frappe.db.set_value(template_doctype, template_id, PENDING, None, update_modified=False)
+
+
+def _detach(template_doctype, template_id, field, keep):
+	"""Unattach the template's files on ``field`` other than ``keep`` (they stay in File Manager)."""
+	for row in frappe.get_all(
+		"File",
+		filters={
+			"attached_to_doctype": template_doctype,
+			"attached_to_name": template_id,
+			"attached_to_field": field,
+			"file_url": ["!=", keep],
+		},
+		fields=["name"],
+	):
+		frappe.db.set_value(
+			"File",
+			row.name,
+			{"attached_to_doctype": None, "attached_to_name": None, "attached_to_field": None},
+			update_modified=False,
+		)
+
+
+@frappe.whitelist(methods=["POST"])
+def publish_spec_sheet(template_doctype, template_id):
+	"""Approve the sheet waiting in Spec Sheet (Pending Approval): it becomes the Spec Sheet, so
+	the stable link, the configurators and the portal serve it (owner, 2026-12-11)."""
+	from illumenate_lighting.illumenate_lighting.template_link import require_template_access
+
+	if template_doctype not in TEMPLATE_DOCTYPES:
+		frappe.throw(_("{0} is not a product template.").format(template_doctype))
+	require_template_access(template_doctype, template_id)
+	file_url = frappe.db.get_value(template_doctype, template_id, PENDING)
+	if not file_url:
+		frappe.throw(_("No spec sheet is waiting for approval on {0}.").format(template_id))
+	for row in frappe.get_all(
+		"File",
+		filters={
+			"attached_to_doctype": template_doctype,
+			"attached_to_name": template_id,
+			"attached_to_field": PENDING,
+			"file_url": file_url,
+		},
+		pluck="name",
+	):
+		frappe.db.set_value("File", row, "attached_to_field", "spec_sheet", update_modified=False)
+	_clear_pending(template_doctype, template_id)
+	register_spec_sheet(template_doctype, template_id, file_url)
+	return {
+		"file_url": file_url,
+		"public_url": frappe.db.get_value(template_doctype, template_id, "spec_sheet_public_url"),
+	}
+
+
+# A save within this long after the sheet's file was made is the generation's own save.
+STALE_AFTER_SECONDS = 120
+
+
+def is_stale(template_modified, file_created):
+	"""Pure: True when the template was saved after its spec sheet was made."""
+	from frappe.utils import get_datetime
+
+	if not template_modified or not file_created:
+		return False
+	return (
+		get_datetime(template_modified) - get_datetime(file_created)
+	).total_seconds() > STALE_AFTER_SECONDS
+
+
+@frappe.whitelist()
+def spec_sheet_state(template_doctype, template_id):
+	"""For the Spec Sheet menu: the published and waiting sheets, and whether the template was
+	saved after the newest one was made."""
+	if template_doctype not in TEMPLATE_DOCTYPES:
+		frappe.throw(_("{0} is not a product template.").format(template_doctype))
+	if not frappe.has_permission(template_doctype, "read", doc=template_id):
+		frappe.throw(_("Not permitted."), frappe.PermissionError)
+	row = frappe.db.get_value(
+		template_doctype,
+		template_id,
+		["spec_sheet", PENDING, "modified", "spec_sheet_public_url"],
+		as_dict=True,
+	)
+
+	def created(url):
+		return frappe.db.get_value("File", {"file_url": url}, "creation") if url else None
+
+	newest = row.get(PENDING) or row.spec_sheet
+	newest_created = created(newest)
+	return {
+		"current": row.spec_sheet,
+		"pending": row.get(PENDING),
+		"pending_created": created(row.get(PENDING)),
+		"public_url": row.spec_sheet_public_url,
+		"stale": is_stale(row.modified, newest_created),
+	}
 
 
 def register_spec_sheet(template_doctype, template_id, file_url):
@@ -359,7 +498,8 @@ def _run_bulk(key, items):
 	for item in items:
 		doctype, name = item["template"]
 		job = f"{bulk_id}-{name}"
-		run(job, doctype, name, item["brand"], notify=False)
+		# Bulk regeneration publishes each sheet at once (no approval step).
+		run(job, doctype, name, item["brand"], notify=False, publish=True)
 		status = frappe.cache().get_value(_status_key(job)) or {}
 		if status.get("status") == "Done":
 			state["done"].append({"template": name, "file_url": status.get("file_url")})

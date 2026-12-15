@@ -71,7 +71,7 @@ In words:
 3. In the Catalog Builder, **Check in ERPNext** (dry run), then **Import to ERPNext** within 30 minutes. Read the receipt.
 4. Finish the template on the desk: hero image, dimensions image, specifications, Part No. Configurator, one enabled Target Brand.
 5. Run **Engineering preflight** on the template; clear what **Design Readiness** and **Product Readiness** list.
-6. **Generate Spec**. n8n renders the PDF; the stable link `/spec-sheets/...` points at it.
+6. **Spec Sheet → Preview**, then **Generate**. n8n renders the PDF; it waits in **Spec Sheet (Pending Approval)** until you publish it (**Spec Sheet → Sync to Webflow** or **Publish Spec Sheet**); then the stable link `/spec-sheets/...` points at it.
 7. Set the template's **Product Status** to **Active + Live**. A popup makes you create or link its Webflow Product.
 8. On the Webflow Product, tick **Is Active**, set **Webflow Status** to **Published**, save.
 9. **Actions → Readiness and Publication**, pick the brand, **Inspect Saved Revision**, then **Approve and Stage** and **Publish Live**. (Or use the one-click **Sync to Webflow**.)
@@ -412,12 +412,16 @@ The wizard only uses existing records and APIs. It creates a **Webflow Product**
 
 **Objective:** generate a spec sheet, find its stable link, and know what must be filled first.
 
-- **Generate Spec** on any of the six templates. The button reads **Generate Spec & Sync to Webflow** (yellow) when the template has a linked Webflow Product, and **Generate Spec** (light blue) when it has none.
-- The template must be saved first ("Save the template first."). The server checks the template, then a background job posts it to the n8n spec renderer. A blocking dialog stays open: "When completed, this page will unfreeze and the new spec will attach to the Spec Sheet field." The job keeps running if you close the page.
-- On success: "Spec sheet generated." The PDF is attached to **Spec Sheet**, older spec files are unattached (they stay in File Manager), and the stable link points at the new file. With the sync variant, the linked Webflow Product then syncs; a sync failure shows "Spec sheet generated, Webflow not synced".
+- The **Spec Sheet** menu on any of the six templates (yellow when the template has a linked Webflow Product, light blue when not) holds the steps in order:
+  1. **Apply Spec Calculations**: recalculates specifications, configurator, component and badge images, and saves the Webflow Product.
+  2. **Preview**: the spec sheet page filled with the saved data, in a dialog. No n8n run, nothing saved. A yellow box above page 1 says how it differs from the real PDF; gray bars mark the page breaks. A red box lists anything Generate would refuse, and **Generate** stays greyed out until it is filled in.
+  3. **Generate**: a background job posts the template to the n8n spec renderer. The PDF is attached to **Spec Sheet (Pending Approval)** and opens in a dialog for you to check the layout. The stable link, the portal and the configurators keep the current sheet until it is published. A template that is not ready gets "Fill these in before generating the spec sheet:" with a **Preview** button, and no job runs.
+  4. **Sync to Webflow** (with a Webflow Product) or **Publish Spec Sheet** (without one): publishes the waiting sheet (it becomes the **Spec Sheet**, older spec files are unattached, the stable link points at it), then syncs the Webflow Product. With nothing waiting, Sync to Webflow only syncs; if the template was saved after its sheet was made, it offers **Generate first** or **Sync anyway**.
+- The template must be saved first ("Save the template first."). A template with a sheet waiting shows "A new spec sheet is waiting for approval" at the top of the form.
+- **Spec sheet regeneration** in bulk publishes each new sheet at once.
 - **Must be filled before generating** ("Fill these in before generating the spec sheet:"): Target Brand (one enabled row); Display Name or Template Name; Sublabel; Hero Image; Dimensions Image; Specifications (at least one row with a value); Product Category (or Webflow Category); Part No. Configurator (at least one step, each step complete); for fixtures a Default Profile Spec with dimensions and Operating Temperature Min and Max; for kits Kit Components.
 - **Stable link:** `https://<site>/spec-sheets/<brand>_<template>.pdf`, for example `/spec-sheets/illumenate-lighting_kit-ra01.pdf`. It is a redirect (302, not cached) to the file in the template's Spec Sheet field, so the link never changes. `/spec-sheets/kit-ra01.pdf` (no brand) works too. A wrong brand part gives 404.
-- **Other template actions:** **Populate Part Number Builder** (fixture templates), Actions → **Apply Spec Calculations** (recalculates specifications, configurator, component and badge images, and saves the Webflow Product). **Export Spec Sheet CSV** is on the Webflow Product's Actions menu (fixture templates and tape / neon).
+- **Other template actions:** **Populate Part Number Builder** (fixture templates). **Export Spec Sheet CSV** is on the Webflow Product's Actions menu (fixture templates and tape / neon).
 - Photometry and colorimetry specs are copied onto the template for spec sheets and submittals.
 - **Prices:** MSRP is the Standard Selling Item Price (Catalog Publisher can edit Item Price). The template also carries Base Price (MSRP) and Price per Foot (MSRP). Tiers are customer-group pricing rules (Module 03).
 
@@ -613,7 +617,7 @@ Staging as of 2026-11-24: 95 jobs, all STAGE: 55 COMPLETE, 37 SUPERSEDED, 3 FAIL
 
 1. Open `/app/ill-fixture-template/ILL-SH01-SW`. Check Product Status (Active), Target Brand (illumenate, enabled) and the Spec Documents section.
 2. Actions → **Engineering preflight**. Fix any issue listed.
-3. Press **Generate Spec & Sync to Webflow** (the template already links Webflow Product `ill-sh01-sw`). Wait for "Spec sheet generated."
+3. **Spec Sheet → Preview**, then **Generate**. Check the PDF that opens, then **Publish & Sync to Webflow** (the template already links Webflow Product `ill-sh01-sw`).
 4. Set Product Status to **Active + Live** and save.
 5. Open the Webflow Product. Confirm **Is Active** and **Webflow Status** = Published. Save.
 6. Actions → **Readiness and Publication**, Brand = illumenate, **Inspect Saved Revision**. No issues: press **Approve and Stage**. Then inspect again and press **Publish Live**.
@@ -709,7 +713,7 @@ Staging as of 2026-11-24: 95 jobs, all STAGE: 55 COMPLETE, 37 SUPERSEDED, 3 FAIL
 ## Check yourself
 
 1. Your import failed halfway. What state is ERPNext in? *(Nothing was kept: Import is all or nothing; the receipt says Rolled Back.)*
-2. Does Generate Spec update the website? *(Only the "Generate Spec & Sync to Webflow" variant, shown when a Webflow Product is linked.)*
+2. Does Generate update the website? *(No. The new sheet waits for approval; Spec Sheet → Sync to Webflow publishes it and syncs the Webflow Product.)*
 3. How do you take a product off the website without deleting it? *(Untick Is Active, set Webflow Status Archived, get the approval; retiring archives the CMS item.)*
 4. Why isn't your edit showing on Webflow? Name two possible reasons. *(Auto push off or held; approval pending; template not Active + Live; product inactive; job failed or superseded.)*
 5. How long is a passing Check valid for Import, and for whom? *(30 minutes, same user, same draft.)*

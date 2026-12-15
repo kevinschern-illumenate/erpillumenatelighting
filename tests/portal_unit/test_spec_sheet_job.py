@@ -6,7 +6,7 @@ from unittest.mock import MagicMock
 from test_services import ROOT, Record, load_service
 
 
-class Job(unittest.TestCase):
+class JobBase(unittest.TestCase):
 	def setUp(self):
 		context = load_service(ROOT + ".spec_sheet_job")
 		self.module, self.frappe = context.__enter__()
@@ -44,6 +44,8 @@ class Job(unittest.TestCase):
 	def status(self):
 		return self.cache["spec_sheet_job:j1"]
 
+
+class Job(JobBase):
 	def test_a_successful_run_pushes_to_who_pressed_the_button(self):
 		import sys
 		import types
@@ -118,11 +120,98 @@ class Job(unittest.TestCase):
 		self.frappe.db.set_value.assert_not_called()
 
 
+class Approval(JobBase):
+	"""A generated sheet waits in Spec Sheet (Pending Approval) until it is published (owner,
+	2026-12-11)."""
+
+	def fields(self, **values):
+		self.frappe.db.get_value.side_effect = lambda doctype, name, field, *a, **kw: values.get(field)
+
+	def test_a_new_sheet_waits_for_approval(self):
+		# n8n wrote the new file to Spec Sheet (Pending Approval); the Spec Sheet keeps the old one.
+		self.module.call_n8n = MagicMock(return_value={"success": True, "file_url": "/files/new.pdf"})
+		self.fields(spec_sheet="/files/old.pdf", spec_sheet_pending="/files/new.pdf")
+		self.frappe.get_all = MagicMock(return_value=[])
+		self.module.run("j1", "ilL-Extrusion-Kit-Template", "KIT-RA01", "illumenate", notify=False)
+		self.assertEqual((self.status()["status"], self.status()["pending"]), ("Done", True))
+		for call in self.frappe.db.set_value.call_args_list:
+			self.assertNotIn("spec_sheet", call.args[2:3])
+			self.assertNotIn("spec_sheet_public_url", call.args[2:3])
+		self.route.detach_older.assert_not_called()
+		self.listing.push_to_product.assert_not_called()
+
+	def test_bulk_regeneration_publishes_at_once(self):
+		self.module.call_n8n = MagicMock(return_value={"success": True, "file_url": "/files/new.pdf"})
+		self.fields(spec_sheet="/files/old.pdf", spec_sheet_pending="/files/new.pdf")
+		self.frappe.db.exists.return_value = True
+		self.module.run(
+			"j1", "ilL-Extrusion-Kit-Template", "KIT-RA01", "illumenate", notify=False, publish=True
+		)
+		self.assertFalse(self.status()["pending"])
+		self.frappe.db.set_value.assert_any_call(
+			"ilL-Extrusion-Kit-Template", "KIT-RA01", "spec_sheet_pending", None, update_modified=False
+		)
+		self.frappe.db.set_value.assert_any_call(
+			"ilL-Extrusion-Kit-Template", "KIT-RA01", "spec_sheet", "/files/new.pdf"
+		)
+
+	def test_publishing_makes_the_waiting_sheet_the_spec_sheet(self):
+		import sys
+		import types
+
+		link = types.ModuleType(ROOT + ".template_link")
+		link.require_template_access = MagicMock()
+		sys.modules[link.__name__] = link
+		self.addCleanup(sys.modules.pop, link.__name__, None)
+		values = {"spec_sheet": "/files/old.pdf", "spec_sheet_pending": "/files/new.pdf"}
+		self.frappe.db.get_value.side_effect = lambda doctype, name, field, *a, **kw: values.get(field)
+		self.frappe.db.exists.return_value = True
+		self.frappe.get_all = MagicMock(return_value=["FILE-1"])
+		self.module.publish_spec_sheet("ilL-Extrusion-Kit-Template", "KIT-RA01")
+		self.frappe.db.set_value.assert_any_call(
+			"File", "FILE-1", "attached_to_field", "spec_sheet", update_modified=False
+		)
+		self.frappe.db.set_value.assert_any_call(
+			"ilL-Extrusion-Kit-Template", "KIT-RA01", "spec_sheet", "/files/new.pdf"
+		)
+		self.route.detach_older.assert_called_once()
+		self.listing.push_to_product.assert_called_once()
+		# Nothing waiting: refused.
+		values["spec_sheet_pending"] = None
+		with self.assertRaises(Exception):
+			self.module.publish_spec_sheet("ilL-Extrusion-Kit-Template", "KIT-RA01")
+
+	def test_a_save_after_the_sheet_was_made_marks_it_out_of_date(self):
+		from datetime import datetime
+
+		made = datetime(2026, 12, 11, 15, 0, 0)
+		self.assertFalse(
+			self.module.is_stale(datetime(2026, 12, 11, 15, 1, 0), made)
+		)  # the generation's own save
+		self.assertTrue(self.module.is_stale(datetime(2026, 12, 11, 16, 0, 0), made))
+		self.assertFalse(self.module.is_stale(datetime(2026, 12, 11, 16, 0, 0), None))
+
+
+class Workflow(unittest.TestCase):
+	def test_n8n_writes_the_new_sheet_to_the_waiting_field(self):
+		import json
+		from pathlib import Path
+
+		for env in ("staging", "production"):
+			with self.subTest(env=env):
+				flow = json.loads(Path(f"n8n_workflows/spec_sync_{env}.json").read_text(encoding="utf-8"))
+				node = next(n for n in flow["nodes"] if n["name"] == "Update Template Spec Sheet")
+				body = node["parameters"]["jsonBody"]
+				self.assertIn('"spec_sheet_pending":', body)
+				self.assertNotIn('"spec_sheet":', body)
+
+
 class Bulk(Job):
 	def test_one_failure_does_not_stop_the_rest(self):
-		def fake_run(job, doctype, name, brand, notify=True):
-			# A bulk run pushes once at the end, not once per template.
+		def fake_run(job, doctype, name, brand, notify=True, publish=False):
+			# A bulk run pushes once at the end, not once per template, and publishes each sheet.
 			self.assertFalse(notify)
+			self.assertTrue(publish)
 			ok = name != "KIT-BAD"
 			self.cache[f"spec_sheet_job:{job}"] = {
 				"status": "Done" if ok else "Failed",
