@@ -388,6 +388,36 @@ class GalleryPublicationCase(unittest.TestCase):
 			self.assertEqual(self.state.state, "LIVE")
 			self.assertEqual(self.state.published_on, NOW)
 
+	def test_publish_hidden_freezes_the_switch_and_marks_the_state(self):
+		with self.service() as (module, _frappe):
+			revision = self.stage(module)
+			job = module.request("G1", "staging2", "PUBLISH", revision, 1)["job"]
+			claimed = module.claim("staging2")["jobs"][0]
+			self.assertIs(claimed["payload"]["hidden_from_public"], True)
+			module.acknowledge(job, claimed["token"], revision, claimed["payload_hash"], ITEM_G)
+			self.assertEqual(self.state.state, "LIVE")
+			self.assertTrue(self.state.live_hidden)
+
+	def test_showing_a_hidden_gallery_needs_no_new_staging(self):
+		with self.service() as (module, _frappe):
+			revision = self.stage(module)
+			for hidden, expected in ((1, True), (0, False)):
+				job = module.request("G1", "staging2", "PUBLISH", revision, hidden)["job"]
+				claimed = module.claim("staging2")["jobs"][0]
+				self.assertIs(claimed["payload"]["hidden_from_public"], hidden == 1)
+				module.acknowledge(job, claimed["token"], revision, claimed["payload_hash"], ITEM_G)
+				self.assertEqual(bool(self.state.live_hidden), expected)
+			self.assertEqual(self.state.live_hash, revision)
+
+	def test_a_stage_job_does_not_carry_the_switch(self):
+		with self.service() as (module, _frappe):
+			revision = self.stage(module)
+			self.assertNotIn("hidden_from_public", json.loads(self.jobs["J1"].payload_json))
+			job = module.request("G1", "staging2", "PUBLISH", revision, 1)["job"]
+			claimed = module.claim("staging2")["jobs"][0]
+			module.acknowledge(job, claimed["token"], revision, claimed["payload_hash"], ITEM_G)
+			self.assertTrue(self.state.live_hidden)
+
 	def test_retire_clears_hashes(self):
 		with self.service() as (module, _frappe):
 			live = self.publish(module)

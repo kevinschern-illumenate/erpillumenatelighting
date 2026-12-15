@@ -191,6 +191,17 @@ function test_projection_maps_every_field_slug() {
     assert.throws(() => projectWebflowGallery(makePayload(1), {}));
 }
 
+function test_hidden_switch_is_sent_only_when_named_and_asked() {
+    const hidden = (payload, options) => projectWebflowGallery(makePayload(1, payload), {isDraft: false, ...options}).fieldData;
+    // Not named: never sent (Webflow rejects a field the collection does not have).
+    assert.ok(!('hidden-from-public' in hidden({hidden_from_public: true}, {})));
+    const named = {hiddenField: 'hidden-from-public'};
+    assert.equal(hidden({hidden_from_public: true}, named)['hidden-from-public'], true);
+    assert.equal(hidden({hidden_from_public: false}, named)['hidden-from-public'], false);
+    // A STAGE payload has no switch: it is left as it is in Webflow.
+    assert.ok(!('hidden-from-public' in hidden({}, named)));
+}
+
 function test_site_specific_field_slugs_and_products_fallback() {
     // The main site's collection names the hero image and SEO description fields differently.
     const main = projectWebflowGallery(makePayload(1), {isDraft: true, heroField: 'hero-image', seoField: 'seo-description'}).fieldData;
@@ -449,7 +460,7 @@ function test_production_build_has_its_own_values_and_the_same_logic() {
     assert.ok(write.includes('heroField: "hero-image"') && write.includes('seoField: "seo-description"'));
 }
 
-const tests = [test_projection_maps_every_field_slug, test_site_specific_field_slugs_and_products_fallback, test_credits_are_one_json_field, test_stage_creates_item_once,
+const tests = [test_projection_maps_every_field_slug, test_hidden_switch_is_sent_only_when_named_and_asked, test_site_specific_field_slugs_and_products_fallback, test_credits_are_one_json_field, test_stage_creates_item_once,
     test_lost_ack_after_create_does_not_duplicate, test_slug_fallback_verifies_erp_sync_id, test_two_matches_is_identity_conflict,
     test_publish_requires_staged_item, test_retire_unpublishes_and_archives, test_rate_limit_acknowledges_429_for_retry,
     test_workflow_shape, test_production_build_has_its_own_values_and_the_same_logic];

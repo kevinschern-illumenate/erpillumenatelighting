@@ -5,7 +5,7 @@ const path = require('node:path');
 
 const { statusOf } = require(path.join(__dirname, '../../illumenate_lighting/public/js/gallery_publication.js'));
 
-const COLORS = new Set(['orange', 'blue', 'yellow', 'green', 'red', 'gray']);
+const COLORS = new Set(['orange', 'blue', 'yellow', 'green', 'red', 'gray', 'purple']);
 
 test('no result means no status', () => {
   assert.equal(statusOf(null), null);
@@ -19,6 +19,7 @@ test('each publication state gets its own label and colour', () => {
     [{ state: 'QUEUED' }, 'queued', 'Queued', 'blue'],
     [{ state: 'STAGED', staged_hash: 'a' }, 'staged', 'Staged', 'yellow'],
     [{ state: 'LIVE', staged_hash: 'a', live_hash: 'a' }, 'live', 'Live', 'green'],
+    [{ state: 'LIVE', staged_hash: 'a', live_hash: 'a', live_hidden: 1 }, 'live_hidden', 'Live (hidden)', 'purple'],
     [{ state: 'FAILED' }, 'failed', 'Failed', 'red'],
     [{ state: 'RETIRED' }, 'retired', 'Retired', 'gray'],
   ];
