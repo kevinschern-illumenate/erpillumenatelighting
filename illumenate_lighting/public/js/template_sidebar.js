@@ -1,33 +1,16 @@
 /* Template form extras (owner, 2026-11-04):
    - the brand pill, the record name and the Template Name at the top of the sidebar, then a
      "Go to ilL-Webflow-Product" link when a Webflow Product is linked (owner, 2026-11-25);
-   - Actions > Apply Spec Calculations, which recalculates the saved template (specifications,
-     configurator, component and badge images) and saves its Webflow Product;
-   - Actions > Spec Sheet Check (owner, 2026-12-09): what Generate Spec still needs, listed
-     without generating anything (the Spec Sheet Readiness report shows it for every template). */
+   - Apply Spec Calculations (window.illApplySpecCalculations), which recalculates the saved
+     template (specifications, configurator, component and badge images) and saves its Webflow
+     Product. It is the first item of the Spec Sheet menu (template_spec_sheet.js; owner,
+     2026-12-11). Spec Sheet Check is gone from Actions: Preview lists the same items. */
 ['ilL-Fixture-Template', 'ilL-Tape-Neon-Template', 'ilL-LED-Sheet-Template', 'ilL-Driver-Template',
     'ilL-Controller-Template', 'ilL-Extrusion-Kit-Template'].forEach(doctype => {
     frappe.ui.form.on(doctype, {
         refresh(frm) {
             showTemplateName(frm);
             if (frm.is_new()) return;
-            frm.add_custom_button(__('Apply Spec Calculations'), () => {
-                if (frm.is_dirty()) {
-                    frappe.msgprint(__('Save the template first.'));
-                    return;
-                }
-                frappe.call({
-                    method: 'illumenate_lighting.illumenate_lighting.template_listing.apply_calculations',
-                    args: {template_doctype: frm.doctype, template_id: frm.doc.name},
-                    freeze: true,
-                    freeze_message: __('Applying calculations...'),
-                }).then(r => {
-                    if (!r || r.exc) return;
-                    frappe.show_alert({message: __('Calculations applied.'), indicator: 'green'});
-                    frm.reload_doc();
-                });
-            }, __('Actions'));
-            frm.add_custom_button(__('Spec Sheet Check'), () => showSpecSheetCheck(frm), __('Actions'));
         },
         template_name(frm) {
             showTemplateName(frm);
@@ -38,23 +21,22 @@
     });
 });
 
-function showSpecSheetCheck(frm) {
-    // The saved template is checked, as Generate Spec checks it.
-    if (frm.is_dirty()) frappe.show_alert({message: __('Checking the saved template; unsaved changes are not included.'), indicator: 'orange'});
+window.illApplySpecCalculations = function (frm) {
+    if (frm.is_dirty()) {
+        frappe.msgprint(__('Save the template first.'));
+        return;
+    }
     frappe.call({
-        method: 'illumenate_lighting.illumenate_lighting.spec_sheet_check.check_template',
+        method: 'illumenate_lighting.illumenate_lighting.template_listing.apply_calculations',
         args: {template_doctype: frm.doctype, template_id: frm.doc.name},
+        freeze: true,
+        freeze_message: __('Applying calculations...'),
     }).then(r => {
         if (!r || r.exc) return;
-        const {missing = [], warnings = []} = r.message || {};
-        const list = items => `<ul>${items.map(item => `<li>${frappe.utils.escape_html(item)}</li>`).join('')}</ul>`;
-        let html = missing.length
-            ? `<p><b>${__('Fill these in before generating the spec sheet:')}</b></p>${list(missing)}`
-            : `<p class="text-success"><b>${__('Ready: Generate Spec can run.')}</b></p>`;
-        if (warnings.length) html += `<p><b>${__('Warnings (generation still runs):')}</b></p>${list(warnings)}`;
-        frappe.msgprint({title: __('Spec Sheet Check'), message: html, indicator: missing.length ? 'red' : 'green'});
+        frappe.show_alert({message: __('Calculations applied.'), indicator: 'green'});
+        frm.reload_doc();
     });
-}
+};
 
 // Brand names and colours as on the Webflow Product's sidebar pill.
 const BRAND_PILLS = {

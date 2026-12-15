@@ -72,7 +72,7 @@ In words:
 3. In Catalog Studio, **Review & apply**: optionally **Dry run**, then **Apply**. Read the receipt.
 4. Finish the template on the desk: hero image, dimensions image, specifications, Part No. Configurator, one enabled Target Brand.
 5. Run **Engineering preflight** on the template; clear what **Design Readiness** and **Product Readiness** list.
-6. **Generate Spec**. n8n renders the PDF; the stable link `/spec-sheets/...` points at it.
+6. **Spec Sheet → Preview**, then **Generate**. n8n renders the PDF; it waits in **Spec Sheet (Pending Approval)** until you publish it (**Spec Sheet → Sync to Webflow** or **Publish Spec Sheet**); then the stable link `/spec-sheets/...` points at it.
 7. Set the template's **Product Status** to **Active + Live**. A popup makes you create or link its Webflow Product.
 8. On the Webflow Product, tick **Is Active**, set **Webflow Status** to **Published**, save.
 9. **Actions → Readiness and Publication**, pick the brand, **Inspect Saved Revision**, then **Approve and Stage** and **Publish Live**. (Or use the one-click **Sync to Webflow**.)
@@ -90,7 +90,7 @@ In words:
 | Read run receipts | Yes | No | No | No | No | Yes (and delete) |
 | Edit templates, specs, attributes | Yes | Yes | No | No | Read only (fixture templates are readable by all) | Yes |
 | Engineering preflight (templates) | Yes | Yes | No | No | No | Yes |
-| Generate Spec / Generate Spec & Sync to Webflow | Yes | Generate Spec only (sync needs Catalog Publisher) | No | No | No | Yes |
+| Spec Sheet menu: Preview, Generate, Publish / Sync to Webflow | Yes | Preview, Generate and Publish only (sync needs Catalog Publisher) | No | No | No | Yes |
 | Webflow Product: edit, Duplicate as new product | Yes | No | No | No | No | Yes |
 | Actions → Channel preflight, Portal product preview | Yes | Yes | No | No | No | Yes |
 | Actions → Readiness and Publication (inspect) | Yes | No | No | No | No | Yes (ilL Integration also inspects) |
@@ -473,12 +473,16 @@ The wizard only uses existing records and APIs. It creates a **Webflow Product**
 
 **Objective:** generate a spec sheet, find its stable link, and know what must be filled first.
 
-- **Generate Spec** on any of the six templates. The button reads **Generate Spec & Sync to Webflow** (yellow) when the template has a linked Webflow Product, and **Generate Spec** (light blue) when it has none.
-- The template must be saved first ("Save the template first."). The server checks the template, then a background job posts it to the n8n spec renderer. A blocking dialog stays open: "When completed, this page will unfreeze and the new spec will attach to the Spec Sheet field." The job keeps running if you close the page.
-- On success: "Spec sheet generated." The PDF is attached to **Spec Sheet**, older spec files are unattached (they stay in File Manager), and the stable link points at the new file. With the sync variant, the linked Webflow Product then syncs; a sync failure shows "Spec sheet generated, Webflow not synced".
+- The **Spec Sheet** menu on any of the six templates (yellow when the template has a linked Webflow Product, light blue when not) holds the steps in order:
+  1. **Apply Spec Calculations**: recalculates specifications, configurator, component and badge images, and saves the Webflow Product.
+  2. **Preview**: the spec sheet page filled with the saved data, in a dialog. No n8n run, nothing saved. A yellow box above page 1 says how it differs from the real PDF; gray bars mark the page breaks. A red box lists anything Generate would refuse, and **Generate** stays greyed out until it is filled in.
+  3. **Generate**: a background job posts the template to the n8n spec renderer. The PDF is attached to **Spec Sheet (Pending Approval)** and opens in a dialog for you to check the layout. The stable link, the portal and the configurators keep the current sheet until it is published. A template that is not ready gets "Fill these in before generating the spec sheet:" with a **Preview** button, and no job runs.
+  4. **Sync to Webflow** (with a Webflow Product) or **Publish Spec Sheet** (without one): publishes the waiting sheet (it becomes the **Spec Sheet**, older spec files are unattached, the stable link points at it), then syncs the Webflow Product. With nothing waiting, Sync to Webflow only syncs; if the template was saved after its sheet was made, it offers **Generate first** or **Sync anyway**.
+- The template must be saved first ("Save the template first."). A template with a sheet waiting shows "A new spec sheet is waiting for approval" at the top of the form.
+- **Spec sheet regeneration** in bulk publishes each new sheet at once.
 - **Must be filled before generating** ("Fill these in before generating the spec sheet:"): Target Brand (one enabled row); Display Name or Template Name; Sublabel; Hero Image; Dimensions Image; Specifications (at least one row with a value); Product Category (or Webflow Category); Part No. Configurator (at least one step, each step complete); for fixtures a Default Profile Spec with dimensions and Operating Temperature Min and Max; for kits Kit Components.
 - **Stable link:** `https://<site>/spec-sheets/<brand>_<template>.pdf`, for example `/spec-sheets/illumenate-lighting_kit-ra01.pdf`. It is a redirect (302, not cached) to the file in the template's Spec Sheet field, so the link never changes. `/spec-sheets/kit-ra01.pdf` (no brand) works too. A wrong brand part gives 404.
-- **Other template actions:** **Populate Part Number Builder** (fixture templates), Actions → **Apply Spec Calculations** (recalculates specifications, configurator, component and badge images, and saves the Webflow Product). **Export Spec Sheet CSV** is on the Webflow Product's Actions menu (fixture templates and tape / neon).
+- **Other template actions:** **Populate Part Number Builder** (fixture templates). **Export Spec Sheet CSV** is on the Webflow Product's Actions menu (fixture templates and tape / neon).
 - Photometry and colorimetry specs are copied onto the template for spec sheets and submittals.
 - **Prices:** MSRP is the Standard Selling Item Price (Catalog Publisher can edit Item Price). The template also carries Base Price (MSRP) and Price per Foot (MSRP). Tiers are customer-group pricing rules (Module 03).
 
@@ -511,7 +515,7 @@ The wizard only uses existing records and APIs. It creates a **Webflow Product**
   3. **Publish Live**: enabled only when the staged revision equals the current one. A separate PUBLISH job.
   4. An inactive product shows **Retire from Webflow** instead.
 - **Engineering preflight** on templates and **Channel preflight** on products (channels: portal, configure, pdf, cms) check before you publish. **Portal product preview** opens `/portal/products/<slug>`.
-- **One-click:** **Sync to Webflow** on the product (dark blue button), or **Generate Spec & Sync to Webflow** on the template. A dialog shows "Sending to Webflow...", then "Waiting for Webflow..." for up to 3 minutes. Published and Discontinued products publish; a Webflow Draft product publishes with Hidden From Public on.
+- **One-click:** **Sync to Webflow** on the product (dark blue button), or **Spec Sheet → Sync to Webflow** on the template (which first publishes a spec sheet waiting for approval). A dialog shows "Sending to Webflow...", then "Waiting for Webflow..." for up to 3 minutes. Published and Discontinued products publish; a Webflow Draft product publishes with Hidden From Public on.
 - **Open in Webflow** opens `https://illumenate.lighting/products/<slug>` or `https://206.lighting/products/<slug>` (a dropdown when two brands are enabled).
 - **Banners on the form:** "Synced to Webflow - Last sync: ...", "Pending Sync - Changes need to be pushed to Webflow", "Sync Error - <message>". A grey line above the form explains what Webflow shows when the template status overrides the product (for example "Nothing goes to Webflow: the template is Active and this page was never published.") and when an automatic push is due, held or retrying.
 - **Auto push** (when site config `webflow_auto_push` is on): saving an already-synced product queues a push 2 minutes after the last save; each save moves it. Runs as the `webflow_auto_push` service user. When off: "Automatic push to {brand} held: automatic pushes are off".
@@ -677,7 +681,7 @@ This run used the retired Catalog Builder; in Catalog Studio the same work is **
 
 1. Open `/app/ill-fixture-template/ILL-SH01-SW`. Check Product Status (Active), Target Brand (illumenate, enabled) and the Spec Documents section.
 2. Actions → **Engineering preflight**. Fix any issue listed.
-3. Press **Generate Spec & Sync to Webflow** (the template already links Webflow Product `ill-sh01-sw`). Wait for "Spec sheet generated."
+3. **Spec Sheet → Preview**, then **Generate**. Check the PDF that opens, then **Publish & Sync to Webflow** (the template already links Webflow Product `ill-sh01-sw`).
 4. Set Product Status to **Active + Live** and save.
 5. Open the Webflow Product. Confirm **Is Active** and **Webflow Status** = Published. Save.
 6. Actions → **Readiness and Publication**, Brand = illumenate, **Inspect Saved Revision**. No issues: press **Approve and Stage**. Then inspect again and press **Publish Live**.
@@ -776,7 +780,7 @@ This run used the retired Catalog Builder; in Catalog Studio the same work is **
 ## Check yourself
 
 1. Your Apply failed halfway. What state is ERPNext in? *(Nothing was kept: Apply is all or nothing; the receipt says Rolled Back and the changeset stays a Draft.)*
-2. Does Generate Spec update the website? *(Only the "Generate Spec & Sync to Webflow" variant, shown when a Webflow Product is linked.)*
+2. Does Generate update the website? *(No. The new sheet waits for approval; Spec Sheet → Sync to Webflow publishes it and syncs the Webflow Product.)*
 3. How do you take a product off the website without deleting it? *(Untick Is Active, set Webflow Status Archived, get the approval; retiring archives the CMS item.)*
 4. Why isn't your edit showing on Webflow? Name two possible reasons. *(Auto push off or held; approval pending; template not Active + Live; product inactive; job failed or superseded.)*
 5. Do you need a Dry run before Apply? *(No. Apply checks everything again; a Dry run is optional.)*

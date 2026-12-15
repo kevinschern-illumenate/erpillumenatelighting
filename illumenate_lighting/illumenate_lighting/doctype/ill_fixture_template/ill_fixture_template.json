@@ -43,6 +43,7 @@
   "part_number_builder",
   "spec_documents_section",
   "spec_sheet",
+  "spec_sheet_pending",
   "column_break_spec_documents",
   "spec_submittal_template",
   "other_documents",
@@ -322,6 +323,14 @@
    "fieldname": "spec_sheet",
    "fieldtype": "Attach",
    "label": "Spec Sheet"
+  },
+  {
+   "depends_on": "eval:doc.spec_sheet_pending",
+   "description": "A new spec sheet waiting for approval. Spec Sheet > Sync to Webflow (or Publish Spec Sheet) makes it the Spec Sheet; until then the stable link and the portal keep the current one.",
+   "fieldname": "spec_sheet_pending",
+   "fieldtype": "Attach",
+   "label": "Spec Sheet (Pending Approval)",
+   "read_only": 1
   },
   {
    "fieldname": "column_break_spec_documents",
