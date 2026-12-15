@@ -46,6 +46,24 @@ def absolute_url(path: str, base_url: str) -> str:
 	return base_url.rstrip("/") + _encode_path(path)
 
 
+_IMG_SRC = re.compile(r"""(<img\b[^>]*?\bsrc\s*=\s*)(["'])(.*?)\2""", re.IGNORECASE | re.DOTALL)
+
+
+def _absolute_images(html: str, base_url: str) -> str:
+	"""Make the images in rich text importable: a site path (`/files/a.jpg`, as the ERP editor stores an
+	uploaded picture) becomes an absolute, encoded URL, because Webflow rejects a relative one ("Remote
+	image failed to import: Invalid file url"). Absolute URLs and `data:` sources are left alone."""
+
+	def fix(match):
+		prefix, quote_mark, value = match.groups()
+		value = value.strip()
+		if value.startswith("//") or not (value.startswith("/") or value.lower().startswith("files/")):
+			return match.group(0)
+		return f"{prefix}{quote_mark}{escape(absolute_url(value, base_url), quote=False)}{quote_mark}"
+
+	return _IMG_SRC.sub(fix, html or "")
+
+
 def _text(value) -> str:
 	return (value or "").strip() if isinstance(value, str) else ""
 
@@ -132,7 +150,7 @@ def build_payload(gallery: dict, *, base_url: str, product_refs: dict) -> dict:
 	case_study_html = (
 		gallery_case_study.linear_html(case_study)
 		if case_study
-		else gallery.get("case_study") or ""
+		else _absolute_images(gallery.get("case_study") or "", base_url)
 	)
 	slug = gallery.get("slug") or gallery.get("name")
 	payload = {

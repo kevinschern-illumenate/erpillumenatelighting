@@ -321,6 +321,33 @@ class GalleryPublicationCase(unittest.TestCase):
 			self.assertEqual(self.state.state, "QUEUED")
 			self.assertEqual(self.state.approved_hash, revision)
 
+	def test_a_live_gallery_can_publish_an_edit_without_staging(self):
+		with self.service() as (module, _frappe):
+			self.publish(module)
+			self.gallery["gallery_images"].reverse()
+			edited = self.current_hash(module)
+			self.assertNotEqual(self.state.live_hash, edited)
+			self.assertNotEqual(self.state.staged_hash, edited)
+			for hidden in (1, 0):
+				job = module.request("G1", "staging2", "PUBLISH", edited, hidden)["job"]
+				claimed = module.claim("staging2")["jobs"][0]
+				module.acknowledge(job, claimed["token"], edited, claimed["payload_hash"], ITEM_G)
+				self.assertEqual((self.state.live_hash, self.state.staged_hash), (edited, edited))
+				self.assertEqual(bool(self.state.live_hidden), bool(hidden))
+
+	def test_a_retired_gallery_must_be_staged_again_before_publishing(self):
+		with self.service() as (module, _frappe):
+			revision = self.publish(module)
+			self.gallery["is_active"] = 0
+			retire = module.request("G1", "staging2", "RETIRE", self.current_hash(module))["job"]
+			claimed = module.claim("staging2")["jobs"][0]
+			module.acknowledge(retire, claimed["token"], claimed["revision_hash"], claimed["payload_hash"], ITEM_G)
+			self.assertFalse(self.state.live_hash)
+			self.gallery["is_active"] = 1
+			with self.assertRaisesRegex(ValueError, "Stage this approved revision"):
+				module.request("G1", "staging2", "PUBLISH", self.current_hash(module))
+			self.assertTrue(revision)
+
 	def test_claim_supersedes_job_when_hash_changed(self):
 		def reorder_hero(test):
 			test.gallery["gallery_images"].reverse()

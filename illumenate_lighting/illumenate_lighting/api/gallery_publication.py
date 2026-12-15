@@ -220,10 +220,18 @@ def request(gallery, brand, operation, expected_hash, hidden=0):
 	else:
 		if not payload["active"] or not readiness["ready"]:
 			frappe.throw(_("Resolve gallery readiness issues before publication"))
-		if operation == "PUBLISH" and (
-			state.staged_hash != expected_hash
-			or state.approved_hash != expected_hash
-			or not state.remote_item_id
+		# A gallery that has been live (and not retired) already has its Webflow item, and a PUBLISH job
+		# writes the whole item before it publishes it, so an edit can go straight live without a draft.
+		# A gallery never published, or retired since, still needs its revision staged first.
+		was_live = bool(state.live_hash and state.remote_item_id)
+		if (
+			operation == "PUBLISH"
+			and not was_live
+			and (
+				state.staged_hash != expected_hash
+				or state.approved_hash != expected_hash
+				or not state.remote_item_id
+			)
 		):
 			frappe.throw(_("Stage this approved revision before publishing"))
 	# Only a PUBLISH job says whether the live item is hidden from the public list. It is part of the
@@ -412,6 +420,8 @@ def acknowledge(
 		if job.operation == "STAGE":
 			state.staged_hash, state.staged_on, state.state = revision_hash, now_datetime(), "STAGED"
 		elif job.operation == "PUBLISH":
+			# The publish wrote this revision to the Webflow item, so it is also the staged revision.
+			state.staged_hash = revision_hash
 			state.live_hash, state.published_on, state.state = revision_hash, now_datetime(), "LIVE"
 			state.live_hidden = 1 if json.loads(job.payload_json).get("hidden_from_public") else 0
 		else:
