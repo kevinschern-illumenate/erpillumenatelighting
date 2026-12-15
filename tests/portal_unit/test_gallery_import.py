@@ -147,7 +147,7 @@ class MapCase(unittest.TestCase):
 		self.assertEqual(gallery["featured"], 1)
 		self.assertEqual(gallery["gallery_type"], "Healthcare")
 		self.assertEqual(gallery["completion_date"], "2025-03-04")
-		self.assertEqual(gallery["case_study"], "<p>Case &amp; study</p>")
+		self.assertEqual(gallery["case_study_blocks"], [{"layout": "Text only", "text": "<p>Case &amp; study</p>"}])
 		self.assertEqual(gallery["seo_description"], "A calm spa.")
 		self.assertEqual(gallery["applications"], [{"application": "Cove"}, {"application": "Backlighting"}])
 		self.assertEqual(gallery["services_provided"], [{"service": "Takeoff Drawings"}])

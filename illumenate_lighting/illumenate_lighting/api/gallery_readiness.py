@@ -10,6 +10,7 @@ product Webflow references and the set of active series names.
 import re
 from urllib.parse import urlparse
 
+from illumenate_lighting.illumenate_lighting.api import gallery_case_study
 from illumenate_lighting.illumenate_lighting.api.gallery_schema import (
 	APPLICATIONS,
 	DESIGN_SERVICES,
@@ -103,6 +104,14 @@ def evaluate(gallery: dict, *, config: dict, product_refs: dict, active_series: 
 			block("custom_items", f"Custom item {item} image must be a public file, not a private one.", item)
 		elif not _is_image_type(image):
 			block("custom_items", f"Custom item {item} image must be a jpg, jpeg, png, webp or gif.", item)
+
+	errors, notes = gallery_case_study.problems(
+		gallery.get("case_study_blocks"), is_public_file, _is_image_type
+	)
+	for message in errors:
+		block("case_study_blocks", message)
+	for message in notes:
+		warn("case_study_blocks", message)
 
 	if gallery.get("gallery_type") not in GALLERY_TYPES:
 		block("gallery_type", "Gallery type must be one of the allowed values.")

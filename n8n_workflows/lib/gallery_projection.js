@@ -21,6 +21,10 @@ function projectWebflowGallery(payload, options) {
 // - `hidden-from-public` (the switch that keeps a live gallery off the public list) is sent only when
 //   options.hiddenField names it (Webflow rejects a field the collection does not have) and the payload carries
 //   `hidden_from_public` (set on a PUBLISH job only); a STAGE job leaves the switch as it is.
+// - The case study blocks go to two fields when options.caseStudyBlocksField and options.caseStudyImagesField name them
+//   (Webflow rejects a field the collection does not have): the blocks as one line of JSON (''  when there are none)
+//   and the pictures of every block, in order, as an image list. The `case-study` rich text is then no longer sent.
+//   Without them the flattened rich text goes to `case-study` as before.
 // - `completion-date` is midnight Pacific Time on the ERP date (an ISO instant: 07:00Z in daylight time, 08:00Z
 //   otherwise), so the date reads the same on a site shown in Pacific Time. Omitted (not sent) when ERP has no date.
 if (!options || typeof options.isDraft !== 'boolean') throw new Error('isDraft must be true or false');
@@ -28,6 +32,8 @@ if (!options || typeof options.isDraft !== 'boolean') throw new Error('isDraft m
 const heroField = options.heroField || 'featured-image';
 const seoField = options.seoField || 'short-description';
 const hiddenField = options.hiddenField || '';
+const blocksField = options.caseStudyBlocksField || '';
+const caseImagesField = options.caseStudyImagesField || '';
 const CREDIT_TYPES = ['Integrator', 'Architect', 'Designer', 'Contractor', 'Owner', 'Photographer'];
 
 const text = (value) => (typeof value === 'string' ? value : '');
@@ -60,6 +66,12 @@ if (Array.isArray(payload.products)) {
     series: text(row.series) || null, note: text(row.note) || null, webflow_item_id: text(row.webflow_item_id) || null
   }));
   fieldData['products-used'] = rows.length ? JSON.stringify(rows) : '';
+}
+if (blocksField && caseImagesField) {
+  delete fieldData['case-study'];
+  const study = payload.case_study;
+  fieldData[blocksField] = study && Array.isArray(study.blocks) && study.blocks.length ? JSON.stringify(study.blocks) : '';
+  fieldData[caseImagesField] = study && Array.isArray(study.images) ? study.images.map(image).filter(Boolean) : [];
 }
 if (hiddenField && typeof payload.hidden_from_public === 'boolean') fieldData[hiddenField] = payload.hidden_from_public;
 if (!fieldData.name || !fieldData.slug || !fieldData['erp-sync-id']) throw new Error('Gallery name, slug and erp-sync-id are required');

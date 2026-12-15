@@ -1,0 +1,120 @@
+{
+ "actions": [],
+ "allow_rename": 1,
+ "creation": "2026-12-16 09:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "layout",
+  "heading",
+  "text",
+  "quote",
+  "quote_attribution",
+  "image_column",
+  "image",
+  "alt_text",
+  "image_2",
+  "alt_text_2",
+  "image_side",
+  "image_width"
+ ],
+ "fields": [
+  {
+   "fieldname": "layout",
+   "fieldtype": "Select",
+   "label": "Layout",
+   "options": "Text only\nHeading only\nHeading & Text + Image\nImage + Text\nText + Image\nWide image\nQuote + Image\nImage / Text / Image\nQuote only",
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 2
+  },
+  {
+   "fieldname": "heading",
+   "fieldtype": "Data",
+   "label": "Heading",
+   "in_list_view": 1,
+   "depends_on": "eval:['Heading only', 'Heading & Text + Image'].includes(doc.layout)"
+  },
+  {
+   "fieldname": "text",
+   "fieldtype": "Text Editor",
+   "label": "Text",
+   "depends_on": "eval:['Text only', 'Heading & Text + Image', 'Image + Text', 'Text + Image', 'Image / Text / Image'].includes(doc.layout)"
+  },
+  {
+   "fieldname": "quote",
+   "fieldtype": "Small Text",
+   "label": "Quote",
+   "depends_on": "eval:['Quote + Image', 'Quote only'].includes(doc.layout)"
+  },
+  {
+   "fieldname": "quote_attribution",
+   "fieldtype": "Data",
+   "label": "Quote Attribution",
+   "description": "Full Name, Company",
+   "depends_on": "eval:['Quote + Image', 'Quote only'].includes(doc.layout)"
+  },
+  {
+   "fieldname": "image_column",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "image",
+   "fieldtype": "Attach Image",
+   "label": "Image",
+   "depends_on": "eval:['Heading & Text + Image', 'Image + Text', 'Text + Image', 'Wide image', 'Quote + Image', 'Image / Text / Image'].includes(doc.layout)"
+  },
+  {
+   "fieldname": "alt_text",
+   "fieldtype": "Data",
+   "label": "Alt Text",
+   "description": "Describes the image for screen readers",
+   "depends_on": "eval:['Heading & Text + Image', 'Image + Text', 'Text + Image', 'Wide image', 'Quote + Image', 'Image / Text / Image'].includes(doc.layout)"
+  },
+  {
+   "fieldname": "image_2",
+   "fieldtype": "Attach Image",
+   "label": "Second Image",
+   "depends_on": "eval:['Image / Text / Image'].includes(doc.layout)"
+  },
+  {
+   "fieldname": "alt_text_2",
+   "fieldtype": "Data",
+   "label": "Second Image Alt Text",
+   "depends_on": "eval:['Image / Text / Image'].includes(doc.layout)"
+  },
+  {
+   "fieldname": "image_side",
+   "fieldtype": "Select",
+   "label": "Image Side",
+   "options": "Left\nRight",
+   "default": "Left",
+   "description": "Which side the image sits on",
+   "depends_on": "eval:['Heading & Text + Image', 'Quote + Image'].includes(doc.layout)"
+  },
+  {
+   "fieldname": "image_width",
+   "fieldtype": "Select",
+   "label": "Width (%)",
+   "options": "\n25\n33\n40\n50\n60\n65\n75\n100",
+   "description": "Width of the image. For Image / Text / Image it is the text column's width. Blank: 50, or 100 for a wide image.",
+   "in_list_view": 1,
+   "columns": 1,
+   "depends_on": "eval:['Heading & Text + Image', 'Image + Text', 'Text + Image', 'Wide image', 'Quote + Image', 'Image / Text / Image'].includes(doc.layout)"
+  }
+ ],
+ "index_web_pages_for_search": 1,
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-16 09:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "ilLumenate Lighting",
+ "name": "ilL-Child-Gallery-Case-Study-Block",
+ "naming_rule": "Random",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "ASC",
+ "states": []
+}

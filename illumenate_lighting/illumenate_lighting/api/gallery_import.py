@@ -15,6 +15,7 @@ from urllib.parse import unquote, urlparse
 import frappe
 from frappe import _
 
+from illumenate_lighting.illumenate_lighting.api.gallery_case_study import from_legacy_html
 from illumenate_lighting.illumenate_lighting.api.gallery_products import product_item_id
 from illumenate_lighting.illumenate_lighting.api.gallery_schema import (
 	APPLICATIONS,
@@ -80,6 +81,11 @@ def _credits(data: dict) -> list[dict]:
 			website = _text(data.get(site_field)) or None
 			rows.append({"credit_type": credit_type, "credit_name": name, "website": website})
 	return rows
+
+
+def _case_study_blocks(html) -> list[dict]:
+	"""An imported case study (one rich text field) becomes Text only and Wide image blocks."""
+	return from_legacy_html(_text(html))
 
 
 def _custom_items(html, report: list[str]) -> list[dict]:
@@ -218,7 +224,7 @@ def map_webflow_item(
 		"featured": 1 if data.get("featured") else 0,
 		"seo_description": _text(data.get("short-description")) or None,
 		"about": _text(data.get("about")) or None,
-		"case_study": _text(data.get("case-study")) or None,
+		"case_study_blocks": _case_study_blocks(data.get("case-study")),
 		"gallery_type": gallery_type,
 		"quote": _text(data.get("quote")) or None,
 		"quote_attribution": _text(data.get("quote-attribution")) or None,
