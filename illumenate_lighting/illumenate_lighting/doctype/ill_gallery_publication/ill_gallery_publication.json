@@ -15,6 +15,7 @@
   "approved_on",
   "staged_hash",
   "live_hash",
+  "live_hidden",
   "remote_item_id",
   "state",
   "readiness_json",
@@ -88,6 +89,14 @@
    "read_only": 1
   },
   {
+   "default": "0",
+   "description": "The live item is published but hidden from the public gallery list (Webflow hidden-from-public).",
+   "fieldname": "live_hidden",
+   "fieldtype": "Check",
+   "label": "Live, Hidden From Public",
+   "read_only": 1
+  },
+  {
    "fieldname": "remote_item_id",
    "fieldtype": "Data",
    "label": "Remote Item Id",
@@ -151,5 +160,5 @@
  ],
  "sort_field": "modified",
  "sort_order": "DESC",
- "modified": "2026-11-18 12:00:00.000000"
+ "modified": "2026-12-15 10:00:00.000000"
 }

@@ -566,3 +566,21 @@ Still open: nothing.
   means" (a Section Break `publication_panel_section` and an HTML field `publication_panel` that the form script
   fills). The Publishing fields (Target Brands, Sync Targets) are back where they were, above the status guide. A
   site that has not migrated the new field yet keeps the panel in the dashboard at the top.
+- 2026-12-15: **Publish Live (hidden) and a dynamic View in Webflow button.**
+  - A live gallery can be kept off the public gallery list. `Publish Live (hidden)` and `Publish Live` both make a
+    PUBLISH request; the first sets `hidden_from_public: true` in that job's frozen payload (and so in its payload
+    hash), the second `false`. The revision hash is unchanged, so showing or hiding an already live gallery needs
+    no new staging: the button that matches the current state is disabled, the other one flips it. A STAGE job
+    carries no switch. The publication record keeps `live_hidden`; a hidden live gallery shows the new status
+    **Live (hidden)** (purple) on the pill and in the `publication_status` list field.
+  - The switch reaches Webflow only when the workflow is built with `--hidden-field hidden-from-public`
+    (`options.hiddenField`), because Webflow rejects a field the collection does not have. The checked-in workflow
+    copies are built without it. To switch it on: add a **Switch** field with slug `hidden-from-public` to the
+    Galleries collection, rebuild that site's workflow with `--hidden-field hidden-from-public`, and make the
+    gallery list and filter embed skip items with the switch on (and keep them out of the sitemap, with `noindex`
+    on the detail page). The page address still opens for anyone who has it: this is unlisted, not private.
+  - `View in Webflow` now sits to the left of the Publication group. It opens the public site (brand field
+    `webflow_site_url`) once the gallery has been published, and the brand's staging site (new brand field
+    `webflow_staging_url`, for example `https://illumenate-staging.webflow.io`) while it is only staged. A
+    staged draft may not render on the staging site until it is published; the hidden publish is the way to see a
+    gallery on the real site before it is listed.

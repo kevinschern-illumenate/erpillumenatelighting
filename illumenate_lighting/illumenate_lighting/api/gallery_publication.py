@@ -162,6 +162,7 @@ def _receipt(state):
 			"approved_hash",
 			"staged_hash",
 			"live_hash",
+			"live_hidden",
 			"remote_item_id",
 			"last_error",
 		)
@@ -177,8 +178,9 @@ def inspect(gallery, brand):
 
 
 @frappe.whitelist(methods=["POST"])
-def request(gallery, brand, operation, expected_hash):
+def request(gallery, brand, operation, expected_hash, hidden=0):
 	require("catalog")
+	hidden = str(hidden).strip().lower() in ("1", "true", "yes")
 	if operation not in ("STAGE", "PUBLISH", "RETIRE"):
 		frappe.throw(_("Choose a supported publication action"))
 	doc, state, config = _locked(gallery, brand)
@@ -199,6 +201,11 @@ def request(gallery, brand, operation, expected_hash):
 			or not state.remote_item_id
 		):
 			frappe.throw(_("Stage this approved revision before publishing"))
+	# Only a PUBLISH job says whether the live item is hidden from the public list. It is part of the
+	# job's frozen payload (and so of payload_hash) but not of the revision hash: showing a hidden
+	# gallery needs no new staging.
+	if operation == "PUBLISH":
+		payload["hidden_from_public"] = hidden
 	state.approved_hash, state.approved_by, state.approved_on = (
 		expected_hash,
 		frappe.session.user,
@@ -213,6 +220,7 @@ def request(gallery, brand, operation, expected_hash):
 			"publication": state.name,
 			"operation": operation,
 			"revision_hash": expected_hash,
+			"payload_hash": fingerprint(payload),
 			"state": ["in", ["QUEUED", "RUNNING"]],
 		},
 		"name",
@@ -379,8 +387,10 @@ def acknowledge(
 			state.staged_hash, state.staged_on, state.state = revision_hash, now_datetime(), "STAGED"
 		elif job.operation == "PUBLISH":
 			state.live_hash, state.published_on, state.state = revision_hash, now_datetime(), "LIVE"
+			state.live_hidden = 1 if json.loads(job.payload_json).get("hidden_from_public") else 0
 		else:
 			state.live_hash, state.staged_hash, state.state = None, None, "RETIRED"
+			state.live_hidden = 0
 	_save(job)
 	_save(state)
 	_notify_if_final(job)
@@ -559,7 +569,7 @@ def sync_status(gallery):
 	"""Store the gallery's publication status on the gallery so it can be listed and filtered."""
 	if not frappe.db.exists(GALLERY, gallery):
 		return
-	rows = frappe.get_all(STATE, filters={"gallery": gallery}, fields=["state", "staged_hash", "live_hash"])
+	rows = frappe.get_all(STATE, filters={"gallery": gallery}, fields=["state", "staged_hash", "live_hash", "live_hidden"])
 	status = gallery_status(rows)
 	if frappe.db.get_value(GALLERY, gallery, "publication_status") != status:
 		frappe.db.set_value(GALLERY, gallery, "publication_status", status, update_modified=False)

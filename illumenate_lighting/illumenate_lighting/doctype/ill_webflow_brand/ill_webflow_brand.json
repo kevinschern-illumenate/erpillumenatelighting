@@ -20,6 +20,7 @@
   "column_break_config",
   "erpnext_base_url",
   "webflow_site_url",
+  "webflow_staging_url",
   "collections_section",
   "collections"
  ],
@@ -113,6 +114,12 @@
    "label": "Webflow Public Site URL"
   },
   {
+   "description": "Optional Webflow staging address of this brand's site (e.g. https://illumenate-staging.webflow.io). A gallery that is staged but not live opens here from View in Webflow.",
+   "fieldname": "webflow_staging_url",
+   "fieldtype": "Data",
+   "label": "Webflow Staging Site URL"
+  },
+  {
    "fieldname": "collections_section",
    "fieldtype": "Section Break",
    "label": "Webflow Collections"
@@ -127,7 +134,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-05-07 10:00:00.000000",
+ "modified": "2026-12-15 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "ilLumenate Lighting",
  "name": "ilL-Webflow-Brand",
