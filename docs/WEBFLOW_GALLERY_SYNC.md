@@ -602,8 +602,8 @@ places: the preview on the gallery form and the Webflow gallery page (a code emb
 | Text only | text | none |
 | Heading only | heading | none |
 | Heading & Text + Image | heading and text stacked in one column, next to the image | Image side (blank: left), Width |
-| Image + Text | text | Image side (blank: left), Width |
-| Text + Image | text | Image side (blank: right), Width |
+| Image + Text | text | left, Width |
+| Text + Image | text | right, Width |
 | Full width image | none | Width (blank = 100) |
 | Two images | none | two pictures of equal width in one row |
 | Three images | none | three pictures of equal width in one row |

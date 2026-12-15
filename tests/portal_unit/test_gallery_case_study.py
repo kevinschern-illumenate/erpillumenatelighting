@@ -62,8 +62,8 @@ class BuildTest(unittest.TestCase):
 			got["Heading & Text + Image"],
 			{"layout": "heading-text-image", "heading": "H", "text": "<p>T</p>", "side": "right", "width": 65, "images": [0]},
 		)
-		# Every layout with one image takes the row's Image side.
-		self.assertEqual(got["Image + Text"]["side"], "right")
+		# The layout's name fixes the side of these two, whatever Image side says.
+		self.assertEqual(got["Image + Text"]["side"], "left")
 		self.assertEqual(got["Text + Image"]["side"], "right")
 		self.assertEqual(
 			got["Full width image"], {"layout": "wide-image", "width": 65, "images": [0]}
@@ -126,7 +126,7 @@ class BuildTest(unittest.TestCase):
 		self.assertEqual(blocks[3]["side"], "left")
 
 	def test_a_blank_image_side_uses_the_layouts_usual_side(self):
-		usual = {"Heading & Text + Image": "left", "Image + Text": "left", "Text + Image": "right", "Quote + Image": "left"}
+		usual = {"Heading & Text + Image": "left", "Quote + Image": "left"}
 		for label, side in usual.items():
 			block = cs.build([row(label, heading="h", text="t", quote="q", image="/files/a.jpg")], absolute)["blocks"][0]
 			self.assertEqual(block["side"], side, label)
@@ -134,7 +134,7 @@ class BuildTest(unittest.TestCase):
 			block = cs.build([row(label, heading="h", text="t", quote="q", image="/files/a.jpg", image_side=picked)], absolute)["blocks"][0]
 			self.assertEqual(block["side"], picked.lower(), label)
 		# No side at all for the layouts with no single image to place.
-		for label in ("Text only", "Heading only", "Full width image", "Image / Text / Image", "Quote only"):
+		for label in ("Text only", "Heading only", "Full width image", "Two images", "Three images", "Image / Text / Image", "Quote only"):
 			block = cs.build([row(label, heading="h", text="t", quote="q", image="/files/a.jpg", image_2="/files/b.jpg", image_side="Right")], absolute)["blocks"][0]
 			self.assertNotIn("side", block, label)
 

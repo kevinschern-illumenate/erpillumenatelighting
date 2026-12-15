@@ -103,8 +103,8 @@
    "fieldtype": "Select",
    "label": "Image Side",
    "options": "\nLeft\nRight",
-   "description": "Which side the image sits on. Blank: left, except Text + Image (right).",
-   "depends_on": "eval:['Heading & Text + Image', 'Image + Text', 'Text + Image', 'Quote + Image'].includes(doc.layout)"
+   "description": "Which side the image sits on. Blank: left.",
+   "depends_on": "eval:['Heading & Text + Image', 'Quote + Image'].includes(doc.layout)"
   },
   {
    "fieldname": "image_width",
@@ -120,7 +120,7 @@
  "index_web_pages_for_search": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-12-16 14:00:00.000000",
+ "modified": "2026-12-16 15:00:00.000000",
  "modified_by": "Administrator",
  "module": "ilLumenate Lighting",
  "name": "ilL-Child-Gallery-Case-Study-Block",
