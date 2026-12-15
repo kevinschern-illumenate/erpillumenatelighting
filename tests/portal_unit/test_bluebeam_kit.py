@@ -171,6 +171,13 @@ class BluebeamKit(unittest.TestCase):
 			self.assertNotIn("ilL W-ft", columns[subject])
 			self.assertNotIn("ilL Max run (ft)", columns[subject])
 		self.assertEqual(self.module.run_hints({"max_run_vd_ft": 12}, {}), {"ilL Max run (ft)": 12.0})
+		# Two tape strips (cad_catalog.linear_tape): the fixture's 8.8 W/ft shows; the run caps the circuit,
+		# one strip in Separate Feeds (85 / 4.4 = 19.3 ft), both in Single Feed (85 / 8.8 = 9.6 ft).
+		settings = {"max_watts_per_run": 85}
+		separate = {"w_per_ft": 8.8, "w_per_ft_circuit": 4.4, "max_run_vd_ft": 32.8}
+		self.assertEqual(self.module.run_hints(separate, settings), {"ilL W-ft": 8.8, "ilL Max run (ft)": 19.3})
+		single = {"w_per_ft": 8.8, "w_per_ft_circuit": 8.8, "max_run_vd_ft": 32.8}
+		self.assertEqual(self.module.run_hints(single, settings), {"ilL W-ft": 8.8, "ilL Max run (ft)": 9.6})
 		template = SAMPLE["fixture_templates"][0]
 		wet = {
 			"led_package_code": "SW-2835",

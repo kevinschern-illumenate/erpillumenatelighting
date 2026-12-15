@@ -5,6 +5,7 @@ from time import time_ns
 
 import frappe
 
+from illumenate_lighting.illumenate_lighting.api import tape_strips
 from illumenate_lighting.illumenate_lighting.api.configuration_contract import TAPE_NEON_CATEGORIES
 from illumenate_lighting.illumenate_lighting.api.product_projection import (
 	GALLERY_DOCTYPE,
@@ -220,6 +221,10 @@ def build_facts():
 			level = tables["ilL-Attribute-Output Level"].get(row.get("output_level"), {})
 			add("lumens_per_ft", level.get("value"))
 		light_specs = []
+		# Parallel tape strips in one extrusion multiply its light (api/tape_strips.py); 1 = as before.
+		strips = (
+			tape_strips.strip_setup(tables[spec[0]].get(template))[0] if family == "Linear Fixture" else 1
+		)
 		for row in rows:
 			if family == "Linear Fixture":
 				offering = tables["ilL-Rel-Tape Offering"].get(row.get("tape_offering"))
@@ -229,10 +234,10 @@ def build_facts():
 					add(facet, row.get(facet))
 				for facet in ("cct", "cri", "led_package"):
 					add(facet, offering.get(facet))
-				add(
-					"lumens_per_ft",
-					tables["ilL-Attribute-Output Level"].get(offering.get("output_level"), {}).get("value"),
-				)
+				lumens = tables["ilL-Attribute-Output Level"].get(offering.get("output_level"), {}).get("value")
+				if strips > 1 and lumens not in (None, ""):
+					lumens = float(lumens) * strips
+				add("lumens_per_ft", lumens)
 				light_specs.append(tables["ilL-Spec-LED Tape"].get(offering.get("tape_spec"), {}))
 			elif family in TAPE_NEON_CATEGORIES:
 				light = tables["ilL-Spec-LED Tape"].get(row.get("tape_spec"), {})

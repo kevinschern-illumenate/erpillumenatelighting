@@ -31,6 +31,7 @@ export function deriveLoads(design: Pick<Design, 'runs' | 'site'>): Load[] {
       if (run.lengthFt !== undefined) load.lengthFt = run.lengthFt;
       else load.qty = 1;
       if (run.feedMethod === 'multi-feed' && run.feeds !== undefined) load.feeds = run.feeds;
+      if (run.strips !== undefined) load.strips = run.strips;
       if (run.source.kind === 'third-party') load.notes = DATA_BY_DEALER_NOTE;
       return load;
     });

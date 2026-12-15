@@ -1,6 +1,11 @@
 import type { CatalogSpecs } from '@ill/core-schemas/catalog';
 import type { Load, ProjectSettings } from '@ill/core-schemas/project';
 
+/** Feet of tape a load holds: its length (x parallel strips) plus the project's tape margin. */
+export function tapeFeet(load: Pick<Load, 'lengthFt' | 'strips'>, settings: ProjectSettings): number {
+  return (load.lengthFt ?? 0) * (load.strips ?? 1) * (1 + settings.tapeLengthMarginPct / 100);
+}
+
 export function loadProfile(
   load: Load,
   spec: CatalogSpecs,
@@ -9,7 +14,7 @@ export function loadProfile(
   if (spec.kind === 'incomplete')
     throw new Error('Complete product specifications before calculating loads');
   if (spec.kind === 'tape') {
-    const length = (load.lengthFt ?? 0) * (1 + settings.tapeLengthMarginPct / 100);
+    const length = tapeFeet(load, settings);
     const rated = spec.wPerFtMax * length;
     const watts = spec.pixel
       ? Math.ceil(length * spec.pixel.pixelsPerFt) * spec.pixel.ampsPerPixelMax * spec.voltage

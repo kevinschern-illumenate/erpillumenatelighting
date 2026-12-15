@@ -91,6 +91,14 @@ The computed object contains all calculated values from the Epic 3 computation l
 | `difference_mm` | integer | Difference = L_req - L_mfg |
 | `requested_overall_length_mm` | integer | Original requested length |
 
+Multi-strip templates (`tape_strip_count` above 1, `api/tape_strips.py`): `tape_cut_length_mm` stays per
+strip. Each `runs` row is one circuit (one leader, one driver output) and carries `run_group` (its physical
+run), `strip_index` (Separate Feeds; null in Single Feed) and `strip_count`; `runs_count` counts circuits.
+Extra keys, present only for these builds: `tape_strip_count`, `tape_strip_feed_mode`,
+`physical_runs_count`, `tape_material_length_mm` (tape for every strip), `watts_per_ft_per_strip`,
+`watts_per_ft_total`. Single Feed caps a physical run at the watt limit of one circuit carrying every
+strip; Separate Feeds keeps the per-strip max run. One-strip builds are unchanged (same keys, same hash).
+
 #### Task 3.2: Segmentation Plan (Profile + Lens)
 
 | Field | Type | Description |

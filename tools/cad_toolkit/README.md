@@ -95,6 +95,12 @@ Golden cases and fixtures live with the System Designer's so Python, TypeScript 
   the build (tape plus allowances). An estimate: the import still takes the configurator's figures. A
   catalog downloaded before this has no `tapes`, so its linear runs show no watts until it is downloaded
   again. The Bluebeam kit's linear tools carry the same W/ft and max run (`bluebeam_kit.linear_variant`).
+- **Multi-strip linear fixtures (0.13.0).** A linear template with two or more tape strips per extrusion
+  exports `tape_strips` and `strip_feed_mode`, and its tapes the fixture's `w_per_ft` (every strip) and
+  `w_per_ft_circuit` (what one leader carries). `il-run-hint` shows watts from `w_per_ft` and splits on
+  `w_per_ft_circuit` (`cad_subset.split_w_per_ft`), so Separate Feeds keeps the one-strip max run and
+  Single Feed halves its watt limit for two strips; PROFILE_OVER_WATTS compares the fixture W/ft. An older toolkit
+  splits on the fixture W/ft (shorter runs than the configurator in Separate Feeds; never longer).
 - **Minimum toolkit version.** A catalog's optional `settings.min_toolkit_version` (dotted integers,
   `il-version<`) newer than `*il-version*` prints a warning on ILCATALOG and the first catalog load (and in
   ILVERSION) to download the current toolkit from the portal Resources page; ILCHECK adds the warning

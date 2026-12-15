@@ -715,5 +715,26 @@ class Submittal(unittest.TestCase):
 			self.assertEqual(module._per_fixture_foot(two, "input_voltage", "24V"), "24V")
 
 
+# ---------------------------------------------------------------------------
+# Group summary leader text
+# ---------------------------------------------------------------------------
+
+
+class GroupSummary(unittest.TestCase):
+	def member(self, computed):
+		geometry = {"segments": [{"requested_length_mm": 3048, "start_leader_cable_length_mm": 1524}]}
+		return {"member_key": "m1", "geometry": geometry, "build": {"computed": computed}, "circuits": []}
+
+	def test_strip_members_count_their_leaders(self):
+		with load_service(ROOT + ".portal.group_display") as (module, _frappe):
+			one = module._member(1, self.member({"runs": [{}], "leader_qty": 1}), None)
+			self.assertNotIn("leader_count", one)
+			two = module._member(
+				1, self.member({"runs": [{}, {}], "leader_qty": 2, "tape_strip_count": 2}), None
+			)
+			self.assertEqual(two["leader_count"], 2)
+			self.assertEqual(two["leader"], one["leader"])
+
+
 if __name__ == "__main__":
 	unittest.main()

@@ -82,6 +82,17 @@ const CASES: Record<string, { description: string; build(): Design; wires?: Wire
       return value;
     },
   },
+  'two-strip-single-feed': {
+    description:
+      'A 10 ft Single Feed fixture, both ends fed: two 4.4 W/ft strips on one leader load what 20 ft of one strip does (cove-24v-single).',
+    build() {
+      const value = design(['a1linear:1:1'], {
+        'a1linear:1:1': { lengthFt: 10, watts: 88, strips: 2, feedMethod: 'double-end', homeRunLengthFt: 15 },
+      });
+      feed(value, 'a1linear:1:1', supply(value, 'drv:TEST-PSU-96'), 'OUT1');
+      return value;
+    },
+  },
   'cove-too-long': {
     description: '18 ft end-fed cove past its 16 ft single-feed limit.',
     build() {

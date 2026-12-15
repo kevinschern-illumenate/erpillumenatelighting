@@ -3,6 +3,7 @@ import type { CatalogItem } from '@ill/core-schemas/catalog';
 import type { WireType } from '@ill/core-schemas/wire';
 import type { BomItem, RunResult, DmxSegment } from './model';
 import { round } from './messages';
+import { tapeFeet } from './loads';
 
 export function buildBom(
   project: Project,
@@ -18,7 +19,7 @@ export function buildBom(
     const isTape = item.specs.kind === 'tape';
     const qty =
       isTape && 'lengthFt' in entity
-        ? (entity.lengthFt ?? 0) * (1 + project.settings.tapeLengthMarginPct / 100)
+        ? tapeFeet(entity, project.settings)
         : (entity.qty ?? 0);
     const key = `product:${item.sku}`;
     const current = rows.get(key);

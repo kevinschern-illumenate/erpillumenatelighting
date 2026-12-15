@@ -156,6 +156,8 @@ export const LoadSchema = z
     interFixtureLengthFt: NonnegativeSchema.optional(),
     feedMethod: z.enum(['end', 'double-end', 'center', 'multi-feed']),
     feeds: CountSchema.optional(),
+    /** Parallel tape strips along lengthFt (a Single Feed multi-strip fixture); tape and watts scale by it. */
+    strips: z.number().int().min(2).max(4).optional(),
     env: EnvironmentSchema,
     notes: TextSchema.optional(),
   })

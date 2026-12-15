@@ -347,6 +347,8 @@ def add_inch_values_to_computed(computed: dict) -> dict:
         'total_requested_length_mm': 'total_requested_length_in',
         'total_tape_length_mm': 'total_tape_length_in',
         'max_run_mm': 'max_run_in',
+        # Multi-strip fixtures only (api/tape_strips.py): tape for every strip.
+        'tape_material_length_mm': 'tape_material_length_in',
     }
     
     for mm_field, inch_field in mm_to_inch_fields.items():

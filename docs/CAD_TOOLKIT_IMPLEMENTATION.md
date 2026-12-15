@@ -291,6 +291,21 @@ fixture style" now walks a linear template's options as the portal's linear conf
 Bundle `public/cad_toolkit/ilLumenate-cad-toolkit-0.7.0.zip`. Download the catalog again after deploying:
 older catalogs have no `linear` data, so the new option says there is nothing to configure.
 
+## Multi-strip linear fixtures, toolkit 0.13.0 (2026-12-15)
+
+Linear templates can hold two to four tape strips per extrusion (`tape_strip_count`,
+`tape_strip_feed_mode` on `ilL-Fixture-Template`; `api/tape_strips.py`). The CAD tools recompute watts and
+run splits from the catalog, so the catalog now says how many strips there are.
+
+| Part | Built | Where |
+| --- | --- | --- |
+| Catalog | Feature `tape_strips`. A multi-strip template carries `tape_strips` and `strip_feed_mode`; its delivered outputs are x strips, and each `combos[].tapes` entry has the fixture `w_per_ft` and `w_per_ft_circuit` (one strip in Separate Feeds, all in Single Feed). One-strip templates export exactly as before | `cad_catalog.fixture_template`, `linear_options`, `linear_tape` |
+| AutoCAD | `il-run-hint` splits on `w_per_ft_circuit` when present; watts and the profile heat check use `w_per_ft` | `il-model.lsp`, `cad_subset.split_w_per_ft` |
+| Bluebeam | ilL W-ft is the fixture's; ilL Max run caps the circuit W/ft | `bluebeam_kit.run_hints` |
+| System Designer | Design runs stay one per circuit. A Single Feed row carries `strips` (2-4) on the build run, design run and load; tape feet (watts, channel amps, pixels, BOM tape) scale by it in the engine and the Python mirror. Golden case `two-strip-single-feed` | `expansion.py`, `core-schemas`, `loads.ts`, `bom.ts`, `calculate.ts`, `verify.py` |
+
+Bundle `public/cad_toolkit/ilLumenate-cad-toolkit-0.13.0.zip`. Download the catalog again after deploying.
+
 ## Linear fixture watts, toolkit 0.12.0 (2026-12-11)
 
 Linear styles showed no watts in AutoCAD: the hints read only tape variants. They now estimate them from

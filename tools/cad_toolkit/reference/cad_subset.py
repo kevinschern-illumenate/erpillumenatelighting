@@ -59,6 +59,13 @@ def max_run_ft(w_per_ft, max_run_vd_ft=None, override_ft=None):
 	return by_watts
 
 
+def split_w_per_ft(variant):
+	"""The W/ft a run split caps: a multi-strip linear tape's ``w_per_ft_circuit`` (what one leader
+	carries), else its ``w_per_ft``. ``w_per_ft`` stays the fixture's watts for display and the profile
+	heat check (``api/tape_strips.py``)."""
+	return variant.get("w_per_ft_circuit") or variant.get("w_per_ft")
+
+
 def run_split(length_in, w_per_ft, cut_mm=None, free_cut=False, max_run_vd_ft=None, override_ft=None):
 	"""Runs a tape length splits into, distributed like ``_compute_run_split``."""
 	length_mm = length_in * MM_PER_IN

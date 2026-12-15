@@ -143,7 +143,10 @@ def review_triggers(design, gate=None):
 def _load_profile(load, spec, settings):
 	"""``loadProfile`` for tape and fixtures: ``(watts, channel amps, current)``."""
 	if spec["kind"] == "tape":
-		length = (load.get("lengthFt") or 0) * (1 + settings["tapeLengthMarginPct"] / 100)
+		# Feet of tape (``tapeFeet``): the length times its parallel strips, plus the tape margin.
+		length = (
+			(load.get("lengthFt") or 0) * (load.get("strips") or 1) * (1 + settings["tapeLengthMarginPct"] / 100)
+		)
 		rated = spec["wPerFtMax"] * length
 		pixel = spec.get("pixel")
 		if pixel:
@@ -204,6 +207,8 @@ def derive_loads(design):
 			load["qty"] = 1
 		if run["feedMethod"] == "multi-feed" and run.get("feeds") is not None:
 			load["feeds"] = run["feeds"]
+		if run.get("strips") is not None:
+			load["strips"] = run["strips"]
 		loads.append(load)
 	return loads
 

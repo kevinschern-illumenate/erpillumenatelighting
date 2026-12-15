@@ -61,8 +61,11 @@
           (setq lit snapped)
         )
       )
-      (setq split (il-run-split lit (il-j variant "w_per_ft") cut free (il-j variant "max_run_vd_ft")
-                                (il-j variant "max_run_override_ft")))
+      ;; A multi-strip linear tape gives w_per_ft for the whole fixture and w_per_ft_circuit for what one
+      ;; leader carries; the 85 W split caps the circuit (cad_subset.split_w_per_ft).
+      (setq split (il-run-split lit (if (il-j variant "w_per_ft_circuit") (il-j variant "w_per_ft_circuit")
+                                        (il-j variant "w_per_ft"))
+                                cut free (il-j variant "max_run_vd_ft") (il-j variant "max_run_override_ft")))
       (setq watts (if (il-j variant "w_per_ft") (il-run-watts lit (il-j variant "w_per_ft"))))
     )
     (setq snapped (il-get "length_in" geometry))

@@ -17,6 +17,9 @@ This document describes the implementation of the Rules Engine v1 API, including
 - L_tape_cut = floor(L_internal / cut_increment) * cut_increment
 - L_mfg = L_tape_cut + 2E + A_leader
 - difference = L_req - L_mfg
+- Multi-strip templates (`tape_strip_count` 2-4): L_tape_cut is per strip; tape material is
+  L_tape_cut x strips. Runs rows are circuits (`api/tape_strips.py` `expand_runs`); builds seal as
+  `linear-3`. A one-strip template (blank, 0 or 1) gives byte-identical results.
 
 **Response Fields:** `endcap_allowance_mm_per_side`, `leader_allowance_mm_per_fixture`, `internal_length_mm`, `tape_cut_length_mm`, `manufacturable_overall_length_mm`, `difference_mm`, `requested_overall_length_mm`
 
