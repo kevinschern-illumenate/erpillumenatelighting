@@ -60,7 +60,11 @@
 		}[result.state];
 		if (key === 'live' && result.live_hidden) key = 'live_hidden';
 		if (!key) key = (result.staged_hash || result.live_hash) ? 'changes' : 'needs_staging';
-		return { key: key, label: STATUS[key].label, color: STATUS[key].color, hint: STATUS[key].hint };
+		var hint = STATUS[key].hint;
+		if (key === 'changes' && result.live_hash) {
+			hint = 'Edited since it went live. Publish Live updates the live page, or Sync to Webflow (draft) to preview first.';
+		}
+		return { key: key, label: STATUS[key].label, color: STATUS[key].color, hint: hint };
 	}
 
 	// Always one pill or none: removed and rebuilt on every render, first child of the sidebar.
@@ -305,8 +309,10 @@
 		var publish = frm.add_custom_button(__('Publish Live'), request(frm, brand, 'PUBLISH', false), group);
 		// By hashes only, as on the product form: a save that changed nothing sent leaves the
 		// state NEEDS_REVIEW until the next inspect, but the staged revision is still current.
-		var ready = !!result.current_hash && result.approved_hash === result.current_hash &&
-			result.staged_hash === result.current_hash;
+		// A gallery that has been live can publish an edit straight away, without staging it first.
+		var wasLive = !!result.live_hash && result.state !== 'RETIRED';
+		var ready = !!result.current_hash && (wasLive || (result.approved_hash === result.current_hash &&
+			result.staged_hash === result.current_hash));
 		// The staged revision is already live: the same buttons only change whether it is hidden.
 		var isLive = result.live_hash === result.current_hash && result.state === 'LIVE';
 		var hiddenNow = !!result.live_hidden;

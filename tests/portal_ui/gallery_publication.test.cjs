@@ -162,6 +162,18 @@ test('Publish Live enables by hashes only: approved and staged equal current, li
   }
 });
 
+test('a gallery that has been live can publish an edit without staging it first', async t => {
+  for (const hiddenNow of [0, 1]) {
+    const s = setup(t, { inspect: receipt({ state: 'NEEDS_REVIEW', approved_hash: 'old', staged_hash: 'old', live_hash: 'old', live_hidden: hiddenNow }) });
+    await s.api.refresh(s.frm);
+    assert.equal(s.buttons['Publish Live'].$button.prop('disabled'), false);
+    assert.equal(s.buttons['Publish Live (hidden)'].$button.prop('disabled'), false);
+  }
+  const retired = setup(t, { inspect: receipt({ state: 'RETIRED', approved_hash: 'old', staged_hash: 'old', live_hash: 'old' }) });
+  await retired.api.refresh(retired.frm);
+  assert.equal(retired.buttons['Publish Live'].$button.prop('disabled'), true);
+});
+
 test('Retire is disabled while the gallery is active', async t => {
   const active = setup(t, { doc: { is_active: 1 } });
   await active.api.refresh(active.frm);
