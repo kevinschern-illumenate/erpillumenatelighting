@@ -123,6 +123,30 @@ def table(lenses, tapes, levels):
 	return rows
 
 
+# The configurator's default load cap per leader / driver output (MAX_WATTS_PER_RUN).
+MAX_WATTS_PER_CIRCUIT = 85.0
+
+
+def multi_strip_tape(tape, strip_count, strip_mode, watts_override=None):
+	"""Pure: a tape row as the fixture sees it with ``strip_count`` parallel strips.
+
+	Lumens and W/ft are fixture values (x strips; the offering's W/ft override first).
+	Max run: Separate Feeds keeps the tape's own limit; Single Feed is also held to the
+	watt cap of one leader carrying every strip.
+	"""
+	from illumenate_lighting.illumenate_lighting.api import tape_strips
+
+	lumens, only_lens, watts, run = tape
+	per_strip = float(watts_override or watts or 0)
+	if lumens:
+		lumens = float(lumens) * strip_count
+	fixture_watts = round(tape_strips.fixture_watts_per_ft(per_strip, strip_count), 2) if per_strip else watts
+	limits = [float(run)] if run else []
+	if strip_mode == tape_strips.SINGLE_FEED and per_strip:
+		limits.append(tape_strips.watt_cap_run_ft(MAX_WATTS_PER_CIRCUIT, per_strip, strip_count, strip_mode))
+	return (lumens, only_lens, fixture_watts, round(min(limits), 1) if limits else run)
+
+
 def rows_for(template):
 	"""The template's Output Options rows, read from its options, tape offerings and levels."""
 	order = list(LENS_COLUMNS)
@@ -139,8 +163,10 @@ def rows_for(template):
 		if code in LENS_COLUMNS and code not in found:
 			found[code] = (option.lens_appearance, transmission_fraction((lens or {}).get("transmission")))
 	lenses = [found[code] for code in order if code in found]
+	from illumenate_lighting.illumenate_lighting.api import tape_strips
 	from illumenate_lighting.illumenate_lighting.api.item_availability import allowed_tape_offering_rows
 
+	strip_count, strip_mode = tape_strips.strip_setup(template)
 	tapes = []
 	for row in allowed_tape_offering_rows(template):
 		if not row.get("tape_offering"):
@@ -156,14 +182,16 @@ def rows_for(template):
 			if tape_spec
 			else None
 		) or {}
-		tapes.append(
-			(
-				spec.get("lumens_per_foot"),
-				row.get("lens_appearance") or None,
-				spec.get("watts_per_foot"),
-				spec.get("voltage_drop_max_run_length_ft"),
-			)
+		tape = (
+			spec.get("lumens_per_foot"),
+			row.get("lens_appearance") or None,
+			spec.get("watts_per_foot"),
+			spec.get("voltage_drop_max_run_length_ft"),
 		)
+		if strip_count > 1:
+			override = frappe.db.get_value("ilL-Rel-Tape Offering", row.tape_offering, "watts_per_ft_override")
+			tape = multi_strip_tape(tape, strip_count, strip_mode, override)
+		tapes.append(tape)
 	levels = [
 		level
 		for level in frappe.get_all(

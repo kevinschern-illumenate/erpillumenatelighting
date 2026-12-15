@@ -86,6 +86,18 @@ def get_doctype_fields(doctype: str) -> list:
 			"options": None,
 		})
 		fields.append({
+			"fieldname": "__leader_cable_count",
+			"label": "Leader Cable Count [computed]",
+			"fieldtype": "Int",
+			"options": None,
+		})
+		fields.append({
+			"fieldname": "__tape_strip_count",
+			"label": "Tape Strips per Fixture [computed]",
+			"fieldtype": "Int",
+			"options": None,
+		})
+		fields.append({
 			"fieldname": "__end_length_indicator",
 			"label": "End Length Indicator [computed]",
 			"fieldtype": "Data",

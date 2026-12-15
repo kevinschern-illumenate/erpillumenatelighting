@@ -105,8 +105,7 @@
 			last.to = p.to;
 			last.tape += p.tape_mm;
 		});
-		var list = (runs || []).map(function (r) { return { length_mm: number(r.run_len_mm), watts: number(r.run_watts) }; })
-			.filter(function (r) { return r.length_mm > 0; });
+		var list = physicalRuns(runs).filter(function (r) { return r.length_mm > 0; });
 		var runTotal = list.reduce(function (sum, r) { return sum + r.length_mm; }, 0);
 		var tapeTotal = groups.reduce(function (sum, g) { return sum + g.tape; }, 0);
 		if (!(tapeTotal > 0)) {
@@ -131,8 +130,31 @@
 		return list.map(function (r) {
 			var start = tape;
 			tape += r.length_mm * stretch;
-			return { from: place(start), to: place(tape), length_mm: r.length_mm, watts: r.watts };
+			return { from: place(start), to: place(tape), length_mm: r.length_mm, watts: r.watts, strips: r.strips, feeds: r.feeds };
 		});
+	}
+
+	// Multi-strip extrusions (api/tape_strips.py): each run row is a circuit, and the rows of
+	// one run_group share one stretch of extrusion. Draw one block per physical run and count
+	// its feeds from its rows (one per strip in Separate Feeds, one in Single Feed).
+	function physicalRuns(runs) {
+		var list = [];
+		var byGroup = {};
+		(runs || []).forEach(function (r) {
+			var row = { length_mm: number(r.run_len_mm), watts: number(r.run_watts), strips: 1, feeds: 1 };
+			var group = number(r.run_group);
+			if (!group) { list.push(row); return; }
+			var key = 'g' + group;
+			if (byGroup[key]) {
+				byGroup[key].watts += row.watts;
+				byGroup[key].feeds += 1;
+				return;
+			}
+			row.strips = Math.max(Math.round(number(r.strip_count)), 1);
+			byGroup[key] = row;
+			list.push(row);
+		});
+		return list;
 	}
 
 	// Tape and neon split runs inside each segment; lay them out along their own segment.
@@ -212,8 +234,14 @@
 			if (r.from >= drawnEnd) return;
 			runCount += 1;
 			feeds += 1;
+			var strips = r.strips > 1 ? r.strips : 1;
+			var runFeeds = r.feeds > 1 ? r.feeds : 1;
+			feeds += runFeeds - 1;
 			var cls = 'ill-bp-run ill-bp-run--' + (runCount % 2 ? 'a' : 'b');
-			var title = t('Run') + ' ' + runCount + ': ' + inches(r.length_mm) + (r.watts ? ', ' + r.watts.toFixed(1) + ' W' : '');
+			var title = t('Run') + ' ' + runCount + ': ' + inches(r.length_mm) + (r.watts ? ', ' + r.watts.toFixed(1) + ' W' : '')
+				+ (strips > 1 ? ', ' + strips + ' ' + t('tape strips') : '');
+			// Parallel strips share the run's band as thin bars, one per strip.
+			var barH = strips > 1 ? (8 - (strips - 1)) / strips : 8;
 			// A run that crosses a joint or jumper is drawn on each piece it covers.
 			pieces.forEach(function (p) {
 				var a = Math.max(r.from, p.from);
@@ -221,12 +249,15 @@
 				if (b - a <= 0.5) return;
 				var x1 = xAt(a, true);
 				var x2 = Math.min(p.x + (b - p.from) * scale, p.x + p.w);
-				shapes.push({ type: 'rect', cls: cls, x: round(x1), y: runY, width: round(Math.max(x2 - x1, 1)), height: 8, title: title });
+				for (var k = 0; k < strips; k++) {
+					shapes.push({ type: 'rect', cls: cls, x: round(x1), y: round(runY + k * (barH + 1)), width: round(Math.max(x2 - x1, 1)), height: round(barH), title: title });
+				}
 			});
 			var start = pieces.filter(function (p) { return Math.abs(p.from - r.from) < 1; })[0];
 			var leader = start && start.leader_in ? ', ' + t('leader') + ' ' + start.leader_in.toFixed(0) + '"' : '';
 			shapes.push({ type: 'circle', cls: 'ill-bp-feed', cx: round(xAt(r.from, true)), cy: runY + 4, r: 4,
-				title: t('Feed point') + ' ' + runCount + ' (' + t('run') + ' ' + runCount + ')' + leader });
+				title: t('Feed point') + ' ' + runCount + ' (' + t('run') + ' ' + runCount + ')' + leader
+					+ (runFeeds > 1 ? ', ' + runFeeds + ' ' + t('leader cables') : '') });
 		});
 		if (!runCount) {
 			pieces.forEach(function (p) {

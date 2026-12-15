@@ -23,5 +23,87 @@ frappe.ui.form.on("ilL-Fixture-Template", {
 				});
 			});
 		}
+		ill_tape_strips.refresh(frm);
+	},
+	tape_strip_count(frm) {
+		if (cint(frm.doc.tape_strip_count) <= 1 && frm.doc.tape_strip_feed_mode) {
+			frm.set_value("tape_strip_feed_mode", "");
+		}
+		ill_tape_strips.refresh(frm);
+	},
+	tape_strip_feed_mode(frm) {
+		ill_tape_strips.refresh(frm);
+	},
+	allowed_tape_offerings_remove(frm) {
+		ill_tape_strips.refresh(frm);
 	},
 });
+
+frappe.ui.form.on("ilL-Child-Template-Allowed-TapeOffering", {
+	tape_offering(frm) {
+		ill_tape_strips.refresh(frm);
+	},
+	is_default(frm) {
+		ill_tape_strips.refresh(frm);
+	},
+});
+
+// Tape strips per extrusion: the feed mode is only asked for above one strip, and a
+// read-only summary shows the author what the strips do to the fixture's wattage.
+const ill_tape_strips = {
+	refresh(frm) {
+		const count = cint(frm.doc.tape_strip_count) || 1;
+		const multi = count > 1;
+		frm.toggle_reqd("tape_strip_feed_mode", multi);
+		const field = frm.get_field("tape_strip_summary");
+		if (!field) return;
+		if (!multi) {
+			field.$wrapper.html("");
+			return;
+		}
+		const mode = frm.doc.tape_strip_feed_mode;
+		const feed = !mode
+			? __("Choose how the strips are fed.")
+			: mode === "Single Feed"
+				? __("One leader feeds all {0} strips; the leader's watt limit applies to their combined load, so a run can be shorter than the tape's own limit.", [count])
+				: __("Each strip has its own leader: {0} leaders per run, and the max run stays the tape's own limit.", [count]);
+		const rows = frm.doc.allowed_tape_offerings || [];
+		const row = rows.find((r) => r.is_default && r.tape_offering) || rows.find((r) => r.tape_offering);
+		const render = (perStrip, offering) => {
+			const parts = [];
+			if (perStrip) {
+				const total = Math.round(perStrip * count * 100) / 100;
+				parts.push(
+					__("{0} strips x {1} W/ft = {2} W/ft of fixture", [count, perStrip, total]) +
+						(offering ? ` (${frappe.utils.escape_html(offering)})` : "") +
+						"."
+				);
+			} else {
+				parts.push(__("{0} strips per fixture.", [count]));
+			}
+			parts.push(feed);
+			parts.push(__("Tape quantity and light output are {0}x one strip.", [count]));
+			field.$wrapper.html(`<div class="text-muted small" style="margin-top:6px">${parts.join(" ")}</div>`);
+		};
+		if (!row) {
+			render(null, null);
+			return;
+		}
+		frappe.db
+			.get_value("ilL-Rel-Tape Offering", row.tape_offering, ["tape_spec", "watts_per_ft_override"])
+			.then((r) => {
+				const offering = (r && r.message) || {};
+				if (flt(offering.watts_per_ft_override)) {
+					render(flt(offering.watts_per_ft_override), row.tape_offering);
+					return;
+				}
+				if (!offering.tape_spec) {
+					render(null, null);
+					return;
+				}
+				frappe.db.get_value("ilL-Spec-LED Tape", offering.tape_spec, "watts_per_foot").then((spec) => {
+					render(flt(spec && spec.message && spec.message.watts_per_foot) || null, row.tape_offering);
+				});
+			});
+	},
+};

@@ -93,13 +93,18 @@ def rows_for(template):
 		if column and column not in lenses:
 			lenses[column] = (option.lens_appearance, transmission_fraction((lens or {}).get("transmission")))
 	from illumenate_lighting.illumenate_lighting.api.item_availability import allowed_tape_offering_rows
+	from illumenate_lighting.illumenate_lighting.api.tape_strips import strip_setup
 
+	# A multi-strip extrusion delivers every strip's light per foot of fixture.
+	strips = strip_setup(template)[0]
 	tapes = []
 	for row in allowed_tape_offering_rows(template):
 		if not row.get("tape_offering"):
 			continue
 		tape_spec = frappe.db.get_value("ilL-Rel-Tape Offering", row.tape_offering, "tape_spec")
 		lumens = frappe.db.get_value("ilL-Spec-LED Tape", tape_spec, "lumens_per_foot") if tape_spec else None
+		if lumens and strips > 1:
+			lumens = float(lumens) * strips
 		tapes.append((lumens, row.get("lens_appearance") or None))
 	levels = [
 		level

@@ -24,22 +24,27 @@ def transmission_fraction(value):
 	return transmission / 100 if transmission > 1 else transmission
 
 
-def delivered_lm_ft(tape_lm_ft, transmission):
-	return float(tape_lm_ft or 0) * transmission_fraction(transmission)
+def delivered_lm_ft(tape_lm_ft, transmission, strips=1):
+	"""Fixture lm/ft: tape lm/ft x lens transmission x the parallel tape strips in the extrusion."""
+	value = float(tape_lm_ft or 0) * transmission_fraction(transmission)
+	strips = int(strips or 1)
+	return value * strips if strips > 1 else value
 
 
-def closest_tape(candidates, target_lm_ft, transmission, output_key="output_value_lm_ft"):
+def closest_tape(candidates, target_lm_ft, transmission, output_key="output_value_lm_ft", strips=1):
 	"""Pick the candidate whose delivered output is closest to ``target_lm_ft``.
 
 	``candidates`` are dicts (or objects with ``get``) carrying the tape's lm/ft under
-	``output_key``. Returns None for an empty list.
+	``output_key``. ``strips`` is the template's parallel tape strips: a two-strip
+	fixture delivers twice the tape's output, so it picks tape of about half the
+	target. Returns None for an empty list.
 	"""
 	if not candidates:
 		return None
 	return min(
 		candidates,
 		key=lambda tape: (
-			abs(delivered_lm_ft(tape.get(output_key), transmission) - float(target_lm_ft)),
+			abs(delivered_lm_ft(tape.get(output_key), transmission, strips) - float(target_lm_ft)),
 			float(tape.get(output_key) or 0),
 		),
 	)

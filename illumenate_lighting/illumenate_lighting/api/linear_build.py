@@ -4,6 +4,7 @@ import json
 
 import frappe
 
+from illumenate_lighting.illumenate_lighting.api import tape_strips
 from illumenate_lighting.illumenate_lighting.api.cable_materials import cable_rows, cut_rows
 from illumenate_lighting.illumenate_lighting.api.configuration_contract import (
 	canonical_json,
@@ -14,6 +15,9 @@ from illumenate_lighting.illumenate_lighting.api.configuration_contract import (
 from illumenate_lighting.illumenate_lighting.api.item_availability import assert_enabled
 
 ENGINE_VERSION = "linear-2"
+# Builds of a multi-strip template (tape_strips) follow the circuit rules below and seal as
+# linear-3, the version Ship-in-Pieces builds also use; single-strip builds stay linear-2.
+STRIP_ENGINE_VERSION = "linear-3"
 
 
 def validate_material_additions(original, overrides, item_lookup):
@@ -128,35 +132,47 @@ def material_variant(doc, overrides):
 
 
 def cable_manifest(fixture):
-	"""Each run feed and each outgoing jumper/end leader occurs exactly once."""
+	"""Each run feed and each outgoing jumper/end leader occurs exactly once.
+
+	A run row is a circuit (one leader). For a multi-strip template every circuit
+	is fed with segment 1's start leader length, and in Separate Feeds each strip
+	needs its own jumper at a joint and its own end leader (``tape_strips``).
+	"""
 	cuts = []
 	segments = fixture.segments or []
 	first = segments[0] if segments else None
+	strip_count, strip_mode = tape_strips.strip_setup(fixture)
+	multi_strip = strip_count > 1
 	for i, run in enumerate(fixture.runs or []):
 		length = run.get("leader_len_mm")
 		item = run.get("leader_item") or fixture.leader_item
-		if i == 0 and first and first.get("start_leader_len_mm"):
+		if (i == 0 or multi_strip) and first and first.get("start_leader_len_mm"):
 			length = first.start_leader_len_mm
 			item = first.get("start_leader_item") or item
-		cuts.append(
-			{
-				"key": f"feed-{run.run_index}",
-				"role": "leader" if i == 0 else "additional feed",
-				"item_code": item,
-				"length_mm": length,
-				"run_index": run.run_index,
-			}
-		)
+		cut = {
+			"key": f"feed-{run.run_index}",
+			"role": "leader" if i == 0 else "additional feed",
+			"item_code": item,
+			"length_mm": length,
+			"run_index": run.run_index,
+		}
+		if multi_strip:
+			cut["run_group"] = run.get("run_group") or run.run_index
+			cut["strip"] = run.get("strip_index") or None
+		cuts.append(cut)
+	copies = tape_strips.cables_per_joint(strip_count, strip_mode)
 	for segment in segments:
 		if segment.get("end_jumper_len_mm"):
-			cuts.append(
-				{
-					"key": f"end-{segment.segment_index}",
+			for copy in range(1, copies + 1):
+				cut = {
+					"key": f"end-{segment.segment_index}" + (f"-s{copy}" if copy > 1 else ""),
 					"role": "jumper" if fixture.is_multi_segment else "end leader",
 					"item_code": segment.get("end_jumper_item"),
 					"length_mm": segment.end_jumper_len_mm,
 				}
-			)
+				if multi_strip:
+					cut["strip"] = copy if copies > 1 else None
+				cuts.append(cut)
 	if not cuts:
 		raise ValueError("No physical leader/feed plan is available for this fixture")
 	for cut in cuts:
@@ -240,11 +256,12 @@ def finish(doc, inputs, computed, resolved, include_power, override, *, in_memor
 	doc.before_save()  # Populate display/SKU attributes once, before the v2 immutable boundary.
 	doc.display_part_number = doc._generate_part_number()
 	doc.build_schema_version = 2
-	doc.engine_version = ENGINE_VERSION
+	engine_version = STRIP_ENGINE_VERSION if tape_strips.is_multi_strip(doc) else ENGINE_VERSION
+	doc.engine_version = engine_version
 	cables = cable_manifest(doc)
 	doc.cable_manifest_json = canonical_json(cables)
 	components = build_fixture_bom_items(doc)
-	engine_version, fulfillment = ENGINE_VERSION, None
+	fulfillment = None
 	from illumenate_lighting.illumenate_lighting.api import fixture_fulfillment
 
 	if fixture_fulfillment.split_enabled():

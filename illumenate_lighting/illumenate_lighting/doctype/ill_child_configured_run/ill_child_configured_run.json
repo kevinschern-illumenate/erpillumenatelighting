@@ -12,7 +12,10 @@
   "run_watts",
   "column_break_run",
   "leader_item",
-  "leader_len_mm"
+  "leader_len_mm",
+  "run_group",
+  "strip_index",
+  "strip_count"
  ],
  "fields": [
   {
@@ -56,13 +59,31 @@
    "fieldname": "leader_len_mm",
    "fieldtype": "Int",
    "label": "Leader Length (mm)"
+  },
+  {
+   "description": "Physical run this circuit belongs to (multi-strip fixtures only).",
+   "fieldname": "run_group",
+   "fieldtype": "Int",
+   "label": "Physical Run"
+  },
+  {
+   "description": "Which tape strip this circuit's leader feeds (Separate Feeds only; 1 = strip A).",
+   "fieldname": "strip_index",
+   "fieldtype": "Int",
+   "label": "Strip"
+  },
+  {
+   "description": "Tape strips carried by this circuit (all of them in Single Feed).",
+   "fieldname": "strip_count",
+   "fieldtype": "Int",
+   "label": "Strips on Circuit"
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-01-07 21:00:00.000000",
+ "modified": "2026-12-15 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "ilLumenate Lighting",
  "name": "ilL-Child-Configured-Run",

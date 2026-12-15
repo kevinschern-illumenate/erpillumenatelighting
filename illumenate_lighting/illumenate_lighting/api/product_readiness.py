@@ -274,6 +274,7 @@ def evaluate(product, channel="cms"):
 		if product.featured_image and not safe_document_url(product.featured_image):
 			issue(product.name, "featured_image", "Use an approved public image")
 	template_info = TEMPLATES.get(product.product_type)
+	strip_warnings = []
 	if template_info and (product.is_configurable or channel in ("configure", "pdf")):
 		field, doctype, choices = template_info
 		if not product.get(field) or not frappe.db.exists(doctype, product.get(field)):
@@ -316,6 +317,7 @@ def evaluate(product, channel="cms"):
 								"Resolve compatibility coverage: " + json.dumps(coverage[key], default=str),
 							)
 				_electrical_preflight(template, dependencies, issue)
+				strip_warnings = tape_strip_warnings(template)
 	if channel in ("portal", "configure") and not template_info and product.get("portal_item"):
 		from illumenate_lighting.illumenate_lighting.portal.standard_products import choices
 
@@ -326,7 +328,7 @@ def evaluate(product, channel="cms"):
 		"channel": channel,
 		"ready": not issues,
 		"issues": issues,
-		"warnings": media_warnings(product) if channel in ("cms", "portal") else [],
+		"warnings": (media_warnings(product) if channel in ("cms", "portal") else []) + strip_warnings,
 		"dependencies": dependencies,
 		"revision_hash": fingerprint({"version": 1, "dependencies": dependencies}),
 		"projection": projection,
@@ -412,6 +414,56 @@ def _electrical_preflight(template, dependencies, issue):
 				feed_limit(watts, drivers, spec.max_panels_per_feed)
 		except (ValueError, frappe.ValidationError) as exc:
 			issue(spec.name, "driver_eligibility", str(exc))
+
+
+def tape_strip_warnings(template):
+	"""Profile heat check for a multi-strip Fixture Template (a warning, never a block).
+
+	Two strips double the load on the extrusion: compare the heaviest allowed tape's
+	W/ft x strips with the profile's ``max_w_per_ft`` (Max Tape Load) when it is set.
+	"""
+	from illumenate_lighting.illumenate_lighting.api import tape_strips
+
+	if template.doctype != "ilL-Fixture-Template":
+		return []
+	count, _mode = tape_strips.strip_setup(template)
+	if count <= 1 or not template.get("default_profile_spec"):
+		return []
+	rated = frappe.db.get_value("ilL-Spec-Profile", template.default_profile_spec, "max_w_per_ft")
+	try:
+		rated = float(rated or 0)
+	except (TypeError, ValueError):
+		rated = 0
+	if rated <= 0:
+		return []
+	warnings = []
+	for row in template.get("allowed_tape_offerings") or []:
+		offering = row.get("tape_offering")
+		if not offering:
+			continue
+		values = frappe.db.get_value(
+			"ilL-Rel-Tape Offering", offering, ["tape_spec", "watts_per_ft_override"], as_dict=True
+		)
+		if not values:
+			continue
+		per_strip = float(
+			values.get("watts_per_ft_override")
+			or frappe.db.get_value("ilL-Spec-LED Tape", values.get("tape_spec"), "watts_per_foot")
+			or 0
+		)
+		total = tape_strips.fixture_watts_per_ft(per_strip, count)
+		if total > rated + 1e-9:
+			warnings.append(
+				{
+					"record": template.name,
+					"field": "tape_strip_count",
+					"message": (
+						f"{offering}: {count} strips x {per_strip:g} W/ft = {total:g} W/ft, over the "
+						f"profile's rated {rated:g} W/ft (Max Tape Load)"
+					),
+				}
+			)
+	return warnings
 
 
 @frappe.whitelist()

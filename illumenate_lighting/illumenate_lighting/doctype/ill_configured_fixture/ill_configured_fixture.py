@@ -125,8 +125,19 @@ class ilLConfiguredFixture(Document):
 		if not lens_transmission:
 			lens_transmission = 1.0
 
-		# Calculate: tape output × transmission (decimal)
-		self.estimated_delivered_output = round(tape_output_lm_ft * lens_transmission, 1)
+		# Calculate: tape output × transmission (decimal), for the whole fixture: every
+		# parallel tape strip sealed on the build adds its light.
+		delivered = tape_output_lm_ft * lens_transmission
+		strips = self._tape_strip_count()
+		if strips > 1:
+			delivered *= strips
+		self.estimated_delivered_output = round(delivered, 1)
+
+	def _tape_strip_count(self) -> int:
+		"""Parallel tape strips sealed on this build (1 for builds made before strips existed)."""
+		from illumenate_lighting.illumenate_lighting.api.tape_strips import strip_setup
+
+		return strip_setup(self)[0]
 
 	def _populate_sku_codes(self):
 		"""
@@ -509,8 +520,9 @@ class ilLConfiguredFixture(Document):
 			"ilL-Attribute-Lens Appearance", self.lens_appearance, "transmission"
 		) or 1.0
 
-		# Calculate fixture output = tape output * transmission (decimal)
-		fixture_output_value = int(round(tape_output_value * lens_transmission))
+		# Calculate fixture output = tape output * transmission (decimal) * tape strips
+		strips = self._tape_strip_count()
+		fixture_output_value = int(round(tape_output_value * lens_transmission * (strips if strips > 1 else 1)))
 
 		# Find the closest fixture-level output level by value
 		fixture_output_levels = frappe.get_all(

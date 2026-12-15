@@ -431,7 +431,7 @@ def fixture_components(cf) -> list[tuple[str, str, float, str]]:
         _calculate_lens_quantity,
         _calculate_mounting_quantity,
         _calculate_profile_quantity,
-        _calculate_total_tape_length,
+        _calculate_tape_material_length,
         _get_tape_item,
     )
 
@@ -460,7 +460,8 @@ def fixture_components(cf) -> list[tuple[str, str, float, str]]:
 
     tape_item = _get_tape_item(cf)
     if tape_item:
-        total_tape_mm = _calculate_total_tape_length(cf)
+        # Every parallel strip in the extrusion draws on tape stock.
+        total_tape_mm = _calculate_tape_material_length(cf)
         tape_length_ft = total_tape_mm / 304.8
         if tape_length_ft > 0:
             components.append(("LED Tape", tape_item, round(tape_length_ft, 2), "Foot"))

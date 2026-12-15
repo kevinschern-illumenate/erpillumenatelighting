@@ -7,6 +7,18 @@ function editFixtureText(text) {
 	var strings = editFixtureContext.i18n || {};
 	return Object.prototype.hasOwnProperty.call(strings, text) ? strings[text] : text;
 }
+// Multi-strip extrusions (api/tape_strips.py): run rows are circuits, one leader each.
+function editFixtureStripsSummary(computed) {
+	if (!computed || !computed.tape_strip_count) return '';
+	return ' (' + computed.physical_runs_count + ' ' + editFixtureText("runs") + '; '
+		+ computed.tape_strip_count + ' ' + editFixtureText("tape strips") + ', '
+		+ String(computed.tape_strip_feed_mode || '').toLowerCase() + ')';
+}
+function editFixtureStripCell(run) {
+	if (!run.run_group) return '';
+	var letter = run.strip_index ? ('ABCD'.charAt(run.strip_index - 1) || String(run.strip_index)) : editFixtureText("all");
+	return run.run_group + ' / ' + letter;
+}
 var schedule_name = editFixtureContext.schedule_name;
 var line_idx = editFixtureContext.line_idx;
 var configured_fixture_id = editFixtureContext.configured_fixture_id;
@@ -911,7 +923,8 @@ function displayResults(result) {
 		
 		$('#manufacturingResults').show();
 		$('#profileSegmentsCount').text(result.computed.segments_count);
-		$('#runsCount').text(result.computed.runs_count);
+		$('#runsCount').text(result.computed.runs_count + editFixtureStripsSummary(result.computed));
+		$('#runsCount').closest('tr').find('td').first().text(result.computed.tape_strip_count ? editFixtureText("Leader cables / circuits") : editFixtureText("LED Tape Runs"));
 		$('#endcapsCount').text(result.computed.total_endcaps);
 		$('#mountingCount').text(result.computed.total_mounting_accessories);
 		$('#totalWatts').text(result.computed.total_watts + ' W');
@@ -928,7 +941,9 @@ function displayResults(result) {
 			$('#ledRunDetailsPanel').show();
 			var runsHtml = '<table class="table table-sm table-bordered mb-0">';
 			runsHtml += '<thead class="thead-light"><tr>';
-			runsHtml += '<th>' + editFixtureText("Run") + '</th>';
+			var strips = !!result.computed.tape_strip_count;
+			runsHtml += '<th>' + (strips ? editFixtureText("Leader") : editFixtureText("Run")) + '</th>';
+			if (strips) runsHtml += '<th>' + editFixtureText("Run / Strip") + '</th>';
 			runsHtml += '<th>' + editFixtureText("Segment") + '</th>';
 			runsHtml += '<th>' + editFixtureText("Length") + '</th>';
 			runsHtml += '<th>' + editFixtureText("Watts") + '</th>';
@@ -940,6 +955,7 @@ function displayResults(result) {
 				var lengthFt = (run.run_len_mm / MM_PER_FOOT).toFixed(2);
 				runsHtml += '<tr>';
 				runsHtml += '<td class="text-center">' + PortalUI.escape(run.run_index) + '</td>';
+				if (strips) runsHtml += '<td class="text-center">' + PortalUI.escape(editFixtureStripCell(run)) + '</td>';
 				runsHtml += '<td class="text-center">' + PortalUI.escape(run.segment_index) + '</td>';
 				runsHtml += '<td class="text-right">' + lengthIn + '" (' + lengthFt + ' ft)</td>';
 				runsHtml += '<td class="text-right">' + run.run_watts.toFixed(1) + ' W</td>';

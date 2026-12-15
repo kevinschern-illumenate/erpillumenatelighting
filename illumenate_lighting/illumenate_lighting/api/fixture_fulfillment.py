@@ -24,6 +24,7 @@ import math
 
 import frappe
 
+from illumenate_lighting.illumenate_lighting.api import tape_strips
 from illumenate_lighting.illumenate_lighting.api.cable_materials import cable_rows
 from illumenate_lighting.illumenate_lighting.api.configuration_contract import (
 	DEFAULT_UOM,
@@ -251,8 +252,22 @@ def _jumper_positions(doc, cables):
 	result = []
 	for cut in cables:
 		if cut.get("role") in ("jumper", "end leader"):
-			result.append((positions.get(cut["key"], total), cut))
+			# Separate Feeds repeats a joint's cable per strip as ``end-<n>-s<k>``: same place.
+			key = cut["key"].split("-s")[0]
+			result.append((positions.get(key, total), cut))
 	return result
+
+
+def _physical_runs(doc):
+	"""``([(run, tape_mm per strip)], {run: circuits})`` - a multi-strip build's circuits grouped."""
+	order, lengths, circuits = [], {}, {}
+	for run in doc.runs or []:
+		group = run.get("run_group") or run.run_index
+		if group not in lengths:
+			order.append(group)
+			lengths[group] = float(run.run_len_mm or 0)
+		circuits[group] = circuits.get(group, 0) + 1
+	return [(group, lengths[group]) for group in order], circuits
 
 
 def plan(doc, computed, components, cables, tape_item):
@@ -296,26 +311,38 @@ def plan(doc, computed, components, cables, tape_item):
 	if not feeds:
 		raise ValueError("A ship-in-pieces fixture needs a leader for each light engine")
 	lead = feeds[0]
-	runs = [(run.run_index, float(run.run_len_mm or 0)) for run in doc.runs or []]
+	# A multi-strip build's run rows are circuits: one light engine per physical run,
+	# carrying every strip's tape and one lead per circuit (tape_strips).
+	strip_count, _strip_mode = tape_strips.strip_setup(doc)
+	circuits = {}
+	if strip_count > 1:
+		runs, circuits = _physical_runs(doc)
+	else:
+		runs = [(run.run_index, float(run.run_len_mm or 0)) for run in doc.runs or []]
 	if not runs:
 		runs = [(1, float(computed.get("total_tape_length_mm") or doc.get("tape_cut_length_mm") or 0))]
 	engines = []
 	for run in split_runs(runs, _jumper_positions(doc, cables), lead["length_mm"]):
 		rows = []
+		leads = circuits.get(run["run_index"], 1)
 		if tape_item and run["tape_mm"] > 0:
-			rows.append(length_row(tape_item, run["tape_mm"]))
-		rows.extend(cable_rows(lead["item_code"], run["lead_mm"]))
+			rows.append(length_row(tape_item, tape_strips.tape_material_mm(run["tape_mm"], strip_count)))
+		for _lead in range(leads):
+			rows.extend(cable_rows(lead["item_code"], run["lead_mm"]))
 		for cut in run["jumpers"]:
 			rows.extend(cable_rows(cut["item_code"], cut["length_mm"]))
-		engines.append(
-			{
-				"run_index": run["run_index"],
-				"tape_mm": run["tape_mm"],
-				"lead_mm": run["lead_mm"],
-				"jumpers_mm": [float(cut["length_mm"]) for cut in run["jumpers"]],
-				"components": merge_rows(rows),
-			}
-		)
+		engine = {
+			"run_index": run["run_index"],
+			"tape_mm": run["tape_mm"],
+			"lead_mm": run["lead_mm"],
+			"jumpers_mm": [float(cut["length_mm"]) for cut in run["jumpers"]],
+			"components": merge_rows(rows),
+		}
+		if strip_count > 1:
+			# Only on multi-strip builds, so single-strip engines keep their identity.
+			engine["strips"] = strip_count
+			engine["leads"] = leads
+		engines.append(engine)
 	engines = dedupe_engines(engines)
 	block.update(
 		{
@@ -348,10 +375,13 @@ def engine_description(fixture, engine):
 	from illumenate_lighting.illumenate_lighting.api.fixture_group_bom import feet_inches
 
 	runs = ", ".join(str(run) for run in engine["runs"])
+	strips = engine.get("strips") or 1
+	tape = f"{strips} strips x {feet_inches(engine['tape_mm'])} tape" if strips > 1 else f"{feet_inches(engine['tape_mm'])} tape"
+	leads = engine.get("leads") or 1
 	parts = [
 		f"Light engine for {fixture.get('display_part_number') or fixture.name}",
-		f"Run{'s' if len(engine['runs']) > 1 else ''} {runs}: {feet_inches(engine['tape_mm'])} tape",
-		f"Leader {feet_inches(engine['lead_mm'])}",
+		f"Run{'s' if len(engine['runs']) > 1 else ''} {runs}: {tape}",
+		f"Leader {feet_inches(engine['lead_mm'])}" + (f" x {leads}" if leads > 1 else ""),
 	]
 	if engine["jumpers_mm"]:
 		parts.append("Jumpers " + ", ".join(feet_inches(mm) for mm in engine["jumpers_mm"]))
@@ -510,9 +540,12 @@ def traveler_lines(fixture, engine=None):
 			lines.append(f"Pack {row['item_code']} x {finite_number(row['qty']):g}")
 	engines = [engine] if engine else block.get("light_engines", [])
 	for value in engines:
+		strips, leads = value.get("strips") or 1, value.get("leads") or 1
 		lines.append(
 			f"Light engine {value['key']} x {value['qty']} (run {', '.join(str(r) for r in value['runs'])}): "
-			f"{feet_inches(value['tape_mm'])} tape, {feet_inches(value['lead_mm'])} leader"
+			+ (f"{strips} strips x " if strips > 1 else "")
+			+ f"{feet_inches(value['tape_mm'])} tape, {feet_inches(value['lead_mm'])} leader"
+			+ (f" x {leads}" if leads > 1 else "")
 			+ (", jumpers " + ", ".join(feet_inches(mm) for mm in value["jumpers_mm"]) if value["jumpers_mm"] else "")
 		)
 	return lines

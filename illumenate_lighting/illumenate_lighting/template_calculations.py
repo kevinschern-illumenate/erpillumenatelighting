@@ -73,6 +73,9 @@ PRODUCT_TYPE_TEMPLATE_MAP = {
 
 # Specification labels the calculation rebuilds on every run. Rows with any other label were
 # typed by hand and are kept (template_listing and the Webflow Product use the same list).
+# The configurator's default load cap per leader / driver output (MAX_WATTS_PER_RUN).
+MAX_WATTS_PER_CIRCUIT = 85.0
+
 MANAGED_LABELS = (
 	"Color Rendering (CRI)",
 	"Output Options",
@@ -96,6 +99,7 @@ MANAGED_LABELS = (
 	"Input Voltage",
 	"Dimming",
 	"Max Footage per 100W Supply",
+	"Tape Strips",
 	"Beam Spread",
 	"Minimum Bending Diameter",
 	"Warranty",
@@ -561,6 +565,11 @@ class TemplateCalculator:
 		]
 
 		if self.product_type == "Fixture Template":
+			from illumenate_lighting.illumenate_lighting.api import tape_strips
+
+			# Parallel tape strips in the extrusion: the published per-foot numbers are
+			# fixture numbers (tape x strips).
+			strip_count, strip_mode = tape_strips.strip_setup(template_doc)
 			offering_rows = template_doc.get("allowed_tape_offerings") or []
 			debug["offering_rows_checked"] = len(offering_rows)
 
@@ -572,7 +581,10 @@ class TemplateCalculator:
 				data = frappe.db.get_value(
 					"ilL-Rel-Tape Offering",
 					offering_name,
-					["cri", "output_level", "cct", "tape_spec"],
+					["cri", "output_level", "cct", "tape_spec"]
+					# A multi-strip template's W/ft is the offering's own (override first),
+					# as the configurator engine uses; single-strip rows are unchanged.
+					+ (["watts_per_ft_override"] if strip_count > 1 else []),
 					as_dict=True,
 				)
 				if data:
@@ -734,6 +746,21 @@ class TemplateCalculator:
 				)
 				if not spec_data:
 					continue
+				if strip_count > 1:
+					per_strip = float(o.get("watts_per_ft_override") or spec_data.get("watts_per_foot") or 0)
+					voltage_drop = float(spec_data.get("voltage_drop_max_run_length_ft") or 0)
+					if per_strip:
+						wpf_values.add(round(tape_strips.fixture_watts_per_ft(per_strip, strip_count), 2))
+					# Separate Feeds: each strip is its own circuit, so the tape's limit stands.
+					# Single Feed: one leader carries every strip, so the watt cap can bind first.
+					limits = [voltage_drop] if voltage_drop else []
+					if strip_mode == tape_strips.SINGLE_FEED and per_strip:
+						limits.append(
+							tape_strips.watt_cap_run_ft(MAX_WATTS_PER_CIRCUIT, per_strip, strip_count, strip_mode)
+						)
+					if limits:
+						run_values.add(round(min(limits), 1))
+					continue
 				if spec_data.get("watts_per_foot"):
 					wpf_values.add(float(spec_data["watts_per_foot"]))
 				if spec_data.get("voltage_drop_max_run_length_ft"):
@@ -784,6 +811,11 @@ class TemplateCalculator:
 				)
 			else:
 				record(debug, "Max Run Length", 0, skip_reason="No max_run_length values resolved")
+
+			if strip_count > 1:
+				strips_text = tape_strips.describe(strip_count, strip_mode)
+				append_spec(self, "Electrical", "Tape Strips", strips_text, "", 15)
+				record(debug, "Tape Strips", 1, [strips_text], appended=True)
 
 			cut_increments = set()
 			for o in offerings:

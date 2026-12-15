@@ -982,7 +982,10 @@ def summarize_build(family, result):
 		if mm:
 			segments.append(round(float(mm) / MM_PER_IN, 2))
 	runs = []
-	for item in computed.get("runs") or []:
+	from illumenate_lighting.illumenate_lighting.api.tape_strips import physical_runs
+
+	# A multi-strip fixture's run rows are circuits (one per leader); list each physical run once.
+	for item in physical_runs(computed.get("runs") or []):
 		mm = item.get("run_len_mm") or item.get("tape_length_mm")
 		if mm:
 			runs.append(round(float(mm) / MM_PER_IN, 2))
@@ -996,6 +999,12 @@ def summarize_build(family, result):
 		"watts": computed.get("total_watts"),
 		"assembly_mode": computed.get("assembly_mode"),
 		"input_hash": result.get("input_hash"),
+		# Only for a multi-strip fixture, whose runs_count counts circuits (leaders).
+		**(
+			{"physical_runs_count": computed["physical_runs_count"]}
+			if computed.get("physical_runs_count")
+			else {}
+		),
 	}
 
 
@@ -1228,10 +1237,11 @@ class Planner:
 									server, row["drawn_length_in"]
 								)
 							)
-					if (entry.get("runs_count") or 1) > 1:
+					physical_runs = entry.get("physical_runs_count") or entry.get("runs_count") or 1
+					if physical_runs > 1:
 						row["messages"].append(
 							_("Splits into {0} runs (max run {1} ft)").format(
-								entry["runs_count"], entry.get("max_run_ft")
+								physical_runs, entry.get("max_run_ft")
 							)
 						)
 			if line is not None and entry["action"] == "update" and _same_meta(line, run):
