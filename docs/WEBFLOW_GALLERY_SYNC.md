@@ -601,11 +601,11 @@ places: the preview on the gallery form and the Webflow gallery page (a code emb
 |---|---|---|
 | Text only | text | none |
 | Heading only | heading | none |
-| Heading & Text + Image | heading and text stacked in one column, next to the image | Image side, Width |
-| Image + Text | text | left, Width |
-| Text + Image | text | right, Width |
-| Wide image | none | Width (blank = 100) |
-| Quote + Image | quote, attribution | Image side, Width |
+| Heading & Text + Image | heading and text stacked in one column, next to the image | Image side (blank: left), Width |
+| Image + Text | text | Image side (blank: left), Width |
+| Text + Image | text | Image side (blank: right), Width |
+| Full width image | none | Width (blank = 100) |
+| Quote + Image | quote, attribution | Image side (blank: left), Width |
 | Image / Text / Image | text between two images | Width = the text column (blank = 50) |
 | Quote only | quote, attribution | none |
 
@@ -626,7 +626,7 @@ places: the preview on the gallery form and the Webflow gallery page (a code emb
   holds one Image element. The script hides both and draws the case study into the embed. Restyle with the
   `--cs-*` variables on `.ill-cs` (gap, heading and quote size, text colour); fonts are inherited from the page.
 - **Migration.** `patches/migrate_gallery_case_study_to_blocks.py` turns each old Case Study text into blocks (text
-  runs become Text only, pictures in it become Wide image), once, leaving the old column in place.
+  runs become Text only, pictures in it become Full width image), once, leaving the old column in place.
   A gallery with blocks shows **Changes not staged** until it is synced again.
 - 2026-12-16: The Case Study field is replaced by this table. The earlier fix that made pictures inside the old
   rich text absolute is superseded by it.

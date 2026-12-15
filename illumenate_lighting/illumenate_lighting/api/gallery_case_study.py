@@ -14,19 +14,19 @@ from html import escape, unescape
 from html.parser import HTMLParser
 
 # Select label -> (key, slots). Slots: which fields the layout uses and how the image sits.
-#   images: how many pictures; side: "left" or "right" fixed by the layout, "choose" = the row's Image side;
-#   width: the row's width applies (the image, or the text column for Image / Text / Image).
+#   images: how many pictures; side: the row's Image side applies ("choose"; `default` is used when it is blank),
+#   or None; width: the row's width applies (the image, or the text column for Image / Text / Image).
 LAYOUTS = {
 	"Text only": ("text", {"text": 1, "images": 0, "side": None, "width": False}),
 	"Heading only": ("heading", {"heading": 1, "images": 0, "side": None, "width": False}),
 	"Heading & Text + Image": (
 		"heading-text-image",
-		{"heading": 1, "text": 1, "images": 1, "side": "choose", "width": True},
+		{"heading": 1, "text": 1, "images": 1, "side": "choose", "default": "left", "width": True},
 	),
-	"Image + Text": ("image-text", {"text": 1, "images": 1, "side": "left", "width": True}),
-	"Text + Image": ("text-image", {"text": 1, "images": 1, "side": "right", "width": True}),
-	"Wide image": ("wide-image", {"images": 1, "side": None, "width": True}),
-	"Quote + Image": ("quote-image", {"quote": 1, "images": 1, "side": "choose", "width": True}),
+	"Image + Text": ("image-text", {"text": 1, "images": 1, "side": "choose", "default": "left", "width": True}),
+	"Text + Image": ("text-image", {"text": 1, "images": 1, "side": "choose", "default": "right", "width": True}),
+	"Full width image": ("wide-image", {"images": 1, "side": None, "width": True}),
+	"Quote + Image": ("quote-image", {"quote": 1, "images": 1, "side": "choose", "default": "left", "width": True}),
 	"Image / Text / Image": ("image-text-image", {"text": 1, "images": 2, "side": None, "width": True}),
 	"Quote only": ("quote", {"quote": 1, "images": 0, "side": None, "width": False}),
 }
@@ -126,7 +126,7 @@ def _attribute(tag: str, name: str) -> str:
 
 def from_legacy_html(html) -> list[dict]:
 	"""Block rows for an old single rich text case study: each run of text is a "Text only" block and each
-	picture in it a "Wide image" block, in order. Used by the migration patch and the Webflow import."""
+	picture in it a "Full width image" block, in order. Used by the migration patch and the Webflow import."""
 	html = html if isinstance(html, str) else ""
 	rows, position = [], 0
 
@@ -139,7 +139,7 @@ def from_legacy_html(html) -> list[dict]:
 		source = _attribute(match.group(0), "src")
 		if source:
 			rows.append(
-				{"layout": "Wide image", "image": source, "alt_text": _attribute(match.group(0), "alt")}
+				{"layout": "Full width image", "image": source, "alt_text": _attribute(match.group(0), "alt")}
 			)
 		position = match.end()
 	add_text(html[position:])
@@ -182,10 +182,8 @@ def build(rows, absolute):
 			block["quote"] = _text(row.get("quote"))
 			block["attribution"] = _text(row.get("quote_attribution"))
 		if slots["side"]:
-			side = slots["side"]
-			if side == "choose":
-				side = "right" if _text(row.get("image_side")) == "Right" else "left"
-			block["side"] = side
+			chosen = _text(row.get("image_side"))
+			block["side"] = chosen.lower() if chosen in SIDES else slots["default"]
 		if slots["width"]:
 			block["width"] = _width(row.get("image_width"), key)
 		block["images"] = []

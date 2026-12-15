@@ -2,7 +2,7 @@
 # For license information, please see license.txt
 
 """Turn each gallery's old Case Study rich text into case study blocks: "Text only" for the text and
-"Wide image" for each picture in it, in order.
+"Full width image" for each picture in it, in order.
 
 The Case Study field was replaced by the case study blocks table. The old text stays in its database column
 (nothing is deleted); a gallery that already has blocks is left alone, so a rerun changes nothing.

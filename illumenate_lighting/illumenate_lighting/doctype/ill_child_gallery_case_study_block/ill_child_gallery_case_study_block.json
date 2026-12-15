@@ -24,7 +24,7 @@
    "fieldname": "layout",
    "fieldtype": "Select",
    "label": "Layout",
-   "options": "Text only\nHeading only\nHeading & Text + Image\nImage + Text\nText + Image\nWide image\nQuote + Image\nImage / Text / Image\nQuote only",
+   "options": "Text only\nHeading only\nHeading & Text + Image\nImage + Text\nText + Image\nFull width image\nQuote + Image\nImage / Text / Image\nQuote only",
    "reqd": 1,
    "in_list_view": 1,
    "columns": 2
@@ -63,14 +63,14 @@
    "fieldname": "image",
    "fieldtype": "Attach Image",
    "label": "Image",
-   "depends_on": "eval:['Heading & Text + Image', 'Image + Text', 'Text + Image', 'Wide image', 'Quote + Image', 'Image / Text / Image'].includes(doc.layout)"
+   "depends_on": "eval:['Heading & Text + Image', 'Image + Text', 'Text + Image', 'Full width image', 'Quote + Image', 'Image / Text / Image'].includes(doc.layout)"
   },
   {
    "fieldname": "alt_text",
    "fieldtype": "Data",
    "label": "Alt Text",
    "description": "Describes the image for screen readers",
-   "depends_on": "eval:['Heading & Text + Image', 'Image + Text', 'Text + Image', 'Wide image', 'Quote + Image', 'Image / Text / Image'].includes(doc.layout)"
+   "depends_on": "eval:['Heading & Text + Image', 'Image + Text', 'Text + Image', 'Full width image', 'Quote + Image', 'Image / Text / Image'].includes(doc.layout)"
   },
   {
    "fieldname": "image_2",
@@ -88,10 +88,9 @@
    "fieldname": "image_side",
    "fieldtype": "Select",
    "label": "Image Side",
-   "options": "Left\nRight",
-   "default": "Left",
-   "description": "Which side the image sits on",
-   "depends_on": "eval:['Heading & Text + Image', 'Quote + Image'].includes(doc.layout)"
+   "options": "\nLeft\nRight",
+   "description": "Which side the image sits on. Blank: left, except Text + Image (right).",
+   "depends_on": "eval:['Heading & Text + Image', 'Image + Text', 'Text + Image', 'Quote + Image'].includes(doc.layout)"
   },
   {
    "fieldname": "image_width",
@@ -101,13 +100,13 @@
    "description": "Width of the image. For Image / Text / Image it is the text column's width. Blank: 50, or 100 for a wide image.",
    "in_list_view": 1,
    "columns": 1,
-   "depends_on": "eval:['Heading & Text + Image', 'Image + Text', 'Text + Image', 'Wide image', 'Quote + Image', 'Image / Text / Image'].includes(doc.layout)"
+   "depends_on": "eval:['Heading & Text + Image', 'Image + Text', 'Text + Image', 'Full width image', 'Quote + Image', 'Image / Text / Image'].includes(doc.layout)"
   }
  ],
  "index_web_pages_for_search": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-12-16 09:00:00.000000",
+ "modified": "2026-12-16 13:00:00.000000",
  "modified_by": "Administrator",
  "module": "ilLumenate Lighting",
  "name": "ilL-Child-Gallery-Case-Study-Block",

@@ -62,10 +62,11 @@ class BuildTest(unittest.TestCase):
 			got["Heading & Text + Image"],
 			{"layout": "heading-text-image", "heading": "H", "text": "<p>T</p>", "side": "right", "width": 65, "images": [0]},
 		)
-		self.assertEqual(got["Image + Text"]["side"], "left")  # fixed by the layout, whatever Image side says
+		# Every layout with one image takes the row's Image side.
+		self.assertEqual(got["Image + Text"]["side"], "right")
 		self.assertEqual(got["Text + Image"]["side"], "right")
 		self.assertEqual(
-			got["Wide image"], {"layout": "wide-image", "width": 65, "images": [0]}
+			got["Full width image"], {"layout": "wide-image", "width": 65, "images": [0]}
 		)
 		self.assertEqual(
 			got["Quote + Image"],
@@ -100,14 +101,27 @@ class BuildTest(unittest.TestCase):
 		blocks = cs.build(
 			[
 				row("Image + Text", text="a", image="/files/a.jpg"),
-				row("Wide image", image="/files/b.jpg"),
-				row("Wide image", image="/files/b.jpg", image_width="63"),
+				row("Full width image", image="/files/b.jpg"),
+				row("Full width image", image="/files/b.jpg", image_width="63"),
 				row("Quote + Image", quote="q", image="/files/c.jpg"),
 			],
 			absolute,
 		)["blocks"]
 		self.assertEqual([b.get("width") for b in blocks], [50, 100, 100, 50])
 		self.assertEqual(blocks[3]["side"], "left")
+
+	def test_a_blank_image_side_uses_the_layouts_usual_side(self):
+		usual = {"Heading & Text + Image": "left", "Image + Text": "left", "Text + Image": "right", "Quote + Image": "left"}
+		for label, side in usual.items():
+			block = cs.build([row(label, heading="h", text="t", quote="q", image="/files/a.jpg")], absolute)["blocks"][0]
+			self.assertEqual(block["side"], side, label)
+			picked = "Left" if side == "right" else "Right"
+			block = cs.build([row(label, heading="h", text="t", quote="q", image="/files/a.jpg", image_side=picked)], absolute)["blocks"][0]
+			self.assertEqual(block["side"], picked.lower(), label)
+		# No side at all for the layouts with no single image to place.
+		for label in ("Text only", "Heading only", "Full width image", "Image / Text / Image", "Quote only"):
+			block = cs.build([row(label, heading="h", text="t", quote="q", image="/files/a.jpg", image_2="/files/b.jpg", image_side="Right")], absolute)["blocks"][0]
+			self.assertNotIn("side", block, label)
 
 	def test_json_is_one_compact_line_and_empty_is_blank(self):
 		built = cs.build([row("Heading only", heading="Café")], absolute)
@@ -141,9 +155,9 @@ class LegacyTest(unittest.TestCase):
 			cs.from_legacy_html(html),
 			[
 				{"layout": "Text only", "text": "<p>First</p><p>"},
-				{"layout": "Wide image", "image": "/files/szZMkBw.jpg", "alt_text": "Lobby & stairs"},
+				{"layout": "Full width image", "image": "/files/szZMkBw.jpg", "alt_text": "Lobby & stairs"},
 				{"layout": "Text only", "text": "</p><p>Second</p>"},
-				{"layout": "Wide image", "image": "https://cdn.example.test/a.png", "alt_text": ""},
+				{"layout": "Full width image", "image": "https://cdn.example.test/a.png", "alt_text": ""},
 			],
 		)
 
@@ -184,7 +198,7 @@ class ProblemsTest(unittest.TestCase):
 				row("Text only"),
 				row("Heading only"),
 				row("Quote only"),
-				row("Wide image"),
+				row("Full width image"),
 				row("Image / Text / Image", text="t", image="/files/a.jpg"),
 				row(None),
 			]
@@ -195,7 +209,7 @@ class ProblemsTest(unittest.TestCase):
 				"Case study block 1 (Text only) needs text.",
 				"Case study block 2 (Heading only) needs a heading.",
 				"Case study block 3 (Quote only) needs a quote.",
-				"Case study block 4 (Wide image) needs an image.",
+				"Case study block 4 (Full width image) needs an image.",
 				"Case study block 5 (Image / Text / Image) needs the image 2.",
 				"Case study block 6 has no layout.",
 			],
@@ -204,8 +218,8 @@ class ProblemsTest(unittest.TestCase):
 	def test_images_must_be_public_images(self):
 		errors, _ = self.run_problems(
 			[
-				row("Wide image", image="/private/files/a.jpg"),
-				row("Wide image", image="/files/a.pdf"),
+				row("Full width image", image="/private/files/a.jpg"),
+				row("Full width image", image="/files/a.pdf"),
 			]
 		)
 		self.assertEqual(
@@ -221,7 +235,7 @@ class ProblemsTest(unittest.TestCase):
 		_, warnings = self.run_problems([row("Text only", text=long_text)])
 		self.assertEqual(len(warnings), 1)
 		self.assertIn("10,000", warnings[0])
-		many = [row("Wide image", image=f"/files/{n}.jpg") for n in range(26)]
+		many = [row("Full width image", image=f"/files/{n}.jpg") for n in range(26)]
 		_, warnings = self.run_problems(many)
 		self.assertTrue(any("26 pictures" in w for w in warnings))
 
@@ -264,7 +278,8 @@ class DoctypeTest(unittest.TestCase):
 		fields = {f["fieldname"]: f for f in doc["fields"]}
 		self.assertEqual(doc["istable"], 1)
 		self.assertEqual(fields["layout"]["options"].split("\n"), list(cs.LAYOUT_LABELS))
-		self.assertEqual(fields["image_side"]["options"].split("\n"), list(cs.SIDES))
+		self.assertEqual(fields["image_side"]["options"].split("\n"), [""] + list(cs.SIDES))
+		self.assertNotIn("default", fields["image_side"])
 		self.assertEqual(fields["image_width"]["options"].split("\n"), [""] + [str(w) for w in cs.WIDTHS])
 		self.assertEqual(
 			set(fields),
