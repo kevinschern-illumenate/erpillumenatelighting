@@ -134,7 +134,7 @@ test('no buttons or panel for an unsaved gallery', async t => {
 test('saved gallery gets the three buttons and Publish Live is disabled until staged', async t => {
   const s = setup(t);
   await s.api.refresh(s.frm);
-  for (const label of ['Approve and Stage', 'Publish Live', 'Retire']) assert.ok(s.buttons[label], label);
+  for (const label of ['Sync to Webflow (draft)', 'Publish Live', 'Retire']) assert.ok(s.buttons[label], label);
   assert.equal(s.buttons['Publish Live'].$button.prop('disabled'), true);
   assert.equal(s.buttons['Retry'], undefined);
 });
@@ -171,11 +171,11 @@ test('Retire is disabled while the gallery is active', async t => {
   assert.equal(off.buttons.Retire.$button.prop('disabled'), false);
 });
 
-test('Approve and Stage inspects first, then requests with the hash inspect returned', async t => {
+test('Sync to Webflow (draft) inspects first, then requests with the hash inspect returned', async t => {
   const s = setup(t, { inspect: receipt({ current_hash: 'abc123' }) });
   await s.api.refresh(s.frm);
   s.calls.length = 0;
-  await s.buttons['Approve and Stage'].fn();
+  await s.buttons['Sync to Webflow (draft)'].fn();
   await flush();
   const methods = s.calls.filter(c => c.method).map(c => c.method);
   assert.deepEqual(methods, [API + 'inspect', API + 'request']);
@@ -265,11 +265,11 @@ test('a dirty form blocks every action: no server call, a message, buttons disab
   const s = setup(t, { dirty: true, jobs: [{ name: 'JOB-3', state: 'FAILED', operation: 'STAGE', last_error: 'x' }],
     inspect: receipt({ state: 'STAGED', approved_hash: 'cur', staged_hash: 'cur' }) });
   await s.api.refresh(s.frm);
-  for (const label of ['Approve and Stage', 'Publish Live', 'Retire', 'Retry']) {
+  for (const label of ['Sync to Webflow (draft)', 'Publish Live', 'Retire', 'Retry']) {
     assert.equal(s.buttons[label].$button.prop('disabled'), true, label);
   }
   s.calls.length = 0;
-  for (const label of ['Approve and Stage', 'Publish Live', 'Retire', 'Retry']) await s.buttons[label].fn();
+  for (const label of ['Sync to Webflow (draft)', 'Publish Live', 'Retire', 'Retry']) await s.buttons[label].fn();
   assert.equal(s.calls.length, 0);
   assert.equal(s.messages.length, 4);
   assert.match(s.messages[0], /Save the gallery first/);
@@ -285,9 +285,9 @@ test('a second click while an action is in flight sends nothing', async t => {
   // Hold the first action inside inspect by making the next inspect wait.
   const original = s.frappe.call;
   s.frappe.call = async args => { if (args.method === API + 'inspect') await gate; return original(args); };
-  const first = s.buttons['Approve and Stage'].fn();
+  const first = s.buttons['Sync to Webflow (draft)'].fn();
   await flush();
-  await s.buttons['Approve and Stage'].fn();
+  await s.buttons['Sync to Webflow (draft)'].fn();
   await s.buttons.Retire.fn();
   release();
   await first;
@@ -313,19 +313,19 @@ test('a failed request clears the busy flag, shows the escaped message and does 
     if (args.method === API + 'request') throw { message: 'Hash <b>changed</b>' };
     return orig(args);
   })(s.frappe.call);
-  await s.buttons['Approve and Stage'].fn();
+  await s.buttons['Sync to Webflow (draft)'].fn();
   assert.equal(s.frm.__ill_gallery_busy, false);
   assert.equal(s.messages.length, 1);
   assert.equal(s.messages[0], 'Hash &lt;b&gt;changed&lt;/b&gt;');
   assert.equal(s.reloads.length, 0);
-  await s.buttons['Approve and Stage'].fn();
+  await s.buttons['Sync to Webflow (draft)'].fn();
   assert.equal(s.messages.length, 2, 'a later click is not blocked');
 });
 
 test('the form reloads after a successful request and after a retry', async t => {
   const s = setup(t, { jobs: [{ name: 'JOB-3', state: 'FAILED', operation: 'STAGE', last_error: 'x' }] });
   await s.api.refresh(s.frm);
-  await s.buttons['Approve and Stage'].fn();
+  await s.buttons['Sync to Webflow (draft)'].fn();
   assert.equal(s.reloads.length, 1);
   assert.equal(s.alerts.length, 1);
   await s.buttons.Retry.fn();
@@ -493,7 +493,7 @@ test('a sidebar the page does not expose is left alone', async t => {
   s.frm.page = {};
   await s.api.refresh(s.frm);
   assert.equal(s.$page.find('.ill-gallery-status').length, 0);
-  assert.ok(s.buttons['Approve and Stage'], 'the panel and buttons still work');
+  assert.ok(s.buttons['Sync to Webflow (draft)'], 'the panel and buttons still work');
 });
 
 const hero = s => s.$imagesSection.find('> .ill-gallery-hero');

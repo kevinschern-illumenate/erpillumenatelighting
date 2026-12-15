@@ -56,7 +56,7 @@ flag). It is not reused.
 | ERPNext is the only place galleries are edited; Webflow is a mirror | Rei |
 | New, separate n8n workflow following the product-sync pattern (not an extension of `dvCvIpVLwzjgwccF`) | Rei, approach A |
 | Use the publication process (readiness checks, approval, staged vs live, job queue) | Rei |
-| Two-step flow in ERP: `Approve and Stage`, then `Publish Live` | Rei |
+| Two-step flow in ERP: `Sync to Webflow (draft)`, then `Publish Live` | Rei |
 | Scope is galleries only; products stay in `ilL-Webflow-Product` | Rei (agreed), Claude proposed |
 | Test on ERP staging and Webflow staging2 first, main site after | Rei |
 | "Project" is renamed "Gallery" everywhere (ERP and Webflow collection) | Rei |
@@ -187,7 +187,7 @@ allowed values are mirrored by the Webflow filter script's expectations.
    staged or live), *Queued* (waiting for n8n), *Staged* (a draft in Webflow), *Live*, *Failed* (the last job
    failed) and *Retired*. It comes from the same inspect result as the panel, so it follows the panel's brand
    picker and is rebuilt on every refresh; hover for what it means.
-3. `Approve and Stage` creates a `STAGE` job. n8n writes the item to Webflow as a draft/staged item.
+3. `Sync to Webflow (draft)` creates a `STAGE` job. n8n writes the item to Webflow as a draft/staged item.
 4. `Publish Live` creates a separate `PUBLISH` job. n8n publishes the staged item.
 5. Deactivating a gallery and requesting retirement creates a `RETIRE` job. n8n unpublishes and archives the
    item. The ERP record is kept.
@@ -490,7 +490,7 @@ Still open: nothing.
 - 2026-11-19: First staging run: the draft was written, but Publish Live failed with "Remote image failed to
   import: Invalid file url" for a file name with spaces. Gallery image URLs are now percent-encoded
   (`gallery_projection.absolute_url`), as the product projection already did. Changing a URL changes the
-  gallery's hash, so each gallery needs Approve and Stage again after this is deployed.
+  gallery's hash, so each gallery needs Sync to Webflow (draft) again after this is deployed.
 - 2026-11-19: Added the status pill to the top of the gallery form's sidebar (section 6, step 2), from the same
   inspect result as the publication panel.
 - 2026-11-19: The gallery form has a collapsed "What the status means" section at the bottom (`status_guide`, an
@@ -584,3 +584,6 @@ Still open: nothing.
     `webflow_staging_url`, for example `https://illumenate-staging.webflow.io`) while it is only staged. A
     staged draft may not render on the staging site until it is published; the hidden publish is the way to see a
     gallery on the real site before it is listed.
+- 2026-12-15: The `Approve and Stage` button is now **Sync to Webflow (draft)**, so it is clear that it only writes a
+  draft to Webflow and that `Publish Live` is the step that makes it public. Behaviour is unchanged (it still
+  creates a `STAGE` job). The status hints, the "What the status means" guide and the messages use the new name.

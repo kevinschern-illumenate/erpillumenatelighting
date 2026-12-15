@@ -1,6 +1,6 @@
 /**
  * Gallery publication panel (plan 6): a brand picker, the readiness list and
- * the Approve and Stage / Publish Live / Retire / Retry buttons on the
+ * the Sync to Webflow (draft) / Publish Live / Retire / Retry buttons on the
  * ilL-Webflow-Gallery form. Every server string is escaped before it is
  * written into the panel. Mirrors public/js/product_publication.js.
  *
@@ -17,7 +17,7 @@
 
 	var API = 'illumenate_lighting.illumenate_lighting.api.gallery_publication.';
 	var JOB = 'ilL-Gallery-Publish-Job';
-	var LABELS = ['Approve and Stage', 'Publish Live (hidden)', 'Publish Live', 'Retire', 'Retry'];
+	var LABELS = ['Sync to Webflow (draft)', 'Publish Live (hidden)', 'Publish Live', 'Retire', 'Retry'];
 	// The Galleries collection page on the Webflow site is /gallery (its template page slug is detail_gallery).
 	var GALLERY_PATH = '/gallery/';
 	var SECTION = 'ill-gallery-publication-section';
@@ -28,9 +28,9 @@
 	// Frappe's indicator-pill classes.
 	var STATUS = {
 		needs_staging: { label: 'Needs staging', color: 'orange',
-			hint: 'Not in Webflow yet. Approve and Stage to send it.' },
+			hint: 'Not in Webflow yet. Sync to Webflow (draft) to send it.' },
 		changes: { label: 'Changes not staged', color: 'orange',
-			hint: 'Edited since it was last staged. Approve and Stage again to send the changes.' },
+			hint: 'Edited since it was last staged. Sync to Webflow (draft) again to send the changes.' },
 		queued: { label: 'Queued', color: 'blue',
 			hint: 'Waiting for the n8n workflow to pick it up.' },
 		staged: { label: 'Staged', color: 'yellow',
@@ -137,7 +137,7 @@
 	function viewInWebflow(frm, brand, live, staged) {
 		return async function () {
 			if (!live && !staged) {
-				frappe.msgprint(__('This gallery is not in Webflow yet. Use Approve and Stage first.'));
+				frappe.msgprint(__('This gallery is not in Webflow yet. Use Sync to Webflow (draft) first.'));
 				return;
 			}
 			var found = {};
@@ -299,7 +299,7 @@
 		setStatusPill(frm, statusOf(result), brand);
 		renderPanel(frm, brands, brand, result, job);
 		var group = __('Publication');
-		var stage = frm.add_custom_button(__('Approve and Stage'), request(frm, brand, 'STAGE'), group);
+		var stage = frm.add_custom_button(__('Sync to Webflow (draft)'), request(frm, brand, 'STAGE'), group);
 		if (stage && stage.prop) stage.prop('disabled', dirty);
 		var publishHidden = frm.add_custom_button(__('Publish Live (hidden)'), request(frm, brand, 'PUBLISH', true), group);
 		var publish = frm.add_custom_button(__('Publish Live'), request(frm, brand, 'PUBLISH', false), group);
