@@ -590,6 +590,11 @@ Still open: nothing.
 - 2026-12-15: The main site's Galleries collection now has the `hidden-from-public` switch, so the production workflow
   copy is built with `--hidden-field hidden-from-public` and sends it on a PUBLISH job. The staging copy is still
   built without it until staging2's collection has the field.
+- 2026-12-16: **A live gallery can publish an edit without a draft step.** `Publish Live` and `Publish Live (hidden)`
+  now accept the current revision when the gallery has a live revision and has not been retired, because the
+  PUBLISH job already writes the whole item to Webflow before publishing it. Staging first is still required for a
+  gallery that was never published, or was retired since. Use `Sync to Webflow (draft)` when you want to preview a
+  change before it goes out. A publish also records its revision as the staged one.
 - 2026-12-15: **Pictures inside the Case Study now import.** A picture added in the Case Study editor is stored with a
   site path (`<img src="/files/szZMkBw.jpg">`), and Webflow refused it when the item was published ("Remote image
   failed to import: Invalid file url"). The payload now turns `<img src>` paths in the case study into absolute,
