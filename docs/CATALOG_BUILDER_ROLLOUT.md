@@ -1,5 +1,9 @@
 # Catalog Builder release checklist
 
+> **Retired (December 2026).** Catalog Studio replaced the Catalog Builder: `/catalog-builder` redirects to
+> `/catalog-studio`, and `tools/yaml_builder_ui`, its Vercel app and the `tools/fixture_builder` CSV tool were
+> removed. Kept as a record. See [the Catalog Studio PDR](CATALOG_STUDIO_PDR_2026_12.md), section 0.4.
+
 Session 5's **local checks are complete; live-site acceptance and production rollout are deferred**.
 This record accompanies the [approved plan, §10](CATALOG_BUILDER_IN_ERPNEXT_PLAN.md#10-session-5--staging-rehearsal-production-rollout-vercel-decision).
 A local bench with synthetic data does not establish readiness of the restored Cloud site.

@@ -26,9 +26,7 @@ class CatalogRehearsalFixture:
 		self.created = []
 		self.user = self.prefix.lower() + "@example.invalid"
 		self.examples = json.loads(
-			(
-				Path(__file__).resolve().parents[3] / "tools/yaml_builder_ui/src/catalog-examples.json"
-			).read_text()
+			(Path(__file__).resolve().parents[1] / "catalog_studio/builtin/examples.json").read_text()
 		)
 		self.seed(
 			"User",

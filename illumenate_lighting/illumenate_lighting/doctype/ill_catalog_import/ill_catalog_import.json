@@ -13,8 +13,11 @@
   "series_name",
   "catalog_hash",
   "check_log",
+  "changeset",
   "record_count",
   "created_count",
+  "updated_count",
+  "deactivated_count",
   "error_count",
   "skipped_count",
   "warning_count",
@@ -22,6 +25,7 @@
   "section_payload",
   "catalog_json",
   "results_json",
+  "before_json",
   "error_detail"
  ],
  "fields": [
@@ -30,7 +34,7 @@
    "fieldtype": "Select",
    "label": "Mode",
    "read_only": 1,
-   "options": "Check\nImport",
+   "options": "Check\nImport\nDry Run\nApply",
    "in_list_view": 1,
    "in_standard_filter": 1
   },
@@ -39,7 +43,7 @@
    "fieldtype": "Select",
    "label": "Status",
    "read_only": 1,
-   "options": "Passed\nFailed\nImported\nRolled Back\nRefused\nError",
+   "options": "Passed\nFailed\nImported\nApplied\nRolled Back\nRefused\nError",
    "in_list_view": 1,
    "in_standard_filter": 1
   },
@@ -77,6 +81,14 @@
    "options": "ilL-Catalog-Import"
   },
   {
+   "fieldname": "changeset",
+   "fieldtype": "Link",
+   "label": "Changeset",
+   "read_only": 1,
+   "options": "ilL-Catalog-Changeset",
+   "in_standard_filter": 1
+  },
+  {
    "fieldname": "record_count",
    "fieldtype": "Int",
    "label": "Records",
@@ -86,6 +98,18 @@
    "fieldname": "created_count",
    "fieldtype": "Int",
    "label": "Created",
+   "read_only": 1
+  },
+  {
+   "fieldname": "updated_count",
+   "fieldtype": "Int",
+   "label": "Updated",
+   "read_only": 1
+  },
+  {
+   "fieldname": "deactivated_count",
+   "fieldtype": "Int",
+   "label": "Deactivated",
    "read_only": 1
   },
   {
@@ -134,6 +158,14 @@
    "options": "JSON"
   },
   {
+   "fieldname": "before_json",
+   "fieldtype": "Code",
+   "label": "Before Images",
+   "read_only": 1,
+   "options": "JSON",
+   "description": "Values of every changed record before the run, for Revert."
+  },
+  {
    "fieldname": "error_detail",
    "fieldtype": "Code",
    "label": "Error Detail",
@@ -142,7 +174,7 @@
   }
  ],
  "links": [],
- "modified": "2026-10-05 00:00:00.000000",
+ "modified": "2026-12-12 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "ilLumenate Lighting",
  "name": "ilL-Catalog-Import",

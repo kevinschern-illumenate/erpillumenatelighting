@@ -80,10 +80,14 @@ def _blank(value):
 def template_issues(template, mapping_count, existing_files):
 	"""Attachments and mappings a template needs before it can produce a spec submittal.
 
+	Spec submittals come from Generate Spec and the configured spec sheet, so a template needs its
+	spec sheet. A fillable submittal PDF (``spec_submittal_template``) is optional and legacy: only a
+	template that still has one needs the field mappings that fill it (speed PDR L4).
 	``existing_files`` is the set of attached file URLs that have a File record.
 	"""
 	missing, notes = [], []
-	for field in ("spec_submittal_template", "spec_sheet"):
+	fillable = bool(template.get("spec_submittal_template"))
+	for field in ("spec_submittal_template", "spec_sheet") if fillable else ("spec_sheet",):
 		url = template.get(field)
 		if not url:
 			missing.append(field)
@@ -98,10 +102,10 @@ def template_issues(template, mapping_count, existing_files):
 				)
 			else:
 				notes.append(_("{0} is attached but no File record matches it: {1}").format(field, url))
-	if not mapping_count:
+	if fillable and not mapping_count:
 		missing.append("field_mappings")
-	if "spec_submittal_template" in missing and template.get("spec_sheet") in existing_files:
-		notes.append(_("Submittals fill the spec sheet until a spec submittal template is attached"))
+	if not fillable:
+		notes.append(_("Submittals come from Generate Spec and the configured spec sheet"))
 	return {
 		"status": STATUS_INCOMPLETE if missing else STATUS_READY,
 		"missing": missing,

@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<meta name="robots" content="noindex">
+	<title>Catalog Studio · ilLumenate</title>
+	<link rel="stylesheet" href="{{ assets | e }}.css?v={{ asset_version | urlencode }}">
+</head>
+<body class="studio-page{% if embedded is defined and embedded %} embedded{% endif %}">
+	<div id="catalog-studio-root"></div>
+	<script type="module" src="{{ assets | e }}.js?v={{ asset_version | urlencode }}"></script>
+	<script type="module">IllCatalogStudio.mount("catalog-studio-root", {{ mount_options | tojson }});</script>
+</body>
+</html>

@@ -41,7 +41,7 @@
 #     Submitted docs (docstatus 1/2) are read-only.
 #   * Only doctypes in ALLOWED (pipeline) or ILL_GROUPS (ilLumenate area) can be touched; only non-system,
 #     permlevel-0 fields can be written. READ_ONLY doctypes are never saved or created; CREATE_VIA_BUILDER
-#     doctypes are created in the Catalog Builder (Check -> Import with an audit receipt), not here.
+#     doctypes are created in Catalog Studio (Review & apply with an audit receipt), not here.
 #   * Doctypes/columns that don't exist on this site are skipped, not errors.
 #   * Every create/save writes an "Info" comment on the record (visible in its timeline).
 #
@@ -168,7 +168,7 @@ def main():
             "ilL-Label-Stock", "ilL-Label-Template", "ilL-Label-Print-Job", "ilL-Label-Print-Batch",
             "ilL-Reel", "ilL-Reel-Location", "ilL-Reel-Movement"]],
         ["ill_publishing", "Catalog & Webflow publishing", "", [
-            "ilL-Catalog-Import", "ilL-Product-Publication", "ilL-Publish-Job", "ilL-Item-Literature",
+            "ilL-Catalog-Import", "ilL-Catalog-Changeset", "ilL-Catalog-Recipe", "ilL-Product-Publication", "ilL-Publish-Job", "ilL-Item-Literature",
             "ilL-Image-Derivative", "ilL-Webflow-Product", "ilL-Webflow-Category", "ilL-Webflow-Brand",
             "ilL-Webflow-Approval", "ilL-Webflow-Auto-Push",
             "ilL-Webflow-Gallery", "ilL-Gallery-Publication", "ilL-Gallery-Publish-Job",
@@ -199,13 +199,15 @@ def main():
         "ilL-Portal-Event", "ilL-Portal-Message", "ilL-Portal-Delivery", "ilL-Portal-Upload", "ilL-Publish-Job",
         "ilL-Export-Job", "ilL-QBO-Sync-Log", "ilL-Image-Derivative", "ilL-Webflow-Configurator-Cache",
         "ilL-Gallery-Publish-Job", "ilL-CAD-Import",
+        # Catalog Studio drafts and recipes: edited in the Studio, so every change keeps its receipt
+        "ilL-Catalog-Changeset", "ilL-Catalog-Recipe",
         # approvals are decided and auto pushes queued from the Webflow Product (plan 4.19)
         "ilL-Webflow-Approval", "ilL-Webflow-Auto-Push",
         # made by api/labels.py and api/reels.py; reel lengths change only through movements
         "ilL-Label-Print-Job", "ilL-Label-Print-Batch", "ilL-Reel-Movement",
     ]
-    # structural catalog records: created (and restructured) in the Catalog Builder, so every change gets a
-    # Check, a single-transaction Import and an ilL-Catalog-Import receipt. "+ New" opens the Catalog tab.
+    # structural catalog records: created (and restructured) in Catalog Studio, so every change is reviewed,
+    # applied in one transaction and gets an ilL-Catalog-Import receipt. "+ New" opens the Catalog tab.
     CREATE_VIA_BUILDER = ["Item"]
     for g in ILL_GROUPS:
         if g[0] in ("ill_templates", "ill_specs", "ill_rels", "ill_submittals"):
@@ -534,7 +536,7 @@ def main():
             sections.append({"key": s, "label": SECTIONS[s][0], "locked": not section_ok(s),
                              "needs": SECTIONS[s][1], "area": AREA.get(s) or "pipeline"})
         catalog = {"allowed": user == "Administrator" or "System Manager" in roles
-                   or "ilL Catalog Publisher" in roles, "url": "/catalog-builder"}
+                   or "ilL Catalog Publisher" in roles, "url": "/catalog-studio"}
         out = {"user": user, "can_edit": can_edit(), "sections": sections, "catalog": catalog,
                "today": frappe.utils.nowdate()}
         if not frappe.form_dict.get("lite"):
@@ -713,7 +715,7 @@ def main():
         if dt in READ_ONLY:
             deny(dt + " records are generated or audit records, so they can't be created here.")
         if dt in CREATE_VIA_BUILDER:
-            deny("Create " + dt.replace("ilL-", "") + " in the Catalog Builder so it's checked and logged.")
+            deny("Create " + dt.replace("ilL-", "") + " in Catalog Studio so it's checked and logged.")
         values = jsonarg("values")
         newname = ""
         if "__newname" in values:

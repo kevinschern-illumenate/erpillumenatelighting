@@ -131,3 +131,10 @@ illumenate_lighting.patches.add_availability_fields
 illumenate_lighting.patches.add_helpdesk_saved_replies #2026-12-08 more, friendlier saved replies
 illumenate_lighting.patches.catalog_builder_permissions #2026-12-08 rerun for ilL-Attribute-Driver-Form
 illumenate_lighting.patches.backfill_gallery_sync_targets
+illumenate_lighting.patches.catalog_builder_permissions #2026-12-12 rerun for ilL-Catalog-Changeset
+illumenate_lighting.patches.catalog_builder_permissions #2026-12-12 rerun for ilL-Catalog-Recipe
+illumenate_lighting.patches.catalog_studio_builtin_recipes
+illumenate_lighting.patches.catalog_studio_builtin_recipes #2026-12-13 rerun: recipes without submittal mappings
+illumenate_lighting.patches.catalog_studio_seed_sets
+illumenate_lighting.patches.catalog_studio_builtin_recipes #2026-12-13 rerun: the recipe library (Steps recipes, wave 1)
+illumenate_lighting.patches.catalog_studio_builtin_recipes #2026-12-13 rerun: the recipe library, wave 2 (32 recipes), with versions

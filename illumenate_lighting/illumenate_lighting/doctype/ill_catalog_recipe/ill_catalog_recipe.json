@@ -1,0 +1,202 @@
+{
+ "actions": [],
+ "allow_import": 0,
+ "autoname": "format:RCP-{#####}",
+ "creation": "2026-12-12 00:00:00.000000",
+ "description": "A Catalog Studio recipe: a saved set of new records, or a Generate rows pattern, to start new catalog work from.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "recipe_name",
+  "kind",
+  "product_type",
+  "target_doctype",
+  "description",
+  "column_flags",
+  "shared",
+  "builtin",
+  "source",
+  "record_count",
+  "version",
+  "use_count",
+  "last_used",
+  "section_names",
+  "code",
+  "series",
+  "column_names",
+  "product_name",
+  "prefix",
+  "section_body",
+  "body"
+ ],
+ "fields": [
+  {
+   "fieldname": "recipe_name",
+   "fieldtype": "Data",
+   "label": "Recipe Name",
+   "reqd": 1,
+   "in_list_view": 1,
+   "bold": 1
+  },
+  {
+   "fieldname": "kind",
+   "fieldtype": "Select",
+   "label": "Kind",
+   "options": "Records\nRows\nSet\nSteps",
+   "default": "Records",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "description": "Records: new records for a product, renamed with its code, series and name. Rows: a Generate rows pattern for one DocType. Set: a standard set of rows applied to many records (speed PDR B). Steps: inputs and steps that create, open and change records (speed PDR C)."
+  },
+  {
+   "fieldname": "product_type",
+   "fieldtype": "Data",
+   "label": "Product Type",
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "target_doctype",
+   "fieldtype": "Data",
+   "label": "DocType",
+   "description": "For Rows recipes: the DocType the rows are made in.",
+   "depends_on": "eval:doc.kind=='Rows'"
+  },
+  {
+   "fieldname": "description",
+   "fieldtype": "Small Text",
+   "label": "Description"
+  },
+  {
+   "fieldname": "column_flags",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "shared",
+   "fieldtype": "Check",
+   "label": "Shared with the Team",
+   "default": "0",
+   "description": "Every catalog publisher can use a shared recipe. Only its owner and System Managers can change it."
+  },
+  {
+   "fieldname": "builtin",
+   "fieldtype": "Check",
+   "label": "Built In",
+   "default": "0",
+   "read_only": 1
+  },
+  {
+   "fieldname": "source",
+   "fieldtype": "Data",
+   "label": "Source",
+   "read_only": 1,
+   "description": "Where a built-in recipe came from."
+  },
+  {
+   "fieldname": "record_count",
+   "fieldtype": "Int",
+   "label": "Records",
+   "read_only": 1
+  },
+  {
+   "default": "1",
+   "description": "Goes up each time the recipe is saved with a changed body.",
+   "fieldname": "version",
+   "fieldtype": "Int",
+   "label": "Version",
+   "read_only": 1
+  },
+  {
+   "description": "Applied changesets that used this recipe or set.",
+   "fieldname": "use_count",
+   "fieldtype": "Int",
+   "label": "Times Used",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_used",
+   "fieldtype": "Datetime",
+   "label": "Last Used",
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_names",
+   "fieldtype": "Section Break",
+   "label": "Names Used in the Records",
+   "depends_on": "eval:doc.kind=='Records'",
+   "description": "Running the recipe replaces these with the new product's code, series and name, everywhere."
+  },
+  {
+   "fieldname": "code",
+   "fieldtype": "Data",
+   "label": "Code"
+  },
+  {
+   "fieldname": "series",
+   "fieldtype": "Data",
+   "label": "Series"
+  },
+  {
+   "fieldname": "column_names",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "product_name",
+   "fieldtype": "Data",
+   "label": "Product Name"
+  },
+  {
+   "fieldname": "prefix",
+   "fieldtype": "Data",
+   "label": "Name Prefix"
+  },
+  {
+   "fieldname": "section_body",
+   "fieldtype": "Section Break",
+   "label": "Recipe",
+   "collapsible": 1
+  },
+  {
+   "fieldname": "body",
+   "fieldtype": "Code",
+   "label": "Body",
+   "options": "JSON"
+  }
+ ],
+ "links": [],
+ "modified": "2026-12-13 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "ilLumenate Lighting",
+ "name": "ilL-Catalog-Recipe",
+ "naming_rule": "Expression",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1,
+   "share": 1
+  },
+  {
+   "role": "ilL Catalog Publisher",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1,
+   "share": 1
+  }
+ ],
+ "search_fields": "recipe_name, product_type, kind",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "recipe_name",
+ "show_title_field_in_link": 1,
+ "track_changes": 1
+}

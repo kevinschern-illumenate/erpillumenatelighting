@@ -14,7 +14,7 @@ PAGES = REPO / "illumenate_lighting" / "templates" / "pages"
 AUTHENTICATED_PAGES = (
 	"account collaborators configure configure_sheet drawing_detail drawings edit_fixture ill_projects "
 	"ill_support order_detail orders portal product_detail product_verification products_catalog project "
-	"quote_detail quote_request_detail schedule support_detail catalog_builder"
+	"quote_detail quote_request_detail schedule support_detail catalog_studio"
 ).split()
 
 

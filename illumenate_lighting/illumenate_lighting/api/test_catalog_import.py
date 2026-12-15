@@ -41,9 +41,7 @@ class TestCatalogImport(IntegrationTestCase):
 		)
 		self.schema = cached_schema()
 		self.catalog = json.loads(
-			(
-				Path(__file__).resolve().parents[3] / "tools/yaml_builder_ui/src/catalog-examples.json"
-			).read_text()
+			(Path(__file__).resolve().parents[1] / "catalog_studio/builtin/examples.json").read_text()
 		)["extrusion-kit"]
 		self.catalog["series_name"] = self.prefix
 		names = {}

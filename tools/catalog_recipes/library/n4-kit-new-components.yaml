@@ -1,0 +1,136 @@
+# Catalog Studio built-in recipe (format 3). Build: python -m tools.catalog_recipes.library
+id: N4
+label: Extrusion kit with new components
+job: New
+description: >-
+  A kit whose profile, lens, endcaps and clips are new: their Items and specs, the profile-lens
+  relationships, the kit template with its options, and the four kit maps pointing at them.
+inputs:
+  series: {type: pick, doctype: ilL-Attribute-Series, label: Series}
+  family: {type: text, label: Profile family code, help: For example KT02}
+  mount: {type: text, label: Mounting class, help: "SF, RC, SP and so on; names show it as [SF]"}
+  code: {type: text, label: Kit code, help: For example KIT-KT02}
+  name: {type: text, label: Kit name, help: "For example Kestrel [SF]-6.5ft Extrusion Kit"}
+  sublabel: {type: text, label: Sublabel, required: false, help: "Shown under the name on the website, for example 6.5 ft Extrusion Kit"}
+  finishes: {type: pick, many: true, doctype: ilL-Attribute-Finish, label: Profile finishes}
+  lenses: {type: pick, many: true, doctype: ilL-Attribute-Lens Appearance, label: Lens appearances}
+  endcap_types:
+    type: choice
+    many: true
+    label: Endcap types
+    options:
+      - {value: Solid, label: Solid, style: Solid, code: NO}
+      - {value: Feed-Through, label: Feed through, style: Feed Through, code: HO}
+    default: [Solid, Feed-Through]
+  endcap_colors: {type: pick, many: true, doctype: ilL-Attribute-Endcap Color, label: Endcap colors}
+  mountings: {type: pick, many: true, doctype: ilL-Attribute-Mounting Method, label: Mounting methods}
+  stock_length: {type: number, label: Stock length (mm), default: 2000}
+  price: {type: number, label: MSRP}
+  website: {type: yes_no, label: Also make a Draft Webflow Product, default: false}
+steps:
+  - create:
+      doctype: Item
+      for_each: finishes
+      values: {item_code: "CH-{family}-{finishes.code}", item_name: "{series} [{mount}]-Profile-{finishes.code}", item_group: Profiles, stock_uom: Ea, is_stock_item: 1, is_sales_item: 1, is_purchase_item: 1}
+  - create:
+      doctype: ilL-Spec-Profile
+      for_each: finishes
+      as: profiles
+      values: {item: "CH-{family}-{finishes.code}", family: "{family}", variant_code: "{finishes.code}", series: "{series}", is_active: 1, is_cuttable: 1, stock_length_mm: "{stock_length}"}
+  - create:
+      doctype: Item
+      for_each: lenses
+      values: {item_code: "LNS-{family}-{lenses.code}", item_name: "{series} [{mount}]-Lens-{lenses.code}", item_group: Lenses, stock_uom: Ea, is_stock_item: 1, is_sales_item: 1, is_purchase_item: 1}
+  - create:
+      doctype: ilL-Spec-Lens
+      for_each: lenses
+      as: lens_specs
+      values: {item: "LNS-{family}-{lenses.code}", family: "{family}", lens_appearance: "{lenses}", series: "{series}", stock_type: Stick, stock_length_mm: "{stock_length}"}
+  - create:
+      doctype: Item
+      for_each: [endcap_types, endcap_colors]
+      values: {item_code: "EC-{family}-{endcap_colors.code}-{endcap_types.code}", item_name: "{series} [{mount}]-Endcaps-{endcap_colors.code}-{endcap_types.code}", item_group: Endcaps, stock_uom: Ea, is_stock_item: 1, is_sales_item: 1, is_purchase_item: 1}
+  - create:
+      doctype: ilL-Spec-Accessory
+      for_each: [endcap_types, endcap_colors]
+      values: {item: "EC-{family}-{endcap_colors.code}-{endcap_types.code}", type: Endcap, profile_family: "{family}", endcap_style: "{endcap_types.style}", qty_rule_type: Per Fixture}
+  - create:
+      doctype: Item
+      for_each: mountings
+      values: {item_code: "ACC-{family}-{mountings.code}", item_name: "{series} [{mount}]-{mountings}", item_group: Mounting, stock_uom: Ea, is_stock_item: 1, is_sales_item: 1, is_purchase_item: 1}
+  - create:
+      doctype: ilL-Spec-Accessory
+      for_each: mountings
+      values: {item: "ACC-{family}-{mountings.code}", type: Mounting, profile_family: "{family}", mounting_method: "{mountings}", qty_rule_type: Per x mm, qty_rule_value: 304.8}
+  - create:
+      doctype: ilL-Rel-Profile Lens
+      for_each: profiles
+      values: {profile_spec: "{profiles}", is_active: 1}
+      tables:
+        compatible_lenses:
+          - {for_each: lens_specs, row: {lens_spec: "{lens_specs}"}}
+  - create:
+      doctype: ilL-Extrusion-Kit-Template
+      as: kit
+      values:
+        template_code: "{code}"
+        template_name: "{name}"
+        sublabel: "{sublabel}"
+        series: "{series}"
+        default_profile_family: "{family}"
+        product_status: Draft
+        base_price_msrp: "{price}"
+        profile_stock_length_mm: "{stock_length}"
+        lens_stock_length_mm: "{stock_length}"
+      tables:
+        allowed_options:
+          - {for_each: finishes, row: {option_type: Finish, finish: "{finishes}", is_active: 1}}
+          - {for_each: lenses, row: {option_type: Lens Appearance, lens_appearance: "{lenses}", is_active: 1}}
+          - {for_each: mountings, row: {option_type: Mounting Method, mounting_method: "{mountings}", is_active: 1}}
+          - {for_each: endcap_types, row: {option_type: Endcap Style, endcap_style: "{endcap_types.style}", is_active: 1}}
+          - {for_each: endcap_colors, row: {option_type: Endcap Color, endcap_color: "{endcap_colors}", is_active: 1}}
+  - create:
+      doctype: ilL-Rel-Kit-Profile-Map
+      for_each: finishes
+      values: {kit_template: "{code}", finish: "{finishes}", profile_spec: "CH-{family}-{finishes.code}", is_active: 1}
+  - create:
+      doctype: ilL-Rel-Kit-Lens-Map
+      for_each: lenses
+      values: {kit_template: "{code}", lens_appearance: "{lenses}", lens_spec: "LNS-{family}-{lenses.code}", is_active: 1}
+  - create:
+      doctype: ilL-Rel-Kit-Endcap-Map
+      for_each: [endcap_types, endcap_colors]
+      values:
+        kit_template: "{code}"
+        endcap_style: "{endcap_types.style}"
+        endcap_color: "{endcap_colors}"
+        endcap_type: "{endcap_types}"
+        endcap_spec: "EC-{family}-{endcap_colors.code}-{endcap_types.code}"
+        endcap_item: "EC-{family}-{endcap_colors.code}-{endcap_types.code}"
+        is_active: 1
+  - create:
+      doctype: ilL-Rel-Kit-Mounting-Map
+      for_each: mountings
+      values: {kit_template: "{code}", mounting_method: "{mountings}", accessory_spec: "ACC-{family}-{mountings.code}", accessory_item: "ACC-{family}-{mountings.code}", is_active: 1}
+  - create:
+      doctype: ilL-Webflow-Product
+      values: {product_name: "{name}", product_slug: "{code|slug}", product_type: Extrusion Kit, sublabel: "{sublabel}", series: "{series}", webflow_status: Webflow Draft}
+    when: website
+  - set: {to: kit, values: {webflow_product: "{code|slug}"}}
+    when: website
+after:
+  - Fill the dimensions and weights on the new profile and lens specs
+  - Fill Kit Components (profile, lens, endcaps and clips per finish)
+  - Generate Spec, then upload the hero and dimensions images
+example:
+  series: Example Series
+  family: KT02
+  mount: SF
+  code: KIT-KT02
+  name: Example Series [SF]-6.5ft Extrusion Kit
+  sublabel: 6.5 ft Extrusion Kit
+  finishes: [Black]
+  lenses: [Frosted]
+  endcap_colors: [BK]
+  mountings: [Mounting Clip]
+  price: 69

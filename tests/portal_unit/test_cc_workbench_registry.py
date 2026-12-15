@@ -92,10 +92,10 @@ class WorkbenchRegistry(unittest.TestCase):
 				self.assertTrue(name in self.docs or name in STANDARD)
 		self.assertEqual(set(self.g["READ_ONLY"]) & self.builder, set())
 
-	def test_builder_doctypes_are_known_to_the_catalog_builder(self):
-		schema = json.loads(
-			(REPO / "tools/yaml_builder_ui/src/catalog-schema.json").read_text(encoding="utf-8")
-		)
+	def test_builder_doctypes_are_authorable_in_catalog_studio(self):
+		from illumenate_lighting.illumenate_lighting.catalog_authoring.schema import build_schema
+
+		schema = build_schema()
 		self.assertEqual(sorted(self.builder - set(schema["doctypes"])), [])
 
 	def test_required_child_tables_are_created_in_the_builder(self):

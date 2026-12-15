@@ -1212,19 +1212,20 @@ assert "IllSystemDesigner.mount" in designer and "</script><b>" not in designer
 assert "Back to schedule" not in designer and "ill-sd-breadcrumb" not in designer
 assert 'ill-finder.js' in finder
 parser.feed(finder)
-catalog_builder = environment.get_template("templates/pages/catalog_builder.html").render(
-	assets="/assets/illumenate_lighting/catalog_builder/catalog-builder",
-	asset_version=123,
-	mount_options={
-		"csrfToken": "csrf",
-		"referenceUrl": "/api/reference",
-		"user": "</script><script>bad()</script>",
-	},
-)
-assert "catalog-builder.css?v=123" in catalog_builder and "catalog-builder.js?v=123" in catalog_builder
-assert "IllCatalogBuilder.mount(" in catalog_builder and "<script>bad()" not in catalog_builder
-assert "</body>" in catalog_builder
+# /catalog-builder is retired: a plain link to Catalog Studio for anyone the redirect misses.
+catalog_builder = environment.get_template("templates/pages/catalog_builder.html").render()
+assert 'href="/catalog-studio"' in catalog_builder and "<script" not in catalog_builder
 parser.feed(catalog_builder)
+catalog_studio = environment.get_template("templates/pages/catalog_studio.html").render(
+	assets="/assets/illumenate_lighting/catalog_studio/catalog-studio",
+	asset_version=321,
+	embedded=True,
+	mount_options={"csrfToken": "csrf", "apiBase": "/api/method/x.", "user": "</script><script>bad()</script>"},
+)
+assert "catalog-studio.css?v=321" in catalog_studio and "catalog-studio.js?v=321" in catalog_studio
+assert "IllCatalogStudio.mount(" in catalog_studio and "<script>bad()" not in catalog_studio
+assert 'class="studio-page embedded"' in catalog_studio and "</body>" in catalog_studio
+parser.feed(catalog_studio)
 banner = environment.get_template("templates/includes/product_finder_banner.html").render(finder_banner=View(image=None, headline="Find <light>", text="Choose", cta="Start", resume=View(url="/portal/product-finder?session=T", percent=50)))
 assert "Resume (50% done)" in banner and "Find &lt;light&gt;" in banner
 (render_dir / "finder-banner.html").write_text(banner, encoding="utf8")

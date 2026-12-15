@@ -1,0 +1,74 @@
+# Catalog Studio built-in recipe (format 3). Build: python -m tools.catalog_recipes.library
+id: E4
+label: Add a finish to a profile family
+job: Extend
+description: >-
+  Copies a profile's Item, spec and profile-lens relationship to each new finish
+  (CH-CA01-SV becomes CH-CA01-BK), adds the finish to every fixture template and kit of the family,
+  and adds the kit profile maps.
+inputs:
+  profile: {type: pick, doctype: ilL-Spec-Profile, label: Copy from this profile, help: A finish the family already has}
+  finishes: {type: pick, many: true, doctype: ilL-Attribute-Finish, label: New finishes}
+steps:
+  - find: {doctype: Item, names: "{profile.item}", as: old_item}
+  - find: {doctype: ilL-Rel-Profile Lens, names: "{profile}", as: old_lenses, optional: true}
+  - create:
+      doctype: Item
+      for_each: [old_item, finishes]
+      values:
+        item_code: "{old_item.item_code}"
+        item_name: "{old_item.item_name}"
+        item_group: "{old_item.item_group}"
+        stock_uom: "{old_item.stock_uom}"
+        is_stock_item: "{old_item.is_stock_item}"
+        is_sales_item: "{old_item.is_sales_item}"
+        is_purchase_item: "{old_item.is_purchase_item}"
+      replace: {"-{profile.variant_code}": "-{finishes.code}"}
+  - create:
+      doctype: ilL-Spec-Profile
+      for_each: [profile, finishes]
+      copy: {from: profile, except: [dimensions]}
+      values: {variant_code: "{finishes.code}"}
+      replace: {"-{profile.variant_code}": "-{finishes.code}"}
+  - create:
+      doctype: ilL-Rel-Profile Lens
+      for_each: [old_lenses, finishes]
+      copy: {from: old_lenses, except: [profile_item, lens_interface, series]}
+      replace: {"-{profile.variant_code}": "-{finishes.code}"}
+  - open:
+      doctype: ilL-Fixture-Template
+      filters: [[default_profile_family, "=", "{profile.family}"]]
+      as: templates
+      optional: true
+  - add_rows:
+      to: templates
+      table: allowed_options
+      for_each: finishes
+      rows: [{option_type: Finish, finish: "{finishes}", is_active: 1}]
+      key: [option_type, finish]
+  - open:
+      doctype: ilL-Extrusion-Kit-Template
+      filters: [[default_profile_family, "=", "{profile.family}"]]
+      as: kits
+      optional: true
+  - add_rows:
+      to: kits
+      table: allowed_options
+      for_each: finishes
+      rows: [{option_type: Finish, finish: "{finishes}", is_active: 1}]
+      key: [option_type, finish]
+  - create:
+      doctype: ilL-Rel-Kit-Profile-Map
+      for_each: [kits, finishes]
+      values:
+        kit_template: "{kits}"
+        finish: "{finishes}"
+        profile_spec: "{profile}"
+        is_active: 1
+      replace: {"-{profile.variant_code}": "-{finishes.code}"}
+after:
+  - Add endcaps in the new finish's color if the family needs them
+  - Generate Spec on the templates
+example:
+  profile: CH-DEMO-SV
+  finishes: [Bronze]

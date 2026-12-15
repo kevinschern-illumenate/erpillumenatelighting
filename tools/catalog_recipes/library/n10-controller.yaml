@@ -1,0 +1,84 @@
+# Catalog Studio built-in recipe (format 3). Build: python -m tools.catalog_recipes.library
+id: N10
+label: Controller
+job: New
+description: >-
+  A controller (DMX decoder, in-wall controller, wireless receiver and so on): its Item, controller
+  spec with protocols and ports, and a controller template with one variant.
+inputs:
+  series: {type: pick, doctype: ilL-Attribute-Series, label: Series}
+  code: {type: text, label: Item code, help: For example DMXD-PWM-5CH-SF}
+  name: {type: text, label: Controller name, help: For example DMX512 Decoder-5 Channels}
+  controller_type:
+    type: choice
+    label: Controller type
+    options: [DMX Controller, DMX Decoder, DMX to 0-10V Converter, Pixel Controller, Wireless Receiver, Wireless Transmitter, Wall Dimmer, Scene Controller, Sensor, Gateway, Repeater, Relay, Lutron Module]
+  mounting:
+    type: choice
+    label: Mounting
+    options: [Wall Mount, In-Wall, Surface, DIN Rail, Portable]
+    default: Surface
+  channels: {type: number, label: Channels, required: false}
+  zones: {type: number, label: Zones, required: false}
+  input_min: {type: number, label: Input voltage min, default: 12}
+  input_max: {type: number, label: Input voltage max, default: 24}
+  input_type:
+    type: choice
+    label: Input voltage type
+    options: [VDC, VAC]
+    default: VDC
+  max_load: {type: number, label: Max load (W), required: false}
+  inputs_in: {type: pick, many: true, doctype: ilL-Attribute-Dimming Protocol, label: Input protocols, required: false}
+  outputs_out: {type: pick, many: true, doctype: ilL-Attribute-Dimming Protocol, label: Output protocols, required: false}
+  msrp: {type: number, label: MSRP, required: false}
+steps:
+  - create:
+      doctype: Item
+      values: {item_code: "{code}", item_name: "{name}", item_group: Controls, stock_uom: Ea, is_stock_item: 1, is_sales_item: 1, is_purchase_item: 1}
+  - create:
+      doctype: ilL-Spec-Controller
+      values:
+        item: "{code}"
+        controller_name: "{name}"
+        controller_type: "{controller_type}"
+        is_active: 1
+        mounting_type: "{mounting}"
+        channels: "{channels}"
+        zones: "{zones}"
+        input_voltage_min: "{input_min}"
+        input_voltage_max: "{input_max}"
+        input_voltage_type: "{input_type}"
+        max_load_watts: "{max_load}"
+      tables:
+        input_protocols:
+          - {for_each: inputs_in, row: {protocol: "{inputs_in}"}}
+        output_protocols:
+          - {for_each: outputs_out, row: {protocol: "{outputs_out}"}}
+        ports:
+          - {for_each: inputs_in, row: {port_name: "{inputs_in}", direction: In, protocol: "{inputs_in}"}}
+          - {for_each: outputs_out, row: {port_name: "{outputs_out}", direction: Out, protocol: "{outputs_out}"}}
+  - create:
+      doctype: ilL-Controller-Template
+      values:
+        template_code: "{code}"
+        template_name: "{series} {name}"
+        series: "{series}"
+        product_status: Draft
+        base_price_msrp: "{msrp}"
+      tables:
+        variants:
+          - {controller_spec: "{code}", is_default: 1, is_active: 1, msrp: "{msrp}", channels: "{channels}", zones: "{zones}"}
+after:
+  - Fill the dimensions, weight and per-channel limits from the datasheet
+  - Add wireless protocols and compatible drivers on the spec if it has them
+  - Generate Spec on the template
+example:
+  series: Example Series
+  code: DMXD-EX-5CH
+  name: DMX512 Decoder-5 Channels
+  controller_type: DMX Decoder
+  channels: 5
+  zones: 1
+  inputs_in: [DMX512]
+  outputs_out: [PWM]
+  msrp: 149

@@ -26,6 +26,8 @@ from illumenate_lighting.illumenate_lighting.catalog_authoring.reference import 
 	reference_record,
 )
 from illumenate_lighting.illumenate_lighting.catalog_authoring.schema import cached_schema
+from illumenate_lighting.illumenate_lighting.catalog_studio.errors import error_text as _error_text
+from illumenate_lighting.illumenate_lighting.catalog_studio.errors import logged_messages as _messages
 from illumenate_lighting.illumenate_lighting.portal.staff import require
 
 CACHE_KEY = "ill_catalog_builder_reference"
@@ -560,43 +562,6 @@ def _insert_batches(batches, schema, mode):
 					name=doc.name, status="created" if mode == "Import" else "checked", warnings=_messages()
 				)
 	return results
-
-
-def _messages():
-	messages = []
-	for entry in getattr(frappe.local, "message_log", None) or []:
-		if isinstance(entry, str):
-			with suppress(ValueError):
-				entry = json.loads(entry)
-		text = entry.get("message", "") if isinstance(entry, dict) else str(entry)
-		text = frappe.utils.strip_html_tags(str(text)).strip()
-		if text and text not in messages:
-			messages.append(text)
-	return messages
-
-
-def _error_text(error):
-	"""The row's error: the exception's own message.
-
-	The message log can hold messages from errors that were caught and handled while the
-	record saved (a failed lookup leaves "... not found" behind), so its last entry is used
-	only when the exception has no text of its own, or for a missing mandatory field, whose
-	exception text is a bare field list while the log has the readable message.
-	"""
-	messages = _messages()
-	own = frappe.utils.strip_html_tags(str(error)).strip()
-	if own and own in messages:
-		text = own
-	elif messages and (not own or isinstance(error, frappe.MandatoryError)):
-		text = messages[-1]
-	else:
-		text = own
-	if not (
-		type(error).__module__.startswith("frappe.")
-		or isinstance(error, (frappe.ValidationError, frappe.PermissionError))
-	):
-		text = f"{type(error).__name__}: {text}"
-	return text[:1000]
 
 
 def _response(log, status, stage, *, errors=(), results=(), external=(), media=()):

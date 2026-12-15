@@ -1,4 +1,4 @@
-"""Engineering readiness is the same data contract for Desk and generated imports."""
+"""Engineering readiness is the same data contract for Desk, imports and Catalog Studio."""
 
 import csv
 import tempfile
@@ -6,13 +6,6 @@ import unittest
 from pathlib import Path
 
 from illumenate_lighting.illumenate_lighting.api.authoring_contract import record_issues
-from tools.fixture_builder.config_schema import (
-	DriverDef,
-	FixtureBuilderConfig,
-	LedSheetSpecDef,
-	LedSheetTemplateDef,
-)
-from tools.fixture_builder.generators import gen_led_sheet_template, gen_rel_driver_eligibility
 
 
 class Authoring(unittest.TestCase):
@@ -28,20 +21,6 @@ class Authoring(unittest.TestCase):
 			self.assertFalse(result["valid"])
 			self.assertTrue(any(issue["field"] == "Unknown Electrical Guess" for issue in result["issues"]))
 			self.assertTrue(any(issue["field"] == "total_sheet_watts" for issue in result["issues"]))
-
-	def test_pdf_generator_exports_required_core_values_and_actual_sheet_jumpers(self):
-		from tools.fixture_builder.generators import gen_led_sheet_submittal_mapping
-
-		config = FixtureBuilderConfig(
-			product_type="led-sheet", led_sheet_templates=[LedSheetTemplateDef(template_code="Snowfield")]
-		)
-		with tempfile.TemporaryDirectory() as directory:
-			path = gen_led_sheet_submittal_mapping.generate(config, directory)
-			with Path(path).open(encoding="utf-8", newline="") as stream:
-				rows = {row["PDF Field Name"]: row for row in csv.DictReader(stream)}
-			self.assertEqual(rows["jumper_cables_extra"]["Source Field"], "jumper_cables_included")
-			self.assertEqual(rows["total_system_watts"]["Required Value"], "1")
-			self.assertEqual(rows["project_name"]["Required Value"], "0")
 
 	def test_driver_color_channels_are_not_assumed_independent(self):
 		driver = dict(
@@ -117,32 +96,3 @@ class Authoring(unittest.TestCase):
 
 		self.assertEqual(messages("Start", "End"), [])
 		self.assertEqual(len(messages("End", "End")), 1)
-
-	def test_sheet_csv_retains_full_panel_rating_protocol_cct_and_driver_associations(self):
-		config = FixtureBuilderConfig(
-			product_type="led-sheet",
-			led_sheet_specs=[
-				LedSheetSpecDef(
-					item_code="SNOW",
-					led_package="TW",
-					cct="Tunable White",
-					input_protocol="PWM",
-					total_sheet_watts=40,
-				)
-			],
-			led_sheet_templates=[LedSheetTemplateDef(template_code="Snowfield")],
-			drivers=DriverDef(driver_specs=["PS-100"]),
-		)
-		with tempfile.TemporaryDirectory() as directory:
-			path = gen_led_sheet_template.generate_specs(config, directory)
-			with Path(path).open(encoding="utf-8-sig", newline="") as stream:
-				row = next(csv.DictReader(stream))
-			self.assertEqual(row["Total Sheet Watts"], "40")
-			self.assertEqual(row["Required Input Protocol"], "PWM")
-			self.assertEqual(row["CCT"], "Tunable White")
-			path = gen_rel_driver_eligibility.generate(config, directory)
-			with Path(path).open(encoding="utf-8-sig", newline="") as stream:
-				row = next(csv.DictReader(stream))
-			self.assertEqual(row["Template Type"], "ilL-LED-Sheet-Template")
-			self.assertEqual(row["Product Template"], "Snowfield")
-			self.assertEqual(row["Driver Spec"], "PS-100")

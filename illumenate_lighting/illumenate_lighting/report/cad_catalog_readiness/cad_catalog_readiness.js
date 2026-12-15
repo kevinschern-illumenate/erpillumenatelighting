@@ -16,6 +16,14 @@ frappe.query_reports["CAD Catalog Readiness"] = {
 			options: ["", "error", "warning", "info"].join("\n"),
 		},
 	],
+	onload(report) {
+		// Catalog Studio lists every readiness report in one worklist and edits the records in place.
+		if (frappe.user.has_role(["ilL Catalog Publisher", "System Manager"])) {
+			report.page.add_inner_button(__("Open the worklist in Catalog Studio"), () => {
+				window.open("/catalog-studio?readiness=1", "_blank", "noopener");
+			});
+		}
+	},
 	formatter(value, row, column, data, default_formatter) {
 		value = default_formatter(value, row, column, data);
 		if (column.fieldname === "severity" && data) {

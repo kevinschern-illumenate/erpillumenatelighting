@@ -154,6 +154,7 @@ page_renderer = ["illumenate_lighting.illumenate_lighting.spec_sheet_route.SpecS
 # -------------------
 website_route_rules = [
 	{"from_route": "/catalog-builder", "to_route": "catalog_builder"},
+	{"from_route": "/catalog-studio", "to_route": "catalog_studio"},
 	# Command Center: an app page (templates/pages/command_center); the old Web Page record is unpublished.
 	{"from_route": "/command-center", "to_route": "command_center"},
 	# Kevin's Desk: private; the page answers 404 unless the desk owner opens the right link.
@@ -360,6 +361,8 @@ fixtures = [
 # Permissions evaluated in scripted ways
 
 permission_query_conditions = {
+	"ilL-Catalog-Changeset": "illumenate_lighting.illumenate_lighting.doctype.ill_catalog_changeset.ill_catalog_changeset.get_permission_query_conditions",
+	"ilL-Catalog-Recipe": "illumenate_lighting.illumenate_lighting.doctype.ill_catalog_recipe.ill_catalog_recipe.get_permission_query_conditions",
 	"ilL-Configurator-Session": "illumenate_lighting.illumenate_lighting.portal.product_finder.sessions.get_permission_query_conditions",
 	"ilL-Product-Verification-Request": "illumenate_lighting.illumenate_lighting.portal.product_finder.verification.get_permission_query_conditions",
 	"ilL-Order-Change": "illumenate_lighting.illumenate_lighting.portal.order_changes.get_permission_query_conditions",
@@ -390,6 +393,8 @@ permission_query_conditions = {
 }
 
 has_permission = {
+	"ilL-Catalog-Changeset": "illumenate_lighting.illumenate_lighting.doctype.ill_catalog_changeset.ill_catalog_changeset.has_permission",
+	"ilL-Catalog-Recipe": "illumenate_lighting.illumenate_lighting.doctype.ill_catalog_recipe.ill_catalog_recipe.has_permission",
 	"ilL-Configurator-Session": "illumenate_lighting.illumenate_lighting.portal.product_finder.sessions.has_permission",
 	"ilL-Product-Verification-Request": "illumenate_lighting.illumenate_lighting.portal.product_finder.verification.has_permission",
 	"ilL-Order-Change": "illumenate_lighting.illumenate_lighting.portal.order_changes.has_permission",

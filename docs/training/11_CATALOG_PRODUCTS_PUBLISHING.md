@@ -1,23 +1,24 @@
 # Module 11: Catalog, products & publishing
 
-**Audience:** catalog publisher, engineering, marketing & web. **Length:** 3 sessions of 75 minutes (1: product model, Catalog Builder and readiness; 2: spec sheets and publishing; 3: Product Finder, troubleshooting and exercises).
+**Audience:** catalog publisher, engineering, marketing & web. **Length:** 3 sessions of 75 minutes (1: product model, Catalog Studio and readiness; 2: spec sheets and publishing; 3: Product Finder, troubleshooting and exercises).
 **Roles used:** ilL Catalog Publisher, ilL Engineering, ilL Applications Engineer, ilL Product Finder Manager, ilL Integration (service users only), System Manager.
 **Training login on staging:** `training.lead` holds ilL Catalog Publisher, ilL Engineering and ilL Product Finder Manager, so every exercise here runs as that user unless it says otherwise.
 
 ## Purpose
 
-Trainees can add a new product with the Catalog Builder or the New Product Wizard, maintain the six template types, generate spec sheets, publish to the two Webflow websites (ilLumenate Lighting and 206 Lighting), clear readiness issues and keep the Product Finder accurate. They can read a failed publish job or catalog import receipt and fix the cause.
+Trainees can add or change products in Catalog Studio or add one with the New Product Wizard, maintain the six template types, generate spec sheets, publish to the two Webflow websites (ilLumenate Lighting and 206 Lighting), clear readiness issues and keep the Product Finder accurate. They can read a failed publish job or Catalog Studio run receipt and fix the cause.
 
-> **Status:** Catalog Builder code is built and used on staging (133 check and import receipts on staging as of 2026-11-24); production acceptance is still pending (Rolling out). Run the smoke test in `docs/CATALOG_BUILDER_ROLLOUT.md` first. Webflow automatic pushes are off unless the site config `webflow_auto_push` is on. Gallery sync is waiting on a staging run. Publishing from the Webflow Product form is Live.
+> **Status:** Catalog Studio replaced the Catalog Builder in December 2026; `/catalog-builder` redirects to it. Webflow automatic pushes are off unless the site config `webflow_auto_push` is on. Gallery sync is waiting on a staging run. Publishing from the Webflow Product form is Live.
 
 ## Where to go
 
 | What | Where | Who sees it |
 |---|---|---|
-| Catalog Builder (full screen, titled "YAML Builder") | `/catalog-builder` | ilL Catalog Publisher, System Manager |
-| Catalog Builder (inside the Command Center) | `/command-center#catalog` (Restricted) | ilL Catalog Publisher, System Manager |
+| Catalog Studio (full screen) | `/catalog-studio` | ilL Catalog Publisher, System Manager |
+| Catalog Studio (inside the Command Center) | `/command-center#catalog` (Restricted) | ilL Catalog Publisher, System Manager |
+| Changesets (drafts and applied, with history) | `/app/ill-catalog-changeset` | Owner and those it is shared with; System Manager sees all |
 | Workspace: Product Catalog, New Product Setup Guide, Publishing & Website | `/app/illumenate-lighting` | All desk users (cards filter by permission) |
-| Catalog import receipts ("Catalog Import Runs") | `/app/ill-catalog-import` | ilL Catalog Publisher (read), System Manager (read, delete) |
+| Run receipts ("Catalog Import Runs": Studio Dry runs and Applies, and older Catalog Builder runs) | `/app/ill-catalog-import` | ilL Catalog Publisher (read), System Manager (read, delete) |
 | Templates (six types) | `/app/ill-fixture-template`, `/app/ill-tape-neon-template`, `/app/ill-led-sheet-template`, `/app/ill-extrusion-kit-template`, `/app/ill-driver-template`, `/app/ill-controller-template` | Everyone reads fixture templates; Catalog Publisher and Engineering author |
 | Webflow products | `/app/ill-webflow-product` | ilL Catalog Publisher (read, write, create), System Manager |
 | Product publications (approved, staged, live hashes per brand) | `/app/ill-product-publication` | Catalog Publisher, System Manager |
@@ -44,12 +45,12 @@ Trainees can add a new product with the Catalog Builder or the New Product Wizar
 ```mermaid
 flowchart TD
   A[Pick the family on the workspace<br/>New Product Setup Guide card] --> B{Build route}
-  B -->|Many records at once| C[Catalog Builder draft<br/>/catalog-builder]
+  B -->|Many records, or changes| C[Catalog Studio changeset<br/>/catalog-studio]
   B -->|One product, step by step| D[New Product Wizard<br/>/app/new-product-wizard]
-  C --> E[Check in ERPNext<br/>dry run, rolls back]
-  E -->|Failed| C
-  E -->|Passed, under 30 min old| F[Import to ERPNext<br/>all or nothing]
-  F --> G[Receipt: ilL-Catalog-Import Imported]
+  C --> E[Review & apply<br/>optional Dry run, rolls back]
+  E -->|Problems| C
+  E -->|Apply| F[Apply<br/>all or nothing]
+  F --> G[Receipt: ilL-Catalog-Import Applied]
   D --> H[Webflow Product saved as an inactive draft]
   G --> I[Fill the template: images, specs,<br/>Part No. Configurator, Target Brand]
   H --> I
@@ -67,8 +68,8 @@ flowchart TD
 In words:
 
 1. Open the workspace `/app/illumenate-lighting` and find the family's card under **New Product Setup Guide** (for a linear fixture, 27 numbered steps from **1. Series** to **27. Webflow Product**).
-2. Build the records: many at once in the **Catalog Builder**, or one product through the **New Product Wizard**.
-3. In the Catalog Builder, **Check in ERPNext** (dry run), then **Import to ERPNext** within 30 minutes. Read the receipt.
+2. Build the records: in **Catalog Studio** (a recipe, a cloned family, or record by record), or one product through the **New Product Wizard**.
+3. In Catalog Studio, **Review & apply**: optionally **Dry run**, then **Apply**. Read the receipt.
 4. Finish the template on the desk: hero image, dimensions image, specifications, Part No. Configurator, one enabled Target Brand.
 5. Run **Engineering preflight** on the template; clear what **Design Readiness** and **Product Readiness** list.
 6. **Spec Sheet → Preview**, then **Generate**. n8n renders the PDF; it waits in **Spec Sheet (Pending Approval)** until you publish it (**Spec Sheet → Sync to Webflow** or **Publish Spec Sheet**); then the stable link `/spec-sheets/...` points at it.
@@ -83,12 +84,13 @@ In words:
 
 | Screen or action | Catalog Publisher | Engineering | Applications Engineer | Product Finder Manager | Sales Review | System Manager |
 |---|---|---|---|---|---|---|
-| Catalog Builder, Command Center Catalog tab | Yes | No | No | No | No | Yes |
-| Check in ERPNext / Import to ERPNext | Yes (needs create permission on every DocType in the draft) | No | No | No | No | Yes |
-| Read catalog import receipts | Yes | No | No | No | No | Yes (and delete) |
+| Catalog Studio, Command Center Catalog tab | Yes | No | No | No | No | Yes |
+| Dry run / Apply a changeset | Yes (needs create or write permission on every record it changes) | No | No | No | No | Yes |
+| Rename an existing record in Catalog Studio | No | No | No | No | No | Yes |
+| Read run receipts | Yes | No | No | No | No | Yes (and delete) |
 | Edit templates, specs, attributes | Yes | Yes | No | No | Read only (fixture templates are readable by all) | Yes |
 | Engineering preflight (templates) | Yes | Yes | No | No | No | Yes |
-| Generate Spec / Generate Spec & Sync to Webflow | Yes | Generate Spec only (sync needs Catalog Publisher) | No | No | No | Yes |
+| Spec Sheet menu: Preview, Generate, Publish / Sync to Webflow | Yes | Preview, Generate and Publish only (sync needs Catalog Publisher) | No | No | No | Yes |
 | Webflow Product: edit, Duplicate as new product | Yes | No | No | No | No | Yes |
 | Actions → Channel preflight, Portal product preview | Yes | Yes | No | No | No | Yes |
 | Actions → Readiness and Publication (inspect) | Yes | No | No | No | No | Yes (ilL Integration also inspects) |
@@ -104,7 +106,7 @@ In words:
 | Portal Operations → Product verification queue | No | No | No | No | Yes (and Order Approver) | Yes |
 | Brands (`ilL-Webflow-Brand`) | No | No | No | No | No | Yes |
 
-The capability behind the Catalog Builder is `catalog` (ilL Catalog Publisher or System Manager; `portal/staff.py`). Everything else follows standard DocType permissions.
+The capability behind Catalog Studio is `catalog` (ilL Catalog Publisher or System Manager; `portal/staff.py`). Everything else follows standard DocType permissions.
 
 ---
 
@@ -114,7 +116,7 @@ The capability behind the Catalog Builder is `catalog` (ilL Catalog Publisher or
 
 - **Templates** (six DocTypes: ilL-Fixture-Template, ilL-Tape-Neon-Template, ilL-LED-Sheet-Template, ilL-Extrusion-Kit-Template, ilL-Driver-Template, ilL-Controller-Template) hold the product family's rules: allowed options, pricing, the Part Number Builder, spec sheet data, photometrics.
 - **Specs, attributes and maps** (ilL-Spec-*, ilL-Attribute-*, ilL-Rel-*) feed the configurators, spec sheets and submittals.
-- **Items:** catalog items come from the Catalog Builder; configured items are created by the configurators automatically.
+- **Items:** catalog items come from Catalog Studio; configured items are created by the configurators automatically.
 - **Webflow Product** (`ilL-Webflow-Product`): the website listing. One template links to exactly one Webflow Product; the product targets one or more brands.
 - **Product Publication** (`ilL-Product-Publication`): per product and brand, the current, approved, staged and live revision hashes.
 - **Publish Job** (`ilL-Publish-Job`): one STAGE, PUBLISH or RETIRE request, claimed by the n8n worker.
@@ -185,7 +187,7 @@ The capability behind the Catalog Builder is `catalog` (ilL Catalog Publisher or
 
 | Field (as shown) | What it means | Who fills it | Required | Where it flows next |
 |---|---|---|---|---|
-| Template Code | Record name, e.g. ILL-SH01-SW | Catalog Builder or publisher | Yes | Spec sheet link, Webflow Product link |
+| Template Code | Record name, e.g. ILL-SH01-SW | Catalog Studio or publisher | Yes | Spec sheet link, Webflow Product link |
 | Template Name | e.g. "St. Helens [SF] Static White" | Publisher | Yes | Spec sheet title (if no Display Name) |
 | Product Status | Draft, Active, Active + Live, Internal Only, Discontinued, Archived | Publisher | No (defaults) | Portal offering, Webflow effective status |
 | Is Active | Set from Product Status | Automatic | No | Configurator lists |
@@ -219,129 +221,188 @@ The capability behind the Catalog Builder is `catalog` (ilL Catalog Publisher or
 
 ---
 
-### Lesson 11.2: Adding a product with the Catalog Builder (Rolling out)
+### Lesson 11.2: Adding and changing products in Catalog Studio
 
-**Objective:** build a whole family's records in one draft, check them against ERPNext and import them in one all-or-nothing step.
+**Objective:** create new catalog records and change existing ones in one saved changeset, review every change, and apply it in one all-or-nothing step.
 
-#### Screen tour: `/catalog-builder`
+Catalog Studio replaced the Catalog Builder in December 2026 (Catalog Studio PDR, phase 4). `/catalog-builder` now opens the Studio.
+
+#### Screen tour: `/catalog-studio`
 
 | Region | What is there |
 |---|---|
-| Header | "ilLumenate · Product tools", title **YAML Builder**, buttons **Family expansion editor**, **Open YAML**, **Save draft**, **Download catalog**, **Check in ERPNext**, **Import to ERPNext** |
-| Family bar | Linear fixtures, LED tape, LED neon, LED sheets, Extrusion kits, Drivers, Controllers |
-| Toolbar | **Catalog name** box ("Your product family"), a "N records · N checks to resolve" counter, **New product**, **Save as starter**, **Load example**, **Clone existing family**, **Clear draft** |
-| Media manifest (optional) | A collapsible panel for a manifest CSV (images and files to attach) |
-| ERPNext records (left panel) | "Find a DocType..." search, **This product** list (e.g. "0 of 17 started": Fixture-Template, Item, Spec-Profile, ...), **Other DocTypes**; **« Hide** collapses it |
-| Record area | DocType title and count, **Table / Cards** switch, **Undo**, **Redo**, **Generate rows**, **Clear all**, **Find & replace**, **Import readiness** (red badge = checks to resolve), **Design readiness** (amber badge) |
-| Existing records strip | "2795 existing in ERPNext · Live from ERPNext · loaded hh:mm", expandable; each existing record has **Copy as new record**; **Refresh ERPNext records** reloads |
-| Grid toolbar | Filter rows, Columns 17/17, Duplicate, Insert row, move up / down, Delete, Set field, Check, Fill down, Clear, Copy table, Paste rows, Shortcuts |
-| Grid | One row per record, required columns marked `*` (Item Code, Item Group, Default Unit of Measure), **+ Add row**, **+ Add 10 rows** |
-| Results (after a run) | Media results, ERPNext results with a filter, **Open audit log** (the receipt), "Recent checks and imports" history with **Retry history** |
+| Header | **Catalog Studio**, the changeset title (click to rename), a status chip (Draft, Applying, Applied, Reverted), "Saved hh:mm", **Share**, the **Search any record…** box, **Changesets**, **Recipes**, **Tools ▾**, Undo, Redo, **Review & apply** |
+| Tools menu | **Generate … rows…**, **Find & replace…**, **Set field where…**, **Match files to records…**, **Product images…**, **Export / import a file…**, and **Text size** (four sizes, remembered on this device) |
+| Left panel | **In this changeset** (DocTypes with changes), **Find a DocType**, then every catalog DocType by group (Specs, Templates, Attributes, Relationships, Items…) with live record counts and a **+** to add a new record |
+| Grid | The records you opened, one row each. Changed cells are shaded, new rows are marked **+**, deactivated rows are struck through, renamed rows show **↦**. Paste blocks from Excel or Google Sheets; rows past the end become new records |
+| Inspector (right) | Every field of the selected record, in the same sections and tabs as the Desk form (click a heading to fold it; **Sections ▾** jumps to one), with **Find a field**, the chips **All · Filled · Changed · Required · Problems**, **‹ ›** to step to the previous or next record (Ctrl/Cmd+↑/↓), and **Was:** and **Revert** under each changed field. Fields the Desk hides for this record (Depends On) are hidden too: tick **Show hidden fields** to see them; **Reload from ERPNext**, **Deactivate**, **Revert all changes**, **Remove from changeset**; **Links to** and **Used by** (**Find what uses this record**); **Open family** and **Clone family…** on templates and website products; **Rename…** for System Managers |
+| Changes bar (bottom) | "N modified · N new · N deactivated" (and renamed, bulk changes), plus the check state, e.g. "No problems · checked hh:mm" |
 
 Steps:
 
-1. Open `/catalog-builder` (or the Command Center **Catalog** tab). Pick a family: Linear fixtures, LED tape, LED neon, LED sheets, Extrusion kits, Drivers, Controllers.
-2. Name the catalog, then start the draft: **New product** (creates every record a new product needs, named from its product code, optionally from a saved starter), **Clone existing family** (copy an ERPNext family as-is, or with find and replace while copying), or **Copy as new record** on one existing record (drops prices, supplier rows and Webflow state).
-3. Fill the grid. Use **Generate rows** for variant grids and **Find & replace** (Ctrl+H) to rename across the draft; links follow renamed records. **Import readiness** lists each check; select one to jump to its cell.
-4. **Check in ERPNext**: a full dry run inside a transaction that rolls back. The receipt is `ilL-Catalog-Import` with Mode = Check and Status Passed or Failed.
-5. **Import to ERPNext**: the same draft, by the same user, with a passing Check less than 30 minutes old. A confirm box lists the record counts by DocType and says "This cannot be undone from the builder." All or nothing. It never updates existing records. Maximum 500 records per import.
-6. Inspect the created records and the receipt (Imported). Test the product in its configurator.
-7. Upload attachments by hand if you didn't use a media manifest. Publish separately (Lesson 11.5).
+1. Open `/catalog-studio`, the Command Center **Catalog** tab, or **Edit in Catalog Studio** on a catalog record's form (or ticked rows in its list, under Actions).
+2. Start the work:
+   - **Change existing records:** search for them or pick a DocType on the left, open them, and edit in the grid or the inspector.
+   - **A new product:** **Recipes** → pick a starter or example, enter the new code, series and product name, preview, then add the records.
+   - **A recipe with a form** (listed with a step count): fill in its inputs (some are filled from the site, such as the CCTs a family already offers), **Preview** to see what it creates, changes and deactivates, then **Add to the changeset**. These recipes can also open existing records and change them, apply standard sets and copy tables. Records that already exist are left as they are, and the preview says so.
+   - **The built-in library** groups them by job:
+     - **New products:** New profile family (complete), LED packages for an existing profile (the most common job: one template per package with its tape offerings, options copied from a similar template, and the driver, endcap and mounting sets), Extrusion kit for an existing fixture profile, Static white tape family, Static white neon family.
+     - **Extend a family:** Add a CCT, Add an output level (tape and neon: the specs, offerings and leader cables are copied with the codes following, 27K → 30K), Add a finish, Add a profile to a series, Add a package to a profile.
+     - **Website:** Webflow Products for fixture templates (Draft products for the templates that have none; nothing is published).
+     - **Maintenance:** Retire a family (Discontinued, and its rows deactivated), Swap a driver, Turn Items on or off by filter.
+     - The fixed starters (one product copied as it is) are still listed; their description names the recipe that asks for your own options instead.
+   - **A copy of a family:** select a template or website product → **Clone family…**, set the rename rules, and choose copy or link for each record.
+   - **One new record:** **+** next to its DocType. A spec needs no template.
+3. Fill in the records. Use **Generate rows** for variant grids, **Find & replace** to rename new records (links follow them) and **Set field where…** to change one field on every record that matches a filter. Problems show on their cells as you type.
+4. Nothing to save: every edit is saved to the changeset on the server. Close the tab and open it again from **Changesets**, on any computer.
+5. **Review & apply** lists every change, old → new. **Dry run** saves everything and rolls it back. **Apply** checks everything again and saves all changes together, or none. Changesets over 150 changes run in the background with a progress bar.
+6. Read the results: created, updated, deactivated and renamed records, and the receipt. **Next steps** links each template to Generate Spec and Readiness and Publication, and each product to its portal preview, and lists the after-steps of each recipe you used ("Generate Spec for each template", "Update the driver-list sets") as a checklist. For the templates the changeset touched, **Refresh compatible power supplies and specs** runs Apply Calculations on each (up to 50), and **Rebuild part number builder** fills the empty sections of each fixture template's Part Number Builder; each says which templates it could not do and why.
+7. Publish separately (Lesson 11.5).
 
-- Drafts live in **this browser**. **Save draft** downloads the draft as a YAML file; **Open YAML** loads one. Use them to move work between computers or to the offline builder.
-- **Save as starter** keeps the draft as a starting point for the next **New product** of that type (browser storage).
-- Publishers can't undo an import; an admin deletes the records (in reverse batch order).
-- If a response is lost (network drop during Import), check "Recent checks and imports" before retrying. A retried Import of a catalog that already went in fails on the existing names.
-- In the Command Center, an amber dot on the Catalog tab means unsaved changes. The tab offers **Open full screen**, **Import history** and **Reload builder**.
-- Offline: the same builder as a standalone app (`tools/yaml_builder_ui`) shows "To check and import, use the builder in ERPNext" with **Open ERPNext Catalog Builder**; a CLI writes import CSVs (`tools/fixture_builder`).
+- **Share** gives another publisher view or edit access to the changeset, and can assign it to them. Comments sit in the same dialog. A banner says when another open changeset edits the same records.
+- Records are never deleted: **Deactivate** sets Disabled or Is Active, or the record's status field.
+- **Child tables** (Allowed Options, Feed Lengths, Specifications…) in the Inspector work like the grid: click a cell, paste a block from Excel (extra lines add rows), Shift+click or Shift+↓ selects a block, Ctrl/Cmd+D fills down, Delete clears. Each row's **⋯** inserts a row above or below, duplicates, moves or removes it; **Add rows** adds several at once. **Copy from…** copies the table from another record (in the changeset, or by name from ERPNext), replacing the rows or adding the ones missing. **Pick … rows…** searches the linked DocType with filters (several values separated by commas) and adds one row per ticked record; rows already in the table are skipped.
+- **Long child tables** (Allowed Tape Offerings, Specifications…):
+  - **Tick** rows in the first column (Shift+click ticks a run, the top box ticks every row shown), then **Remove**, **Duplicate**, **Move to top / bottom** or **Set a column…** (one value on every ticked row). Calculated rows can't be ticked.
+  - **Filter rows** appears from 8 rows: every word must match; new empty rows stay in view.
+  - **Resize a column** by dragging the line at the right of its heading (a finger works on the iPad), or focus it and press ← →; double-click resets it. Widths are kept per table on this device; **Reset column widths** clears them.
+  - **Tap a row number** (or **⋯ → Open row**) to see that row with every field at full width; **‹ ›** go to the previous and next row. This is the easy way to edit a wide table on an iPad.
+  - **⤢ Full screen** shows the whole table over the Studio; **Exit full screen** or Esc goes back. The heading row and the row numbers stay in view while you scroll.
+- **Standard sets** are named lists of rows: a driver list, an endcap pattern, a mounting set, certifications, feed lengths or allowed options. **Apply a set…** (on a record, or **Rows ▾ → Apply a set to n rows…** for ticked templates) adds the set's rows to each record and skips rows it already has. In a set, `{family}` stands for the family code in the template's name (BN01 in ILL-BN01-DW), so one endcap pattern fits every family. **Save rows as a set…** saves a record's table, or the relationship records bound to it, as a set to share. The first sets were seeded from production and are named "Driver list 1: …", "Endcap pattern 1: …": a System Manager renames them to say what they are.
+- **Drift from a set:** an open template shows, under its actions, the set closest to it for each kind of rows: "Rel-Driver-Eligibility records: matches Universal Dimming 24V", or "2 missing, 1 extra against …". **Show** lists the rows (+ missing, − extra); **Bring in line** adds the missing rows and deactivates the extra records (or drops extra table rows). To bring a whole series in line, tick its templates, **Rows ▾ → Apply a set…** and tick **Bring in line**. Review and apply as usual.
+- **Rows ▾** in the grid toolbar: **Duplicate** the selected or ticked rows as new records (Ctrl/Cmd+Shift+D; a name field gets "-COPY"), add 5 or 10 new rows, **Edit {table} across rows…** (one sheet with every row of that table from the ticked records, with the record in the first column) and **Copy {table} from one row to the others…** (tick two or more rows first).
+- **Sort and group:** the **↕** at the right of a column heading sorts by it (click again for Z→A, a third time to clear); numbers sort as numbers, RA03 comes before RA10, and empty cells go last. **Group by** (in **Columns ▾** on a narrow screen) puts a heading over each value, for example endcap maps grouped by template. A row whose sorted value you are typing stays where it is until you sort again.
+- **Compare 2 to 6 rows:** tick them, then **Rows ▾ → Compare n rows…**. Fields that differ are shaded and **Show only differences** is on; tables are compared row by row, ignoring row numbers. To **make the others like one**, choose it as the source (the round button over its column), tick the fields or tables to copy and **Copy n fields to m records**. These are ordinary edits: review them, and Ctrl+Z undoes them.
+- **Open related…** (**Rows ▾**, for the ticked rows or every row shown) lists the records that link to them (from ERPNext: other records, child-table rows and relationship records) and the records they link to, by DocType, each with **Open**. For example the driver eligibility of four templates, or the Items of a set of specs.
+- **Retire family…** (Inspector, on a template or Webflow Product) lists what retiring takes with it: the template (Product Status → Discontinued), its driver, endcap and mounting rows and its Webflow Product (deactivated; untick a group to leave it), and, if you tick it, the enabled Items whose code contains the family code. **Still in use** lists the open quotations, sales orders and configured fixtures that use them; they are not changed. A System Manager can also rename the templates to `zzz_…`. Review and apply as usual; Revert undoes it.
+- **Rows ▾ → Change status of n rows…** sets Product Status, Webflow Status or Active on the ticked rows. Rows that can't move are left out and the dialog says why: **Active + Live** needs a linked Webflow Product, and archiving a product (or bringing one back from Archived) goes through the approval on the product form.
+- **Tools ▾ → Match files to records…** fills image and document fields from a pile of files. Open the templates, Items or Webflow Products first, then **Choose files**, **Choose a folder** or a ZIP. Each file is matched by its name: `RA01_LIT.png` becomes the hero image of every RA01 template, `Spec Dims_ILL-RA01.png` the dimensions image, `ILL-RA01-SW_Spec Sheet.pdf` the spec sheet, `CH-RA01-BK.jpg` the Item's image, `ra01-surface.webp` the product's featured image. The list shows what goes where, what matched no record and what was left out (a field that already has a file, unless you tick **Replace files already set**; a PDF for an image field). Change the rules under **Rules** (one per line, `pattern → DocType.field`; `{family}`, `{name}` or any `{field}`, and `*` for any text); they are kept in this browser. Each file is uploaded once and is made public when you apply.
+- **⌕ next to a file field** uses a file already on the site: type part of its name and pick it. The record points at the same file; nothing is copied.
+- **⤢ next to a text field** (Inspector) opens it in a larger editor with a character count and **Copy from** another record of the same type.
+- **Rows ▾ → Fill a column from a pattern…** writes a column from each row's own fields, for example product names from `{series.series_name} {sublabel}` or codes from `CH-{default_profile_family}-BK`. `{family}` is the family code, `{name}` the record's name, and a dotted name follows a link. The preview shows the first rows; a row where a named field is empty is left out.
+- **Checks as you type** also cover the rules that failed most builds: an Item variant needs its template's attributes and unit of measure and must not repeat another variant; a tape or neon template may only list tape specs of its category. A new kit without a Hero Image, or a website product without a Sublabel, gets a warning. In the review, records skipped because another one failed are listed once under it ("KIT-BN03 failed, so 39 records that depend on it were skipped"): fix that one first.
+- **Sibling hints:** when a template's table (Allowed Options, Feed Lengths…) is empty but most templates of the same profile family have rows, the Inspector says so and offers **Copy from ILL-RA01-SW (n rows)**.
+- **Recipes** are grouped by job (New products, Extend a family, Website, Components, Maintenance), most used first; a recipe shows its version and when it was last used. **Save family as a recipe…** (Inspector, on a template or Webflow Product) saves the records of that family named with its code (the template, specs, Items and maps; shared drivers and attributes stay links) as a recipe that asks for a new code and series. A changeset records which recipes and sets it was made with, how many bulk edits and how many cells were typed, and nothing else; applying it marks those recipes used.
+- **Commands (Ctrl/Cmd+K)** finds any action, recipe, set, DocType or open record by typing part of its name; Enter runs it. **?** (when not typing in a field) lists the keyboard shortcuts. Tools ▾ has both, and a touch screen has a **⌘** button.
+- **Pinned and recent:** the Explorer keeps the DocTypes you opened last under **Pinned and recent**; the ☆ on a DocType pins it there.
+- **Views ▾** over the grid: **Save view** keeps, for this DocType and this browser, the columns shown (narrow them first with **Find a column** or **Only columns with data**), the frozen column, the sort, the grouping and the row filter. Pick a view to bring it back; **×** deletes it; **Show every column again** clears it. **Frozen column** picks the column that stays at the left while you scroll, for example Template Name instead of the code.
+- **`=` in a cell:** type a pattern such as `={series} {sublabel}` in a cell and press Enter: the pattern fill opens for that column, for the ticked rows (or the selected rows, or every row shown), with a preview. The cell keeps its old value until you apply. Text with no `{field}` in it is an ordinary value.
+- **Tools ▾ → Set a field across DocTypes…** sets one field the open DocTypes share, like Is Active, on all their open records at once; untick a DocType to leave it out. The dialog counts the records that change and those already set.
+- **Lists in a cell:** a field that holds a JSON list, like a configurator option's Allowed Values or a specification's attribute options, has a **☰** button that edits it as rows (value, label, code, is default, and any other key it has, or **Add key**). Empty rows are left out and the list is written back as JSON.
+- **Tables in the grid** show their row count; hover it to see the first rows, click it to edit them in the Inspector. Image fields show a small picture in the grid.
+- **Calculated rows** (specifications filled from the linked records, compatible power supplies) are grey and can't be edited: the template rebuilds them when it is saved. Add a row of your own to override a calculated one.
+- **Revert…** on an applied changeset builds a new draft that undoes it. Review and apply it like any other changeset. It restores ERPNext records only: attached images stay.
+- If someone changed a record in the Desk after you opened it, the review shows a conflict on that field: **Keep mine** or **Use ERPNext's value**. Changes to other fields merge.
+- **Export / import a file…** downloads the changeset as YAML, or imports a Studio file or an old Catalog Builder catalog as a new changeset. **Import my browser drafts** brings drafts from the old builder over once.
 
-#### Catalog import receipt statuses (`ilL-Catalog-Import`)
+#### Using Studio on an iPad
+
+The Studio fits itself to the width of the window (tablet PDR, December 2026):
+
+| Width | Layout |
+|---|---|
+| 1280 px and wider (desktop, iPad Pro 13" landscape) | DocTypes, grid and Inspector side by side. **«** hides the DocTypes panel |
+| 900 to 1279 px (iPad landscape) | DocTypes fold to a **☰** rail; the grid and Inspector share the screen. Drag the handle between them (or double-tap it to reset) to give the Inspector more room |
+| Under 900 px (iPad portrait, iPad mini, Split View) | One pane at a time: the **Grid / Record** switch in the header changes between them. Tap a row number to open its record; **‹ Grid** goes back. **Review (n)** and **⋯** (Changesets, Recipes, Share, tools, Undo, Redo, Text size) stay in the header |
+
+- On a touch screen the text starts at 15 px and every button, checkbox and row is finger-sized. **⋯ → Text size** (or **Tools ▾** on a wide screen) picks one of four sizes for this device.
+- **⌕** opens the record search. The coloured dot by the title is the save state; tap it for the full text.
+- Tap a shaded or flagged cell to see its messages, **Was: … Revert**, and **Show in the record ›**.
+- **Columns ▾** in the grid toolbar holds **Find a column** and **Only columns with data**.
+- In the Command Center the Catalog tab says **open it full screen ↗**: on an iPad that gives the Studio the whole screen, and the changeset follows you.
+- With the on-screen keyboard up, the changes bar hides and the field you are typing in stays in view.
+
+#### Changeset statuses (`ilL-Catalog-Changeset`)
+
+| Status | Meaning | What you do next |
+|---|---|---|
+| Draft | Being edited; nothing has changed in ERPNext | Review & apply |
+| Applying | Running in the background; locked against edits | Wait for the progress bar |
+| Applied | Every change was saved; read only | Inspect, test, publish; **Revert…** if needed |
+| Reverted | A later changeset undid it | — |
+
+A failed Apply leaves the changeset a Draft: fix the rows named in the results and apply again.
+
+#### Run receipt statuses (`ilL-Catalog-Import`)
+
+Each Dry run and Apply writes a receipt linked to its changeset. Older receipts from the Catalog Builder have Mode Check or Import.
 
 | Status | Mode | What happened | What you do next |
 |---|---|---|---|
-| Passed | Check | Every record would insert; transaction rolled back | Import within 30 minutes, without changing the draft |
-| Failed | Check | At least one record errored or was skipped (shown per row) | Fix the rows named in Results; Check again |
-| Imported | Import | All records committed | Inspect, test, publish |
-| Rolled Back | Import | A record failed during the real insert; nothing was kept | Fix and Check again |
-| Refused | Check or Import | Stopped before inserting: bad shape, over 500 records, Check missing or expired, or another run holding the lock | Read Error Detail; usually Check again |
-| Error | Check or Import | Unexpected server error | Check the Error Log; tell the admin |
+| Passed | Dry Run | Every change saved cleanly; rolled back | Apply |
+| Failed | Dry Run | At least one record errored, was skipped or conflicts (shown per row) | Fix the rows named in the results; run again |
+| Applied | Apply | All changes committed | Inspect, test, publish |
+| Rolled Back | Apply | A change failed during the real save; nothing was kept | Fix and apply again |
+| Refused | Dry Run or Apply | Stopped before saving: the changeset changed, is empty, was already applied, or another Apply holds the lock | Read Error Detail |
+| Error | Dry Run or Apply | Unexpected server error | Check the Error Log; tell the admin |
 
-Staging counts as of 2026-11-24: 55 Check Passed, 31 Check Failed, 47 Imported.
-
-#### Field reference: catalog import receipt
+#### Field reference: run receipt
 
 | Field | Meaning |
 |---|---|
-| Mode | Check or Import |
+| Mode | Dry Run or Apply (Check or Import on Catalog Builder receipts) |
 | Status | See the table above |
-| User | Who ran it; Import must be the same user as the passing Check |
-| Product Type, Catalog Name | Family and the Catalog name box |
-| Catalog Hash | Fingerprint of the draft; Import must match the Check's hash |
-| Passing Check | (Import only) the Check receipt it relied on |
-| Records, Created, Errors, Skipped, Warnings | Counts |
+| User | Who ran it |
+| Changeset | The changeset it ran |
+| Catalog Name | The changeset title |
+| Catalog Hash | Fingerprint of the operations that ran |
+| Records, Created, Updated, Deactivated, Errors, Skipped, Warnings | Counts |
 | Duration (ms) | Server time |
-| Submitted Catalog, Results, Error Detail | The JSON sent, per-record results, error text |
+| Submitted Catalog, Results, Before Images, Error Detail | The operations sent, per-record results, the values before Apply (used by Revert), error text |
 
-**SS-11-03** · Catalog Builder grid with a draft linear fixture
-**URL:** `/catalog-builder` · **Role:** ilL Catalog Publisher
+**SS-11-03** · Catalog Studio with an existing template open and one field changed
+**URL:** `/catalog-studio` · **Role:** ilL Catalog Publisher
+**Highlight:** the shaded cell; "Was:" and Revert in the inspector; the changes bar
 
-**SS-11-04** · Check in ERPNext result (passed)
+**SS-11-04** · Review & apply with a Dry run result (passed)
 
-**SS-11-05** · Import result and the receipt record
+**SS-11-05** · Apply result with Next steps and the receipt link
 
-**SS-11-06** · Catalog tab inside the Command Center with the amber dirty dot
+**SS-11-06** · Catalog tab inside the Command Center
 
-**SS-11-07** · Save draft / Open YAML buttons in the header (the draft as a YAML file)
+**SS-11-07** · Changesets dialog: yours and shared with you, with status
 
-**SS-11-24** · Existing-records strip expanded, with Copy as new record on one record
-**URL:** `/catalog-builder` · **Role:** ilL Catalog Publisher · **State:** Linear fixtures family, Fixture-Template selected
-**Highlight:** "existing in ERPNext · Live from ERPNext"; the Copy as new record button; Refresh ERPNext records
+**SS-11-24** · Recipes dialog: a starter, the new code and the preview
+**URL:** `/catalog-studio` → Recipes · **Role:** ilL Catalog Publisher · **State:** close without adding
 
-**SS-11-25** · New product dialog: Starter, Names, Review
-**URL:** `/catalog-builder` → New product · **Role:** ilL Catalog Publisher · **State:** Extrusion kits family; close without creating
-**Highlight:** Product name; the Review list of records it will create
+**SS-11-25** · Clone family… with rename rules and the copy / link plan
+**URL:** `/catalog-studio`, a template selected → Clone family… · **Role:** ilL Catalog Publisher · **State:** close without cloning
 
-**SS-11-26** · Clone an existing family dialog with "Find and replace while copying"
-**URL:** `/catalog-builder` → Clone existing family · **Role:** ilL Catalog Publisher · **State:** close without cloning
-**Highlight:** Family to copy; How to copy; the Action / Record / New name review table
+**SS-11-26** · Set field where… with three matching records previewed
+**URL:** `/catalog-studio` → Tools → Set field where… · **Role:** ilL Catalog Publisher · **State:** close without adding
 
-**SS-11-27** · Import readiness panel open with checks to resolve
-**URL:** `/catalog-builder` · **Role:** ilL Catalog Publisher · **State:** Load example, then blank one required cell
-**Highlight:** the red badge count; "Select one to go to the cell."
+**SS-11-27** · A problem on a cell as you type (a required field blanked)
+**URL:** `/catalog-studio` · **Role:** ilL Catalog Publisher
 
-**SS-11-28** · A failed Check: ERPNext results filtered to errors
-**URL:** `/catalog-builder` · **Role:** ilL Catalog Publisher · **State:** a draft with one invalid attribute value (Check only, rolls back)
-**Highlight:** the error row message; the Open audit log link
+**SS-11-28** · A conflict in the review: Keep mine / Use ERPNext's value
+**URL:** `/catalog-studio` · **Role:** ilL Catalog Publisher · **State:** a ZZTEST- record changed in the Desk after it was opened; Dry run only
 
-**SS-11-29** · Catalog import receipt list with Mode and Status columns
-**URL:** `/app/ill-catalog-import` · **Role:** ilL Catalog Publisher · **State:** existing receipts (CAT-IMP-2026-00192 to 00197 for "Chimney")
-**Highlight:** Check / Failed rows followed by Check / Passed and Import / Imported
+**SS-11-29** · Run receipt list with Mode and Status columns
+**URL:** `/app/ill-catalog-import` · **Role:** ilL Catalog Publisher
+**Highlight:** Dry Run / Failed followed by Dry Run / Passed and Apply / Applied
 
-**SS-11-30** · A Failed Check receipt: Results JSON with an "error" row
-**URL:** `/app/ill-catalog-import/CAT-IMP-2026-00195` · **Role:** ilL Catalog Publisher
-**Highlight:** Errors = 3; the Results row "Attribute Value Feed Through is not valid for the selected attribute Endcap Type."
+**SS-11-30** · A Failed Dry Run receipt: Results JSON with an "error" row
+**URL:** `/app/ill-catalog-import/<receipt>` · **Role:** ilL Catalog Publisher
 
-**SS-11-31** · Import confirm box: "Create these records in ERPNext?" with counts
-**URL:** `/catalog-builder` · **Role:** ilL Catalog Publisher · **State:** a passing Check of a ZZTEST- draft. Cancel at the box; the lead decides whether a real import is captured
-**Highlight:** the record counts; "This cannot be undone from the builder."
+**SS-11-31** · Revert… dialog on an applied changeset
+**URL:** `/catalog-studio` → Changesets → an applied ZZTEST- changeset · **Role:** ilL Catalog Publisher · **State:** cancel at the dialog
 
-**SS-11-32** · Standalone builder (offline) notice with Open ERPNext Catalog Builder
-**URL:** `tools/yaml_builder_ui` dev build (`npm run dev`) · **Role:** none · **State:** offline mode
-**Highlight:** the notice; no Check or Import buttons
+**SS-11-32** · Share and discuss dialog with a comment
+**URL:** `/catalog-studio` → Share · **Role:** ilL Catalog Publisher
 
-**DATA-11-02** · The latest catalog check and import runs, for the worked example
-**API:** `GET /api/resource/ilL-Catalog-Import?fields=["name","mode","status","user","product_type","series_name","record_count","created_count","error_count","duration_ms","creation"]&order_by=creation desc&limit_page_length=10`
+**DATA-11-02** · The latest Studio runs, for the worked example
+**API:** `GET /api/resource/ilL-Catalog-Import?fields=["name","mode","status","user","changeset","series_name","record_count","created_count","updated_count","error_count","duration_ms","creation"]&order_by=creation desc&limit_page_length=10`
 **Use:** Worked example A
 
 ---
 
 ### Lesson 11.3: New Product Wizard and the readiness pages
 
-**Objective:** start one product without the builder, and use the readiness pages to find what blocks configuring, spec sheets and publishing.
+**Objective:** start one product without Catalog Studio, and use the readiness pages to find what blocks configuring, spec sheets and publishing.
 
 #### New Product Wizard (`/app/new-product-wizard`)
 
-The wizard only uses existing records and APIs. It creates a **Webflow Product** draft; it does not hand off to the Catalog Builder (build the template there first, or link an existing template).
+The wizard only uses existing records and APIs. It creates a **Webflow Product** draft; it does not hand off to Catalog Studio (build the template there first, or link an existing template).
 
 | Step | What you do | Notes and messages |
 |---|---|---|
@@ -454,7 +515,7 @@ The wizard only uses existing records and APIs. It creates a **Webflow Product**
   3. **Publish Live**: enabled only when the staged revision equals the current one. A separate PUBLISH job.
   4. An inactive product shows **Retire from Webflow** instead.
 - **Engineering preflight** on templates and **Channel preflight** on products (channels: portal, configure, pdf, cms) check before you publish. **Portal product preview** opens `/portal/products/<slug>`.
-- **One-click:** **Sync to Webflow** on the product (dark blue button), or **Generate Spec & Sync to Webflow** on the template. A dialog shows "Sending to Webflow...", then "Waiting for Webflow..." for up to 3 minutes. Published and Discontinued products publish; a Webflow Draft product publishes with Hidden From Public on.
+- **One-click:** **Sync to Webflow** on the product (dark blue button), or **Spec Sheet → Sync to Webflow** on the template (which first publishes a spec sheet waiting for approval). A dialog shows "Sending to Webflow...", then "Waiting for Webflow..." for up to 3 minutes. Published and Discontinued products publish; a Webflow Draft product publishes with Hidden From Public on.
 - **Open in Webflow** opens `https://illumenate.lighting/products/<slug>` or `https://206.lighting/products/<slug>` (a dropdown when two brands are enabled).
 - **Banners on the form:** "Synced to Webflow - Last sync: ...", "Pending Sync - Changes need to be pushed to Webflow", "Sync Error - <message>". A grey line above the form explains what Webflow shows when the template status overrides the product (for example "Nothing goes to Webflow: the template is Active and this page was never published.") and when an automatic push is due, held or retrying.
 - **Auto push** (when site config `webflow_auto_push` is on): saving an already-synced product queues a push 2 minutes after the last save; each save moves it. Runs as the `webflow_auto_push` service user. When off: "Automatic push to {brand} held: automatic pushes are off".
@@ -585,8 +646,9 @@ Staging as of 2026-11-24: 95 jobs, all STAGE: 55 COMPLETE, 37 SUPERSEDED, 3 FAIL
 
 | Trigger | What happens automatically | Where to see it |
 |---|---|---|
-| Check in ERPNext | Dry-run inserts in a transaction, rolled back; a site lock stops two runs at once | `ilL-Catalog-Import` (Mode Check) |
-| Import to ERPNext | Real inserts, committed only if all succeed; receipt written after commit | `ilL-Catalog-Import` (Mode Import) |
+| Catalog Studio edit | Saved to the changeset on the server; checked against ERPNext as you type | The changeset |
+| Dry run | Every change saved in a transaction, then rolled back | `ilL-Catalog-Import` (Mode Dry Run) |
+| Apply | Every change saved, committed only if all succeed; one Apply at a time on the site; over 150 changes runs on the background (long) queue | `ilL-Catalog-Import` (Mode Apply); changeset Applied |
 | Template saved | Linked Webflow Product saved too (status, is_discontinued, mirrored data) | Product's modified time; Publication History status change |
 | Template set to Active + Live without a product | Go-live popup creates or links an `ilL-Webflow-Product` | Template's Webflow Product field |
 | Webflow Product saved (synced product) | `ilL-Webflow-Auto-Push` row due in 2 minutes per brand (held when `webflow_auto_push` is off) | Grey status line; `/app/ill-webflow-auto-push` |
@@ -604,6 +666,8 @@ Staging as of 2026-11-24: 95 jobs, all STAGE: 55 COMPLETE, 37 SUPERSEDED, 3 FAIL
 ## Worked examples
 
 ### A. A new extrusion kit family through the Catalog Builder (real staging run, 28 Oct 2026)
+
+This run used the retired Catalog Builder; in Catalog Studio the same work is **Clone family…**, Dry run, then Apply.
 
 1. Kevin opened `/catalog-builder`, chose **Extrusion kits** and named the catalog **Chimney**.
 2. He used **Clone existing family** with find and replace to start from an existing kit, giving 41 records.
@@ -636,13 +700,14 @@ Staging as of 2026-11-24: 95 jobs, all STAGE: 55 COMPLETE, 37 SUPERSEDED, 3 FAIL
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| Import refused: "Run Check again: the catalog changed or the check expired" | Draft edited after Check, Check older than 30 minutes, or Check run by another user | Check again, then Import straight away |
-| Refused: "Another catalog check or import is running; try again shortly" | Site lock held by another run | Wait a minute and retry |
-| Refused: "Split the catalog: N records, limit 500" | Over 500 records | Split into two catalogs |
-| Check Failed: "Declared existing record not found in ERPNext: <DocType> <name>" | The draft links to a record that isn't there | Create it in the draft, or **Use existing ERPNext record** with the right name |
-| Check Failed: "You cannot create <DocType>" | Your roles lack create permission | Ask the admin for the role, or remove those rows |
-| Check row error: "Depends on <record>, which failed" | An earlier record in the batch failed | Fix the first error; the rest follow |
-| Catalog Builder page says access denied (403) | Not ilL Catalog Publisher or System Manager | Role needed (decision 8: Kevin, Regina) |
+| Refused: "The changeset changed since you opened it. Reload, then run it again." | Edited in another tab or by someone it is shared with | Reload, review, run again |
+| Refused: "Another changeset is being applied; try again shortly" | Another Apply holds the site lock | Wait a minute and retry |
+| "N operations are too many to check as you type: use Dry Run, which runs in the background" | Over 500 changes | Use Dry run or Apply; they run in the background (up to 5,000) |
+| Conflict: "Changed in ERPNext since you opened it" | Someone changed the same field in the Desk | **Keep mine** or **Use ERPNext's value** |
+| Failed: "You cannot create <DocType>" / "You cannot change <DocType> <name>" | Your roles lack create or write permission | Ask the admin for the role, or remove those records |
+| Row error: "Depends on <record>, which failed" | An earlier record in the changeset failed | Fix the first error; the rest follow |
+| A background Apply shows as stale | No worker on the long queue, or it stopped | Tell the admin; nothing is saved until the run finishes |
+| Catalog Studio page says access denied (403) | Not ilL Catalog Publisher or System Manager | Role needed (decision 8: Kevin, Regina) |
 | "Fill these in before generating the spec sheet:" | Missing template fields | Fill the listed fields and save |
 | "Spec sheet not generated" / "n8n did not return a file." | n8n renderer failed | Retry; then check n8n executions (Module 13) |
 | "Save the template first." / "Save the product first." | Unsaved edits | Save, then press the button |
@@ -669,28 +734,30 @@ Staging as of 2026-11-24: 95 jobs, all STAGE: 55 COMPLETE, 37 SUPERSEDED, 3 FAIL
 
 ## Tips and shortcuts
 
-- Ctrl+H in the builder opens Find & replace; Undo / Redo cover every grid change.
-- Use **Save as starter** after a clean family; the next **New product** of that type is half done.
-- Run **Check** often. A failed Check costs nothing and leaves a receipt that shows exactly which row failed.
+- In the Studio grid and in child tables, Ctrl+C / Ctrl+V copy and paste blocks, Ctrl+D fills down; Ctrl+Shift+D duplicates grid rows; Undo / Redo cover every change. Ctrl/Cmd+K opens Commands; **?** lists every shortcut.
+- Save a view per job (for example "Website copy" with only the names, sublabels and descriptions) and switch between them from **Views ▾**.
+- To find the odd one out in a family, open it, tick the templates and **Compare**: only the fields that differ are shown.
+- **Recipes → Save this changeset as a recipe** after a clean family; the next product of that type starts from it.
+- Problems show on their cells as you type. A **Dry run** costs nothing and leaves a receipt that shows exactly which record failed.
 - The Publish Job list's Product filter is the fastest history view: `/app/ill-publish-job?product=<slug>`.
 - **Open in Webflow** shows the live page; **Portal product preview** shows the dealer page.
 - Sort Design Readiness by Volume: fix the most-quoted product first.
 
 ## Common mistakes
 
-- Editing a draft after Check, then pressing Import. Check again.
+- Expecting Revert to remove images or undo a website publish: it restores ERPNext records only.
 - Ticking two Target Brand rows on a template.
 - Expecting Generate Spec to update the website when the template has no Webflow Product.
 - Setting Webflow Status to Published while the template is only Active: nothing shows on Webflow.
 - Archiving a published product and expecting it gone at once: it waits for approval.
 - Pressing Retry on a failed job without fixing the cause.
-- Clearing browser data with an unsaved draft: drafts live in the browser. Save draft first.
+- Applying a changeset that touches a published product without reading the review's website-products warning.
 
 ## Exercises (staging, as `training.lead`)
 
 1. **Find the model.** Open SS-11-01's workspace, open Linear Fixture Setup and list steps 12 to 16. *Expected:* Profile, Lens, LED Tape, Driver, Accessory (ilL-Spec-*).
-2. **Read a receipt.** Open CAT-IMP-2026-00195. *Expected:* Mode Check, Status Failed, 3 errors, one about "Feed Through" and Endcap Type.
-3. **Dry run.** In `/catalog-builder`, Extrusion kits, **Load example**, rename the catalog `ZZTEST-<your initials>`, press **Check in ERPNext**. *Expected:* a new Check receipt (Passed or Failed). Do not Import.
+2. **Read a receipt.** Open CAT-IMP-2026-00195. *Expected:* Mode Check (an old Catalog Builder run), Status Failed, 3 errors, one about "Feed Through" and Endcap Type.
+3. **Dry run.** In `/catalog-studio`, **Recipes**, pick the Extrusion kit example, use code `ZZTEST<your initials>`, add it, then **Review & apply** → **Dry run**. *Expected:* a new Dry Run receipt (Passed or Failed) linked to your changeset. Do not Apply.
 4. **Failed jobs.** Use DATA-11-03. Open job 4dgju1osva. *Expected:* FAILED, 4 attempts, server error after 3 retries; you can name the next step (check n8n, then Retry Current Revision).
 5. **Inspect without publishing.** On `ill-sh01-sw`, Actions → Readiness and Publication, Brand illumenate, Inspect Saved Revision. Close without pressing Approve. *Expected:* state, hash and staged / live revisions shown.
 6. **Approval trail.** Open `/app/ill-webflow-approval` and find WFA-00235. *Expected:* Restore of "acctest", Pending.
@@ -702,7 +769,7 @@ Staging as of 2026-11-24: 95 jobs, all STAGE: 55 COMPLETE, 37 SUPERSEDED, 3 FAIL
 1. Templates, items and website listings (one template, one Webflow Product)
 2. Template Product Status vs Webflow Status
 3. The New Product Setup Guide (27 steps for a linear fixture)
-4. Catalog Builder: draft → Check → Import, and the receipt
+4. Catalog Studio: changeset → Review → Apply, the receipt, and Revert
 5. New Product Wizard and the readiness pages
 6. Spec sheets, the required fields, and stable links
 7. Publishing: inspect, stage, live; one-click Sync to Webflow
@@ -712,11 +779,11 @@ Staging as of 2026-11-24: 95 jobs, all STAGE: 55 COMPLETE, 37 SUPERSEDED, 3 FAIL
 
 ## Check yourself
 
-1. Your import failed halfway. What state is ERPNext in? *(Nothing was kept: Import is all or nothing; the receipt says Rolled Back.)*
+1. Your Apply failed halfway. What state is ERPNext in? *(Nothing was kept: Apply is all or nothing; the receipt says Rolled Back and the changeset stays a Draft.)*
 2. Does Generate update the website? *(No. The new sheet waits for approval; Spec Sheet → Sync to Webflow publishes it and syncs the Webflow Product.)*
 3. How do you take a product off the website without deleting it? *(Untick Is Active, set Webflow Status Archived, get the approval; retiring archives the CMS item.)*
 4. Why isn't your edit showing on Webflow? Name two possible reasons. *(Auto push off or held; approval pending; template not Active + Live; product inactive; job failed or superseded.)*
-5. How long is a passing Check valid for Import, and for whom? *(30 minutes, same user, same draft.)*
+5. Do you need a Dry run before Apply? *(No. Apply checks everything again; a Dry run is optional.)*
 6. Which button does Publish Live need first? *(Approve and Stage of the same revision.)*
 7. A job failed with a 500 error. How many automatic retries happened, and when? *(Three: after 1, 5 and 15 minutes.)*
 8. Where do you see which recent schedule lines use an incomplete driver? *(Design Readiness, Volume column.)*

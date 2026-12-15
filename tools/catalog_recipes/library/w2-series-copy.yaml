@@ -1,0 +1,38 @@
+# Catalog Studio built-in recipe (format 3). Build: python -m tools.catalog_recipes.library
+id: W2
+label: Website copy for a series
+job: Website
+description: >-
+  The features list and the short description of every Webflow Product in a series, from one entry.
+  The description is a pattern, so each product gets its own: {record.product_name} with
+  {record.sublabel}. Edit single products afterwards in the grid.
+inputs:
+  series: {type: pick, doctype: ilL-Attribute-Series, label: Series}
+  features: {type: text, many: true, label: Features, required: false, help: One per line; each becomes a feature title}
+  replace_features: {type: yes_no, label: Replace the features products already have, default: false}
+  short: {type: text, label: Short description, required: false, help: "A pattern: {record.product_name}, {record.sublabel} and any product field"}
+  intro: {type: text, label: Configurator intro, required: false}
+steps:
+  - open:
+      doctype: ilL-Webflow-Product
+      filters: [[series, "=", "{series}"], [is_active, "=", 1]]
+      as: products
+  - set: {to: products, values: {web_features: []}}
+    when: replace_features
+  - add_rows:
+      to: products
+      table: web_features
+      for_each: features
+      rows: [{title: "{features}"}]
+      key: [title]
+    when: features
+  - set: {to: products, values: {short_description: "{short|fill}"}}
+    when: short
+  - set: {to: products, values: {configurator_intro_text: "{intro|fill}"}}
+    when: intro
+after:
+  - Look at two or three products in the website preview before publishing
+example:
+  series: Example Series
+  features: [Field cuttable, 5 year warranty]
+  short: "{record.product_name}: {record.sublabel} linear LED, made to length."

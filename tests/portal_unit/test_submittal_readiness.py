@@ -95,7 +95,7 @@ class Rules(unittest.TestCase):
 		self.assertEqual([row["status"] for row in result["mappings"]], ["fail", "ok"])
 		self.assertEqual(result["unmapped_pdf_fields"], [])
 
-	def test_template_needs_both_attachments_and_mappings(self):
+	def test_template_needs_its_spec_sheet_and_mappings_only_for_a_fillable_pdf(self):
 		with load_service(READINESS) as (module, _frappe):
 			ready = module.template_issues(
 				{"spec_submittal_template": "/files/s.pdf", "spec_sheet": "/files/sheet.pdf"},
@@ -103,18 +103,23 @@ class Rules(unittest.TestCase):
 				{"/files/s.pdf", "/files/sheet.pdf"},
 			)
 			bare = module.template_issues({}, 0, set())
-			sheet_only = module.template_issues({"spec_sheet": "/files/sheet.pdf"}, 2, {"/files/sheet.pdf"})
+			sheet_only = module.template_issues({"spec_sheet": "/files/sheet.pdf"}, 0, {"/files/sheet.pdf"})
+			unmapped = module.template_issues(
+				{"spec_submittal_template": "/files/s.pdf", "spec_sheet": "/files/sheet.pdf"},
+				0,
+				{"/files/s.pdf", "/files/sheet.pdf"},
+			)
 			lost = module.template_issues(
 				{"spec_submittal_template": "/files/gone.pdf", "spec_sheet": "/files/sheet.pdf"},
 				2,
 				{"/files/sheet.pdf"},
 			)
 		self.assertEqual(ready, {"status": "ready", "missing": [], "notes": []})
-		self.assertEqual(bare["missing"], ["spec_submittal_template", "spec_sheet", "field_mappings"])
-		self.assertEqual(sheet_only["missing"], ["spec_submittal_template"])
-		self.assertIn(
-			"Submittals fill the spec sheet until a spec submittal template is attached", sheet_only["notes"]
-		)
+		self.assertEqual(bare["missing"], ["spec_sheet"])
+		# Generate Spec makes the submittal: no fillable PDF and no mappings is ready.
+		self.assertEqual(sheet_only["status"], "ready")
+		self.assertIn("Submittals come from Generate Spec and the configured spec sheet", sheet_only["notes"])
+		self.assertEqual(unmapped["missing"], ["field_mappings"])
 		self.assertEqual(lost["missing"], ["spec_submittal_template"])
 		self.assertIn("/files/gone.pdf", lost["notes"][0])
 
