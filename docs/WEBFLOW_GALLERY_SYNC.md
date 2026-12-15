@@ -587,3 +587,8 @@ Still open: nothing.
 - 2026-12-15: The `Approve and Stage` button is now **Sync to Webflow (draft)**, so it is clear that it only writes a
   draft to Webflow and that `Publish Live` is the step that makes it public. Behaviour is unchanged (it still
   creates a `STAGE` job). The status hints, the "What the status means" guide and the messages use the new name.
+- 2026-12-15: **Pictures inside the Case Study now import.** A picture added in the Case Study editor is stored with a
+  site path (`<img src="/files/szZMkBw.jpg">`), and Webflow refused it when the item was published ("Remote image
+  failed to import: Invalid file url"). The payload now turns `<img src>` paths in the case study into absolute,
+  encoded URLs, the same as the gallery images. Links and absolute or `data:` sources are left alone. A gallery
+  with such a picture shows **Changes not staged** after deploy: Sync to Webflow (draft) again.
