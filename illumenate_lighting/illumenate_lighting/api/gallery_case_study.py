@@ -26,6 +26,8 @@ LAYOUTS = {
 	"Image + Text": ("image-text", {"text": 1, "images": 1, "side": "choose", "default": "left", "width": True}),
 	"Text + Image": ("text-image", {"text": 1, "images": 1, "side": "choose", "default": "right", "width": True}),
 	"Full width image": ("wide-image", {"images": 1, "side": None, "width": True}),
+	"Two images": ("two-images", {"images": 2, "side": None, "width": False}),
+	"Three images": ("three-images", {"images": 3, "side": None, "width": False}),
 	"Quote + Image": ("quote-image", {"quote": 1, "images": 1, "side": "choose", "default": "left", "width": True}),
 	"Image / Text / Image": ("image-text-image", {"text": 1, "images": 2, "side": None, "width": True}),
 	"Quote only": ("quote", {"quote": 1, "images": 0, "side": None, "width": False}),
@@ -187,7 +189,11 @@ def build(rows, absolute):
 		if slots["width"]:
 			block["width"] = _width(row.get("image_width"), key)
 		block["images"] = []
-		for image_field, alt_field in (("image", "alt_text"), ("image_2", "alt_text_2"))[: slots["images"]]:
+		for image_field, alt_field in (
+			("image", "alt_text"),
+			("image_2", "alt_text_2"),
+			("image_3", "alt_text_3"),
+		)[: slots["images"]]:
 			url = _text(row.get(image_field))
 			if url:
 				images.append({"url": absolute(url), "alt": _text(row.get(alt_field))})
@@ -242,7 +248,7 @@ def problems(rows, is_public_file, is_image_type):
 			errors.append(f"{where} ({label}) needs text.")
 		if slots.get("quote") and not _text(row.get("quote")):
 			errors.append(f"{where} ({label}) needs a quote.")
-		for index, field in enumerate(("image", "image_2")[: slots["images"]], start=1):
+		for index, field in enumerate(("image", "image_2", "image_3")[: slots["images"]], start=1):
 			url = _text(row.get(field))
 			name = "image" if slots["images"] == 1 else f"image {index}"
 			if not url:

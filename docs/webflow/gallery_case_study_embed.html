@@ -43,18 +43,21 @@
 		".ill-cs-quote cite{display:block;margin-top:.9em;font-size:.95rem;font-style:normal;color:var(--cs-muted)}",
 		".ill-cs-quote-only{max-width:48rem;margin-left:auto;margin-right:auto;text-align:center}",
 		/* Side by side: the image takes --cs-a parts and the text --cs-b parts of the row. */
-		".ill-cs-split{display:grid;grid-template-columns:minmax(0,var(--cs-a)) minmax(0,var(--cs-b));gap:var(--cs-col-gap);align-items:center}",
+		".ill-cs-split{display:grid;grid-template-columns:minmax(0,var(--cs-a)) minmax(0,var(--cs-b));gap:var(--cs-col-gap);align-items:start}",
 		".ill-cs-side-right.ill-cs-split{grid-template-columns:minmax(0,var(--cs-b)) minmax(0,var(--cs-a))}",
 		".ill-cs-side-right.ill-cs-split .ill-cs-media{order:2}",
-		".ill-cs-trio{display:grid;grid-template-columns:minmax(0,var(--cs-side)) minmax(0,var(--cs-mid)) minmax(0,var(--cs-side));gap:var(--cs-col-gap);align-items:center}",
+		".ill-cs-trio{display:grid;grid-template-columns:minmax(0,var(--cs-side)) minmax(0,var(--cs-mid)) minmax(0,var(--cs-side));gap:var(--cs-col-gap);align-items:start}",
+		".ill-cs-row{display:grid;gap:var(--cs-col-gap);align-items:start}",
+		".ill-cs-row-2{grid-template-columns:repeat(2,minmax(0,1fr))}",
+		".ill-cs-row-3{grid-template-columns:repeat(3,minmax(0,1fr))}",
 		".ill-cs-wide .ill-cs-media{width:var(--cs-w);max-width:100%;margin-left:auto;margin-right:auto}",
 		".ill-cs-stack .ill-cs-media{margin-bottom:1.5rem}",
 		".ill-cs-text-block,.ill-cs-heading-block{max-width:48rem}",
 		/* Stack when the case study column is narrow: a phone, or the phone view of the ERP preview. */
 		"@container (max-width:700px){",
 		".ill-cs-block{margin-bottom:40px}",
-		".ill-cs-split,.ill-cs-trio{gap:24px}",
-		".ill-cs-split,.ill-cs-side-right.ill-cs-split,.ill-cs-trio{grid-template-columns:minmax(0,1fr)}",
+		".ill-cs-split,.ill-cs-trio,.ill-cs-row{gap:24px}",
+		".ill-cs-split,.ill-cs-side-right.ill-cs-split,.ill-cs-trio,.ill-cs-row-2,.ill-cs-row-3{grid-template-columns:minmax(0,1fr)}",
 		".ill-cs-side-right.ill-cs-split .ill-cs-media{order:0}",
 		".ill-cs-wide .ill-cs-media{width:100%}",
 		"}",
@@ -133,6 +136,17 @@
 		);
 	}
 
+	// Two or three pictures of equal width in one row (they stack on a narrow column). Missing pictures are skipped.
+	function row(block, images, count) {
+		var pictures = (block.images || [])
+			.slice(0, count)
+			.map(function (index) {
+				return media(images, index);
+			})
+			.join("");
+		return pictures ? wrap(count + "-images", "ill-cs-row ill-cs-row-" + count, "", pictures) : "";
+	}
+
 	var BLOCKS = {
 		text: function (b) {
 			return wrap("text-block", "", "", copy(b));
@@ -155,6 +169,12 @@
 		"wide-image": function (b, images) {
 			var picture = media(images, (b.images || [])[0]);
 			return picture ? wrap("wide", "", "--cs-w:" + pct(b.width, 100) + "%", picture) : "";
+		},
+		"two-images": function (b, images) {
+			return row(b, images, 2);
+		},
+		"three-images": function (b, images) {
+			return row(b, images, 3);
 		},
 		"image-text-image": function (b, images) {
 			var ids = b.images || [];

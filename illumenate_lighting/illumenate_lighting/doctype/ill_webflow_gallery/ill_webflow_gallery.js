@@ -107,7 +107,7 @@ frappe.ui.form.on("ilL-Child-Webflow-Gallery-Image", {
 
 // Any edit to a block row redraws the preview.
 const BLOCK_HANDLERS = {};
-for (const field of ["layout", "heading", "text", "quote", "quote_attribution", "image", "alt_text", "image_2", "alt_text_2", "image_side", "image_width"]) {
+for (const field of ["layout", "heading", "text", "quote", "quote_attribution", "image", "alt_text", "image_2", "alt_text_2", "image_3", "alt_text_3", "image_side", "image_width"]) {
 	BLOCK_HANDLERS[field] = queuePreview;
 }
 frappe.ui.form.on(BLOCK, BLOCK_HANDLERS);

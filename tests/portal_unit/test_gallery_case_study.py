@@ -78,6 +78,21 @@ class BuildTest(unittest.TestCase):
 		)
 		self.assertEqual(got["Quote only"], {"layout": "quote", "quote": "Q", "attribution": "A, B", "images": []})
 
+	def test_two_and_three_images_rows(self):
+		built = cs.build(
+			[
+				row("Two images", image="/files/1.jpg", alt_text="one", image_2="/files/2.jpg", image_3="/files/x.jpg", text="ignored"),
+				row("Three images", image="/files/3.jpg", image_2="/files/4.jpg", image_3="/files/5.jpg", alt_text_3="five", image_width="25"),
+			],
+			absolute,
+		)
+		self.assertEqual(built["blocks"], [
+			{"layout": "two-images", "images": [0, 1]},
+			{"layout": "three-images", "images": [2, 3, 4]},
+		])
+		self.assertEqual([i["url"] for i in built["images"]], [BASE + f"/files/{n}.jpg" for n in (1, 2, 3, 4, 5)])
+		self.assertEqual((built["images"][0]["alt"], built["images"][4]["alt"]), ("one", "five"))
+
 	def test_pictures_are_listed_once_in_block_order(self):
 		built = cs.build(
 			[
@@ -215,6 +230,18 @@ class ProblemsTest(unittest.TestCase):
 			],
 		)
 
+	def test_two_and_three_images_need_every_picture(self):
+		errors, _ = self.run_problems(
+			[row("Two images", image="/files/a.jpg"), row("Three images", image="/files/a.jpg", image_3="/files/c.jpg")]
+		)
+		self.assertEqual(
+			errors,
+			[
+				"Case study block 1 (Two images) needs the image 2.",
+				"Case study block 2 (Three images) needs the image 2.",
+			],
+		)
+
 	def test_images_must_be_public_images(self):
 		errors, _ = self.run_problems(
 			[
@@ -284,7 +311,7 @@ class DoctypeTest(unittest.TestCase):
 		self.assertEqual(
 			set(fields),
 			{"layout", "heading", "text", "quote", "quote_attribution", "image_column", "image", "alt_text",
-			 "image_2", "alt_text_2", "image_side", "image_width"},
+			 "image_2", "alt_text_2", "image_3", "alt_text_3", "image_side", "image_width"},
 		)
 
 	def test_each_slot_shows_only_for_the_layouts_that_use_it(self):
@@ -301,6 +328,10 @@ class DoctypeTest(unittest.TestCase):
 			"quote_attribution": lambda s: s.get("quote"),
 			"image": lambda s: s["images"] >= 1,
 			"image_2": lambda s: s["images"] >= 2,
+			"alt_text_2": lambda s: s["images"] >= 2,
+			"image_3": lambda s: s["images"] >= 3,
+			"alt_text_3": lambda s: s["images"] >= 3,
+			"alt_text": lambda s: s["images"] >= 1,
 			"image_side": lambda s: s["side"] == "choose",
 			"image_width": lambda s: s["width"],
 		}

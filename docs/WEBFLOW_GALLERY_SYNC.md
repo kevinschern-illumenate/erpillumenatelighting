@@ -605,10 +605,13 @@ places: the preview on the gallery form and the Webflow gallery page (a code emb
 | Image + Text | text | Image side (blank: left), Width |
 | Text + Image | text | Image side (blank: right), Width |
 | Full width image | none | Width (blank = 100) |
+| Two images | none | two pictures of equal width in one row |
+| Three images | none | three pictures of equal width in one row |
 | Quote + Image | quote, attribution | Image side (blank: left), Width |
 | Image / Text / Image | text between two images | Width = the text column (blank = 50) |
 | Quote only | quote, attribution | none |
 
+- Text in a side-by-side row lines up with the top of the picture. Two and three images stack on a narrow column.
 - **Width** is a share of the row, from 25 to 100 (25, 33, 40, 50, 60, 65, 75, 100). The text takes the rest.
   100 stacks the image above its text. Every row stacks (image first) when the column is narrower than 700px.
 - Text is cleaned on the way out (bold, italic, underline, links, lists, line breaks, `h3`/`h4` only).
