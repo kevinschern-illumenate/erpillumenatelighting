@@ -59,6 +59,22 @@ class TestProjection(unittest.TestCase):
 		self.assertEqual(p["services_provided"], ["Troubleshooting"])
 		self.assertEqual(p["product_item_ids"], ["wf1"])
 
+	def test_case_study_images_get_absolute_urls(self):
+		html = (
+			'<p>Hi</p><img src="/files/szZMkBw.jpg" alt="a">'
+			"<img class='x' src='/files/My Photo.png'>"
+			'<img src="https://cdn.example.com/b.jpg"><img src="//cdn.example.com/c.jpg">'
+			'<img src="data:image/png;base64,AAAA"><a href="/files/doc.pdf">doc</a>'
+		)
+		out = build(case_study=html)["case_study_html"]
+		self.assertIn(f'<img src="{BASE}/files/szZMkBw.jpg" alt="a">', out)
+		self.assertIn(f"<img class='x' src='{BASE}/files/My%20Photo.png'>", out)
+		self.assertIn('<img src="https://cdn.example.com/b.jpg">', out)
+		self.assertIn('<img src="//cdn.example.com/c.jpg">', out)
+		self.assertIn('<img src="data:image/png;base64,AAAA">', out)
+		self.assertIn('<a href="/files/doc.pdf">doc</a>', out)
+		self.assertEqual(build(case_study="<p>No pictures</p>")["case_study_html"], "<p>No pictures</p>")
+
 	def test_completion_date_forms(self):
 		self.assertEqual(build(completion_date="2026-03-09")["completion_date"], "2026-03-09")
 		self.assertEqual(
