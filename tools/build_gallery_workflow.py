@@ -30,6 +30,14 @@ parser.add_argument(
 	default="",
 	help="Webflow slug of the hidden-from-public switch (leave out until the collection has it)",
 )
+parser.add_argument(
+	"--case-study-blocks-field",
+	default="",
+	help="Webflow slug of the case study blocks text field (with --case-study-images-field; leave out until the collection has both)",
+)
+parser.add_argument(
+	"--case-study-images-field", default="", help="Webflow slug of the case study multi-image field"
+)
 parser.add_argument("--name", default="ilL Gallery Publication (one brand)")
 parser.add_argument("--out", default="n8n_workflows/webflow_gallery_sync.json")
 args = parser.parse_args()
@@ -39,7 +47,15 @@ if args.erp_base_url and not re.fullmatch(r"https://[A-Za-z0-9.-]+(?::\d+)?", ar
 	parser.error("--erp-base-url must be an https origin without a path")
 if args.brand and not re.fullmatch(r"[A-Za-z0-9_-]+", args.brand):
 	parser.error("--brand may contain letters, digits, - and _ only")
-for field in (args.hero_field, args.seo_field, args.hidden_field or "x"):
+if bool(args.case_study_blocks_field) != bool(args.case_study_images_field):
+	parser.error("--case-study-blocks-field and --case-study-images-field go together")
+for field in (
+	args.hero_field,
+	args.seo_field,
+	args.hidden_field or "x",
+	args.case_study_blocks_field or "x",
+	args.case_study_images_field or "x",
+):
 	if not re.fullmatch(r"[a-z0-9-]+", field):
 		parser.error("field slugs may contain lowercase letters, digits and - only")
 if not re.fullmatch(r"[A-Za-z0-9_-]+", args.webhook_path):
@@ -251,7 +267,7 @@ code(
 	projection
 	+ """
 // The field slugs of this site's Galleries collection that differ between sites.
-const SITE_FIELDS = {heroField: """ + json.dumps(args.hero_field) + """, seoField: """ + json.dumps(args.seo_field) + """, hiddenField: """ + json.dumps(args.hidden_field) + """};
+const SITE_FIELDS = {heroField: """ + json.dumps(args.hero_field) + """, seoField: """ + json.dumps(args.seo_field) + """, hiddenField: """ + json.dumps(args.hidden_field) + """, caseStudyBlocksField: """ + json.dumps(args.case_study_blocks_field) + """, caseStudyImagesField: """ + json.dumps(args.case_study_images_field) + """};
 const job = {...$json};
 try {
   // STAGE saves a draft; PUBLISH marks the staged item ready, then publishes it (as for products).

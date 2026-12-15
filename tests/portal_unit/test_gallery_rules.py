@@ -71,7 +71,7 @@ class DoctypeJsonTest(unittest.TestCase):
 		fields = {f["fieldname"]: f for f in doc["fields"]}
 		expected = {
 			"gallery_title", "slug", "is_active", "featured", "gallery_images", "seo_description",
-			"about", "case_study", "gallery_type", "applications", "services_provided",
+			"about", "case_study_blocks", "case_study_preview", "gallery_type", "applications", "services_provided",
 			"products_used", "quote", "quote_attribution", "location", "completion_date", "credits",
 			"videos", "custom_items", "target_brands", "sync_targets", "status_guide",
 			"publication_status", "publication_panel",
@@ -188,8 +188,9 @@ class FormLayoutTest(unittest.TestCase):
 		self.assertTrue(self.between("videos", "images_section", "content_section"))
 
 	def test_quote_follows_the_case_study_and_details_is_gone(self):
-		i = self.order.index("case_study")
+		i = self.order.index("case_study_preview")
 		self.assertEqual(self.order[i + 1 : i + 3], ["quote", "quote_attribution"])
+		self.assertEqual(self.order[i - 1], "case_study_blocks")
 		self.assertNotIn("details_section", self.order)
 		self.assertNotIn("column_break_details", self.fields)
 

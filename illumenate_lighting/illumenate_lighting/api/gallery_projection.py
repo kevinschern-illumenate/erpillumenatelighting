@@ -11,6 +11,8 @@ import re
 from html import escape
 from urllib.parse import quote, urlsplit, urlunsplit
 
+from illumenate_lighting.illumenate_lighting.api import gallery_case_study
+
 SCHEMA_VERSION = 1
 
 
@@ -139,8 +141,19 @@ def build_payload(gallery: dict, *, base_url: str, product_refs: dict) -> dict:
 		if name:
 			credits[row.get("credit_type")] = {"name": name, "website": _text(row.get("website"))}
 
+	# Case study blocks: sent as `case_study` only when there are rows, so a gallery without any keeps the
+	# payload (and its revision hash) it had. `case_study_html` stays for a Webflow collection that has no
+	# `case-study-blocks` field: the blocks flattened to rich text, or the old rich text of an unmigrated gallery.
+	case_study = gallery_case_study.build(
+		gallery.get("case_study_blocks"), lambda url: absolute_url(url, base_url)
+	)
+	case_study_html = (
+		gallery_case_study.linear_html(case_study)
+		if case_study
+		else _absolute_images(gallery.get("case_study") or "", base_url)
+	)
 	slug = gallery.get("slug") or gallery.get("name")
-	return {
+	payload = {
 		"schema_version": SCHEMA_VERSION,
 		"erp_sync_id": gallery.get("name") or slug,
 		"slug": slug,
@@ -150,7 +163,7 @@ def build_payload(gallery: dict, *, base_url: str, product_refs: dict) -> dict:
 		"gallery_images": images,
 		"seo_description": gallery.get("seo_description") or "",
 		"about": gallery.get("about") or "",
-		"case_study_html": _absolute_images(gallery.get("case_study") or "", base_url),
+		"case_study_html": case_study_html,
 		"gallery_type": gallery.get("gallery_type"),
 		"applications": _names(gallery, "applications", "application"),
 		"services_provided": _names(gallery, "services_provided", "service"),
@@ -165,3 +178,6 @@ def build_payload(gallery: dict, *, base_url: str, product_refs: dict) -> dict:
 		"videos": [v for v in re.split(r"[\s,]+", gallery.get("videos") or "") if v],
 		"custom_items_html": _custom_items(gallery.get("custom_items") or [], base_url),
 	}
+	if case_study:
+		payload["case_study"] = case_study
+	return payload

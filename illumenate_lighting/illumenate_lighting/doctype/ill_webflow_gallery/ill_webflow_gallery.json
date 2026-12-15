@@ -22,7 +22,8 @@
   "content_section",
   "seo_description",
   "about",
-  "case_study",
+  "case_study_blocks",
+  "case_study_preview",
   "quote",
   "quote_attribution",
   "classification_section",
@@ -124,10 +125,17 @@
    "description": "Information about the space, the intended lighting and the mood"
   },
   {
-   "fieldname": "case_study",
-   "fieldtype": "Text Editor",
+   "fieldname": "case_study_blocks",
+   "fieldtype": "Table",
    "label": "Case Study",
-   "description": "Optional. Leave empty to hide the section."
+   "options": "ilL-Child-Gallery-Case-Study-Block",
+   "description": "Optional. One row per block: pick a layout, then fill the slots it shows. Drag rows to reorder. Leave empty to hide the section."
+  },
+  {
+   "fieldname": "case_study_preview",
+   "fieldtype": "HTML",
+   "label": "Case Study Preview",
+   "options": "<div class=\"ill-case-study-preview\"></div>"
   },
   {
    "fieldname": "classification_section",
@@ -259,7 +267,7 @@
  "index_web_pages_for_search": 1,
  "make_attachments_public": 1,
  "links": [],
- "modified": "2026-12-16 10:00:00.000000",
+ "modified": "2026-12-16 11:00:00.000000",
  "modified_by": "Administrator",
  "module": "ilLumenate Lighting",
  "name": "ilL-Webflow-Gallery",
