@@ -24,7 +24,8 @@ def execute():
 	if not frappe.db.has_column(GALLERY, "case_study"):
 		return
 	for row in frappe.db.sql(
-		"select name, case_study from `tabilL-Webflow-Gallery` where ifnull(case_study, '') != ''", as_dict=True
+		"select name, case_study from `tabilL-Webflow-Gallery` where ifnull(case_study, '') != ''",
+		as_dict=True,
 	):
 		if frappe.db.exists(BLOCK, {"parent": row.name, "parenttype": GALLERY}):
 			continue

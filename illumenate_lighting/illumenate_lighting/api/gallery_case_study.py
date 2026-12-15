@@ -138,7 +138,9 @@ def from_legacy_html(html) -> list[dict]:
 		add_text(html[position : match.start()])
 		source = _attribute(match.group(0), "src")
 		if source:
-			rows.append({"layout": "Wide image", "image": source, "alt_text": _attribute(match.group(0), "alt")})
+			rows.append(
+				{"layout": "Wide image", "image": source, "alt_text": _attribute(match.group(0), "alt")}
+			)
 		position = match.end()
 	add_text(html[position:])
 	return rows
