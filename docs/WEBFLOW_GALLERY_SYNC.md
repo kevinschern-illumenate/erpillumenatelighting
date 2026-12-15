@@ -587,3 +587,6 @@ Still open: nothing.
 - 2026-12-15: The `Approve and Stage` button is now **Sync to Webflow (draft)**, so it is clear that it only writes a
   draft to Webflow and that `Publish Live` is the step that makes it public. Behaviour is unchanged (it still
   creates a `STAGE` job). The status hints, the "What the status means" guide and the messages use the new name.
+- 2026-12-15: The main site's Galleries collection now has the `hidden-from-public` switch, so the production workflow
+  copy is built with `--hidden-field hidden-from-public` and sends it on a PUBLISH job. The staging copy is still
+  built without it until staging2's collection has the field.
