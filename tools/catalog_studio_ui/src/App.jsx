@@ -70,6 +70,7 @@ const MatchFilesDialog = later(loadMedia, 'MatchFilesDialog');
 const PickFileDialog = later(loadMedia, 'PickFileDialog');
 const TextDialog = later(loadMedia, 'TextDialog');
 const FillDialog = later(loadMedia, 'FillDialog');
+const ReadinessDialog = later(() => import('./ReadinessDialog.jsx'), 'ReadinessDialog');
 
 function chunks(list, size) {
   const out = [];
@@ -123,6 +124,9 @@ export default function App({ api, options = {}, win = window }) {
   const [offerOld, setOfferOld] = useState(() => { try { return hasOldWork(win.localStorage); } catch { return false; } });
   const [progress, setProgress] = useState(null);
   const [overlaps, setOverlaps] = useState(() => new Map());
+  // The readiness worklist's store (made by its dialog on first use) and its error count for the toolbar.
+  const readinessRef = useRef(null);
+  const [readinessBadge, setReadinessBadge] = useState(null);
   const overlapKeys = useRef('');
   const runningRef = useRef(false);
   const dirty = useRef(false);
@@ -158,6 +162,7 @@ export default function App({ api, options = {}, win = window }) {
       if (next) url.searchParams.set('changeset', next.name); else url.searchParams.delete('changeset');
       url.searchParams.delete('open');
       url.searchParams.delete('new');
+      url.searchParams.delete('readiness');
       win.history.replaceState(win.history.state, '', url.toString());
     } catch { /* The address bar is a convenience. */ }
   }, [win]);
@@ -341,7 +346,9 @@ export default function App({ api, options = {}, win = window }) {
   }, [newChangeset]);
 
   // ------------------------------------------------------------ opening things
-  const openRecords = useCallback(async (doctype, names) => {
+  /** Open existing records; `field` selects and focuses that field of the first. Returns the
+   * records that could not be opened, or null when opening failed. */
+  const openRecords = useCallback(async (doctype, names, { field = null } = {}) => {
     const list = openList((names || []).map(name => ({ doctype, name })));
     setDialog(null);
     if (!list.length) return;
@@ -361,10 +368,13 @@ export default function App({ api, options = {}, win = window }) {
         }, { coalesce: null });
       }
       setActive(doctype);
-      if (firstKey) setSelected({ key: firstKey });
+      if (firstKey) setSelected(field ? { key: firstKey, field, nonce: Date.now() } : { key: firstKey });
+      if (firstKey && field && modeRef.current === 'narrow') setView('record');
       if (failed.length) say(`${plural(failed.length, 'record')} could not be opened: ${failed.map(row => `${row.name} (${row.error})`).slice(0, 5).join('; ')}`, 'warning');
+      return failed;
     } catch (error) {
       say(error.message, 'error');
+      return null;
     } finally { setBusy(''); }
   }, [api, change, ensureSchema, ensureWritable]);
 
@@ -436,6 +446,26 @@ export default function App({ api, options = {}, win = window }) {
       say(`Opened ${plural(found.nodes.length, 'record')} of the ${name} family${found.truncated ? ' (the family is larger; only the first part was opened)' : ''}${found.unreadable ? `; ${found.unreadable} could not be read` : ''}.`);
     } catch (error) { say(error.message, 'error'); } finally { setBusy(''); }
   }, [api, openRecords]);
+
+  /** Records ticked in the readiness worklist; `field` focuses that field when only one is opened. */
+  const openFromReadiness = useCallback(async (records, field = null) => {
+    const list = openList(records);
+    if (!list.length) return;
+    const fresh = Boolean(changesetRef.current && !changesetRef.current.can_write);
+    let complete = true;
+    for (const [doctype, names] of Object.entries(groupByDoctype(list))) {
+      const failed = await openRecords(doctype, names, { field: list.length === 1 ? field : null });
+      if (!failed || failed.length) complete = false;
+    }
+    if (list.length > 1) setActive(list[0].doctype);
+    // A failure or a new changeset already has its own notice; don't replace it.
+    if (complete && !fresh && list.length > 1) say(`Opened ${plural(list.length, 'record')} from the readiness worklist. Readiness in the toolbar shows what is left.`);
+  }, [openRecords]);
+  /** After an Apply, read the reports the worklist has open again, so fixed records drop off. */
+  const refreshReadiness = useCallback(() => {
+    const store = readinessRef.current;
+    if (store) import('./readiness-model.js').then(module => module.refreshLoaded(api, store)).catch(() => {});
+  }, [api]);
 
   const openChangeset = useCallback(async name => {
     setDialog(null);
@@ -694,9 +724,10 @@ export default function App({ api, options = {}, win = window }) {
     if (response.status === 'Applied') {
       adoptChangeset({ ...cs, status: 'Applied', can_write: false, last_receipt: response.receipt });
       notifyParent(win, { type: 'applied', changeset: cs.name, receipt: response.receipt });
+      refreshReadiness();
     }
     return response;
-  }, [api, save, adoptChangeset, win, waitForJob]);
+  }, [api, save, adoptChangeset, win, waitForJob, refreshReadiness]);
 
   // A changeset opened while it applies in the background: follow it, then show the result.
   useEffect(() => {
@@ -709,11 +740,12 @@ export default function App({ api, options = {}, win = window }) {
         if (!live || !response) return;
         setProgress(null);
         await openChangeset(name);
+        if (response.status === 'Applied') refreshReadiness();
         say(response.status === 'Applied' ? 'The background apply finished.' : `The background apply ended: ${response.status}. ${(response.errors || []).join(' ')}`, response.status === 'Applied' ? 'info' : 'warning');
       } catch (error) { if (live) say(error.message, 'error'); }
     })();
     return () => { live = false; };
-  }, [changeset?.status, changeset?.name, waitForJob, openChangeset]);
+  }, [changeset?.status, changeset?.name, waitForJob, openChangeset, refreshReadiness]);
 
   const onRevertMade = useCallback(async made => {
     setDialog(null);
@@ -814,6 +846,7 @@ export default function App({ api, options = {}, win = window }) {
       if (request.changeset) await openChangeset(request.changeset);
       for (const [doctype, names] of Object.entries(groupByDoctype(request.open))) await openRecords(doctype, names);
       if (request.create) await addRecords(request.create);
+      if (request.readiness) setDialog({ type: 'readiness' });
     })();
     notifyParent(win, { type: 'ready' });
   }, [api, win, openChangeset, openRecords, addRecords]);
@@ -1053,6 +1086,7 @@ export default function App({ api, options = {}, win = window }) {
     add('review', readOnly ? 'Results' : 'Review & apply', 'Changeset', () => setDialog({ type: 'review' }), { disabled: !reviewable && !readOnly, why: 'Nothing to review yet' });
     add('changesets', 'Changesets…', 'Changeset', () => setDialog({ type: 'changesets' }), { keywords: 'open history' });
     add('recipes', 'Recipes…', 'Changeset', () => tool('recipes'), { keywords: 'start save' });
+    add('readiness', 'Readiness worklist…', 'Tool', () => tool('readiness'), { keywords: 'autocad cad spec sheet submittal designer products webflow fix missing ready' });
     if (changeset) add('share', 'Share…', 'Changeset', () => setDialog({ type: 'share' }), { keywords: 'assign comment' });
     add('new', 'Start a new changeset', 'Changeset', newChangeset);
     add('save', 'Save now', 'Changeset', () => save(), { hint: 'Ctrl/Cmd+S' });
@@ -1100,6 +1134,9 @@ export default function App({ api, options = {}, win = window }) {
       run: () => setDialog({ type: 'set-apply', doctype: target, keys, initialSet: row.name }) }];
   });
   const textSize = <TextSize size={fontSize} onChange={size => setPrefs(previous => ({ ...previous, font: size }))} />;
+  const readinessButton = <button type="button" onClick={() => tool('readiness')}
+    title={`Every record the readiness reports say needs work${readinessBadge ? `: ${plural(readinessBadge, 'record')} with errors` : ''}`}>
+    Readiness{readinessBadge ? <> <span className="badge is-error">{readinessBadge}</span></> : null}</button>;
   const undoButtons = <>
     <button type="button" onClick={undo} disabled={readOnly || !history.current.past.length} title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
     <button type="button" onClick={redo} disabled={readOnly || !history.current.future.length} title="Redo (Ctrl+Y)" aria-label="Redo">↷</button>
@@ -1161,6 +1198,7 @@ export default function App({ api, options = {}, win = window }) {
           {mode === 'wide' && <>
             <button type="button" onClick={() => setDialog({ type: 'changesets' })}>Changesets</button>
             <button type="button" onClick={() => tool('recipes')} title="Start a product from a recipe, or save this changeset as one">Recipes</button>
+            {readinessButton}
             <Menu label="Tools ▾">{toolItems}<MenuSeparator />{textSize}</Menu>
           </>}
           {touch && <button type="button" className="icon palette-button" aria-label="Commands" title="Commands" onClick={() => tool('palette')}>⌘</button>}
@@ -1170,6 +1208,7 @@ export default function App({ api, options = {}, win = window }) {
           {mode !== 'wide' && <Menu label="⋯" ariaLabel="More" className="menu-more">
             <MenuItem onClick={() => setDialog({ type: 'changesets' })}>Changesets…</MenuItem>
             <MenuItem onClick={() => tool('recipes')}>Recipes…</MenuItem>
+            <MenuItem onClick={() => tool('readiness')}>Readiness{readinessBadge ? ` (${readinessBadge} with errors)` : ''}…</MenuItem>
             {changeset && <MenuItem onClick={() => setDialog({ type: 'share' })}>Share…</MenuItem>}
             <MenuSeparator />
             {toolItems}
@@ -1281,6 +1320,9 @@ export default function App({ api, options = {}, win = window }) {
         onAdd={addMany} onPlan={onPlan} entries={state.records} ensureSchema={ensureSchema} onClose={() => setDialog(null)} />}
       {dialog?.type === 'palette' && <Palette api={api} commands={paletteCommands()} fromRecipes={recipeCommands} onClose={() => setDialog(null)} />}
       {dialog?.type === 'shortcuts' && <ShortcutsSheet onClose={() => setDialog(null)} />}
+      {dialog?.type === 'readiness' && <ReadinessDialog api={api} storeRef={readinessRef} onBadge={setReadinessBadge}
+        openKeys={new Set(state.records.filter(entry => entry.kind === 'existing').map(entry => `${entry.doctype}\n${entry.name}`))}
+        onOpen={openFromReadiness} onClose={() => setDialog(null)} />}
       {dialog?.type === 'clone' && <CloneDialog api={api} root={dialog.root} onAdd={addMany} onClose={() => setDialog(null)} />}
       {dialog?.type === 'family-recipe' && <FamilyRecipeDialog api={api} root={dialog.root} values={dialog.values} onClose={() => setDialog(null)}
         onSaved={row => { setDialog(null); say(`Saved the recipe ${row.recipe_name}: ${plural(row.record_count || 0, 'record')}. Start from it in Recipes.`); }} />}

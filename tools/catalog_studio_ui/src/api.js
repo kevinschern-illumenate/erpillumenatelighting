@@ -89,6 +89,8 @@ export function createApi({ csrfToken, base = DEFAULT_BASE, fetchImpl = (...args
       body: { doctype, name, rules, match_case: matchCase ? 1 : 0, rename_text: renameText ? 1 : 0, modes },
     }),
     impact: name => call('impact', { query: { name } }),
+    readinessSources: () => call('readiness_sources'),
+    readiness: (source, { refresh = false, signal } = {}) => call('readiness', { query: { source, refresh: refresh ? 1 : 0 }, signal }),
     /** Stage a file on a changeset (multipart, so it is not sent as JSON). */
     async upload(changeset, file) {
       const form = new FormData();

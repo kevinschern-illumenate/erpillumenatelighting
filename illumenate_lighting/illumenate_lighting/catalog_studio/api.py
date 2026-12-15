@@ -22,6 +22,9 @@ from illumenate_lighting.illumenate_lighting.catalog_studio import (
 )
 from illumenate_lighting.illumenate_lighting.catalog_studio import ops as op_model
 from illumenate_lighting.illumenate_lighting.catalog_studio import (
+	readiness as readiness_model,
+)
+from illumenate_lighting.illumenate_lighting.catalog_studio import (
 	revert as revert_model,
 )
 from illumenate_lighting.illumenate_lighting.portal.staff import require
@@ -1437,3 +1440,22 @@ def follow_up(action, doctype, names):
 			frappe.db.rollback(save_point="catalog_follow_up")
 			failed.append({"name": name, "error": str(error) or type(error).__name__})
 	return {"done": done, "failed": failed}
+
+
+# ---------------------------------------------------------------- readiness worklist
+
+
+@frappe.whitelist(methods=["GET"])
+def readiness_sources():
+	"""The readiness reports the worklist reads (readiness worklist plan)."""
+	require("catalog")
+	return readiness_model.sources()
+
+
+@frappe.whitelist(methods=["GET"])
+def readiness(source, refresh=0):
+	"""One readiness report's gaps as worklist rows, with the records the Studio can open marked.
+
+	Cached per user for a short while; ``refresh`` reads the report again (after an Apply)."""
+	require("catalog")
+	return readiness_model.report(source, bool(frappe.utils.cint(refresh)))

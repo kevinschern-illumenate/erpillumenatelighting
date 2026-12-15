@@ -259,7 +259,10 @@ test('review lists new values, old → new changes, table summaries and deactiva
 
 test('embed bridge: open parameters, start request and parent messages', () => {
   assert.deepEqual(openParam('?open=ilL-Spec-Driver:PS:60&open=Item:X,Item:X,bad'), [{ doctype: 'ilL-Spec-Driver', name: 'PS:60' }, { doctype: 'Item', name: 'X' }]);
-  assert.deepEqual(startRequest('?changeset=CS-2026-00001&new=UOM'), { changeset: 'CS-2026-00001', open: [], create: 'UOM' });
+  assert.deepEqual(startRequest('?changeset=CS-2026-00001&new=UOM'), { changeset: 'CS-2026-00001', open: [], create: 'UOM', readiness: false });
+  assert.equal(startRequest('?readiness=1').readiness, true);
+  assert.equal(startRequest('?readiness=Yes').readiness, true);
+  assert.equal(startRequest('?readiness=0').readiness, false);
   assert.equal(openList(Array.from({ length: 300 }, (_, i) => ({ doctype: 'Item', name: `I${i}` }))).length, 200);
   assert.deepEqual(groupByDoctype([{ doctype: 'Item', name: 'A' }, { doctype: 'UOM', name: 'B' }, { doctype: 'Item', name: 'C' }]), { Item: ['A', 'C'], UOM: ['B'] });
   const parent = { postMessage(message, origin) { this.sent = [message, origin]; } };

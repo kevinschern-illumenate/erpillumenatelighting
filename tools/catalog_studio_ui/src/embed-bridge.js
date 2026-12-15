@@ -8,7 +8,8 @@
  *   {source: 'ill-command-center', type: 'open', records: [{doctype, name}, ...]}
  *   {source: 'ill-command-center', type: 'new', doctype}
  * `/catalog-studio?open=<doctype>:<name>` (repeatable, or comma-separated) behaves like `open`, and
- * `?new=<doctype>` like `new`. `?changeset=<name>` opens a saved changeset.
+ * `?new=<doctype>` like `new`. `?changeset=<name>` opens a saved changeset. `?readiness=1` opens the
+ * readiness worklist.
  */
 export const STUDIO_SOURCE = 'ill-catalog-studio';
 export const PARENT_SOURCE = 'ill-command-center';
@@ -57,13 +58,14 @@ export function openParam(search) {
   return openList(rows);
 }
 
-/** What the page URL asks for: { changeset, open, create }. */
+/** What the page URL asks for: { changeset, open, create, readiness }. */
 export function startRequest(search) {
   const params = new URLSearchParams(search || '');
   return {
     changeset: (params.get('changeset') || '').trim() || null,
     open: openParam(search),
     create: (params.get('new') || '').trim() || null,
+    readiness: ['1', 'true', 'yes'].includes((params.get('readiness') || '').trim().toLowerCase()),
   };
 }
 
