@@ -463,6 +463,16 @@ _TAPE_SPEC_SHEET_DIMENSIONS = {
 	"description": "The Dimensions specification on the spec sheet, exactly as typed.",
 }
 
+# Tape/Neon templates: the tape's width. Extrusion kits list every tape no wider than their
+# Tape compatibility size as a Calculated compatible tape (owner, 2026-12-16).
+_TAPE_WIDTH = {
+	"fieldname": "tape_width_mm",
+	"fieldtype": "Float",
+	"label": "Tape Width (mm)",
+	"non_negative": 1,
+	"description": "Extrusion kits whose Tape compatibility size is at least this list the tape as compatible.",
+}
+
 _DRIVER_SHEET = [
 	{
 		"fieldname": "safety_certifications",
@@ -516,6 +526,7 @@ TEMPLATE_PARTS = {
 		"output_options": True,
 		"dimensions_title": True,
 		"spec_sheet_dimensions": True,
+		"tape_width": True,
 	},
 	"ilL-Controller-Template": {},
 	"ilL-Driver-Template": {"driver_sheet": True},
@@ -550,6 +561,7 @@ def _tab_fields(doctype):
 		*([WEIGHT_FIELD] if weight else []),
 		*([_TAPE_WEBFLOW_CATEGORY] if parts.get("category") else []),
 		*([_TAPE_SPEC_SHEET_DIMENSIONS] if parts.get("spec_sheet_dimensions") else []),
+		*([_TAPE_WIDTH] if parts.get("tape_width") else []),
 		*(_DRIVER_SHEET if parts.get("driver_sheet") else []),
 	]
 	right = [
