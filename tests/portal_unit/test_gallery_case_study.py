@@ -412,8 +412,8 @@ class DoctypeTest(unittest.TestCase):
 		self.assertEqual(fields["kind"]["options"].split("\n"), list(cs.KINDS))
 		self.assertEqual(fields["element_type"]["options"].split("\n"), list(cs.TYPE_LABELS))
 		self.assertEqual(fields["group_columns"]["options"].split("\n"), [str(n) for n in cs.COLUMN_CHOICES])
-		self.assertEqual(fields["column_widths"]["options"].split("\n"), [""] + list(cs.WIDTH_LABELS))
-		self.assertEqual(fields["element_span"]["options"].split("\n"), [""] + list(cs.SPAN_LABELS))
+		self.assertEqual(fields["column_widths"]["options"].split("\n"), ["", *cs.WIDTH_LABELS])
+		self.assertEqual(fields["element_span"]["options"].split("\n"), ["", *cs.SPAN_LABELS])
 		self.assertEqual(
 			fields["element_group"]["options"].split("\n"), [""] + [str(n) for n in range(1, cs.MAX_GROUPS + 1)]
 		)

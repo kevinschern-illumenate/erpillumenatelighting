@@ -84,10 +84,14 @@
 	// of tags); it is placed as it comes.
 	function element(item, images) {
 		if (item.type === "heading") {
-			return item.heading ? '<h3 class="ill-cs-el ill-cs-heading">' + esc(item.heading) + "</h3>" : "";
+			return item.heading
+				? '<h3 class="ill-cs-el ill-cs-heading">' + esc(item.heading) + "</h3>"
+				: "";
 		}
 		if (item.type === "text") {
-			return item.text ? '<div class="ill-cs-el ill-cs-richtext">' + item.text + "</div>" : "";
+			return item.text
+				? '<div class="ill-cs-el ill-cs-richtext">' + item.text + "</div>"
+				: "";
 		}
 		if (item.type === "quote") {
 			if (!item.quote) return "";
@@ -129,9 +133,11 @@
 	function group(block, images) {
 		var columns = block.columns === 3 ? 3 : 2;
 		var rows = whole(block.rows, 1);
-		var widths = Array.isArray(block.widths) && block.widths.length === columns ? block.widths : null;
+		var widths =
+			Array.isArray(block.widths) && block.widths.length === columns ? block.widths : null;
 		var cols = [];
-		for (var c = 0; c < columns; c++) cols.push("minmax(0," + whole(widths && widths[c], 1) + "fr)");
+		for (var c = 0; c < columns; c++)
+			cols.push("minmax(0," + whole(widths && widths[c], 1) + "fr)");
 		var track = [];
 		for (var r = 1; r < rows; r++) track.push("auto");
 		track.push("1fr");
@@ -149,11 +155,21 @@
 			var key = [col, row, colspan, rowspan].join(",");
 			var cell = byKey[key];
 			if (!cell) {
-				cell = byKey[key] = { col: col, row: row, colspan: colspan, rowspan: rowspan, html: "", order: 9 };
+				cell = byKey[key] = {
+					col: col,
+					row: row,
+					colspan: colspan,
+					rowspan: rowspan,
+					html: "",
+					order: 9,
+				};
 				cells.push(cell);
 			}
 			cell.html += html;
-			cell.order = Math.min(cell.order, ORDER[item.type] === undefined ? 1 : ORDER[item.type]);
+			cell.order = Math.min(
+				cell.order,
+				ORDER[item.type] === undefined ? 1 : ORDER[item.type]
+			);
 		});
 		if (!cells.length) return "";
 
@@ -201,7 +217,9 @@
 		var html = blocks
 			.map(function (block) {
 				if (!block) return "";
-				return block.kind === "group" ? group(block, images || []) : solo(block, images || []);
+				return block.kind === "group"
+					? group(block, images || [])
+					: solo(block, images || []);
 			})
 			.join("");
 		return html ? '<div class="ill-cs">' + html + "</div>" : "";

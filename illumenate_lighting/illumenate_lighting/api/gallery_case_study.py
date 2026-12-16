@@ -116,7 +116,6 @@ def _attribute(tag: str, name: str) -> str:
 	return unescape(found.group(2)).strip() if found else ""
 
 
-
 _IMG_TAG = re.compile(r"<img\b[^>]*>", re.IGNORECASE)
 
 
@@ -386,20 +385,28 @@ def _placement_problems(rows, setups, errors, warnings):
 			continue
 		column, grid_row = _int(row.get("element_column"), 1), _int(row.get("element_row"), 1)
 		if not 1 <= column <= setup["columns"]:
-			errors.append(f"{where}: group {group} has {setup['columns']} columns, so column {column} does not exist.")
+			errors.append(
+				f"{where}: group {group} has {setup['columns']} columns, so column {column} does not exist."
+			)
 			continue
 		if not 1 <= grid_row <= setup["rows"]:
-			errors.append(f"{where}: group {group} has {setup['rows']} rows, so row {grid_row} does not exist.")
+			errors.append(
+				f"{where}: group {group} has {setup['rows']} rows, so row {grid_row} does not exist."
+			)
 			continue
 		colspan, rowspan = _span(row, column, grid_row, setup)
 		kind = _text(row.get("element_type"))
 		if setup["columns"] == 3:
 			if kind not in ("Image", "Heading"):
-				errors.append(f"{where}: a group with 3 columns holds only images, and one heading across the top.")
+				errors.append(
+					f"{where}: a group with 3 columns holds only images, and one heading across the top."
+				)
 			if kind == "Heading":
 				headings[group] += 1
 				if column != 1 or colspan != 3:
-					errors.append(f"{where}: the heading of a 3 column group must start in column 1 and span the rest of the columns.")
+					errors.append(
+						f"{where}: the heading of a 3 column group must start in column 1 and span the rest of the columns."
+					)
 				if headings[group] > 1:
 					errors.append(f"{where}: a group with 3 columns has room for one heading only.")
 		signature = (column, grid_row, colspan, rowspan)
@@ -414,8 +421,6 @@ def _placement_problems(rows, setups, errors, warnings):
 			else:
 				continue
 			break
-	for number, setup in setups.items():
-		if not any(
-			_int(r.get("element_group")) == number for r in rows if _kind(r) == "Element"
-		):
+	for number in setups:
+		if not any(_int(r.get("element_group")) == number for r in rows if _kind(r) == "Element"):
 			warnings.append(f"Group {number} has no elements, so it shows nothing.")
