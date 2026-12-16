@@ -1492,6 +1492,80 @@
   fixed
 )
 
+;; The kinds whose tag is typed (il-ask-id): kind, the id a tag with nothing usable left becomes, and
+;; its name in messages. ilq_schema.TAG_KINDS lists the same, in the same order.
+(setq *il-typed-id-kinds* '(("CABINET" "CAB" "Cabinet") ("PSU" "PS" "PSU") ("CONTROL" "CTL" "Control") ("GROUP" "G" "Group")))
+
+;; Set each FIELDS (field . ((old . new) ...)) of ENAME's XData that holds an old id to its new one.
+(defun il-rename-refs (ename fields / x new changes)
+  (setq x (il-xget ename))
+  (foreach field fields
+    (if (setq new (cdr (assoc (il-get (car field) x) (cdr field)))) (setq changes (cons (cons (car field) new) changes)))
+  )
+  (if changes (il-xupdate ename changes))
+)
+
+;; Toolkits before 0.13.2 kept a typed cabinet, PSU, control or group tag as typed, so "CAB 1" went into
+;; the package, which refuses it. Give each such entity a valid id (il-id-clean, unique among runs,
+;; cabinets, PSUs, controls and groups: the ids ilq_schema.repair_tag_ids gives an older package) and
+;; point every reference at it: run, PSU and control cabinets, control sources, wire ends, zone controls
+;; and overrides. ILUPDATE then redraws the tags. Returns how many entities changed.
+(defun il-repair-tag-ids (verbose / used maps map x id new fixed cabinets controls all zones changed overrides)
+  (setq fixed 0)
+  (foreach kind '("RUN" "CABINET" "PSU" "CONTROL" "GROUP")
+    (foreach ename (il-entities kind) (if (setq id (il-get "id" (il-xget ename))) (setq used (cons id used))))
+  )
+  (foreach row *il-typed-id-kinds*
+    (setq map nil)
+    (foreach ename (il-entities (car row))
+      (setq x (il-xget ename) id (il-get "id" x))
+      (if (and id (not (il-cad-id-p id)))
+        (progn
+          (if (null (setq new (cdr (assoc id map))))
+            (progn
+              (setq new (il-id-clean id))
+              (if (= new "") (setq new (cadr row)))
+              (setq new (il-unique-id new used 40) used (cons new used) map (append map (list (cons id new))))
+              (if verbose (princ (strcat "\n" (caddr row) " " id " is now " new ".")))
+            )
+          )
+          (il-xupdate ename (list (cons "id" new)))
+          ;; A PSU, control, group or old cabinet block shows its id in its own TAG attribute.
+          (if (= (cdr (assoc 0 (entget ename))) "INSERT") (il-set-attribute ename "TAG" new))
+          (setq fixed (1+ fixed))
+        )
+      )
+    )
+    (setq maps (append maps (list (cons (car row) map))))
+  )
+  (if (> fixed 0)
+    (progn
+      (setq cabinets (cdr (assoc "CABINET" maps)) controls (cdr (assoc "CONTROL" maps))
+            all (apply 'append (mapcar 'cdr maps)))
+      (foreach kind '("RUN" "PSU" "CONTROL")
+        (foreach ename (il-entities kind)
+          (il-rename-refs ename (list (cons "cabinet" cabinets) (cons "control_from" controls)))
+        )
+      )
+      (foreach ename (il-entities "WIRE") (il-rename-refs ename (list (cons "from" all) (cons "to" all))))
+      (setq zones (mapcar '(lambda (zone / new)
+                             (if (setq new (cdr (assoc (il-j zone "control") controls)))
+                               (progn (setq changed T) (il-jset zone "control" new))
+                               zone))
+                          (il-zones)))
+      (if changed (il-store-json "ZONES" (il-arr zones)))
+      (setq changed nil)
+      (setq overrides (mapcar '(lambda (item / new)
+                                 (if (setq new (cdr (assoc (il-j item "ref") all)))
+                                   (progn (setq changed T) (il-jset item "ref" new))
+                                   item))
+                              (il-overrides)))
+      (if changed (il-store-json "OVERRIDES" (il-arr overrides)))
+    )
+  )
+  fixed
+)
+
 (defun c:ILROOM (/ picked ename point before name level env id x other)
   (il-begin)
   (il-assets-ensure)
@@ -2210,11 +2284,12 @@
 
 (defun c:ILUPDATE () (il-begin) (il-update-all T) (il-end))
 
-;; New ids for copies and runs without one, rooms by position, tags and PSU loads; fixture types and
-;; their fixtures (il-update-fixtures).
+;; New ids for copies and runs without one, valid room and tag ids, rooms by position, tags and PSU
+;; loads; fixture types and their fixtures (il-update-fixtures).
 (defun il-update-all (verbose / x id room count moved model rooms)
   (il-fix-copies verbose)
   (il-repair-room-ids verbose)
+  (il-repair-tag-ids verbose)
   (il-clear-loose-markers)
   (il-clear-orphan-tags)
   (setq moved (il-recenter-tags))

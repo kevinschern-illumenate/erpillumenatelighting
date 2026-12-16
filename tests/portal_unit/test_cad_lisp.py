@@ -3076,6 +3076,147 @@ class GroupSplit(ToolkitDrawing):
 		self.assertEqual(sorted(self.groups()), ["G-01", "G-02", "G-03"])
 
 
+class TagIds(ToolkitDrawing):
+	"""Typed cabinet, PSU, control and group tags (0.13.2): cleaned to a valid CAD id when typed, and
+	repaired by ILUPDATE in drawings older toolkits made, with every reference following."""
+
+	def setUp(self):
+		super().setUp()
+		self.printed = []
+		self.lisp.set("princ", lambda text=None: self.printed.append(text) or text)
+
+	def said(self):
+		return "".join(str(item) for item in self.printed if item)
+
+	def ask(self, kind, typed, prefix):
+		self.printed.clear()
+		self.answers["getstring"] = [typed]
+		return self.lisp.call("il-ask-id", kind, "Tag", prefix)
+
+	def entity(self, kind):
+		d = self.drawing
+		return [e for e in d.order if d.xdata.get(e, {}).get("kind") == kind]
+
+	def test_a_typed_tag_becomes_a_valid_id_and_says_so(self):
+		from illumenate_lighting.illumenate_lighting.system_design import ilq_schema
+
+		self.assertEqual(self.ask("CABINET", "CAB 1", "CAB-"), "CAB-1")
+		self.assertIn("CAB 1 is CAB-1.", self.said())
+		self.assertEqual(self.ask("GROUP", "  Joe's  G#2 ", "G-"), "Joes--G-2")
+		self.assertEqual(self.ask("CONTROL", "CTL_2.a", "CTL-"), "CTL_2.a")
+		self.assertEqual(self.said(), "", "a valid tag is taken as typed, without a word")
+		self.assertEqual(self.ask("CONTROL", "", "CTL-"), "CTL-01", "Enter takes the next free tag")
+		self.assertEqual(self.ask("CONTROL", "!!!", "DEC-"), "DEC-01")
+		self.assertIn("!!! has no letters or digits for a tag; using DEC-01.", self.said())
+		self.drawing.insert("50", "IL-PSUTAG", (0.0, 0.0, 0.0), 48.0, {"kind": "PSU", "id": "PS-1"})
+		self.assertEqual(self.ask("PSU", "PS 1", "PS-"), "PS-01", "the cleaned tag is still checked for a clash")
+		self.assertIn("PS-1 is taken; using PS-01.", self.said())
+		for typed in ("CAB 1", "  Joe's  G#2 ", "A" * 50, "-lead"):
+			with self.subTest(typed):
+				cleaned = self.lisp.call("il-id-clean", typed.strip())
+				self.assertEqual(cleaned, ilq_schema.clean_id(typed.strip()))
+				self.assertRegex(cleaned, ilq_schema.CAD_ID)
+
+	def test_ilpsu_and_ilgroup_take_a_typed_tag_as_a_valid_id(self):
+		self.lisp.set("getpoint", lambda *a: lst([0.0, -100.0, 0.0]))
+		self.answers.update(getstring=["PS 1"], **{"il-choose": ["Choose in the System Designer"]})
+		self.lisp.call("c:ILPSU")
+		psu = self.entity("PSU")[0]
+		self.assertEqual(self.drawing.xdata[psu]["id"], "PS-1")
+		self.assertEqual(self.drawing.value(self.drawing.attribute(psu, "TAG"), 1), "PS-1")
+		self.drawing.selection = [self.make_run(), self.make_run("1B", "L1-02")]
+		self.answers.update(getkword=["New", "Yes", "Shared"], getstring=["G 1", ""])
+		self.lisp.call("c:ILGROUP")
+		group = self.entity("GROUP")[0]
+		self.assertEqual(self.drawing.xdata[group]["id"], "G-1")
+		self.assertEqual(self.drawing.value(self.drawing.attribute(group, "TAG"), 1), "G-1")
+
+	def old_drawing(self):
+		"""A drawing from a toolkit before 0.13.2: typed tags with spaces and an apostrophe, referenced
+		everywhere a cabinet, PSU, control or group id can be."""
+		d = self.drawing
+		outline = d.polyline(
+			"C0", [(0, 0), (24, 0), (24, 18), (0, 18)], {"kind": "CABINET", "id": "CAB 1", "rating": "Dry", "access": "", "self": "C0"}
+		)
+		block = d.insert(
+			"C1", "IL-CABINET", (200.0, 0.0, 0.0), 48.0, {"kind": "CABINET", "id": "Joe's cab", "rating": "Damp", "self": "C1"},
+			[("TAG", "Joe's cab", (200.0, 18.0, 0.0), 6.0)],
+		)
+		run = self.make_run(cabinet="CAB 1")
+		self.make_run("1B", "L1-02")
+		taken = d.insert("50", "IL-PSUTAG", (0.0, 50.0, 0.0), 48.0, {"kind": "PSU", "id": "PS-1", "self": "50"}, [("TAG", "PS-1", (0.0, 50.0, 0.0), 4.5)])
+		psu = d.insert(
+			"51", "IL-PSUTAG", (6.0, 9.0, 0.0), 48.0, {"kind": "PSU", "id": "PS 1", "cabinet": "CAB 1", "runs": "L1-01", "self": "51"},
+			[("TAG", "PS 1", (6.0, 9.0, 0.0), 4.5)],
+		)
+		control = d.insert(
+			"60", "IL-CONTROLLER", (12.0, 9.0, 0.0), 19.2,
+			{"kind": "CONTROL", "id": "CTL 1", "item_code": "DMXC-TW-BK-WALL", "cabinet": "CAB 1", "start": "auto", "self": "60"},
+			[("TAG", "CTL 1", (12.0, 9.0, 0.0), 4.5)],
+		)
+		decoder = d.insert(
+			"61", "IL-DECODER", (18.0, 9.0, 0.0), 19.2,
+			{"kind": "CONTROL", "id": "DEC 1", "item_code": "DMXD-PWM-5C-SF", "cabinet": "Joe's cab", "universe": "1", "start": "auto",
+			 "control_from": "CTL 1", "self": "61"},
+			[("TAG", "DEC 1", (18.0, 9.0, 0.0), 4.5)],
+		)
+		group = d.insert(
+			"70", "IL-GROUPTAG", (0.0, -20.0, 0.0), 48.0,
+			{"kind": "GROUP", "id": "G 1", "type": "L1", "runs": "L1-02", "include": "1", "allocation": "grouped", "self": "70"},
+			[("TAG", "G 1", (0.0, -20.0, 0.0), 4.5), ("RUNS", "", (0.0, -26.0, 0.0), 4.5), ("PART", "", (0.0, -32.0, 0.0), 4.5)],
+		)
+		lv = d.polyline("80", [(6, 9), (0, -20)], {"kind": "WIRE", "id": "W-01", "from": "PS 1", "to": "G 1", "wire": "lv", "self": "80"}, closed=False)
+		data = d.polyline("81", [(12, 9), (18, 9)], {"kind": "WIRE", "id": "W-02", "from": "CTL 1", "to": "DEC 1", "wire": "data", "self": "81"}, closed=False)
+		self.store["ZONES"] = json.dumps([{"id": "ZN-1", "name": "Cove", "method": "DMX512", "control": "DEC 1", "port": "1", "runs": ["L1-01"]}])
+		self.store["OVERRIDES"] = json.dumps([{"code": "PSU_NOT_IN_CABINET", "ref": "Joe's cab", "note": "Fed from the panel"}])
+		return locals()
+
+	def package(self):
+		self.lisp.set("getvar", lambda name: "job.dwg" if name == "DWGNAME" else None)
+		model = alist(self.lisp.call("il-model"))
+		model["drawing"] = to_alist({**alist(model["drawing"]), "hash": "sha256:" + "c" * 64, "rev": 1})
+		model = to_alist(model)
+		catalog = self.lisp.call("il-catalog-read", str(FIXTURES / "catalog.sample.json"))
+		issues = self.lisp.call("il-check", model, catalog, "2026-12-16")
+		return to_python_json(self.lisp.call("il-package", model, catalog, issues, "AutoCAD 2025"))
+
+	def test_ilupdate_repairs_typed_tags_and_every_reference(self):
+		d = self.drawing
+		old = self.old_drawing()
+		before = self.package()
+		self.lisp.call("il-update-all", mini_lisp.T)
+		xdata = {name: d.xdata[old[name]] for name in ("outline", "block", "run", "psu", "control", "decoder", "group", "lv", "data")}
+		self.assertEqual(
+			{name: x["id"] for name, x in xdata.items() if name not in ("run", "lv", "data")},
+			{"outline": "CAB-1", "block": "Joes-cab", "psu": "PS-1-2", "control": "CTL-1", "decoder": "DEC-1", "group": "G-1"},
+		)
+		self.assertEqual(d.xdata[old["taken"]]["id"], "PS-1", "a valid id is left alone; the new one steps round it")
+		self.assertEqual((xdata["run"]["cabinet"], xdata["psu"]["cabinet"], xdata["control"]["cabinet"]), ("CAB-1", "CAB-1", "CAB-1"))
+		self.assertEqual((xdata["decoder"]["cabinet"], xdata["decoder"]["control_from"]), ("Joes-cab", "CTL-1"))
+		self.assertEqual((xdata["lv"]["from"], xdata["lv"]["to"], xdata["data"]["from"], xdata["data"]["to"]), ("PS-1-2", "G-1", "CTL-1", "DEC-1"))
+		self.assertEqual(json.loads(self.store["ZONES"])[0]["control"], "DEC-1")
+		self.assertEqual(json.loads(self.store["OVERRIDES"])[0]["ref"], "Joes-cab")
+		for name, tag in (("block", "Joes-cab"), ("psu", "PS-1-2"), ("control", "CTL-1"), ("decoder", "DEC-1"), ("group", "G-1")):
+			self.assertEqual(d.value(d.attribute(old[name], "TAG"), 1), tag, name)
+		label = next(e for e in d.order if d.value(e, 2) == "IL-CABTAG" and d.xdata[e].get("owner") == "C0")
+		self.assertEqual(d.value(d.attribute(label, "TAG"), 1), "CAB-1")
+		self.assertIn("Cabinet CAB 1 is now CAB-1.", self.said())
+		self.assertIn("PSU PS 1 is now PS-1-2.", self.said())
+		# The package validates, and the portal gives a package from the old drawing the same ids.
+		package = self.package()
+		with load_service(ROOT + ".system_design.ilq_schema") as (module, _frappe):
+			self.assertEqual(module.validate_package(package), [])
+			self.assertNotEqual(module.validate_package(json.loads(json.dumps(before))), [])
+			repaired = module.parse_package(json.dumps(before))
+		for section in ("cabinets", "psus", "controls", "groups", "wire_paths", "zones"):
+			self.assertEqual(repaired[section], module.with_defaults(package)[section], section)
+		self.assertEqual(repaired["check"]["overrides"], package["check"]["overrides"])
+		# A second pass has nothing left to do.
+		snapshot = {e: dict(d.xdata[e]) for e in d.order}
+		self.assertEqual(self.lisp.call("il-repair-tag-ids", None), 0)
+		self.assertEqual(snapshot, {e: dict(d.xdata[e]) for e in d.order})
+
+
 class TemplateDetails(unittest.TestCase):
 	"""What the toolkit does with the catalog's template details (CAD catalog plan WP6)."""
 

@@ -227,10 +227,17 @@
 )
 
 ;; An id for a new KIND entity: the typed one when it is free, else the next free one after PREFIX.
-(defun il-ask-id (kind message prefix / suggested id)
-  (setq suggested (il-next-id kind prefix) id (il-trim (il-ask message suggested)))
+;; The typed tag is cleaned to a valid CAD id first (il-id-clean, 0.13.2), saying what it became: the
+;; ilq/2 package refuses a space or any character but letters, digits, ".", "_" and "-", so "CAB 1" is
+;; CAB-1.
+(defun il-ask-id (kind message prefix / suggested typed id)
+  (setq suggested (il-next-id kind prefix) typed (il-trim (il-ask message suggested)) id (il-id-clean typed))
+  (if (and (/= id "") (/= id typed))
+    (princ (strcat "\nA tag is letters, digits, \".\", \"_\" and \"-\": " typed " is " id "."))
+  )
   (cond
-    ((= id "") suggested)
+    ((= typed "") suggested)
+    ((= id "") (princ (strcat "\n" typed " has no letters or digits for a tag; using " suggested ".")) suggested)
     ((il-find-id kind id) (princ (strcat "\n" id " is taken; using " suggested ".")) suggested)
     (T id)
   )

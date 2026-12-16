@@ -84,6 +84,40 @@ class IlqContract(unittest.TestCase):
 		self.assertEqual(parsed["fixtures"][-1]["room"], "Z-116-WOMENS-RESTROOM")
 		self.assertEqual(parsed["runs"][0]["room"], "Z-116-WOMENS-RESTROOM")
 
+	def test_typed_tag_ids_from_older_toolkits_are_repaired(self):
+		# Toolkits before 0.13.2 kept a typed cabinet, PSU, control or group tag as typed ("CAB 1"); the
+		# import gives each a valid id and points every reference at it.
+		def renamed(package, names):
+			text = json.dumps(package)
+			for old, new in names.items():
+				text = text.replace(f'"{old}"', f'"{new}"')
+			return json.loads(text)
+
+		package = renamed(
+			fixture("valid/job-20-runs.json"),
+			{"CAB-1": "CAB 1", "PS-01": "PS 01", "PS-02": "PS 03", "CTL-01": "Joe's CTL", "DEC-02": "!!!"},
+		)
+		package["check"]["overrides"].append({"code": "PSU_NOT_IN_CABINET", "ref": "CAB 1", "note": "On site"})
+		self.assertNotEqual(self.module.validate_package(copy.deepcopy(package)), [])
+		parsed = self.module.parse_package(json.dumps(package))
+		self.assertEqual([cabinet["id"] for cabinet in parsed["cabinets"]], ["CAB-1", "CAB-2"])
+		self.assertEqual([psu["id"] for psu in parsed["psus"]], ["PS-01", "PS-03-2", "PS-03"])
+		self.assertEqual([control["id"] for control in parsed["controls"]], ["Joes-CTL", "DEC-01", "CTL"])
+		self.assertEqual({run["cabinet"] for run in parsed["runs"] if run["id"].startswith("L1-")}, {"CAB-1"})
+		self.assertEqual([psu["cabinet"] for psu in parsed["psus"]], ["CAB-1", "CAB-1", "CAB-2"])
+		self.assertEqual([control.get("cabinet") for control in parsed["controls"]], [None, "CAB-1", "CAB-1"])
+		self.assertEqual(parsed["controls"][1]["control_from"], "Joes-CTL")
+		self.assertEqual({zone["control"]["id"] for zone in parsed["zones"]}, {"Joes-CTL"})
+		self.assertEqual(parsed["wire_paths"][0]["from"], "PS-01")
+		self.assertEqual(
+			[o["ref"] for o in parsed["check"]["overrides"]], ["L7-01", "CAB-1"], "an override follows its cabinet"
+		)
+		self.assertEqual(self.module.repair_tag_ids(parsed), {}, "valid ids are left alone")
+
+		group = renamed(fixture("valid/group-stack.json"), {"G-01": "G 01"})
+		parsed = self.module.parse_package(json.dumps(group))
+		self.assertEqual((parsed["groups"][0]["id"], parsed["wire_paths"][0]["to"]), ("G-01", "G-01"))
+
 	def test_handles_are_unique_ignoring_case(self):
 		package = fixture("valid/minimal.json")
 		run = copy.deepcopy(package["runs"][0])

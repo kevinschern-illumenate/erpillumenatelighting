@@ -101,6 +101,13 @@ Golden cases and fixtures live with the System Designer's so Python, TypeScript 
   `w_per_ft_circuit` (`cad_subset.split_w_per_ft`), so Separate Feeds keeps the one-strip max run and
   Single Feed halves its watt limit for two strips; PROFILE_OVER_WATTS compares the fixture W/ft. An older toolkit
   splits on the fixture W/ft (shorter runs than the configurator in Separate Feeds; never longer).
+- **Typed tags (0.13.2).** A cabinet, PSU, control or group tag typed at ILCAB, ILPSU, ILCTRL or ILGROUP is
+  cleaned like a room id (`il-id-clean`: apostrophes and quotes dropped, any other character but letters,
+  digits, `.`, `_` and `-` turned into `-`) and the prompt says what it became: "CAB 1" is `CAB-1`. A tag
+  that is taken, or has nothing left, gets the next free one. ILUPDATE (so ILCHECK and ILQUOTE) repairs
+  tags older toolkits kept as typed (`il-repair-tag-ids`) and points run, PSU and control cabinets, control
+  sources, wire ends, zone controls and overrides at the new ids; the portal repairs older packages the
+  same way (`ilq_schema.repair_tag_ids`).
 - **Minimum toolkit version.** A catalog's optional `settings.min_toolkit_version` (dotted integers,
   `il-version<`) newer than `*il-version*` prints a warning on ILCATALOG and the first catalog load (and in
   ILVERSION) to download the current toolkit from the portal Resources page; ILCHECK adds the warning

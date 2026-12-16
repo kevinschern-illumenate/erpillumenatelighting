@@ -291,6 +291,21 @@ fixture style" now walks a linear template's options as the portal's linear conf
 Bundle `public/cad_toolkit/ilLumenate-cad-toolkit-0.7.0.zip`. Download the catalog again after deploying:
 older catalogs have no `linear` data, so the new option says there is nothing to configure.
 
+## Valid typed tags, toolkit 0.13.2 (2026-12-16)
+
+`il-ask-id` (ILCAB, ILPSU, ILCTRL, ILGROUP) kept a typed tag as typed and checked only that it was free,
+so "CAB 1" went into the `ilq/2` package and the portal refused it: every id must match the CadId
+`^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$`. This is the room id fix of 0.10.2 applied to typed tags.
+
+| Part | Built | Where |
+| --- | --- | --- |
+| AutoCAD | `il-ask-id` cleans the typed tag with `il-id-clean` and says what it became ("CAB 1 is CAB-1"); the cleaned tag is still checked against the kind's ids, and a taken tag, or one with no letters or digits, gets the next free one | `il-core.lsp` |
+| Repair | ILUPDATE (and so ILCHECK and ILQUOTE) runs `il-repair-tag-ids` after `il-repair-room-ids`: a cabinet, PSU, control or group whose id fails `il-cad-id-p` gets `il-id-clean` of it (`CAB`, `PS`, `CTL` or `G` when nothing is left), made unique among runs, cabinets, PSUs, controls and groups with `il-unique-id`. Run, PSU and control `cabinet`, control `control_from`, wire `from`/`to`, zone `control` (ZONES) and override `ref` (OVERRIDES) follow; a block's TAG attribute is set, and cabinet labels, PSU and group tags are redrawn by the rest of ILUPDATE | `il-commands.lsp` (`*il-typed-id-kinds*`, `il-rename-refs`) |
+| Portal | `parse_package` runs `ilq_schema.repair_tag_ids` after `repair_room_ids`, before validation: the same ids for `cabinets`, `psus`, `controls` and `groups`, with `runs`/`psus`/`controls[].cabinet`, `controls[].control_from`, `zones[].control.id`, `wire_paths[].from`/`to` and `check.overrides[].ref` updated, so packages from older toolkits import | `system_design/ilq_schema.py` (`TAG_KINDS`) |
+| Tests | `TagIds` in `test_cad_lisp.py` (typed tags, ILPSU and ILGROUP, an older drawing repaired by ILUPDATE whose package validates and matches the portal's repair); `test_typed_tag_ids_from_older_toolkits_are_repaired` in `test_cad_ilq_schema.py` | `tests/portal_unit/` |
+
+Bundle `public/cad_toolkit/ilLumenate-cad-toolkit-0.13.2.zip`.
+
 ## Multi-strip linear fixtures, toolkit 0.13.0 (2026-12-15)
 
 Linear templates can hold two to four tape strips per extrusion (`tape_strip_count`,

@@ -415,6 +415,73 @@ def repair_room_ids(package):
 	return renamed
 
 
+# The sections whose ids are typed tags in the toolkit (``il-ask-id``), with the id a tag with nothing
+# usable left becomes; the toolkit's ``*il-typed-id-kinds*`` lists the same, in the same order.
+TAG_KINDS = (("cabinets", "CAB"), ("psus", "PS"), ("controls", "CTL"), ("groups", "G"))
+
+
+def repair_tag_ids(package):
+	"""Give cabinets, PSUs, controls and groups a valid id where toolkits before 0.13.2 kept a typed tag
+	the schema refuses ("CAB 1"), and point every reference at it: run, PSU and control ``cabinet``,
+	control ``control_from``, wire ends, zone controls and check overrides. A new id is unique among
+	runs, cabinets, PSUs, controls and groups; the toolkit's ``il-repair-tag-ids`` makes the same ids.
+	Returns ``{section: {old: new}}`` for the sections that changed."""
+	if not isinstance(package, dict):
+		return {}
+
+	def rows(section):
+		value = package.get(section)
+		return [row for row in value if isinstance(row, dict)] if isinstance(value, list) else []
+
+	used = {
+		row.get("id")
+		for section in ("runs", *(name for name, _ in TAG_KINDS))
+		for row in rows(section)
+		if isinstance(row.get("id"), str)
+	}
+	renamed = {}
+	for section, fallback in TAG_KINDS:
+		section_map = {}
+		for row in rows(section):
+			old = row.get("id")
+			if not isinstance(old, str) or CAD_ID.match(old):
+				continue
+			if old not in section_map:
+				section_map[old] = unique_id(clean_id(old) or fallback, used)
+				used.add(section_map[old])
+			row["id"] = section_map[old]
+		if section_map:
+			renamed[section] = section_map
+	if not renamed:
+		return {}
+	cabinets, controls = renamed.get("cabinets", {}), renamed.get("controls", {})
+	ends = {}
+	for section, _ in TAG_KINDS:
+		for old, new in renamed.get(section, {}).items():
+			ends.setdefault(old, new)
+
+	def rename(row, key, names):
+		if row.get(key) in names:
+			row[key] = names[row[key]]
+
+	for section in ("runs", "psus", "controls"):
+		for row in rows(section):
+			rename(row, "cabinet", cabinets)
+	for row in rows("controls"):
+		rename(row, "control_from", controls)
+	for row in rows("zones"):
+		if isinstance(row.get("control"), dict):
+			rename(row["control"], "id", controls)
+	for row in rows("wire_paths"):
+		rename(row, "from", ends)
+		rename(row, "to", ends)
+	check = package.get("check")
+	for row in (check.get("overrides") if isinstance(check, dict) else None) or []:
+		if isinstance(row, dict):
+			rename(row, "ref", ends)
+	return renamed
+
+
 def parse_package(content):
 	"""Parse ``content`` (text, bytes or a dict), check it, and return it with defaults filled in."""
 	if isinstance(content, (bytes, bytearray)):
@@ -429,6 +496,7 @@ def parse_package(content):
 		except ValueError:
 			raise PackageError(["(root): the package is not valid JSON"]) from None
 	repair_room_ids(content)
+	repair_tag_ids(content)
 	problems = validate_package(content)
 	if problems:
 		raise PackageError(problems)
