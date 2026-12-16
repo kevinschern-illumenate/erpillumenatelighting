@@ -21,6 +21,9 @@ from frappe.utils import add_days, getdate, nowdate
 from illumenate_lighting.kevins_desk.cc import gateway
 
 LIMIT = 25
+# Projects whose Tasks are someone else's review queue: their assignment ToDos never reach the desk.
+# PROJ-0035 "Spec Generation" is Reigine's spec-sheet review list.
+HIDDEN_PROJECTS = ("PROJ-0035",)
 OPEN_SO = ["To Deliver and Bill", "To Deliver"]
 OPEN_PO = ["To Receive and Bill", "To Receive"]
 TAG_LINE = re.compile(r"\[(ad-hoc|email|review|cleanup|meeting)\] Owners:.*$", re.S)
@@ -212,6 +215,20 @@ def todo_title(description):
 	return (text[:157] + "...") if len(text) > 160 else (text or "(no description)")
 
 
+def hidden_tasks(names):
+	"""The Tasks among ``names`` that belong to a HIDDEN_PROJECTS project."""
+	names = sorted({n for n in names if n})
+	if not names or not HIDDEN_PROJECTS:
+		return set()
+	return set(
+		frappe.get_all(
+			"Task",
+			filters={"name": ["in", names], "project": ["in", list(HIDDEN_PROJECTS)]},
+			pluck="name",
+		)
+	)
+
+
 def todos(user, today):
 	rows = frappe.get_list(
 		"ToDo",
@@ -229,8 +246,11 @@ def todos(user, today):
 		order_by="date asc",
 		limit_page_length=200,
 	)
+	hidden = hidden_tasks(r["reference_name"] for r in rows if r.get("reference_type") == "Task")
 	out = []
 	for r in rows:
+		if r.get("reference_type") == "Task" and r.get("reference_name") in hidden:
+			continue
 		due = getdate(r["date"]) if r.get("date") else None
 		bucket = (
 			"undated" if not due else "overdue" if due < today else "today" if due == today else "upcoming"

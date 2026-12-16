@@ -539,6 +539,51 @@ class PipelineWidgets(unittest.TestCase):
 			self.assertEqual(t("Plain text, no paragraphs"), "Plain text, no paragraphs")
 			self.assertEqual(t(""), "(no description)")
 
+	def test_todos_for_tasks_in_a_hidden_project_stay_off_the_desk(self):
+		rows = [
+			{
+				"name": "T-spec",
+				"description": "<p>ILL-AZ01-SW</p>",
+				"date": None,
+				"priority": "Medium",
+				"reference_type": "Task",
+				"reference_name": "TASK-68",
+			},
+			{
+				"name": "T-task",
+				"description": "<p>Run Task 4 pre-checks</p>",
+				"date": None,
+				"priority": "Medium",
+				"reference_type": "Task",
+				"reference_name": "TASK-7",
+			},
+			{
+				"name": "T-qtn",
+				"description": "<p>Quote lobby</p>",
+				"date": None,
+				"priority": "High",
+				"reference_type": "Quotation",
+				"reference_name": "TASK-68",
+			},
+		]
+		with pipeline(todos=rows) as (pipe, frappe, _gw):
+			frappe.get_all = MagicMock(return_value=["TASK-68"])
+			data = pipe.build(OWNER, TODAY)
+		self.assertEqual([t["name"] for t in data["todos"]], ["T-qtn", "T-task"])
+		args, kwargs = frappe.get_all.call_args
+		self.assertEqual(args, ("Task",))
+		self.assertEqual(
+			kwargs["filters"],
+			{"name": ["in", ["TASK-68", "TASK-7"]], "project": ["in", list(pipe.HIDDEN_PROJECTS)]},
+		)
+		self.assertIn("PROJ-0035", pipe.HIDDEN_PROJECTS)
+
+	def test_todos_without_task_links_never_look_up_tasks(self):
+		with pipeline(todos=TODOS) as (pipe, frappe, _gw):
+			frappe.get_all = MagicMock(return_value=[])
+			pipe.build(OWNER, TODAY)
+		frappe.get_all.assert_not_called()
+
 	def test_todo_failure_is_reported_not_raised(self):
 		with pipeline() as (pipe, frappe, _gw):
 			frappe.get_list.side_effect = PermissionError("no")
