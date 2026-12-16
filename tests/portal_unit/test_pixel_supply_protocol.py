@@ -21,7 +21,11 @@ SUPPLY = {
 
 def tape(protocol="SPI", package=PIXEL_PACKAGE, **values):
 	return Record(
-		doctype="ilL-Spec-LED Tape", input_voltage="24VDC", input_protocol=protocol, led_package=package, **values
+		doctype="ilL-Spec-LED Tape",
+		input_voltage="24VDC",
+		input_protocol=protocol,
+		led_package=package,
+		**values,
 	)
 
 
@@ -90,7 +94,10 @@ class TapeAndNeon(unittest.TestCase):
 class OtherCallers(unittest.TestCase):
 	def test_linear_run_limit(self):
 		catalog = recorder()
-		with load_service(ROOT + ".api.linear_power", {ROOT + ".api.driver_catalog": catalog}) as (linear, frappe):
+		with load_service(ROOT + ".api.linear_power", {ROOT + ".api.driver_catalog": catalog}) as (
+			linear,
+			frappe,
+		):
 			pixel_flags(frappe)
 			frappe.get_doc.return_value = tape()
 			linear.run_watt_limit("TPL", Record(tape_spec="PX16"))
@@ -113,7 +120,11 @@ class OtherCallers(unittest.TestCase):
 			ROOT + ".api.driver_catalog": catalog,
 			ROOT + ".api.tape_neon_build": types.SimpleNamespace(
 				item_row=lambda item, qty, role: {
-					"item_code": item, "qty": qty, "stock_uom": "Nos", "uom": "Nos", "role": role
+					"item_code": item,
+					"qty": qty,
+					"stock_uom": "Nos",
+					"uom": "Nos",
+					"role": role,
 				}
 			),
 			ROOT + ".api.tape_neon_pricing": types.SimpleNamespace(selling_amount=lambda item, qty: 20 * qty),
