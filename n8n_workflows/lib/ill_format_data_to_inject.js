@@ -871,7 +871,8 @@ const mappingScript = `<script>
                   'location rating': 'location_rating',
               };
               const columns = Array.from(supplySection.querySelectorAll('.table-title-wrapper .table-title'))
-                  .map(el => SUPPLY_COLUMNS[el.innerText.trim().toLowerCase()] || null);
+                  // textContent: the same text, and also there in a test DOM without innerText.
+                  .map(el => SUPPLY_COLUMNS[(el.textContent || el.innerText || '').trim().toLowerCase()] || null);
               Array.from(body.children).forEach(child => child.remove());
               supplies.forEach((supply, r) => {
                   const line = pattern.cloneNode(true);

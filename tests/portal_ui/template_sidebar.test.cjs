@@ -26,6 +26,8 @@ function render(t, doc) {
   const events = {};
   const context = {
     $,
+    // The script also sets window.illApplySpecCalculations for the Spec Sheet menu.
+    window: {},
     __: (s) => s,
     frappe: {
       ui: {
