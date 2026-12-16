@@ -591,37 +591,45 @@ Still open: nothing.
   copy is built with `--hidden-field hidden-from-public` and sends it on a PUBLISH job. The staging copy is still
   built without it until staging2's collection has the field.
 
-## 5.3 Case study blocks (2026-12-16)
+## 5.3 Case study (2026-12-16)
 
-The old Case Study text box is replaced by a **Case Study** table: one row per block, each with a layout. ERP
-holds the content; the layout is drawn by one file, `illumenate_lighting/public/js/case_study_layouts.js`, in two
-places: the preview on the gallery form and the Webflow gallery page (a code embed generated from that file).
+The old Case Study text box is replaced by a **Case Study** table. ERP holds the content; the layout is drawn by one
+file, `illumenate_lighting/public/js/case_study_layouts.js`, in two places: the preview on the gallery form and the
+Webflow gallery page (a code embed generated from that file).
 
-| Layout | Slots | Image |
-|---|---|---|
-| Text only | text | none |
-| Heading only | heading | none |
-| Heading & Text + Image | heading and text stacked in one column, next to the image | Image side (blank: left), Width |
-| Image + Text | text | left, Width |
-| Text + Image | text | right, Width |
-| Full width image | none | Width (blank = 100) |
-| Two images | none | two pictures of equal width in one row |
-| Three images | none | three pictures of equal width in one row |
-| Quote + Image | quote, attribution | Image side (blank: left), Width |
-| Image / Text / Image | text between two images | Width = the text column (blank = 50) |
-| Text + Image + Image | text, then two images, each in its own column | Width = the text column (blank = 50) |
-| Quote only | quote, attribution | none |
+A row is either a **Group** or an **Element**.
 
-- Text in a side-by-side row lines up with the top of the picture. Two and three images stack on a narrow column.
-- **Width** is a share of the row, from 25 to 100 (25, 33, 40, 50, 60, 65, 75, 100). The text takes the rest.
-  100 stacks the image above its text. Every row stacks (image first) when the column is narrower than 700px.
+- **Group:** a grid. Fields: Columns (2 or 3), Rows (1 or more) and, for two columns, Column Widths (25/75, 40/60,
+  50/50, 60/40, 75/25; blank is 50/50). Three columns are always equal thirds. A group is numbered automatically (its
+  `Group #`, read only) and the number stays put when rows are dragged.
+- **Element:** a Heading, Text, Quote (with an attribution) or Image (with alt text). It names its **Group** (a
+  dropdown of group numbers, 1 to 20), its **Column**, its **Row** and an optional **Span** (Rest of columns, Rest of
+  rows, Both), which stretches it over the rest of the group's columns and/or rows. **No group** means the element
+  stands alone, full width, in table order.
+- **Several elements in one cell** stack in table order, so a heading and the text under it can share a cell.
+- **Three column groups hold images only**, plus at most one heading that starts in column 1 and spans the rest of
+  the columns.
+- A group sits where its Group row is in the table. Its elements are matched by number, wherever they are in the
+  table.
+
+How it is drawn:
+
+- Spacing sits on each element, not on the rows: a heading keeps a 0.6em gap under it, everything else 1.5rem
+  (`--cs-item-gap`). A heading therefore stays close to what follows it, in any row or column.
+- Every row of a group is as tall as its content except the last, which takes the rest. A tall picture that spans
+  rows leaves its extra height under the last element of the other column, never as a gap under a heading. (Checked
+  in a real browser.)
+- Text lines up with the top of the picture beside it.
+- When the case study column is narrower than 700px a group stacks to one column: headings first, then text and
+  quotes, then pictures, each in table order. Standalone elements keep their table order.
 - Text is cleaned on the way out (bold, italic, underline, links, lists, line breaks, `h3`/`h4` only).
 - **Sync.** `payload.case_study = {blocks, images}` is sent only when there are rows. n8n writes the blocks as one
   line of JSON to the Webflow plain-text field `case-study-blocks` and the pictures of every block, in block order,
   to the multi-image field `case-study-images` (so Webflow imports them). A block lists its pictures as positions
   in that image list. Both workflow options (`--case-study-blocks-field`, `--case-study-images-field`) must be set
   together; without them the blocks are flattened to rich text and sent to `case-study` as before.
-- **Readiness.** Each layout's slots are required and its pictures must be public images. Warnings: more than about
+- **Readiness.** Each element's content is required, its pictures must be public images, and its group, column and
+  row must exist, with no two elements overlapping (the same cell is fine). Group numbers must be unique. Warnings: more than about
   9,000 characters of JSON (Webflow's plain-text field may stop at 10,000) and more than 25 pictures.
 - **Webflow page.** Paste `docs/webflow/gallery_case_study_embed.html` (generated by
   `python tools/build_case_study_embed.py`; a test fails when it is out of date) into a Code Embed on the Galleries
@@ -629,8 +637,8 @@ places: the preview on the gallery form and the Webflow gallery page (a code emb
   the class `cs-blocks`, and a Collection List bound to the `case-study-images` field with the class `cs-imgs` that
   holds one Image element. The script hides both and draws the case study into the embed. Restyle with the
   `--cs-*` variables on `.ill-cs` (gap, heading and quote size, text colour); fonts are inherited from the page.
-- **Migration.** `patches/migrate_gallery_case_study_to_blocks.py` turns each old Case Study text into blocks (text
-  runs become Text only, pictures in it become Full width image), once, leaving the old column in place.
+- **Migration.** `patches/migrate_gallery_case_study_to_blocks.py` turns each old Case Study text into standalone
+  elements (text runs become Text, pictures in it become Image), once, leaving the old column in place.
   A gallery with blocks shows **Changes not staged** until it is synced again.
 - 2026-12-16: The Case Study field is replaced by this table. The earlier fix that made pictures inside the old
   rich text absolute is superseded by it.

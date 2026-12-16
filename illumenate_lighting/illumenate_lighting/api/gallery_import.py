@@ -84,7 +84,7 @@ def _credits(data: dict) -> list[dict]:
 
 
 def _case_study_blocks(html) -> list[dict]:
-	"""An imported case study (one rich text field) becomes Text only and Full width image blocks."""
+	"""An imported case study (one rich text field) becomes standalone Text and Image elements."""
 	return from_legacy_html(_text(html))
 
 

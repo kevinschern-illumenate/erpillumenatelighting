@@ -129,7 +129,7 @@
    "fieldtype": "Table",
    "label": "Case Study",
    "options": "ilL-Child-Gallery-Case-Study-Block",
-   "description": "Optional. One row per block: pick a layout, then fill the slots it shows. Drag rows to reorder. Leave empty to hide the section."
+   "description": "Optional. Add a Group row (a grid of 2 or 3 columns and some rows), then Element rows (heading, text, quote, image) that name their group, column and row. An element with no group stands alone, full width. Drag rows to reorder. Leave empty to hide the section."
   },
   {
    "fieldname": "case_study_preview",
@@ -267,7 +267,7 @@
  "index_web_pages_for_search": 1,
  "make_attachments_public": 1,
  "links": [],
- "modified": "2026-12-16 11:00:00.000000",
+ "modified": "2026-12-16 17:00:00.000000",
  "modified_by": "Administrator",
  "module": "ilLumenate Lighting",
  "name": "ilL-Webflow-Gallery",

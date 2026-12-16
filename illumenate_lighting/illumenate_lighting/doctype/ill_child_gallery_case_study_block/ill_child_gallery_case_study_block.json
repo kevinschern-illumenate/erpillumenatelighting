@@ -6,121 +6,170 @@
  "editable_grid": 1,
  "engine": "InnoDB",
  "field_order": [
-  "layout",
+  "kind",
+  "group_no",
+  "group_columns",
+  "group_rows",
+  "column_widths",
+  "element_group",
+  "element_type",
+  "position_column",
+  "element_column",
+  "element_row",
+  "element_span",
+  "content_section",
   "heading",
   "text",
   "quote",
   "quote_attribution",
-  "image_column",
   "image",
-  "alt_text",
-  "image_2",
-  "alt_text_2",
-  "image_3",
-  "alt_text_3",
-  "image_side",
-  "image_width"
+  "alt_text"
  ],
  "fields": [
   {
-   "fieldname": "layout",
+   "fieldname": "kind",
    "fieldtype": "Select",
-   "label": "Layout",
-   "options": "Text only\nHeading only\nHeading & Text + Image\nImage + Text\nText + Image\nFull width image\nTwo images\nThree images\nQuote + Image\nText + Image + Image\nImage / Text / Image\nQuote only",
+   "label": "Row Type",
+   "options": "Group\nElement",
+   "default": "Element",
    "reqd": 1,
    "in_list_view": 1,
-   "columns": 2
+   "columns": 1,
+   "description": "A Group is a grid of columns and rows. An Element (heading, text, quote or image) goes in a group, or stands alone full width."
+  },
+  {
+   "fieldname": "group_no",
+   "fieldtype": "Int",
+   "label": "Group #",
+   "read_only": 1,
+   "in_list_view": 1,
+   "columns": 1,
+   "depends_on": "eval:doc.kind=='Group'",
+   "description": "Numbered automatically. Elements pick it from their Group dropdown."
+  },
+  {
+   "fieldname": "group_columns",
+   "fieldtype": "Select",
+   "label": "Columns",
+   "options": "2\n3",
+   "default": "2",
+   "depends_on": "eval:doc.kind=='Group'",
+   "description": "Three columns hold images only (and one heading across the top)."
+  },
+  {
+   "fieldname": "group_rows",
+   "fieldtype": "Int",
+   "label": "Rows",
+   "default": "1",
+   "depends_on": "eval:doc.kind=='Group'"
+  },
+  {
+   "fieldname": "column_widths",
+   "fieldtype": "Select",
+   "label": "Column Widths (%)",
+   "options": "\n25/75\n40/60\n50/50\n60/40\n75/25",
+   "depends_on": "eval:doc.kind=='Group' && doc.group_columns!='3'",
+   "description": "Blank: 50/50. Three columns are always equal."
+  },
+  {
+   "fieldname": "element_group",
+   "fieldtype": "Select",
+   "label": "Group",
+   "options": "\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n17\n18\n19\n20",
+   "in_list_view": 1,
+   "columns": 1,
+   "depends_on": "eval:doc.kind!='Group'",
+   "description": "Blank: the element stands alone, full width."
+  },
+  {
+   "fieldname": "element_type",
+   "fieldtype": "Select",
+   "label": "Element",
+   "options": "Heading\nText\nQuote\nImage",
+   "in_list_view": 1,
+   "columns": 1,
+   "depends_on": "eval:doc.kind!='Group'"
+  },
+  {
+   "fieldname": "position_column",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "element_column",
+   "fieldtype": "Select",
+   "label": "Column",
+   "options": "1\n2\n3",
+   "default": "1",
+   "in_list_view": 1,
+   "columns": 1,
+   "depends_on": "eval:doc.kind!='Group' && doc.element_group"
+  },
+  {
+   "fieldname": "element_row",
+   "fieldtype": "Int",
+   "label": "Row",
+   "default": "1",
+   "in_list_view": 1,
+   "columns": 1,
+   "depends_on": "eval:doc.kind!='Group' && doc.element_group"
+  },
+  {
+   "fieldname": "element_span",
+   "fieldtype": "Select",
+   "label": "Span",
+   "options": "\nRest of columns\nRest of rows\nBoth",
+   "depends_on": "eval:doc.kind!='Group' && doc.element_group",
+   "description": "Stretch over the rest of the group's columns and/or rows."
+  },
+  {
+   "fieldname": "content_section",
+   "fieldtype": "Section Break",
+   "label": "Content",
+   "depends_on": "eval:doc.kind!='Group'"
   },
   {
    "fieldname": "heading",
    "fieldtype": "Data",
    "label": "Heading",
-   "in_list_view": 1,
-   "depends_on": "eval:['Heading only', 'Heading & Text + Image'].includes(doc.layout)"
+   "depends_on": "eval:doc.kind!='Group' && doc.element_type=='Heading'"
   },
   {
    "fieldname": "text",
    "fieldtype": "Text Editor",
    "label": "Text",
-   "depends_on": "eval:['Text only', 'Heading & Text + Image', 'Image + Text', 'Text + Image', 'Text + Image + Image', 'Image / Text / Image'].includes(doc.layout)"
+   "depends_on": "eval:doc.kind!='Group' && doc.element_type=='Text'"
   },
   {
    "fieldname": "quote",
    "fieldtype": "Small Text",
    "label": "Quote",
-   "depends_on": "eval:['Quote + Image', 'Quote only'].includes(doc.layout)"
+   "depends_on": "eval:doc.kind!='Group' && doc.element_type=='Quote'"
   },
   {
    "fieldname": "quote_attribution",
    "fieldtype": "Data",
    "label": "Quote Attribution",
    "description": "Full Name, Company",
-   "depends_on": "eval:['Quote + Image', 'Quote only'].includes(doc.layout)"
-  },
-  {
-   "fieldname": "image_column",
-   "fieldtype": "Column Break"
+   "depends_on": "eval:doc.kind!='Group' && doc.element_type=='Quote'"
   },
   {
    "fieldname": "image",
    "fieldtype": "Attach Image",
    "label": "Image",
-   "depends_on": "eval:['Heading & Text + Image', 'Image + Text', 'Text + Image', 'Full width image', 'Two images', 'Three images', 'Quote + Image', 'Text + Image + Image', 'Image / Text / Image'].includes(doc.layout)"
+   "depends_on": "eval:doc.kind!='Group' && doc.element_type=='Image'"
   },
   {
    "fieldname": "alt_text",
    "fieldtype": "Data",
    "label": "Alt Text",
    "description": "Describes the image for screen readers",
-   "depends_on": "eval:['Heading & Text + Image', 'Image + Text', 'Text + Image', 'Full width image', 'Two images', 'Three images', 'Quote + Image', 'Text + Image + Image', 'Image / Text / Image'].includes(doc.layout)"
-  },
-  {
-   "fieldname": "image_2",
-   "fieldtype": "Attach Image",
-   "label": "Second Image",
-   "depends_on": "eval:['Two images', 'Three images', 'Text + Image + Image', 'Image / Text / Image'].includes(doc.layout)"
-  },
-  {
-   "fieldname": "alt_text_2",
-   "fieldtype": "Data",
-   "label": "Second Image Alt Text",
-   "depends_on": "eval:['Two images', 'Three images', 'Text + Image + Image', 'Image / Text / Image'].includes(doc.layout)"
-  },
-  {
-   "fieldname": "image_3",
-   "fieldtype": "Attach Image",
-   "label": "Third Image",
-   "depends_on": "eval:['Three images'].includes(doc.layout)"
-  },
-  {
-   "fieldname": "alt_text_3",
-   "fieldtype": "Data",
-   "label": "Third Image Alt Text",
-   "depends_on": "eval:['Three images'].includes(doc.layout)"
-  },
-  {
-   "fieldname": "image_side",
-   "fieldtype": "Select",
-   "label": "Image Side",
-   "options": "\nLeft\nRight",
-   "description": "Which side the image sits on. Blank: left.",
-   "depends_on": "eval:['Heading & Text + Image', 'Quote + Image'].includes(doc.layout)"
-  },
-  {
-   "fieldname": "image_width",
-   "fieldtype": "Select",
-   "label": "Width (%)",
-   "options": "\n25\n33\n40\n50\n60\n65\n75\n100",
-   "description": "Width of the image. For Image / Text / Image it is the text column's width. Blank: 50, or 100 for a wide image.",
-   "in_list_view": 1,
-   "columns": 1,
-   "depends_on": "eval:['Heading & Text + Image', 'Image + Text', 'Text + Image', 'Full width image', 'Quote + Image', 'Text + Image + Image', 'Image / Text / Image'].includes(doc.layout)"
+   "depends_on": "eval:doc.kind!='Group' && doc.element_type=='Image'"
   }
  ],
  "index_web_pages_for_search": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-12-16 16:00:00.000000",
+ "modified": "2026-12-16 17:00:00.000000",
  "modified_by": "Administrator",
  "module": "ilLumenate Lighting",
  "name": "ilL-Child-Gallery-Case-Study-Block",

@@ -105,9 +105,23 @@ frappe.ui.form.on("ilL-Child-Webflow-Gallery-Image", {
 	}
 });
 
+// A group gets the next free number the moment its row becomes a Group; elements pick that number from their Group
+// dropdown. Numbers stay put when rows are dragged, so elements keep pointing at the same group.
+function numberGroup(frm, cdt, cdn) {
+	const row = locals[cdt][cdn];
+	if (row.kind !== "Group" || row.group_no) return;
+	const used = (frm.doc.case_study_blocks || []).map(r => Number(r.group_no) || 0);
+	frappe.model.set_value(cdt, cdn, "group_no", Math.max(0, ...used) + 1);
+}
+
 // Any edit to a block row redraws the preview.
-const BLOCK_HANDLERS = {};
-for (const field of ["layout", "heading", "text", "quote", "quote_attribution", "image", "alt_text", "image_2", "alt_text_2", "image_3", "alt_text_3", "image_side", "image_width"]) {
+const BLOCK_HANDLERS = {
+	kind(frm, cdt, cdn) {
+		numberGroup(frm, cdt, cdn);
+		queuePreview(frm);
+	}
+};
+for (const field of ["group_no", "group_columns", "group_rows", "column_widths", "element_group", "element_type", "element_column", "element_row", "element_span", "heading", "text", "quote", "quote_attribution", "image", "alt_text"]) {
 	BLOCK_HANDLERS[field] = queuePreview;
 }
 frappe.ui.form.on(BLOCK, BLOCK_HANDLERS);
