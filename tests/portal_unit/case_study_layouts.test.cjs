@@ -30,20 +30,20 @@ function test_standalone_elements() {
   assert.ok(html.startsWith('<div class="ill-cs">') && html.endsWith('</div>'));
   assert.ok(html.includes('<div class="ill-cs-el ill-cs-richtext"><p>Hello</p></div>'), 'text is placed as the ERP cleaned it');
   assert.ok(html.includes('<h3 class="ill-cs-el ill-cs-heading">A &lt;b&gt;title&lt;/b&gt;</h3>'), 'heading is escaped');
-  assert.ok(html.includes('<blockquote class="ill-cs-el ill-cs-quote"><p>Lovely &amp; bright</p><cite>Pat, Acme</cite></blockquote>'));
+  assert.ok(html.includes('<blockquote class="ill-cs-el ill-cs-quote"><p>Lovely &amp; bright</p><cite class="pd-quote-by">Pat, Acme</cite></blockquote>'));
   assert.ok(html.includes('alt="A &quot;one&quot;"') && html.includes('src="https://x.test/a.jpg"'));
   assert.equal(count(html, 'ill-cs-solo ill-cs-solo-'), 4);
   assert.ok(html.includes('ill-cs-solo-heading ill-cs-block-heading'), 'a standalone heading keeps a small gap under it');
-  assert.ok(!render([{ kind: 'item', type: 'quote', quote: 'Q' }], []).includes('<cite>'));
+  assert.ok(!render([{ kind: 'item', type: 'quote', quote: 'Q' }], []).includes('<cite'));
 }
 
 function test_a_quote_is_one_bar_with_the_attribution_under_the_quote() {
   const html = render([{ kind: 'item', type: 'quote', quote: 'Q', attribution: 'Pat' }], []);
   // The bar belongs to the blockquote, which holds both the quote and the attribution.
-  assert.ok(/<blockquote[^>]*><p>Q<\/p><cite>Pat<\/cite><\/blockquote>/.test(html));
+  assert.ok(/<blockquote[^>]*><p>Q<\/p><cite class="pd-quote-by">Pat<\/cite><\/blockquote>/.test(html));
   assert.ok(/\.ill-cs-quote\{[^}]*border-left:3px solid var\(--cs-quote-bar\)/.test(css));
   assert.ok(/\.ill-cs-quote p\{[^}]*font-style:italic/.test(css));
-  assert.ok(/\.ill-cs-quote cite\{[^}]*font-size:\.95rem/.test(css));
+  assert.ok(/:where\(\.ill-cs-quote cite\)\{[^}]*font-size:\.95rem/.test(css));
   assert.ok(!css.includes('text-align:center'), 'quotes line up with the text, not centred');
 }
 

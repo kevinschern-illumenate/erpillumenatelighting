@@ -18,18 +18,23 @@ SOURCE = ROOT / "illumenate_lighting" / "public" / "js" / "case_study_layouts.js
 OUT = ROOT / "docs" / "webflow" / "gallery_case_study_embed.html"
 
 BOOTSTRAP = """(function () {
-  var root = document.querySelector('.cs-root');
-  if (!root) return;
-  var data = document.querySelector('.cs-blocks');
-  var blocks = [];
-  try { blocks = JSON.parse(((data && data.textContent) || '').trim() || '[]'); } catch (e) { blocks = []; }
-  var images = Array.prototype.map.call(document.querySelectorAll('.cs-imgs img'), function (img) {
-    return { url: img.getAttribute('src') || img.currentSrc || '', alt: img.getAttribute('alt') || '' };
-  });
-  IllCaseStudy.mount(root, blocks, images);
-  // No case study: hide the whole section (give it the class cs-section in the Designer).
-  var section = root.closest('.cs-section');
-  if (section && !root.firstChild) section.style.display = 'none';
+  function draw() {
+    var root = document.querySelector('.cs-root');
+    if (!root) return;
+    var data = document.querySelector('.cs-blocks');
+    var blocks = [];
+    try { blocks = JSON.parse(((data && data.textContent) || '').trim() || '[]'); } catch (e) { blocks = []; }
+    var images = Array.prototype.map.call(document.querySelectorAll('.cs-imgs img'), function (img) {
+      return { url: img.getAttribute('src') || img.currentSrc || '', alt: img.getAttribute('alt') || '' };
+    });
+    IllCaseStudy.mount(root, blocks, images);
+    // No case study: hide the whole section (give it the class cs-section in the Designer).
+    var section = root.closest('.cs-section');
+    if (section && !root.firstChild) section.style.display = 'none';
+  }
+  // The embed sits above the data elements on the page, so wait until they exist.
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', draw);
+  else draw();
 })();"""
 
 
