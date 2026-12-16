@@ -37,6 +37,14 @@ class CaseStudyEmbedTest(unittest.TestCase):
 		# The script still hides it too, for a browser without :has or a field holding only spaces.
 		self.assertIn("section.style.display = 'none'", text)
 
+	def test_phones_get_a_read_more_button_for_a_tall_case_study(self):
+		text = load_builder().build()
+		for needle in ("function readMore", "READ_MORE_HEIGHT", "(max-width: 767px)", "pd-readmore", "ill-cs-collapsed", "aria-expanded"):
+			self.assertIn(needle, text)
+		# Nothing is cut on a desktop, and nothing is drawn for an empty case study.
+		self.assertIn("phone.matches && root.offsetHeight", text)
+		self.assertIn("if (root.firstChild) readMore", text)
+
 	def test_it_waits_for_the_data_elements_that_sit_below_it(self):
 		# On the Webflow page the embed is above the case-study text and image list. Run at once, it finds neither
 		# and hides the section (the live Holodeck Wall bug), so it must wait for the document to finish loading.
