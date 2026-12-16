@@ -8,6 +8,8 @@
 - 16:9: a warning (never an error) when the featured image or a gallery image is not 16:9.
 - Power supplies: the template's compatible power supplies become calculated "Recommended
   With" rows in ``compatible_products``; rows added by hand are never touched.
+- Kit tapes (owner, 2026-12-16): an Extrusion Kit's Compatible Tapes become calculated
+  Recommended With rows the same way, each tape template's own Webflow Product.
 """
 
 import json
@@ -169,8 +171,40 @@ def linked_template(doc):
 	return None, None
 
 
+KIT = "ilL-Extrusion-Kit-Template"
+TAPE = "ilL-Tape-Neon-Template"
+
+
+def kit_tape_products(kit):
+	"""The Webflow Products of a kit's Compatible Tapes, in table order, and the tape templates
+	that have none."""
+	tapes = frappe.get_all(
+		"ilL-Child-Kit-Compatible-Tape",
+		filters={"parenttype": KIT, "parent": kit, "parentfield": "compatible_tapes"},
+		pluck="tape_template",
+		order_by="idx asc",
+	)
+	products, missing = [], []
+	for tape in tapes:
+		product = frappe.db.get_value(TAPE, tape, "webflow_product") if tape else None
+		if product and frappe.db.exists("ilL-Webflow-Product", product):
+			if product not in products:
+				products.append(product)
+		elif tape:
+			missing.append(tape)
+	return products, missing
+
+
+def tape_product_names():
+	"""Every Webflow Product of a tape template: the rows the kit calculation manages."""
+	return set(
+		frappe.get_all("ilL-Webflow-Product", filters={"tape_neon_template": ["is", "set"]}, pluck="name")
+	)
+
+
 def recommend_power_supplies(doc):
-	"""Fill the calculated Recommended With rows from the template's power supplies."""
+	"""Fill the calculated Recommended With rows from the template's power supplies, and on an
+	Extrusion Kit from its Compatible Tapes."""
 	from illumenate_lighting.illumenate_lighting import template_power_supplies as supplies
 
 	doctype, name = linked_template(doc)
@@ -184,12 +218,18 @@ def recommend_power_supplies(doc):
 			order_by="idx asc",
 		)
 	products, missing = supplies.power_supply_products(part_numbers)
+	managed = supplies.power_supply_product_names()
+	missing_tapes = []
+	if doctype == KIT:
+		tapes, missing_tapes = kit_tape_products(name)
+		products += [product for product in tapes if product not in products]
+		managed = set(managed) | tape_product_names()
 	products = [product for product in products if product != doc.name]
 	current = [
 		row.as_dict() if hasattr(row, "as_dict") else dict(row)
 		for row in doc.get("compatible_products") or []
 	]
-	rows = calculated_compatibility(current, products, supplies.power_supply_product_names())
+	rows = calculated_compatibility(current, products, managed)
 	if [(r.get("related_product"), r.get("relationship_type"), r.get("is_calculated")) for r in rows] != [
 		(r.get("related_product"), r.get("relationship_type"), r.get("is_calculated")) for r in current
 	]:
@@ -198,6 +238,12 @@ def recommend_power_supplies(doc):
 		frappe.msgprint(
 			_("No power supply Webflow Product found for: {0}").format(", ".join(missing)),
 			title=_("Compatible power supplies"),
+			indicator="orange",
+		)
+	if missing_tapes:
+		frappe.msgprint(
+			_("No Webflow Product found for these compatible tapes: {0}").format(", ".join(missing_tapes)),
+			title=_("Compatible tapes"),
 			indicator="orange",
 		)
 

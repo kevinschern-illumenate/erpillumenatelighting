@@ -90,6 +90,24 @@ class UnsavedTemplateEnrichment(unittest.TestCase):
 		specs = self.module._enrich_fixture_template_specs(product, set(), calculator(template))
 		self.assertNotIn("Tape Compatibility", [row["spec_label"] for row in specs])
 
+	def test_a_kit_template_lists_its_tape_compatibility(self):
+		# Owner, 2026-12-16: on the Extrusion Kit, after Dimensions.
+		self.module._enrich_profile_specs = MagicMock(return_value=[])
+		product = {
+			"name": "template:KIT",
+			"product_type": "Extrusion Kit",
+			"kit_template": "KIT",
+			"specifications": [],
+		}
+		template = Template("ilL-Extrusion-Kit-Template", "KIT", tape_compatibility_size_mm=12.9)
+		self.module._enrich_specifications_from_linked_doctypes(product, calculator(template))
+		row = next(row for row in product["specifications"] if row["spec_label"] == "Tape Compatibility")
+		self.assertEqual((row["spec_value"], row["display_order"]), ('≤ 0.51" (12.9mm)', 46))
+		product["specifications"] = []
+		template = Template("ilL-Extrusion-Kit-Template", "KIT", tape_compatibility_size_mm=0)
+		self.module._enrich_specifications_from_linked_doctypes(product, calculator(template))
+		self.assertNotIn("Tape Compatibility", [row["spec_label"] for row in product["specifications"]])
+
 	def test_a_new_driver_template_lists_its_variants_from_memory(self):
 		template = Template(
 			"ilL-Driver-Template",
