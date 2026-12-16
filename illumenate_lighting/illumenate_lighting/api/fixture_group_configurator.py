@@ -108,6 +108,8 @@ def _preview_member(request, geometry):
 		pricing_inputs = {"tape_neon_template": template, "product_category": family}
 		unit_msrp = result["computed"]["total_price_msrp"]
 		spec = frappe.get_doc("ilL-Spec-LED Tape", result["resolved_items"]["tape_spec"])
+	from illumenate_lighting.illumenate_lighting.api.supply_protocol import supply_output_protocol
+
 	voltage, protocol = spec.get("input_voltage"), spec.get("input_protocol")
 	if not voltage or not protocol:
 		raise ValueError("Member light engines require an approved voltage and output protocol")
@@ -125,6 +127,7 @@ def _preview_member(request, geometry):
 		"circuits": circuits,
 		"voltage": voltage,
 		"output_protocol": protocol,
+		"supply_protocol": supply_output_protocol(spec),
 		"unit_msrp": finite_number(unit_msrp, minimum=0, field="member MSRP"),
 	}
 
@@ -199,6 +202,7 @@ def calculate(request):
 		if compatibility is not None and electrical != compatibility:
 			raise ValueError("All runs in a group need the same input voltage and control protocol")
 		compatibility = electrical
+		supply_protocol = member.get("supply_protocol", member["output_protocol"])
 		member_circuits = [
 			{**c, "run_key": key + ":" + c["run_key"], "member": key} for c in member["circuits"]
 		]
@@ -234,7 +238,11 @@ def calculate(request):
 		runs.append(run_summary(key, labels.get(key, key), geometry, member["build"], member_circuits))
 	drivers, revisions = (
 		candidates(
-			TEMPLATE_TYPES[family], template, *compatibility, request["power"]["dimming_protocol_code"]
+			TEMPLATE_TYPES[family],
+			template,
+			compatibility[0],
+			supply_protocol,
+			request["power"]["dimming_protocol_code"],
 		)
 		if include
 		else ([], {})

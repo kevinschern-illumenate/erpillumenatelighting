@@ -66,11 +66,12 @@ def _drivers(template, spec, watts_per_panel, protocol=None):
 	still builds: the planner then spreads the feeds across as many catalog supplies as it needs.
 	"""
 	from illumenate_lighting.illumenate_lighting.api import driver_catalog
+	from illumenate_lighting.illumenate_lighting.api.supply_protocol import supply_output_protocol
 
 	watts = finite_number(watts_per_panel, minimum=0, field="full panel watts")
 	if watts <= 0:
 		raise ValueError("Full panel wattage must be positive")
-	args = (spec.input_voltage, spec.get("input_protocol"), protocol)
+	args = (spec.input_voltage, supply_output_protocol(spec), protocol)
 	for found, revisions in (
 		driver_catalog.candidates("ilL-LED-Sheet-Template", template, *args),
 		driver_catalog.catalog_candidates(*args),
