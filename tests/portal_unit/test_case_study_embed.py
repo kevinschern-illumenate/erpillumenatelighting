@@ -31,6 +31,13 @@ class CaseStudyEmbedTest(unittest.TestCase):
 			self.assertIn(needle, text)
 		self.assertNotIn("frappe", text)
 
+	def test_it_waits_for_the_data_elements_that_sit_below_it(self):
+		# On the Webflow page the embed is above the case-study text and image list. Run at once, it finds neither
+		# and hides the section (the live Holodeck Wall bug), so it must wait for the document to finish loading.
+		text = load_builder().build()
+		self.assertIn("DOMContentLoaded", text)
+		self.assertIn("document.readyState", text)
+
 
 if __name__ == "__main__":
 	unittest.main()
