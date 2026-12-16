@@ -60,6 +60,23 @@ class PacketManifest(unittest.TestCase):
 		self.assertEqual(manifest[0]["status"], "failed")
 		self.assertIn("after document approval", errors[0])
 
+	def test_kept_documents_are_what_keep_returns(self):
+		# A packet keeps each prepared document as a file path rather than holding its bytes.
+		kept = []
+
+		def keep(content):
+			kept.append(content)
+			return f"/tmp/{len(kept)}.pdf"
+
+		manifest, parts, errors = assemble_manifest(
+			[line("one"), line("two", spec_document_url=None)], lambda _: (pdf_bytes(2), "a.pdf"), keep=keep
+		)
+		self.assertEqual(parts, ["/tmp/1.pdf"])
+		self.assertEqual(len(PdfReader(io.BytesIO(kept[0])).pages), 2)
+		self.assertEqual([entry["status"] for entry in manifest], ["included", "failed"])
+		self.assertEqual(manifest[0]["page_count"], 2)
+		self.assertTrue(errors)
+
 	def test_reference_document_does_not_replace_required_filled_spec(self):
 		manifest, parts, errors = assemble_manifest(
 			[

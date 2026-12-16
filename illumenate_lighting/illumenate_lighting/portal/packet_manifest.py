@@ -27,8 +27,13 @@ def prepare_source(content, filename):
 	return stream.getvalue(), metadata
 
 
-def assemble_manifest(lines, load_source, *, filled=True, cover_pages=0):
-	"""An optional exclusion is explicit; any missing required source blocks success."""
+def assemble_manifest(lines, load_source, *, filled=True, cover_pages=0, keep=None):
+	"""An optional exclusion is explicit; any missing required source blocks success.
+
+	``parts`` holds each included document as ``keep(pdf_bytes)`` returns it (the bytes themselves
+	without ``keep``); a packet keeps a path to a temporary file, so its documents are not all
+	held in memory at once.
+	"""
 	manifest, parts, errors = [], [], []
 	page = cover_pages + 1
 	seen = set()
@@ -82,7 +87,7 @@ def assemble_manifest(lines, load_source, *, filled=True, cover_pages=0):
 				pdf_sha256=hashlib.sha256(pdf).hexdigest(),
 			)
 			page += pages
-			parts.append(pdf)
+			parts.append(keep(pdf) if keep else pdf)
 		except (ValueError, OSError) as error:
 			entry.update(status="failed", reason=str(error))
 			errors.append(f"Line {entry['designation']} ({key}): {error}")

@@ -1,5 +1,7 @@
 """Packet queue deduplication, permissions and worker failure boundaries."""
 
+import io
+import os
 import types
 import unittest
 from datetime import datetime, timedelta
@@ -203,3 +205,93 @@ class LargePacketStorage(unittest.TestCase):
 		file_manager.save_file.assert_called_once()
 		self.assertEqual(result.name, "SMALL")
 		doc.insert.assert_not_called()
+
+
+class SourceDocuments(unittest.TestCase):
+	"""Staff can download what a packet attempt prepared when the packet itself failed."""
+
+	def download(self, manifest, files, staff=True):
+		import json
+		import tempfile
+		import zipfile
+
+		folder = tempfile.TemporaryDirectory()
+		self.addCleanup(folder.cleanup)
+		docs = {}
+		for name, (file_name, content, attached) in files.items():
+			path = os.path.join(folder.name, file_name)
+			if content is not None:
+				with open(path, "wb") as handle:
+					handle.write(content)
+			docs[name] = Record(
+				file_name=file_name,
+				attached_to_doctype="ilL-Export-Job",
+				attached_to_name=attached,
+				get_full_path=lambda path=path: path,
+			)
+		job = Record(name="JOB", export_type="SPEC_SUBMITTAL", manifest_json=json.dumps(manifest))
+		staff_module = types.SimpleNamespace(allowed=MagicMock(return_value=staff))
+		with load_service(ROOT + ".portal.packet_jobs", {ROOT + ".portal.staff": staff_module}) as (
+			module,
+			frappe,
+		):
+			frappe.local.response = types.SimpleNamespace()
+			frappe.get_doc.side_effect = lambda doctype, name: job if doctype == "ilL-Export-Job" else docs[name]
+			module.source_documents("JOB")
+			response = frappe.local.response
+		self.assertEqual((response.type, response.filename), ("download", "JOB-source-documents.zip"))
+		archive = zipfile.ZipFile(io.BytesIO(response.filecontent))
+		return {name: archive.read(name) for name in archive.namelist()}
+
+	def entry(self, start, pages, source_file, designation="WALL", part="KIT-SH01-FR-PV-SV", **values):
+		return {
+			"status": "included",
+			"page_start": start,
+			"page_end": start + pages - 1,
+			"designation": designation,
+			"part_number": part,
+			"quantity": 2,
+			"source_file": source_file,
+			**values,
+		}
+
+	def test_documents_come_in_packet_order_with_a_contents_list(self):
+		manifest = [
+			self.entry(5, 3, "F-PSU", designation="WALL", part="PS-UNIV-24V-100W/3-IP66"),
+			self.entry(1, 2, "F-KIT"),
+			self.entry(3, 2, "F-KIT"),
+			{"status": "failed", "designation": "DEN", "reason": "missing"},
+			self.entry(8, 1, "F-OTHER", designation="DEN"),
+			self.entry(9, 1, "F-GONE", designation="ENTRY"),
+		]
+		files = {
+			"F-KIT": ("kit.pdf", b"%PDF-kit", "JOB"),
+			"F-PSU": ("psu.pdf", b"%PDF-psu", "JOB"),
+			"F-OTHER": ("other.pdf", b"%PDF-other", "OTHER-JOB"),
+			"F-GONE": ("gone.jpg", None, "JOB"),
+		}
+		zipped = self.download(manifest, files)
+		self.assertEqual(
+			sorted(zipped),
+			[
+				"01 WALL KIT-SH01-FR-PV-SV.pdf",
+				"02 WALL KIT-SH01-FR-PV-SV.pdf",
+				"03 WALL PS-UNIV-24V-100W-3-IP66.pdf",
+				"contents.csv",
+			],
+		)
+		self.assertEqual(zipped["01 WALL KIT-SH01-FR-PV-SV.pdf"], b"%PDF-kit")
+		self.assertEqual(zipped["03 WALL PS-UNIV-24V-100W-3-IP66.pdf"], b"%PDF-psu")
+		contents = zipped["contents.csv"].decode().splitlines()
+		self.assertEqual(contents[0], "order,pages,type,part_number,quantity,file,note")
+		self.assertEqual(contents[1], "1,1-2,WALL,KIT-SH01-FR-PV-SV,2,01 WALL KIT-SH01-FR-PV-SV.pdf,")
+		self.assertEqual(contents[4], "4,8-8,DEN,KIT-SH01-FR-PV-SV,2,,not pinned to this packet attempt")
+		self.assertEqual(contents[5], "5,9-9,ENTRY,KIT-SH01-FR-PV-SV,2,,file missing on disk")
+
+	def test_only_staff_can_download(self):
+		with self.assertRaises(PermissionError):
+			self.download([self.entry(1, 1, "F")], {"F": ("a.pdf", b"%PDF", "JOB")}, staff=False)
+
+	def test_an_attempt_without_documents_says_so(self):
+		with self.assertRaisesRegex(ValueError, "prepared no documents"):
+			self.download([{"status": "failed"}], {})

@@ -3,6 +3,9 @@
 import hashlib
 import io
 import json
+import os
+import shutil
+import tempfile
 from urllib.parse import urlsplit
 
 import frappe
@@ -562,6 +565,7 @@ def generate(schedule_name, export_type="SPEC_SUBMITTAL", include_cover=True, *,
 
 	from illumenate_lighting.illumenate_lighting.api import exports
 	from illumenate_lighting.illumenate_lighting.api import spec_submittal as pdf
+	from illumenate_lighting.illumenate_lighting.portal import packet_merge
 	from illumenate_lighting.illumenate_lighting.portal.packet_jobs import (
 		InterruptedPacket,
 		checkpoint,
@@ -598,6 +602,17 @@ def generate(schedule_name, export_type="SPEC_SUBMITTAL", include_cover=True, *,
 	generated = generated_enabled()
 	if generated:
 		include_cover = False
+	# Each document goes to a file here as it is prepared and is merged from disk (packet_merge).
+	workdir = tempfile.mkdtemp(prefix="ill-packet-")
+
+	def keep(content):
+		"""``content`` as a file in ``workdir``; identical documents share one file."""
+		path = os.path.join(workdir, hashlib.sha256(content).hexdigest() + ".pdf")
+		if not os.path.exists(path):
+			with open(path, "wb") as handle:
+				handle.write(content)
+		return path
+
 	try:
 		frappe.flags.ill_packet_job = job_name
 		lock_running(job_name)
@@ -646,7 +661,7 @@ def generate(schedule_name, export_type="SPEC_SUBMITTAL", include_cover=True, *,
 			return content, file.file_name
 
 		pins = {}
-		manifest, parts, errors = assemble_manifest(lines, load_source, cover_pages=cover_pages)
+		manifest, parts, errors = assemble_manifest(lines, load_source, cover_pages=cover_pages, keep=keep)
 		for entry in manifest:
 			entry["source_file"] = pins.get(entry.get("source_url"))
 		frappe.db.set_value(
@@ -696,7 +711,8 @@ def generate(schedule_name, export_type="SPEC_SUBMITTAL", include_cover=True, *,
 			index_pages = count
 		else:
 			raise ValueError("Packet index pagination did not stabilize")
-		prefix = ([cover] if cover else []) + [schedule_pdf, index_pdf]
+		prefix = [keep(document) for document in ([cover] if cover else []) + [schedule_pdf, index_pdf]]
+		cover = schedule_pdf = index_pdf = None
 		cover_pages += schedule_pages + index_pages
 		for entry in manifest:
 			entry["source_file"] = pins.get(entry.get("source_url"))
@@ -719,14 +735,16 @@ def generate(schedule_name, export_type="SPEC_SUBMITTAL", include_cover=True, *,
 		_access, access_error = exports._check_schedule_access(schedule_name)
 		if not _access:
 			raise PermissionError(access_error or "Access revoked")
-		merged = pdf._merge_pdfs(prefix + parts)
-		# Every source is in ``merged`` now; free them before the packet is checked and stored
-		# (a large project's sources are around 90 MB, and the worker holds several copies).
+		# Merged from disk in a child process, JavaScript already removed (packet_merge): the
+		# worker holds neither the sources nor the merge, and survives a merge that cannot finish.
+		merged_path = os.path.join(workdir, "packet.pdf")
+		merged_pages = packet_merge.merge_in_child(prefix + parts, merged_path)
 		prefix = parts = None
-		if not merged or len(PdfReader(io.BytesIO(merged)).pages) != cover_pages + sum(
-			e.get("page_count", 0) for e in manifest
-		):
+		expected_pages = cover_pages + sum(e.get("page_count", 0) for e in manifest)
+		if merged_pages != expected_pages or len(PdfReader(merged_path).pages) != expected_pages:
 			raise ValueError("Merged packet page count does not match its manifest")
+		with open(merged_path, "rb") as handle:
+			merged = handle.read()
 		# INCOMPLETE keeps the job in staff queues; the customer's copy reads like any other packet.
 		result_status = "INCOMPLETE" if errors or notes else "COMPLETE"
 		issue_log, issue_count = _issue_log(manifest, errors, notes, tier_summary(counts))
@@ -767,3 +785,4 @@ def generate(schedule_name, export_type="SPEC_SUBMITTAL", include_cover=True, *,
 		return {"success": False, "export_job": job_name, "message": str(error), "warnings": warnings}
 	finally:
 		frappe.flags.ill_packet_job = previous
+		shutil.rmtree(workdir, ignore_errors=True)

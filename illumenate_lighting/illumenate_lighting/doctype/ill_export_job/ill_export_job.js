@@ -16,5 +16,17 @@ frappe.ui.form.on("ilL-Export-Job", {
 				errors ? "orange" : "blue"
 			);
 		}
+		// Staff fallback: the documents the packet prepared, to put together by hand if it failed.
+		if (
+			["SPEC_SUBMITTAL", "SPEC_SUBMITTAL_FULL"].includes(frm.doc.export_type) &&
+			frm.doc.manifest_json
+		) {
+			frm.add_custom_button(__("Download Source Documents (ZIP)"), () => {
+				window.open(
+					"/api/method/illumenate_lighting.illumenate_lighting.portal.packet_jobs.source_documents?job_name=" +
+						encodeURIComponent(frm.doc.name)
+				);
+			});
+		}
 	},
 });

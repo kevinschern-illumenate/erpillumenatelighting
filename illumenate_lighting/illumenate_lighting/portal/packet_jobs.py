@@ -1,7 +1,13 @@
 """Durable packet jobs. Retries create new attempts and preserve failed inventories."""
 
+import csv
 import hashlib
+import io
 import json
+import os
+import re
+import tempfile
+import zipfile
 
 import frappe
 
@@ -243,6 +249,75 @@ def issue(job_name):
 			DOCTYPE, job.name, {"issued_on": frappe.utils.now(), "issued_by": frappe.session.user}
 		)
 	return {"success": True, "export_job": job.name, "sha256": job.output_sha256}
+
+
+# Staff who prepare submittals; any of them may download a packet's documents (source_documents).
+SOURCE_STAFF = ("engineering", "design_review", "sales", "support")
+
+
+def _zip_name(order, entry, file_name):
+	"""``03 WALL KIT-SH01-FR-PV-SV.pdf``: packet order, Type and part number, the file's extension."""
+	label = " ".join(str(value) for value in (entry.get("designation"), entry.get("part_number")) if value)
+	label = re.sub(r"[^A-Za-z0-9 ._()-]+", "-", label).strip(" .-")[:120] or "document"
+	extension = os.path.splitext(file_name or "")[1].lower() or ".pdf"
+	return f"{order:02d} {label}{extension}"
+
+
+@frappe.whitelist()
+def source_documents(job_name):
+	"""The documents a packet attempt prepared, as a zip in packet order, for staff to put together
+	by hand when the packet itself cannot be built. ``contents.csv`` lists each with its pages.
+
+	The documents are the ones pinned to the attempt (filled spec sheets and literature, scripts
+	removed); the cover, schedule and contents pages are not included. Staff only (``SOURCE_STAFF``).
+	"""
+	from illumenate_lighting.illumenate_lighting.portal.staff import allowed
+
+	if not any(allowed(capability) for capability in SOURCE_STAFF):
+		frappe.throw("A packet's source documents are for ilLumenate staff", frappe.PermissionError)
+	job = frappe.get_doc(DOCTYPE, job_name)
+	if job.export_type not in TYPES:
+		raise ValueError("This is not a packet job")
+	included = sorted(
+		(entry for entry in json.loads(job.manifest_json or "[]") if entry.get("status") == "included"),
+		key=lambda entry: entry.get("page_start") or 0,
+	)
+	if not included:
+		raise ValueError("This packet attempt prepared no documents; retry it first")
+	rows = [["order", "pages", "type", "part_number", "quantity", "file", "note"]]
+	with tempfile.TemporaryFile() as archive:
+		with zipfile.ZipFile(archive, "w", zipfile.ZIP_STORED) as bundle:
+			for order, entry in enumerate(included, 1):
+				pages = (
+					f"{entry.get('page_start')}-{entry.get('page_end')}" if entry.get("page_start") else ""
+				)
+				row = [
+					order,
+					pages,
+					entry.get("designation"),
+					entry.get("part_number"),
+					entry.get("quantity"),
+				]
+				file = frappe.get_doc("File", entry["source_file"]) if entry.get("source_file") else None
+				if not file or (file.attached_to_doctype, file.attached_to_name) != (DOCTYPE, job.name):
+					rows.append([*row, "", "not pinned to this packet attempt"])
+					continue
+				path = file.get_full_path()
+				if not os.path.exists(path):
+					rows.append([*row, "", "file missing on disk"])
+					continue
+				name = _zip_name(order, entry, file.file_name)
+				# Read and written in chunks: the documents are never all in memory.
+				bundle.write(path, name)
+				rows.append([*row, name, ""])
+			text = io.StringIO()
+			csv.writer(text).writerows(rows)
+			bundle.writestr("contents.csv", text.getvalue())
+		archive.seek(0)
+		content = archive.read()
+	frappe.local.response.filename = f"{job.name}-source-documents.zip"
+	frappe.local.response.filecontent = content
+	frappe.local.response.type = "download"
 
 
 def recover():

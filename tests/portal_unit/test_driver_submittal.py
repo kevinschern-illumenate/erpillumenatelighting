@@ -468,6 +468,38 @@ class DriverSubmittal(unittest.TestCase):
 		self.assertIn("DRV has no spec sheet; run Generate Spec on the template", log)
 		self.assertEqual(job_values["issue_count"], 1)
 
+	def test_a_merge_that_runs_out_of_memory_fails_the_packet_with_its_reason(self):
+		# 2026-12-16: a 59 MB packet killed the worker during the merge and the job only said
+		# "Worker interrupted". The merge now runs in its own process from files on disk.
+		import glob
+		import os
+		import tempfile
+
+		from illumenate_lighting.illumenate_lighting.portal import packet_merge
+
+		seen = {}
+
+		def killed(paths, out_path, **kwargs):
+			seen["paths"] = list(paths)
+			seen["exist"] = all(os.path.exists(path) for path in paths)
+			raise packet_merge.MergeError("Merging the packet's documents ran out of memory (3 documents, 59 MB)")
+
+		before = set(glob.glob(os.path.join(tempfile.gettempdir(), "ill-packet-*")))
+		with self.packet_service() as (packets, _pages):
+			exports = sys.modules[ROOT + ".api.exports"]
+			with patch.object(packet_merge, "merge_in_child", side_effect=killed):
+				result = packets.generate("S", "SPEC_SUBMITTAL", include_cover=False, job_name="JOB")
+		self.assertFalse(result["success"])
+		self.assertIn("ran out of memory", result["message"])
+		exports._update_export_job_status.assert_called_with(
+			"JOB", "FAILED", error_log="Merging the packet's documents ran out of memory (3 documents, 59 MB)"
+		)
+		# Schedule, contents and the line's document were files on disk, and are removed afterwards.
+		self.assertEqual(len(seen["paths"]), 3)
+		self.assertTrue(seen["exist"])
+		self.assertFalse(any(os.path.exists(path) for path in seen["paths"]))
+		self.assertEqual(set(glob.glob(os.path.join(tempfile.gettempdir(), "ill-packet-*"))), before)
+
 	def test_standard_submittal_always_exports_and_logs_omissions_for_staff(self):
 		missing = Record(
 			name="OTHER-ROW",
