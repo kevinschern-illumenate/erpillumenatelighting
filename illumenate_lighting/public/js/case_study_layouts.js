@@ -40,7 +40,7 @@
 		".ill-cs-media{margin:0}",
 		".ill-cs-media img{display:block;width:100%;height:auto;border-radius:var(--cs-radius)}",
 		/* A quote is one bar down the left, with the quote and its attribution beside it. The bar follows the quote colour. */
-		".ill-cs-quote{margin:0;padding:0 0 0 1.5rem;border:0;border-left:3px solid var(--cs-quote-bar);color:var(--cs-quote-color)}",
+		".ill-cs-quote{margin:0;padding:0 0 0 1.5rem;border:0;border-left:1px solid var(--cs-quote-bar);color:var(--cs-quote-color)}",
 		".ill-cs-quote p{margin:0;font-size:var(--cs-quote-size);line-height:1.35;font-style:italic}",
 		/* :where keeps these defaults weaker than the site's own .pd-quote-by style, so that wins on the page. */
 		":where(.ill-cs-quote cite){display:block;margin-top:.9em;font-size:.95rem;font-style:normal;color:var(--cs-muted)}",

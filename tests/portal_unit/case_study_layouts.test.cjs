@@ -41,7 +41,7 @@ function test_a_quote_is_one_bar_with_the_attribution_under_the_quote() {
   const html = render([{ kind: 'item', type: 'quote', quote: 'Q', attribution: 'Pat' }], []);
   // The bar belongs to the blockquote, which holds both the quote and the attribution.
   assert.ok(/<blockquote[^>]*><p>Q<\/p><cite class="pd-quote-by">Pat<\/cite><\/blockquote>/.test(html));
-  assert.ok(/\.ill-cs-quote\{[^}]*border-left:3px solid var\(--cs-quote-bar\)/.test(css));
+  assert.ok(/\.ill-cs-quote\{[^}]*border-left:1px solid var\(--cs-quote-bar\)/.test(css));
   assert.ok(/\.ill-cs-quote p\{[^}]*font-style:italic/.test(css));
   assert.ok(/:where\(\.ill-cs-quote cite\)\{[^}]*font-size:\.95rem/.test(css));
   assert.ok(!css.includes('text-align:center'), 'quotes line up with the text, not centred');
