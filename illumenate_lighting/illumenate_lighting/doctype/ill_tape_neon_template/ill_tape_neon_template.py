@@ -9,6 +9,9 @@ from illumenate_lighting.illumenate_lighting.api.configuration_contract import (
 	TAPE_NEON_CATEGORIES,
 	spec_categories_for,
 )
+from illumenate_lighting.illumenate_lighting.doctype.ill_extrusion_kit_template.ill_extrusion_kit_template import (
+	refresh_kits_for_tape,
+)
 from illumenate_lighting.illumenate_lighting.web_listing import apply_product_status
 
 
@@ -23,6 +26,8 @@ class ilLTapeNeonTemplate(Document):
 	def on_update(self):
 		if not template_link.on_template_update(self):
 			template_listing.push_to_product(self)
+		if any(self.has_value_changed(f) for f in ("tape_width_mm", "product_category", "product_status")):
+			refresh_kits_for_tape(self)
 
 	def on_trash(self):
 		template_link.on_template_trash(self)
@@ -48,9 +53,7 @@ class ilLTapeNeonTemplate(Document):
 		accepted = spec_categories_for(self.product_category)
 		for row in self.allowed_tape_specs:
 			if row.tape_spec:
-				spec_category = frappe.db.get_value(
-					"ilL-Spec-LED Tape", row.tape_spec, "product_category"
-				)
+				spec_category = frappe.db.get_value("ilL-Spec-LED Tape", row.tape_spec, "product_category")
 				if spec_category and spec_category not in accepted:
 					frappe.throw(
 						f"Row {row.idx}: Tape Spec '{row.tape_spec}' has product category "

@@ -10,6 +10,85 @@ from illumenate_lighting.illumenate_lighting.web_listing import apply_product_st
 
 # Tape template categories a kit can hold (CAD catalog plan WP2).
 COMPATIBLE_TAPE_CATEGORIES = ("LED Tape", "COB Tape")
+# Tapes in these statuses are never added by the width calculation.
+UNLISTED_TAPE_STATUSES = ("Discontinued", "Archived")
+KIT = "ilL-Extrusion-Kit-Template"
+TAPE = "ilL-Tape-Neon-Template"
+
+
+def tape_fits(category, status, width_mm, size_mm) -> bool:
+	"""A tape fits a kit when it is LED/COB, still listed, and no wider than the kit's tape size."""
+	return bool(
+		category in COMPATIBLE_TAPE_CATEGORIES
+		and status not in UNLISTED_TAPE_STATUSES
+		and (width_mm or 0) > 0
+		and (size_mm or 0) > 0
+		and width_mm <= size_mm
+	)
+
+
+def fitting_tapes(size_mm) -> list[str]:
+	"""Tape templates that fit a kit whose Tape compatibility size is size_mm."""
+	if not size_mm or size_mm <= 0:
+		return []
+	return frappe.get_all(
+		TAPE,
+		filters=[
+			["product_category", "in", COMPATIBLE_TAPE_CATEGORIES],
+			["product_status", "not in", UNLISTED_TAPE_STATUSES],
+			["tape_width_mm", ">", 0],
+			["tape_width_mm", "<=", size_mm],
+		],
+		pluck="name",
+		order_by="name asc",
+	)
+
+
+def refresh_kits_for_tape(tape):
+	"""Re-save the kits whose calculated compatible tapes change because this tape changed.
+
+	Called from the tape template's on_update. Never blocks the tape save:
+	a kit that cannot be saved is reported.
+	"""
+	listed, manual = set(), set()
+	for row in frappe.get_all(
+		"ilL-Child-Kit-Compatible-Tape",
+		filters={"parenttype": KIT, "tape_template": tape.name},
+		fields=["parent", "calculated"],
+	):
+		(listed if row.calculated else manual).add(row.parent)
+	kits = frappe.get_all(KIT, fields=["name", "tape_compatibility_size_mm"])
+	stale = [
+		kit.name
+		for kit in kits
+		if (
+			kit.name not in manual
+			and tape_fits(
+				tape.product_category,
+				tape.product_status,
+				tape.tape_width_mm,
+				kit.tape_compatibility_size_mm,
+			)
+		)
+		!= (kit.name in listed)
+	]
+	failed = []
+	for name in stale:
+		frappe.db.savepoint("kit_tape_refresh")
+		try:
+			frappe.get_doc(KIT, name).save(ignore_permissions=True)
+		except Exception as error:
+			frappe.db.rollback(save_point="kit_tape_refresh")
+			frappe.log_error(title=f"Kit tape refresh failed: {tape.name} -> {name}")
+			failed.append(f"{name}: {error}")
+	if failed:
+		frappe.msgprint(
+			_("These extrusion kits could not update their compatible tapes:<br>{0}").format(
+				"<br>".join(failed)
+			),
+			indicator="orange",
+			title=_("Compatible Tapes"),
+		)
 
 
 class ilLExtrusionKitTemplate(Document):
@@ -27,6 +106,7 @@ class ilLExtrusionKitTemplate(Document):
 		template_listing.refresh_template(self)
 		self._validate_allowed_options()
 		self._validate_quantities()
+		self._calculate_compatible_tapes()
 		self._validate_compatible_tapes()
 
 	def _validate_allowed_options(self):
@@ -58,6 +138,22 @@ class ilLExtrusionKitTemplate(Document):
 			frappe.throw(_("Feed-through endcap quantity cannot be negative"))
 		if (self.mounting_accessory_qty or 0) < 0:
 			frappe.throw(_("Mounting accessory quantity cannot be negative"))
+
+	def _calculate_compatible_tapes(self):
+		"""Rebuild the Calculated rows from the tapes that fit; rows added by hand stay as they are."""
+		fits = fitting_tapes(self.tape_compatibility_size_mm)
+		rows = self.get("compatible_tapes") or []
+		manual = {row.tape_template for row in rows if not row.calculated}
+		kept = [
+			row
+			for row in rows
+			if not row.calculated or (row.tape_template in fits and row.tape_template not in manual)
+		]
+		present = {row.tape_template for row in kept}
+		self.set("compatible_tapes", kept)
+		for name in fits:
+			if name not in present:
+				self.append("compatible_tapes", {"tape_template": name, "calculated": 1})
 
 	def _validate_compatible_tapes(self):
 		"""LED and COB tape only (neon is not built into an extrusion), each once, one default at most."""

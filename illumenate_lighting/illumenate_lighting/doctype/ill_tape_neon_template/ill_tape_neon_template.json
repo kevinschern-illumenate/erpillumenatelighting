@@ -64,6 +64,7 @@
   "length_increment_mm",
   "webflow_category",
   "spec_sheet_dimensions",
+  "tape_width_mm",
   "product_data_column",
   "hero_image",
   "hero_image_alt",
@@ -450,6 +451,13 @@
    "description": "The Dimensions specification on the spec sheet, exactly as typed."
   },
   {
+   "description": "Extrusion kits whose Tape compatibility size is at least this list the tape as compatible.",
+   "fieldname": "tape_width_mm",
+   "fieldtype": "Float",
+   "label": "Tape Width (mm)",
+   "non_negative": 1
+  },
+  {
    "fieldname": "product_data_column",
    "fieldtype": "Column Break"
   },
@@ -644,7 +652,7 @@
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-01 12:00:00.000000",
+ "modified": "2026-12-16 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "ilLumenate Lighting",
  "name": "ilL-Tape-Neon-Template",
