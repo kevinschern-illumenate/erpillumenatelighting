@@ -71,5 +71,54 @@ class PowerSupplyLinks(unittest.TestCase):
 		)
 
 
+class KitTapeLinks(unittest.TestCase):
+	"""An Extrusion Kit's Compatible Tapes become calculated Recommended With rows (owner,
+	2026-12-16): each tape template's own Webflow Product."""
+
+	def test_kit_tapes_are_recommended(self):
+		import types
+		from unittest.mock import MagicMock
+
+		supplies = types.ModuleType(ROOT + ".template_power_supplies")
+		supplies.DOCTYPES = ("ilL-Fixture-Template",)
+		supplies.power_supply_products = lambda part_numbers: ([], [])
+		supplies.power_supply_product_names = lambda: {"ps-univ"}
+		package = types.ModuleType(ROOT)
+		package.template_power_supplies = supplies
+		extras = {ROOT: package, ROOT + ".template_power_supplies": supplies}
+		with load_service(MODULE, extras) as (module, frappe):
+			tables = {
+				"ilL-Child-Kit-Compatible-Tape": ["LED-HD-SW", "COB-SD-SW", "NO-PRODUCT", "LED-HD-SW"],
+				"ilL-Webflow-Product": ["led-hd-sw", "cob-sd-sw", "led-old"],
+			}
+			frappe.get_all = MagicMock(side_effect=lambda doctype, **kw: tables.get(doctype, []))
+			products = {"LED-HD-SW": "led-hd-sw", "COB-SD-SW": "cob-sd-sw"}
+			frappe.db.get_value = MagicMock(side_effect=lambda doctype, name, field: products.get(name))
+			frappe.db.exists = MagicMock(return_value=True)
+			frappe.msgprint = MagicMock()
+			module.linked_template = lambda doc: ("ilL-Extrusion-Kit-Template", "KIT-RA01")
+			rows = [
+				{"related_product": "led-old", "relationship_type": "Recommended With", "is_calculated": 1},
+				{
+					"related_product": "hand-picked",
+					"relationship_type": "Recommended With",
+					"is_calculated": 0,
+				},
+			]
+			doc = types.SimpleNamespace(name="kit-ra01", get=lambda field: rows, set=MagicMock())
+			module.recommend_power_supplies(doc)
+		result = doc.set.call_args.args[1]
+		self.assertEqual(
+			[(r["related_product"], r["relationship_type"], r["is_calculated"]) for r in result],
+			[
+				("hand-picked", "Recommended With", 0),
+				("led-hd-sw", "Recommended With", 1),
+				("cob-sd-sw", "Recommended With", 1),
+			],
+		)
+		# The tape template without a Webflow Product is named.
+		self.assertIn("NO-PRODUCT", frappe.msgprint.call_args.args[0])
+
+
 if __name__ == "__main__":
 	unittest.main()
