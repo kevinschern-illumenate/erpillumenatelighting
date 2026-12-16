@@ -1,10 +1,10 @@
 # Copyright (c) 2026, ilLumenate Lighting and contributors
 # For license information, please see license.txt
 
-"""Turn each gallery's old Case Study rich text into case study blocks: "Text only" for the text and
-"Wide image" for each picture in it, in order.
+"""Turn each gallery's old Case Study rich text into case study rows: a standalone Text element for the text and
+a standalone Image element for each picture in it, in order.
 
-The Case Study field was replaced by the case study blocks table. The old text stays in its database column
+The Case Study field was replaced by the case study table. The old text stays in its database column
 (nothing is deleted); a gallery that already has blocks is left alone, so a rerun changes nothing.
 """
 
