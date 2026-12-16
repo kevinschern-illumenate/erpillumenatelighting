@@ -61,9 +61,10 @@ def select_plan(
 	if not spec.input_voltage or not spec.input_protocol:
 		raise ValueError("Tape voltage and input protocol are required")
 	from illumenate_lighting.illumenate_lighting.api.driver_catalog import candidates as catalog_candidates
+	from illumenate_lighting.illumenate_lighting.api.supply_protocol import supply_output_protocol
 
 	candidates, revisions = catalog_candidates(
-		template_type, template, spec.input_voltage, spec.input_protocol, protocol
+		template_type, template, spec.input_voltage, supply_output_protocol(spec), protocol
 	)
 	plan = plan_power(circuits, candidates, allocation=allocation)
 	plan["dependency_revisions"] = {

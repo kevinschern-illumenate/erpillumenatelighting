@@ -393,6 +393,7 @@ def _image_width(url):
 def _electrical_preflight(template, dependencies, issue):
 	from illumenate_lighting.illumenate_lighting.api.driver_catalog import candidates
 	from illumenate_lighting.illumenate_lighting.api.led_sheet_bundle import feed_limit
+	from illumenate_lighting.illumenate_lighting.api.supply_protocol import supply_output_protocol
 
 	if template.doctype not in ("ilL-Fixture-Template", "ilL-Tape-Neon-Template", "ilL-LED-Sheet-Template"):
 		return
@@ -401,7 +402,9 @@ def _electrical_preflight(template, dependencies, issue):
 			continue
 		spec = frappe.get_doc(dependency["doctype"], dependency["name"])
 		try:
-			drivers, _ = candidates(template.doctype, template.name, spec.input_voltage, spec.input_protocol)
+			drivers, _ = candidates(
+				template.doctype, template.name, spec.input_voltage, supply_output_protocol(spec)
+			)
 			if not drivers:
 				raise ValueError("Add active compatible driver eligibility for included-power configurations")
 			if spec.doctype == "ilL-Spec-LED-Sheet":

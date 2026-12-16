@@ -17,11 +17,12 @@ def run_watt_limit(template, offering, protocol=None, ceiling=MAX_WATTS_PER_RUN)
 	that no 100 W supply (80 W usable per output) could carry, so the planner refused the build.
 	"""
 	from illumenate_lighting.illumenate_lighting.api import driver_catalog
+	from illumenate_lighting.illumenate_lighting.api.supply_protocol import supply_output_protocol
 
 	try:
 		spec = frappe.get_doc("ilL-Spec-LED Tape", offering.tape_spec)
 		found, _ = driver_catalog.candidates(
-			"ilL-Fixture-Template", template, spec.input_voltage, spec.input_protocol, protocol
+			"ilL-Fixture-Template", template, spec.input_voltage, supply_output_protocol(spec), protocol
 		)
 		usable = [
 			min(float(d["max_wattage"]), float(d["max_wattage_per_output"])) * float(d["usable_load_factor"])
