@@ -26,7 +26,7 @@
 	// Spacing sits on each element (a heading keeps a small gap, everything else --cs-item-gap), so a heading stays
 	// close to what follows it, whichever row or column that is in.
 	var css = [
-		".ill-cs{--cs-gap:56px;--cs-col-gap:40px;--cs-item-gap:1.5rem;--cs-text:inherit;--cs-heading-size:1.75rem;--cs-quote-size:1.5rem;--cs-muted:#6b6b6b;--cs-radius:0;font-family:inherit;color:var(--cs-text);box-sizing:border-box;container-type:inline-size}",
+		".ill-cs{--cs-gap:56px;--cs-col-gap:40px;--cs-item-gap:1.5rem;--cs-text:inherit;--cs-heading-size:1.75rem;--cs-quote-size:1.5rem;--cs-muted:#6b6b6b;--cs-quote-color:inherit;--cs-quote-bar:currentColor;--cs-radius:0;font-family:inherit;color:var(--cs-text);box-sizing:border-box;container-type:inline-size}",
 		".ill-cs *,.ill-cs *::before,.ill-cs *::after{box-sizing:inherit}",
 		".ill-cs-block{margin:0 0 var(--cs-gap)}",
 		".ill-cs-block:last-child{margin-bottom:0}",
@@ -39,11 +39,11 @@
 		".ill-cs-richtext a{text-decoration:underline}",
 		".ill-cs-media{margin:0}",
 		".ill-cs-media img{display:block;width:100%;height:auto;border-radius:var(--cs-radius)}",
-		".ill-cs-quote{margin:0;padding:0;border:0}",
+		/* A quote is one bar down the left, with the quote and its attribution beside it. The bar follows the quote colour. */
+		".ill-cs-quote{margin:0;padding:0 0 0 1.5rem;border:0;border-left:3px solid var(--cs-quote-bar);color:var(--cs-quote-color)}",
 		".ill-cs-quote p{margin:0;font-size:var(--cs-quote-size);line-height:1.35;font-style:italic}",
 		".ill-cs-quote cite{display:block;margin-top:.9em;font-size:.95rem;font-style:normal;color:var(--cs-muted)}",
-		".ill-cs-solo-heading,.ill-cs-solo-text{max-width:48rem}",
-		".ill-cs-solo-quote{max-width:48rem;margin-left:auto;margin-right:auto;text-align:center}",
+		".ill-cs-solo-heading,.ill-cs-solo-text,.ill-cs-solo-quote{max-width:48rem}",
 		/* A group is a grid. Every row is as tall as its content except the last, which takes the rest, so a tall
 		   picture spanning rows never opens a gap under a heading. */
 		".ill-cs-group{display:grid;grid-template-columns:var(--cs-cols);grid-template-rows:var(--cs-rows);column-gap:var(--cs-col-gap);row-gap:0;align-items:start}",

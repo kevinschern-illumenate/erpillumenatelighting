@@ -37,6 +37,16 @@ function test_standalone_elements() {
   assert.ok(!render([{ kind: 'item', type: 'quote', quote: 'Q' }], []).includes('<cite>'));
 }
 
+function test_a_quote_is_one_bar_with_the_attribution_under_the_quote() {
+  const html = render([{ kind: 'item', type: 'quote', quote: 'Q', attribution: 'Pat' }], []);
+  // The bar belongs to the blockquote, which holds both the quote and the attribution.
+  assert.ok(/<blockquote[^>]*><p>Q<\/p><cite>Pat<\/cite><\/blockquote>/.test(html));
+  assert.ok(/\.ill-cs-quote\{[^}]*border-left:3px solid var\(--cs-quote-bar\)/.test(css));
+  assert.ok(/\.ill-cs-quote p\{[^}]*font-style:italic/.test(css));
+  assert.ok(/\.ill-cs-quote cite\{[^}]*font-size:\.95rem/.test(css));
+  assert.ok(!css.includes('text-align:center'), 'quotes line up with the text, not centred');
+}
+
 function test_a_group_places_cells_on_a_grid() {
   const html = render([group([
     { type: 'heading', heading: 'H', col: 1, row: 1 },
@@ -92,7 +102,7 @@ function test_the_stylesheet_stacks_on_phones_and_mount_adds_it_once() {
 }
 
 const tests = [
-  test_empty_and_unknown_blocks_draw_nothing, test_standalone_elements, test_a_group_places_cells_on_a_grid,
+  test_empty_and_unknown_blocks_draw_nothing, test_standalone_elements, test_a_quote_is_one_bar_with_the_attribution_under_the_quote, test_a_group_places_cells_on_a_grid,
   test_spans_are_kept_inside_the_grid, test_the_last_row_and_the_phone_end_are_marked,
   test_the_stylesheet_stacks_on_phones_and_mount_adds_it_once,
 ];
