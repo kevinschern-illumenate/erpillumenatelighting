@@ -84,6 +84,86 @@ class IlqContract(unittest.TestCase):
 		self.assertEqual(parsed["fixtures"][-1]["room"], "Z-116-WOMENS-RESTROOM")
 		self.assertEqual(parsed["runs"][0]["room"], "Z-116-WOMENS-RESTROOM")
 
+	def test_run_ids_from_older_toolkits_are_repaired(self):
+		# Toolkits before 0.13.1 made a run id from its schedule Type as typed, so a Type with a space gave
+		# "DEN LEFT-01" ("psus/0/runs/0: 'DEN LEFT-01' does not match ..."); the import cleans the id and
+		# points the PSU run lists, wire ends and overrides at it.
+		package = fixture("valid/minimal.json")
+		base = package["runs"][0]
+		package["runs"] = []
+		for run_id, handle, fixture_type in (
+			("DEN LEFT-01", "1A", "DEN LEFT"),
+			("DEN RIGHT-01", "1B", "DEN RIGHT"),
+			("T1-01", "1C", "T1"),
+			("WALL 1-01", "1D", "WALL 1"),
+		):
+			run = copy.deepcopy(base)
+			run.update(id=run_id, handle=handle, fixture_type=fixture_type)
+			package["runs"].append(run)
+		package["cabinets"] = [{"id": "CAB-01"}]
+		package["psus"] = [
+			{"id": "PS-01", "cabinet": "CAB-01", "runs": ["WALL 1-01", "T1-01"]},
+			{"id": "PS-02", "cabinet": "CAB-01", "runs": ["DEN RIGHT-01"]},
+		]
+		package["wire_paths"] = [
+			{"id": "W-01", "from": "PS-01", "to": "WALL 1-01", "kind": "lv", "path_length_in": 50},
+			{"id": "W-02", "from": "CAB-01", "to": "DEN LEFT-01", "kind": "lv", "path_length_in": 40},
+		]
+		package["check"]["overrides"] = [{"code": "TAPE_RUN_TOO_LONG", "ref": "DEN LEFT-01", "note": "Split"}]
+		self.assertTrue(self.module.validate_package(package))
+		parsed = self.module.parse_package(json.dumps(package))
+		self.assertEqual(
+			[(run["id"], run["fixture_type"]) for run in parsed["runs"]],
+			[("DEN-LEFT-01", "DEN LEFT"), ("DEN-RIGHT-01", "DEN RIGHT"), ("T1-01", "T1"), ("WALL-1-01", "WALL 1")],
+		)
+		self.assertEqual([psu["runs"] for psu in parsed["psus"]], [["WALL-1-01", "T1-01"], ["DEN-RIGHT-01"]])
+		self.assertEqual(
+			[(wire["from"], wire["to"]) for wire in parsed["wire_paths"]],
+			[("PS-01", "WALL-1-01"), ("CAB-01", "DEN-LEFT-01")],
+		)
+		self.assertEqual(parsed["check"]["overrides"][0]["ref"], "DEN-LEFT-01")
+		# A valid package is left exactly as it was.
+		valid = fixture("valid/job-20-runs.json")
+		self.assertEqual(self.module.repair_run_ids(valid), {})
+		self.assertEqual(valid, fixture("valid/job-20-runs.json"))
+
+	def test_repaired_run_ids_are_unique_and_follow_groups_and_zones(self):
+		package = {
+			"runs": [
+				{"id": "WALL 1-01"},
+				{"id": "A/B-01"},
+				{"id": "A B-01"},
+				{"id": "A-B-01"},
+				{"id": "''"},
+				{"id": "X" * 39 + " 1-01"},
+				{"id": "OK-01"},
+			],
+			"psus": [{"id": "WALL-1-01", "runs": ["WALL 1-01"]}],
+			"groups": [{"id": "G-01", "runs": ["A/B-01", "A B-01", "OK-01"]}],
+			"zones": [{"id": "ZN-1", "runs": ["A B-01", "OK-01"]}],
+			"wire_paths": [{"id": "W-01", "from": "WALL-1-01", "to": "WALL 1-01"}],
+		}
+		renamed = self.module.repair_run_ids(package)
+		self.assertEqual(
+			renamed,
+			{
+				"''": "Run",
+				"A B-01": "A-B-01-2",
+				"A/B-01": "A-B-01-3",
+				"WALL 1-01": "WALL-1-01-2",
+				"X" * 39 + " 1-01": "X" * 39,
+			},
+		)
+		for new in renamed.values():
+			self.assertRegex(new, self.module.CAD_ID)
+		self.assertEqual(package["psus"][0]["runs"], ["WALL-1-01-2"])
+		self.assertEqual(package["groups"][0]["runs"], ["A-B-01-3", "A-B-01-2", "OK-01"])
+		self.assertEqual(package["zones"][0]["runs"], ["A-B-01-2", "OK-01"])
+		self.assertEqual((package["wire_paths"][0]["from"], package["wire_paths"][0]["to"]), ("WALL-1-01", "WALL-1-01-2"))
+		self.assertEqual(self.module.repair_run_ids(package), {}, "a second pass changes nothing")
+		self.assertEqual(self.module.repair_run_ids({"runs": "x"}), {})
+		self.assertEqual(self.module.repair_run_ids([]), {})
+
 	def test_handles_are_unique_ignoring_case(self):
 		package = fixture("valid/minimal.json")
 		run = copy.deepcopy(package["runs"][0])

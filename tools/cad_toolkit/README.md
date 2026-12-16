@@ -225,6 +225,11 @@ Golden cases and fixtures live with the System Designer's so Python, TypeScript 
   last import's build stamps are cleared until ILRECEIPT. Restyling a grouped run offers its group mates
   too; kit and custom styles cannot be in a group, so grouped runs are left alone for those. ILCHECK then
   reports bends, fit and max runs for the new style.
+- **Run ids (0.13.1).** A run's id is its schedule Type cleaned the same way, then a number ("DEN LEFT"
+  draws `DEN-LEFT-01`; the Type itself keeps its space). Earlier toolkits used the Type as typed, so a Type
+  with a space gave ids like `DEN LEFT-01` that the package refuses. ILUPDATE (so ILCHECK and ILQUOTE) and
+  ILRECEIPT repair those ids, with the PSU and group run lists, wire ends, zones and overrides that name
+  them; the portal repairs packages from older toolkits the same way (`ilq_schema.repair_run_ids`).
 - **Room ids (0.10.2).** A room's id is its name cleaned for the package: apostrophes and quotes dropped,
   any other character but letters, digits, `.`, `_` and `-` turned into `-` ("117 MEN'S RESTROOM" is
   `Z-117-MENS-RESTROOM`). ILUPDATE (so ILCHECK and ILQUOTE) repairs ids older toolkits made.

@@ -752,7 +752,7 @@
 
 ;; Turn ENAME (an LWPOLYLINE) into a run of the current style; returns the run id.
 (defun il-make-run (ename fixture-type / style id layer data hint)
-  (setq style (il-style-by-id *il-style*) id (il-next-id "RUN" (strcat fixture-type "-")))
+  (setq style (il-style-by-id *il-style*) id (il-next-id "RUN" (il-run-prefix fixture-type)))
   (setq layer (il-run-layer style) data (entget ename))
   (entmod (subst (cons 8 layer) (assoc 8 data) data))
   (il-xset ename (list (cons "kind" "RUN") (cons "id" id) (cons "type" fixture-type) (cons "style" *il-style*)
@@ -1492,6 +1492,82 @@
   fixed
 )
 
+;; The id prefix of a new run of FIXTURE-TYPE: the Type as a CAD id, cut so the number still fits in 40
+;; characters ("DEN LEFT" -> "DEN-LEFT-"); "L-" when nothing of it is left.
+(defun il-run-prefix (fixture-type / slug)
+  (setq slug (vl-string-right-trim "._-" (substr (il-id-clean (il-str fixture-type)) 1 36)))
+  (strcat (if (= slug "") "L" slug) "-")
+)
+
+;; ID with the new names in RENAMED ((old . new) ...), else ID.
+(defun il-renamed-id (id renamed / pair)
+  (if (setq pair (assoc id renamed)) (cdr pair) id)
+)
+
+;; Runs drawn before 0.13.1 took their id from the schedule Type as typed, so a Type with a space
+;; ("DEN LEFT") gave ids like "DEN LEFT-01", which the package refuses. Give each such run a valid id,
+;; cleaned the way the portal cleans an older package (ilq_schema.repair_run_ids): in order of the old
+;; ids, unique among run, PSU, cabinet, control and group ids. PSU and group run lists, wire ends, zones
+;; and overrides follow (before il-prune-links, which drops ids no run has). Returns how many runs changed.
+(defun il-repair-run-ids (verbose / broken used renamed id new x listed mapped zones overrides changed)
+  (foreach ename (il-entities "RUN")
+    (setq id (il-get "id" (il-xget ename)))
+    (if (and id (/= id "") (not (il-cad-id-p id))) (setq broken (cons ename broken)))
+  )
+  (if broken
+    (progn
+      (foreach kind '("RUN" "PSU" "CABINET" "CONTROL" "GROUP")
+        (foreach ename (il-entities kind)
+          (if (setq id (il-get "id" (il-xget ename))) (setq used (cons id used)))
+        )
+      )
+      (foreach ename (vl-sort broken '(lambda (a b) (< (il-get "id" (il-xget a)) (il-get "id" (il-xget b)))))
+        (setq id (il-get "id" (il-xget ename)))
+        (if (not (setq new (cdr (assoc id renamed))))
+          (progn
+            (setq new (il-id-clean id))
+            (if (= new "") (setq new "Run"))
+            (setq new (il-unique-id new used 40) used (cons new used) renamed (cons (cons id new) renamed))
+          )
+        )
+        (il-xupdate ename (list (cons "id" new)))
+        (if verbose (princ (strcat "\nRun " id " is now " new ".")))
+      )
+      (foreach kind '("PSU" "GROUP")
+        (foreach ename (il-entities kind)
+          (if (setq listed (il-id-list (il-get "runs" (il-xget ename))))
+            (if (not (equal (setq mapped (mapcar '(lambda (run) (il-renamed-id run renamed)) listed)) listed))
+              (il-xupdate ename (list (cons "runs" (il-join mapped ","))))
+            )
+          )
+        )
+      )
+      (foreach ename (il-entities "WIRE")
+        (setq x (il-xget ename))
+        (foreach end '("from" "to")
+          (if (assoc (il-get end x) renamed) (il-xupdate ename (list (cons end (il-renamed-id (il-get end x) renamed)))))
+        )
+      )
+      (setq zones (mapcar '(lambda (zone / runs)
+                             (setq runs (il-items (il-j zone "runs")))
+                             (if (vl-some '(lambda (run) (assoc run renamed)) runs)
+                               (progn (setq changed T)
+                                      (il-jset zone "runs" (il-arr (mapcar '(lambda (run) (il-renamed-id run renamed)) runs))))
+                               zone))
+                          (il-zones)))
+      (if changed (il-store-json "ZONES" (il-arr zones)))
+      (setq changed nil)
+      (setq overrides (mapcar '(lambda (item)
+                                 (if (assoc (il-j item "ref") renamed)
+                                   (progn (setq changed T) (il-jset item "ref" (il-renamed-id (il-j item "ref") renamed)))
+                                   item))
+                              (il-overrides)))
+      (if changed (il-store-json "OVERRIDES" (il-arr overrides)))
+    )
+  )
+  (length broken)
+)
+
 (defun c:ILROOM (/ picked ename point before name level env id x other)
   (il-begin)
   (il-assets-ensure)
@@ -2215,6 +2291,7 @@
 (defun il-update-all (verbose / x id room count moved model rooms)
   (il-fix-copies verbose)
   (il-repair-room-ids verbose)
+  (il-repair-run-ids verbose)
   (il-clear-loose-markers)
   (il-clear-orphan-tags)
   (setq moved (il-recenter-tags))
@@ -2223,7 +2300,7 @@
   (foreach ename (il-entities "RUN")
     (setq x (il-xget ename) id (il-get "id" x))
     (if (or (null id) (= id ""))
-      (il-xupdate ename (list (cons "id" (il-next-id "RUN" (strcat (if (il-get "type" x) (il-get "type" x) "L") "-")))))
+      (il-xupdate ename (list (cons "id" (il-next-id "RUN" (il-run-prefix (il-get "type" x))))))
     )
     (setq room (il-room-in rooms (il-run-anchor (il-run-from-entity ename))))
     (if (/= (car room) (il-get "room" x))
@@ -2969,6 +3046,8 @@
     ((null (setq receipt (il-json-read-file path))) (princ (strcat "\nCould not read the receipt: " (il-str *il-jr-error*))))
     ((/= (il-j receipt "schema") "ilq-receipt/1") (princ "\nThis is not an ilLumenate import receipt."))
     (T
+      ;; A receipt names runs by the ids the portal gave them: repair ids an older toolkit drew first.
+      (if (> (il-repair-run-ids T) 0) (foreach ename (il-entities "RUN") (il-tag-run ename)))
       (setq index (il-receipt-index receipt) count 0)
       (foreach ename (il-entities "RUN")
         (setq run (il-run-with-receipt (il-run-from-entity ename) index))

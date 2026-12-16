@@ -415,6 +415,61 @@ def repair_room_ids(package):
 	return renamed
 
 
+# The sections whose ids share one space with run ids (a wire end or a control id names any of them).
+RUN_ID_SPACE = ("runs", "psus", "cabinets", "controls", "groups")
+
+
+def repair_run_ids(package):
+	"""Give runs a valid id where toolkits before 0.13.1 made one from a schedule Type with a space or
+	another character the schema refuses ("DEN LEFT" -> ``DEN LEFT-01``), and point every reference at
+	it: PSU, group and zone run lists, wire ends and check overrides. Runs are taken in order of their
+	old ids and each new id is unique among run, PSU, cabinet, control and group ids; the toolkit's
+	``il-repair-run-ids`` makes the same ids (``DEN-LEFT-01``). Returns ``{old: new}``."""
+	if not isinstance(package, dict) or not isinstance(package.get("runs"), list):
+		return {}
+	used = {
+		row.get("id")
+		for section in RUN_ID_SPACE
+		if isinstance(package.get(section), list)
+		for row in package[section]
+		if isinstance(row, dict) and isinstance(row.get("id"), str)
+	}
+	broken = [
+		run
+		for run in package["runs"]
+		if isinstance(run, dict)
+		and isinstance(run.get("id"), str)
+		and run["id"]
+		and not CAD_ID.match(run["id"])
+	]
+	renamed = {}
+	for run in sorted(broken, key=lambda run: run["id"]):
+		old = run["id"]
+		new = renamed.get(old) or unique_id(clean_id(old) or "Run", used)
+		used.add(new)
+		renamed[old] = run["id"] = new
+	if not renamed:
+		return renamed
+
+	def rename_list(row):
+		if isinstance(row, dict) and isinstance(row.get("runs"), list):
+			row["runs"] = [renamed.get(run, run) if isinstance(run, str) else run for run in row["runs"]]
+
+	for section in ("psus", "groups", "zones"):
+		for row in package.get(section) or []:
+			rename_list(row)
+	for wire in package.get("wire_paths") or []:
+		if isinstance(wire, dict):
+			for end in ("from", "to"):
+				if isinstance(wire.get(end), str) and wire[end] in renamed:
+					wire[end] = renamed[wire[end]]
+	check = package.get("check")
+	for override in (check.get("overrides") if isinstance(check, dict) else None) or []:
+		if isinstance(override, dict) and isinstance(override.get("ref"), str) and override["ref"] in renamed:
+			override["ref"] = renamed[override["ref"]]
+	return renamed
+
+
 def parse_package(content):
 	"""Parse ``content`` (text, bytes or a dict), check it, and return it with defaults filled in."""
 	if isinstance(content, (bytes, bytearray)):
@@ -429,6 +484,7 @@ def parse_package(content):
 		except ValueError:
 			raise PackageError(["(root): the package is not valid JSON"]) from None
 	repair_room_ids(content)
+	repair_run_ids(content)
 	problems = validate_package(content)
 	if problems:
 		raise PackageError(problems)

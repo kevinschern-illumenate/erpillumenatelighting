@@ -85,6 +85,16 @@ ILCHECK warning `TOOLKIT_OUTDATED`. The bundle zip is reproducible and committed
 
 **0.8.0** (2026-12-01) combines everything released on `main` (multi-run groups in 0.6.0, linear fixture styles in 0.7.0) with the custom styles, custom max-run override and real-size cabinets built on a branch as 0.6.0 to 0.6.2 (never released). ILSTYLE offers saved preset, new tape or neon style, new linear fixture style and custom style (no template). A group's runs need catalog styles: a custom style in a group is an import error until it is mapped to a preset. Bundle `ilLumenate-cad-toolkit-0.8.0.zip`; set `ill_cad_min_versions` to `{"autocad": "0.8.0"}` once pilots have it. The two notes below describe the branch work under its old numbers.
 
+**0.13.1** (2026-12-16): valid run ids. A run's id was its schedule Type as typed plus a number, so a
+Type with a space ("DEN LEFT") gave `DEN LEFT-01`, which the `ilq/2` CadId refuses (the import failed with
+"psus/0/runs/0: 'DEN LEFT-01' does not match ..."). New runs take the Type through `il-id-clean`
+(`il-run-prefix`: "DEN LEFT" -> `DEN-LEFT-01`); the Type itself is unchanged. ILUPDATE and ILRECEIPT repair
+ids already in a drawing (`il-repair-run-ids`) and update the PSU and group run lists, wire ends, zones and
+overrides that name them. The portal repairs packages from older toolkits the same way before checking them
+(`ilq_schema.repair_run_ids`): runs in order of their old ids, each new id unique among run, PSU, cabinet,
+control and group ids, so both sides give the same ids and a re-import matches its lines. Bundle
+`ilLumenate-cad-toolkit-0.13.1.zip`.
+
 **0.11.0** (2026-12-11, tag views, `docs/CAD_TAG_VIEWS_PLAN.md`): ILTAGS chooses what the plan tags show,
 per kind (Defaults), per schedule Type for runs and groups (Types) and per object (Select, Clear), with
 List to print the drawing's choices. Views are Standard (the tags as before, unchanged code path), Full,

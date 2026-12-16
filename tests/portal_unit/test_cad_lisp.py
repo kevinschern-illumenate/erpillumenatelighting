@@ -3076,6 +3076,122 @@ class GroupSplit(ToolkitDrawing):
 		self.assertEqual(sorted(self.groups()), ["G-01", "G-02", "G-03"])
 
 
+class RunIds(ToolkitDrawing):
+	"""Run ids (0.13.1): a run's id is its Type cleaned for the package, and ILUPDATE and ILRECEIPT repair
+	the ids older toolkits drew from a Type with a space ("DEN LEFT-01"), the same way the portal does."""
+
+	def test_new_run_ids_clean_the_type(self):
+		from illumenate_lighting.illumenate_lighting.system_design import ilq_schema
+
+		for fixture_type, expected in (
+			("L1", "L1-"),
+			("DEN LEFT", "DEN-LEFT-"),
+			("RANGE RIGHT", "RANGE-RIGHT-"),
+			("Bob's Bar/2", "Bobs-Bar-2-"),
+			("", "L-"),
+			("  ", "L-"),
+			(None, "L-"),
+			("A" * 60, "A" * 36 + "-"),
+		):
+			with self.subTest(fixture_type):
+				prefix = self.lisp.call("il-run-prefix", fixture_type)
+				self.assertEqual(prefix, expected)
+				for number in ("01", "100"):
+					self.assertRegex(prefix + number, ilq_schema.CAD_ID)
+		self.make_run("1A", "DEN-LEFT-01", "DEN LEFT")
+		self.assertEqual(self.lisp.call("il-next-id", "RUN", self.lisp.call("il-run-prefix", "DEN LEFT")), "DEN-LEFT-02")
+
+	def drawn(self):
+		"""The user's drawing shape: runs whose Type has a space, a PSU and a wire to them, a group, a zone,
+		an override and a run with no id yet."""
+		d = self.drawing
+		runs = {
+			run_id: self.make_run(handle, run_id, fixture_type)
+			for handle, run_id, fixture_type in (
+				("1A", "WALL 1-01", "WALL 1"),
+				("1B", "WALL 2-01", "WALL 2"),
+				("1C", "DEN LEFT-01", "DEN LEFT"),
+				("1D", "L1-01", "L1"),
+				("1E", "", "RANGE LEFT"),
+			)
+		}
+		d.insert("2A", "IL-CABINET", (0.0, 0.0, 0.0), 48.0, {"kind": "CABINET", "id": "CAB-03", "self": "2A"})
+		psu = d.insert(
+			"3A", "IL-PSUTAG", (0.0, 0.0, 0.0), 48.0,
+			{"kind": "PSU", "id": "PS-05", "cabinet": "CAB-03", "runs": "WALL 1-01,WALL 2-01,L1-01", "self": "3A"},
+		)
+		other = d.insert("3B", "IL-PSUTAG", (0.0, 9.0, 0.0), 48.0, {"kind": "PSU", "id": "WALL-2-01", "self": "3B"})
+		group = d.insert(
+			"4A", "IL-GROUPTAG", (0.0, 300.0, 0.0), 48.0,
+			{"kind": "GROUP", "id": "G-01", "type": "G1", "runs": "DEN LEFT-01,L1-01", "self": "4A"},
+		)
+		wire = d.polyline(
+			"5A", [(0, 0), (0, 50)], {"kind": "WIRE", "id": "W-06", "from": "PS-05", "to": "WALL 1-01", "wire": "lv", "self": "5A"},
+			closed=False,
+		)
+		self.store["ZONES"] = json.dumps([{"id": "ZN-1", "control": "CTL-01", "port": 1, "runs": ["WALL 2-01", "L1-01"]}])
+		self.store["OVERRIDES"] = json.dumps(
+			[{"code": "TAPE_RUN_TOO_LONG", "ref": "DEN LEFT-01", "note": "Split"}, {"code": "X", "ref": "L1-01", "note": "Kept"}]
+		)
+		return runs, psu, other, group, wire
+
+	def test_ilupdate_repairs_run_ids_and_everything_that_names_them(self):
+		from illumenate_lighting.illumenate_lighting.system_design import ilq_schema
+
+		d = self.drawing
+		runs, psu, other, group, wire = self.drawn()
+		portal = ilq_schema.repair_run_ids(
+			{
+				"runs": [{"id": run_id} for run_id in runs if run_id],
+				"psus": [{"id": "PS-05"}, {"id": "WALL-2-01"}],
+				"cabinets": [{"id": "CAB-03"}],
+				"groups": [{"id": "G-01"}],
+			}
+		)
+		self.lisp.call("il-update-all", None)
+		ids = {old: d.xdata[ename]["id"] for old, ename in runs.items()}
+		self.assertEqual(
+			ids,
+			{"WALL 1-01": "WALL-1-01", "WALL 2-01": "WALL-2-01-2", "DEN LEFT-01": "DEN-LEFT-01", "L1-01": "L1-01", "": "RANGE-LEFT-01"},
+		)
+		self.assertEqual(portal, {old: new for old, new in ids.items() if old not in ("", "L1-01")}, "the portal gives the same ids")
+		self.assertEqual(d.xdata[psu]["runs"], "WALL-1-01,WALL-2-01-2,L1-01")
+		self.assertNotIn("runs", d.xdata[other])
+		self.assertEqual(d.xdata[group]["runs"], "DEN-LEFT-01,L1-01")
+		self.assertEqual((d.xdata[wire]["from"], d.xdata[wire]["to"]), ("PS-05", "WALL-1-01"))
+		self.assertEqual(json.loads(self.store["ZONES"])[0]["runs"], ["WALL-2-01-2", "L1-01"])
+		self.assertEqual([o["ref"] for o in json.loads(self.store["OVERRIDES"])], ["DEN-LEFT-01", "L1-01"])
+		for ename in runs.values():
+			self.assertRegex(d.xdata[ename]["id"], ilq_schema.CAD_ID)
+		stored = dict(self.store)
+		self.assertEqual(self.lisp.call("il-repair-run-ids", None), 0, "valid ids are left alone")
+		self.lisp.call("il-update-all", None)
+		self.assertEqual({old: d.xdata[ename]["id"] for old, ename in runs.items()}, ids)
+		self.assertEqual((self.store["ZONES"], self.store["OVERRIDES"]), (stored["ZONES"], stored["OVERRIDES"]))
+
+	def test_ilreceipt_repairs_ids_before_stamping(self):
+		# A package from an older toolkit imported with the portal's ids; its receipt names those runs.
+		d = self.drawing
+		runs, _psu, _other, _group, _wire = self.drawn()
+		receipt = {
+			"schema": "ilq-receipt/1",
+			"import": "IMP-1",
+			"runs": [
+				{"id": "WALL-1-01", "line_key": "LK-1", "part_number": "P-1", "server_length_in": 96},
+				{"id": "DEN-LEFT-01", "line_key": "LK-2", "part_number": "P-2", "server_length_in": 96},
+			],
+		}
+		with tempfile.TemporaryDirectory() as folder:
+			path = Path(folder) / "receipt.json"
+			path.write_text(json.dumps(receipt))
+			self.lisp.set("getfiled", lambda *a: str(path))
+			self.lisp.call("c:ILRECEIPT")
+		self.assertEqual((d.xdata[runs["WALL 1-01"]]["id"], d.xdata[runs["WALL 1-01"]]["line_key"]), ("WALL-1-01", "LK-1"))
+		self.assertEqual((d.xdata[runs["DEN LEFT-01"]]["id"], d.xdata[runs["DEN LEFT-01"]]["line_key"]), ("DEN-LEFT-01", "LK-2"))
+		self.assertEqual(d.xdata[runs["WALL 2-01"]]["id"], "WALL-2-01-2")
+		self.assertNotIn("line_key", d.xdata[runs["WALL 2-01"]])
+
+
 class TemplateDetails(unittest.TestCase):
 	"""What the toolkit does with the catalog's template details (CAD catalog plan WP6)."""
 
