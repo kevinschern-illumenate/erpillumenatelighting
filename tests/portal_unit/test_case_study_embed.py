@@ -31,6 +31,12 @@ class CaseStudyEmbedTest(unittest.TestCase):
 			self.assertIn(needle, text)
 		self.assertNotIn("frappe", text)
 
+	def test_an_empty_case_study_hides_its_section_without_waiting_for_the_script(self):
+		text = load_builder().build()
+		self.assertIn(".cs-section:has(.cs-blocks:empty)", text)
+		# The script still hides it too, for a browser without :has or a field holding only spaces.
+		self.assertIn("section.style.display = 'none'", text)
+
 	def test_it_waits_for_the_data_elements_that_sit_below_it(self):
 		# On the Webflow page the embed is above the case-study text and image list. Run at once, it finds neither
 		# and hides the section (the live Holodeck Wall bug), so it must wait for the document to finish loading.
