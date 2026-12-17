@@ -353,7 +353,7 @@ EXPORT_FIELDS = [
             "driver_template", "controller_template",
             "profile_spec", "lens_spec", "tape_spec", "tape_neon_template", "led_sheet_template", "kit_template",
             "accessory_spec",
-            "short_description", "sublabel", "features", "product_badge", "webflow_badge", "is_discontinued", "featured_image", "hero_image", "dimensions_image", "series_family_image",
+            "short_description", "sublabel", "features", "product_badge", "webflow_badge", "is_discontinued", "not_fully_launched", "featured_image", "hero_image", "dimensions_image", "series_family_image",
             "min_length_mm", "max_length_mm",
             "length_increment_mm",
             "webflow_item_id", "webflow_collection_slug",
@@ -376,6 +376,7 @@ def _finish_products(products, brand_code, include_child_tables, get_doc):
         if "webflow_badge" in p:
             p["product_badge"] = p.get("webflow_badge") or ""
         p["is_discontinued"] = 1 if p.get("is_discontinued") else 0
+        p["not_fully_launched"] = 1 if p.get("not_fully_launched") else 0
 
 	# Override top-level sync fields with the active brand's sync_targets row
     for p in products:

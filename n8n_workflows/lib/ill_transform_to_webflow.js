@@ -134,6 +134,10 @@ const PRODUCT_TYPE_OPTIONS = {
   Accessory: '2feafa65b6cd0e6b5629d6ff60934aa1',
 };
 if (PRODUCT_TYPE_OPTIONS[product.product_type]) fieldData['product-type'] = PRODUCT_TYPE_OPTIONS[product.product_type];
+// Not fully launched (owner, 2026-12-17): the product's checkbox sets the switch (slug
+// fully-launched) both ways. Sent only when ERPNext sends the field, so an older payload
+// can't switch it off.
+if (product.not_fully_launched != null) fieldData['fully-launched'] = product.not_fully_launched === 1 || product.not_fully_launched === true;
 
 return {
   json: {

@@ -689,6 +689,20 @@ function test_transform_controller_series_step() {
   assert.deepEqual(run({ doctype: "ilL-Driver-Template", series_code: "DMXD", configurator: [step] }), [step]);
 }
 
+// Not Fully Launched sets the Webflow switch both ways; a payload without the field leaves it
+// alone (owner, 2026-12-17).
+function test_transform_not_fully_launched() {
+  const code = fs.readFileSync("n8n_workflows/lib/ill_transform_to_webflow.js", "utf8");
+  const run = (product) => {
+    const input = { payload: {}, enriched_product: product };
+    const $ = () => ({ first: () => ({ json: input }) });
+    return new Function("$", code)($).json.webflowData.fieldData;
+  };
+  assert.equal(run({ not_fully_launched: 1 })["fully-launched"], true);
+  assert.equal(run({ not_fully_launched: 0 })["fully-launched"], false);
+  assert.ok(!("fully-launched" in run({})));
+}
+
 function test_template_fetch_reads_main_site() {
   const url = node(production(), "(ilL) Fetch Webflow Template").parameters.url;
   assert.ok(
@@ -735,6 +749,7 @@ const tests = [
   test_transform_fails_closed_and_knows_published,
   test_transform_product_type_and_draft,
   test_transform_controller_series_step,
+  test_transform_not_fully_launched,
   test_template_fetch_reads_main_site,
   test_build_is_reproducible,
 ];
