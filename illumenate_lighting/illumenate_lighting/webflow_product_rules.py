@@ -172,6 +172,7 @@ def linked_template(doc):
 
 
 KIT = "ilL-Extrusion-Kit-Template"
+PUBLISHED = "Published"
 TAPE = "ilL-Tape-Neon-Template"
 
 
@@ -225,6 +226,19 @@ def recommend_power_supplies(doc):
 		products += [product for product in tapes if product not in products]
 		managed = set(managed) | tape_product_names()
 	products = [product for product in products if product != doc.name]
+	# Only products live on Webflow are recommended (owner, 2026-12-16); hand-added rows stay.
+	published = (
+		set(
+			frappe.get_all(
+				"ilL-Webflow-Product",
+				filters={"name": ["in", products], "webflow_status": PUBLISHED},
+				pluck="name",
+			)
+		)
+		if products
+		else set()
+	)
+	products = [product for product in products if product in published]
 	current = [
 		row.as_dict() if hasattr(row, "as_dict") else dict(row)
 		for row in doc.get("compatible_products") or []
