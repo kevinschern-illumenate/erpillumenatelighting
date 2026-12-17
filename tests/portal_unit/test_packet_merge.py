@@ -11,7 +11,14 @@ from pathlib import Path
 from unittest.mock import patch
 
 from pypdf import PdfReader, PdfWriter
-from pypdf.generic import ArrayObject, NameObject, StreamObject
+from pypdf.generic import (
+	ArrayObject,
+	DictionaryObject,
+	EncodedStreamObject,
+	NameObject,
+	NumberObject,
+	StreamObject,
+)
 from test_packets import pdf_bytes
 
 from illumenate_lighting.illumenate_lighting.api.pdf_scripts import contains_javascript
@@ -72,6 +79,122 @@ class Merge(unittest.TestCase):
 		self.assertIs(second, drawing)
 		self.assertEqual(second._data, compressed, "a compressed drawing is not decoded and redone")
 		writer.compress_identical_objects()  # the replaced stream keeps its object number
+		out = io.BytesIO()
+		writer.write(out)
+		self.assertEqual(len(PdfReader(out).pages), 1)
+
+	def sheet_with_photo(self, profile=b"profile-a", name="photo.pdf"):
+		"""A one-page sheet drawing a Flate image whose colour space is its own ICC profile object."""
+		writer = PdfWriter()
+		page = writer.add_blank_page(width=612, height=792)
+		icc = StreamObject()
+		icc._data = zlib.compress(profile * 50)
+		icc.update({NameObject("/N"): NumberObject(3), NameObject("/Filter"): NameObject("/FlateDecode")})
+		image = StreamObject()
+		image._data = zlib.compress(bytes(range(256)) * 300)
+		image.update(
+			{
+				NameObject("/Type"): NameObject("/XObject"),
+				NameObject("/Subtype"): NameObject("/Image"),
+				NameObject("/Width"): NumberObject(100),
+				NameObject("/Height"): NumberObject(256),
+				NameObject("/BitsPerComponent"): NumberObject(8),
+				NameObject("/Filter"): NameObject("/FlateDecode"),
+				NameObject("/ColorSpace"): ArrayObject([NameObject("/ICCBased"), writer._add_object(icc)]),
+			}
+		)
+		page[NameObject("/Resources")] = DictionaryObject(
+			{NameObject("/XObject"): DictionaryObject({NameObject("/Im0"): writer._add_object(image)})}
+		)
+		drawing = StreamObject()
+		drawing._data = b"q 100 0 0 256 0 0 cm /Im0 Do Q"
+		page[NameObject("/Contents")] = writer._add_object(drawing)
+		out = io.BytesIO()
+		writer.write(out)
+		return self.write(name, out.getvalue())
+
+	@staticmethod
+	def image_numbers(reader):
+		return [page["/Resources"]["/XObject"].raw_get("/Im0").idnum for page in reader.pages]
+
+	def test_a_repeated_sheets_images_are_stored_once_without_being_decoded(self):
+		path = self.sheet_with_photo()
+		writer = PdfWriter()
+		for _ in range(3):
+			writer.append(path)
+		# Each copy has its own colour profile object, so pypdf's own dedupe would miss them;
+		# and decoding megabytes of photos to compare them is what killed the worker.
+		with patch.object(EncodedStreamObject, "get_data", side_effect=AssertionError("decoded")):
+			self.assertGreaterEqual(packet_merge._dedupe_streams(writer), 4)
+		packet_merge._drop_unreachable(writer)
+		out = io.BytesIO()
+		writer.write(out)
+		reader = PdfReader(out)
+		self.assertEqual(len(set(self.image_numbers(reader))), 1)
+		self.assertEqual(len(reader.pages[2]["/Resources"]["/XObject"]["/Im0"].get_data()), 256 * 300)
+		self.assertLess(len(out.getvalue()), 2 * os.path.getsize(path))
+
+	def test_a_form_appended_twice_keeps_its_fields_values_and_widgets(self):
+		writer = PdfWriter(clone_from=str(GENERATED / "KIT-RA01.pdf"))
+		writer.update_page_form_field_values(
+			writer.pages[0], {"project_name": "Packet test", "fixture_type": "A1"}, auto_regenerate=False
+		)
+		source = io.BytesIO()
+		writer.write(source)
+		path = self.write("kit.pdf", source.getvalue())
+		original = PdfReader(path)
+		out = os.path.join(self.folder.name, "packet.pdf")
+		packet_merge.merge([path, path], out)
+		merged = PdfReader(out)
+		values = {name: field.get("/V") for name, field in merged.get_fields().items()}
+		self.assertEqual(values["project_name"], "Packet test")
+		self.assertEqual(values["fixture_type"], "A1")
+		self.assertEqual(values["display_step_3"], "BK")
+		pages = len(original.pages)
+		for index, page in enumerate(original.pages):
+			widgets = len(page.get("/Annots") or [])
+			for copy in (index, index + pages):
+				self.assertEqual(len(merged.pages[copy].get("/Annots") or []), widgets)
+		# Each copy's widgets stay its own objects; only their drawings may be shared.
+		first = {ref.idnum for ref in merged.pages[0].get("/Annots") or []}
+		second = {ref.idnum for ref in merged.pages[pages].get("/Annots") or []}
+		self.assertFalse(first & second)
+
+	def test_streams_that_point_at_different_content_are_kept_apart(self):
+		paths = [self.sheet_with_photo(b"profile-a", "a.pdf"), self.sheet_with_photo(b"profile-b", "b.pdf")]
+		out = os.path.join(self.folder.name, "packet.pdf")
+		self.assertEqual(packet_merge.merge([*paths, paths[0]], out), 3)
+		numbers = self.image_numbers(PdfReader(out))
+		self.assertNotEqual(numbers[0], numbers[1], "same pixels, different colour profile")
+		self.assertEqual(numbers[0], numbers[2])
+
+	def test_streams_in_a_cycle_are_left_alone(self):
+		writer = PdfWriter()
+		forms = []
+		for _ in range(2):
+			page = writer.add_blank_page(width=612, height=792)
+			form = StreamObject()
+			form._data = b"0 0 m 1 1 l S"
+			form[NameObject("/Subtype")] = NameObject("/Form")
+			ref = writer._add_object(form)
+			# A form that lists itself among its own resources: not comparable, never merged.
+			form[NameObject("/Resources")] = DictionaryObject(
+				{NameObject("/XObject"): DictionaryObject({NameObject("/Fm0"): ref})}
+			)
+			page[NameObject("/Resources")] = DictionaryObject(
+				{NameObject("/XObject"): DictionaryObject({NameObject("/Fm0"): ref})}
+			)
+			forms.append(ref)
+		self.assertEqual(packet_merge._dedupe_streams(writer), 0)
+		self.assertIsNotNone(forms[0].get_object())
+		self.assertIsNotNone(forms[1].get_object())
+
+	def test_objects_nothing_reaches_are_dropped(self):
+		writer = PdfWriter()
+		writer.add_blank_page(width=612, height=792)
+		orphan = writer._add_object(DictionaryObject({NameObject("/Orphan"): NumberObject(1)}))
+		self.assertEqual(packet_merge._drop_unreachable(writer), 1)
+		self.assertIsNone(writer._objects[orphan.idnum - 1])
 		out = io.BytesIO()
 		writer.write(out)
 		self.assertEqual(len(PdfReader(out).pages), 1)

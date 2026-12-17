@@ -52,10 +52,12 @@ def merge(paths, out_path):
 		writer.append(str(path))
 	for page in writer.pages:
 		_compress_raw_content(writer, page)
-	# pypdf < 4 has no deduplication; the packet is still valid, only larger.
-	if hasattr(writer, "compress_identical_objects"):
-		writer.compress_identical_objects()
 	_scan(writer._root_object, writer.pages, strip=True)
+	# Not pypdf's ``compress_identical_objects``: it decodes every stream to hash it and keeps the
+	# decoded copy (a 59 MB packet's merge went from 160 MB to 354 MB), and it never merges a
+	# repeated sheet's images because each copy points at its own colour profile object.
+	_dedupe_streams(writer)
+	_drop_unreachable(writer)
 	pages = len(writer.pages)
 	with open(out_path, "wb") as handle:
 		writer.write(handle)
@@ -87,6 +89,172 @@ def _compress_raw_content(writer, page):
 			# The same object number: everything that points at the stream still does.
 			encoded.indirect_reference = ref
 			writer._objects[ref.idnum - 1] = encoded
+
+
+# Entries that point back up the document (a page's /Parent, an annotation's /P) are compared by
+# object number, not followed: they would reach the page tree, and two streams that differ only
+# there are not the same stream.
+_BY_NUMBER = ("/Parent", "/P")
+
+
+def _dedupe_streams(writer):
+	"""Store identical streams once, comparing their encoded bytes; nothing is decoded.
+
+	Two streams are identical when their encoded data is the same and so is their dictionary
+	(``/Length`` aside), with every object it points at compared by content, recursively: the
+	images of a repeated kit sheet match even though each copy has its own colour profile
+	object. Every reference to a duplicate is pointed at the first copy and the duplicate is
+	dropped. Only streams are merged (images, fonts, drawings, colour profiles); pages and other
+	dictionaries keep their own objects. Returns the number of streams dropped.
+	"""
+	from pypdf.generic import StreamObject
+
+	objects = writer._objects
+	digests = {}
+	first = {}
+	duplicate = {}
+	for index, obj in enumerate(objects):
+		if not isinstance(obj, StreamObject):
+			continue
+		try:
+			digest = _digest(writer, index + 1, digests)
+		except RecursionError:
+			continue
+		if digest is None:
+			continue
+		if digest in first:
+			duplicate[index + 1] = first[digest]
+		else:
+			first[digest] = index + 1
+	if not duplicate:
+		return 0
+	_repoint(writer, duplicate)
+	for idnum in duplicate:
+		objects[idnum - 1] = None
+	return len(duplicate)
+
+
+def _digest(writer, idnum, digests):
+	"""A hash of object ``idnum``'s content and everything it points at, or None if it has none.
+
+	An object met again while its own digest is being worked out (a cycle) gets None, and so
+	does everything that reaches it: those objects are never merged.
+	"""
+	import hashlib
+
+	if idnum in digests:
+		return digests[idnum]
+	digests[idnum] = None  # in progress: a cycle back to here is not comparable
+	obj = writer._objects[idnum - 1] if 0 < idnum <= len(writer._objects) else None
+	if obj is None:
+		return None
+	parts = []
+	if not _encode(writer, obj, parts, digests):
+		return None
+	digest = hashlib.sha256(b"".join(parts)).digest()
+	digests[idnum] = digest
+	return digest
+
+
+def _encode(writer, obj, parts, digests):
+	"""Append a canonical encoding of ``obj`` to ``parts``; False if it reaches a cycle."""
+	import hashlib
+	import io
+
+	from pypdf.generic import ArrayObject, DictionaryObject, IndirectObject, StreamObject
+
+	if isinstance(obj, IndirectObject):
+		if obj.pdf is not writer:
+			return False
+		target = _digest(writer, obj.idnum, digests)
+		if target is None:
+			return False
+		parts.append(b"R" + target)
+		return True
+	if isinstance(obj, DictionaryObject):
+		# dict.items: pypdf's own item access resolves references, which would hide them here.
+		items = sorted(
+			(key, value)
+			for key, value in dict.items(obj)
+			if not (isinstance(obj, StreamObject) and key == "/Length")
+		)
+		parts.append(b"S<<" if isinstance(obj, StreamObject) else b"<<")
+		for key, value in items:
+			parts.append(str(key).encode("utf-8", "surrogatepass") + b"\x00")
+			if key in _BY_NUMBER and isinstance(value, IndirectObject):
+				parts.append(f"#{value.idnum}".encode())
+			elif not _encode(writer, value, parts, digests):
+				return False
+		parts.append(b">>")
+		if isinstance(obj, StreamObject):
+			parts.append(hashlib.sha256(obj._data or b"").digest())
+		return True
+	if isinstance(obj, ArrayObject):
+		parts.append(b"[")
+		for value in list.__iter__(obj):
+			if not _encode(writer, value, parts, digests):
+				return False
+		parts.append(b"]")
+		return True
+	out = io.BytesIO()
+	obj.write_to_stream(out)
+	parts.append(type(obj).__name__.encode() + b":" + out.getvalue() + b"\x00")
+	return True
+
+
+def _repoint(writer, duplicate):
+	"""Point every reference to an object in ``duplicate`` (number -> number) at its first copy."""
+	from pypdf.generic import ArrayObject, DictionaryObject, IndirectObject
+
+	stack = [obj for obj in writer._objects if isinstance(obj, (DictionaryObject, ArrayObject))]
+	while stack:
+		obj = stack.pop()
+		entries = dict.items(obj) if isinstance(obj, DictionaryObject) else enumerate(list.__iter__(obj))
+		for key, value in list(entries):
+			if isinstance(value, IndirectObject):
+				if value.pdf is writer and value.idnum in duplicate:
+					target = duplicate[value.idnum]
+					if isinstance(obj, DictionaryObject):
+						dict.__setitem__(obj, key, IndirectObject(target, 0, writer))
+					else:
+						list.__setitem__(obj, key, IndirectObject(target, 0, writer))
+			elif isinstance(value, (DictionaryObject, ArrayObject)):
+				stack.append(value)
+
+
+def _drop_unreachable(writer):
+	"""Drop objects nothing reaches from the catalog or document info (left by merged copies and
+	removed scripts), as ``compress_identical_objects`` did. Returns the number dropped."""
+	from pypdf.generic import ArrayObject, DictionaryObject, IndirectObject
+
+	objects = writer._objects
+	reached = set()
+	starts = [writer._root_object]
+	info = getattr(writer, "_info", None)
+	if info is not None:
+		starts.append(info)
+	stack = list(starts)
+	while stack:
+		obj = stack.pop()
+		if isinstance(obj, IndirectObject):
+			if obj.pdf is not writer or obj.idnum in reached or not 0 < obj.idnum <= len(objects):
+				continue
+			reached.add(obj.idnum)
+			stack.append(objects[obj.idnum - 1])
+		elif isinstance(obj, DictionaryObject):
+			stack.extend(dict.values(obj))
+		elif isinstance(obj, ArrayObject):
+			stack.extend(list.__iter__(obj))
+	for start in starts:
+		ref = getattr(start, "indirect_reference", None)
+		if ref is not None:
+			reached.add(ref.idnum)
+	dropped = 0
+	for index, obj in enumerate(objects):
+		if obj is not None and index + 1 not in reached:
+			objects[index] = None
+			dropped += 1
+	return dropped
 
 
 def _describe(paths):
