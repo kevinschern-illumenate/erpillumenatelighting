@@ -461,6 +461,8 @@ _TAPE_WIDTH = {
 	"fieldname": "tape_width_mm",
 	"fieldtype": "Float",
 	"label": "Tape Width (mm)",
+	# Neon has its own jacket and never goes in a housing (owner, 2026-12-17).
+	"depends_on": "eval:doc.product_category!='LED Neon'",
 	"non_negative": 1,
 	"description": "Extrusion kits whose Tape compatibility size is at least this list the tape as compatible.",
 }
