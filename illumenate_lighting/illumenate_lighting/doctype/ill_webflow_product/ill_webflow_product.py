@@ -338,6 +338,15 @@ class ilLWebflowProduct(Document):
 			self.sync_compatible_products()
 
 		self._top_up_template()
+		# A tape's product going on or off Published changes which kits list the tape.
+		if self.tape_neon_template and self.has_value_changed("webflow_status"):
+			from illumenate_lighting.illumenate_lighting.doctype.ill_extrusion_kit_template.ill_extrusion_kit_template import (
+				TAPE,
+				refresh_kits_for_tape,
+			)
+
+			if frappe.db.get_value(TAPE, self.tape_neon_template, "webflow_product") == self.name:
+				refresh_kits_for_tape(frappe.get_doc(TAPE, self.tape_neon_template))
 
 	def set_dynamic_hero_image(self):
 		# 1. Define a list of all possible template link fields on the Product doctype
