@@ -171,7 +171,10 @@
         624
       ],
       "id": "7028e032-953d-46fe-9f87-d3955898fd55",
-      "name": "(206) Vercel HTTP Request"
+      "name": "(206) Vercel HTTP Request",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000
     },
     {
       "parameters": {
@@ -421,7 +424,10 @@
         368
       ],
       "id": "5468f335-5dfd-4ab4-96cf-c83cf5bab260",
-      "name": "(ilL) Vercel HTTP Request"
+      "name": "(ilL) Vercel HTTP Request",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000
     },
     {
       "parameters": {

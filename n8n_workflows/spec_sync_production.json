@@ -188,7 +188,10 @@
         368
       ],
       "id": "5468f335-5dfd-4ab4-96cf-c83cf5bab260",
-      "name": "(ilL) Vercel HTTP Request"
+      "name": "(ilL) Vercel HTTP Request",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000
     },
     {
       "parameters": {
