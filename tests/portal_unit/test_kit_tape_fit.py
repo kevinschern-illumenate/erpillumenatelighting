@@ -56,18 +56,25 @@ class KitCase(unittest.TestCase):
 class Fits(KitCase):
 	def test_a_tape_fits_up_to_and_including_the_kit_size(self):
 		fits = self.module.tape_fits
-		self.assertTrue(fits("LED Tape", "Active", 10, 12.9))
-		self.assertTrue(fits("COB Tape", "Draft", 12.9, 12.9))
-		self.assertFalse(fits("LED Tape", "Active", 13, 12.9))
+		self.assertTrue(fits("LED Tape", "Active", 10, 12.9, True))
+		self.assertTrue(fits("COB Tape", "Active + Live", 12.9, 12.9, True))
+		self.assertFalse(fits("LED Tape", "Active", 13, 12.9, True))
 
-	def test_neon_unlisted_and_missing_values_never_fit(self):
+	def test_neon_inactive_and_missing_values_never_fit(self):
 		fits = self.module.tape_fits
-		self.assertFalse(fits("LED Neon", "Active", 8, 12.9))
-		self.assertFalse(fits("LED Tape", "Discontinued", 8, 12.9))
-		self.assertFalse(fits("LED Tape", "Archived", 8, 12.9))
-		self.assertFalse(fits("LED Tape", "Active", None, 12.9))
-		self.assertFalse(fits("LED Tape", "Active", 8, None))
-		self.assertFalse(fits("LED Tape", "Active", 8, 0))
+		self.assertFalse(fits("LED Neon", "Active", 8, 12.9, True))
+		self.assertFalse(fits("LED Tape", "Discontinued", 8, 12.9, True))
+		self.assertFalse(fits("LED Tape", "Archived", 8, 12.9, True))
+		self.assertFalse(fits("LED Tape", "Draft", 8, 12.9, True))
+		self.assertFalse(fits("LED Tape", "Internal Only", 8, 12.9, True))
+		self.assertFalse(fits("LED Tape", None, 8, 12.9, True))
+		self.assertFalse(fits("LED Tape", "Active", None, 12.9, True))
+		self.assertFalse(fits("LED Tape", "Active", 8, None, True))
+		self.assertFalse(fits("LED Tape", "Active", 8, 0, True))
+
+	def test_a_tape_without_a_published_webflow_product_never_fits(self):
+		# Owner, 2026-12-17.
+		self.assertFalse(self.module.tape_fits("LED Tape", "Active", 8, 12.9, False))
 
 	def test_a_kit_without_a_size_queries_nothing(self):
 		self.assertEqual(self.module.fitting_tapes(None), [])
@@ -75,13 +82,26 @@ class Fits(KitCase):
 		self.frappe.get_all.assert_not_called()
 
 	def test_the_query_uses_the_same_rules(self):
-		self.frappe.get_all.return_value = ["LED-A"]
+		calls = []
+
+		def get_all(doctype, **kw):
+			calls.append((doctype, kw))
+			if doctype == "ilL-Webflow-Product":
+				self.assertEqual(kw["filters"]["webflow_status"], "Published")
+				return [name for name in kw["filters"]["name"][1] if name == "led-a"]
+			return [
+				Record(name="LED-A", webflow_product="led-a"),
+				Record(name="COB-DRAFT", webflow_product="cob-draft"),
+				Record(name="NO-PRODUCT", webflow_product=None),
+			]
+
+		self.frappe.get_all.side_effect = get_all
 		self.assertEqual(self.module.fitting_tapes(12.9), ["LED-A"])
-		filters = self.frappe.get_all.call_args.kwargs["filters"]
+		filters = calls[0][1]["filters"]
 		self.assertIn(["tape_width_mm", "<=", 12.9], filters)
 		self.assertIn(["tape_width_mm", ">", 0], filters)
 		self.assertIn(["product_category", "in", ("LED Tape", "COB Tape")], filters)
-		self.assertIn(["product_status", "not in", ("Discontinued", "Archived")], filters)
+		self.assertIn(["product_status", "in", ("Active", "Active + Live")], filters)
 
 
 class KitSave(KitCase):
@@ -94,7 +114,7 @@ class KitSave(KitCase):
 			Record(tape_template="CALC-GONE", calculated=1, is_default=0, notes=None),
 			Record(tape_template="HAND-WIDE", calculated=0, is_default=0, notes=None),
 		]
-		self.frappe.get_all.return_value = ["CALC-KEPT", "HAND-FITS", "NEW"]
+		self.module.fitting_tapes = lambda size: ["CALC-KEPT", "HAND-FITS", "NEW"]
 		kit._calculate_compatible_tapes()
 		self.assertEqual(
 			[(r.tape_template, r.calculated, r.is_default, r.notes) for r in kit.compatible_tapes],
@@ -118,8 +138,9 @@ class KitSave(KitCase):
 
 
 class TapeSave(KitCase):
-	def refresh(self, width, save_error=None):
+	def refresh(self, width, save_error=None, published=True):
 		self.frappe.get_all.side_effect = lambda doctype, **kw: {
+			"ilL-Webflow-Product": ["led-a"] if published else [],
 			"ilL-Child-Kit-Compatible-Tape": [
 				Record(parent="LISTED", calculated=1),
 				Record(parent="HAND", calculated=0),
@@ -136,13 +157,21 @@ class TapeSave(KitCase):
 		kit = MagicMock()
 		kit.save.side_effect = save_error
 		self.frappe.get_doc.side_effect = lambda doctype, name: saved.append(name) or kit
-		tape = Record(name="LED-A", product_category="LED Tape", product_status="Active", tape_width_mm=width)
+		tape = Record(
+			name="LED-A",
+			product_category="LED Tape",
+			product_status="Active",
+			tape_width_mm=width,
+			webflow_product="led-a",
+		)
 		self.module.refresh_kits_for_tape(tape)
 		return saved
 
 	def test_only_kits_whose_list_changes_are_saved(self):
 		self.assertEqual(self.refresh(8), ["NEW-FIT"])
 		self.assertEqual(self.refresh(12), ["LISTED"])
+		# The tape's product going off Published removes it where it was calculated.
+		self.assertEqual(self.refresh(8, published=False), ["LISTED"])
 		self.frappe.msgprint.assert_not_called()
 
 	def test_a_kit_that_cannot_save_is_reported_without_blocking_the_tape(self):
@@ -167,10 +196,10 @@ class TapeTrigger(unittest.TestCase):
 			tape.has_value_changed = lambda field: field in tape.changed
 			tape.on_update()
 			kit_module.refresh_kits_for_tape.assert_not_called()
-			for field in ("tape_width_mm", "product_category", "product_status"):
+			for field in ("tape_width_mm", "product_category", "product_status", "webflow_product"):
 				tape.changed = {field}
 				tape.on_update()
-			self.assertEqual(kit_module.refresh_kits_for_tape.call_count, 3)
+			self.assertEqual(kit_module.refresh_kits_for_tape.call_count, 4)
 
 
 if __name__ == "__main__":

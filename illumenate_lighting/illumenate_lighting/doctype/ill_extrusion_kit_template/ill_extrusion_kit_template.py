@@ -10,17 +10,30 @@ from illumenate_lighting.illumenate_lighting.web_listing import apply_product_st
 
 # Tape template categories a kit can hold (CAD catalog plan WP2).
 COMPATIBLE_TAPE_CATEGORIES = ("LED Tape", "COB Tape")
-# Tapes in these statuses are never added by the width calculation.
-UNLISTED_TAPE_STATUSES = ("Discontinued", "Archived")
+# Only tapes in these statuses are added by the width calculation (owner, 2026-12-16).
+LISTED_TAPE_STATUSES = ("Active", "Active + Live")
 KIT = "ilL-Extrusion-Kit-Template"
 TAPE = "ilL-Tape-Neon-Template"
+PRODUCT = "ilL-Webflow-Product"
 
 
-def tape_fits(category, status, width_mm, size_mm) -> bool:
-	"""A tape fits a kit when it is LED/COB, still listed, and no wider than the kit's tape size."""
+def published_products(names) -> set:
+	"""The Webflow Products among names whose Webflow Status is Published."""
+	names = [name for name in names if name]
+	if not names:
+		return set()
+	return set(
+		frappe.get_all(PRODUCT, filters={"name": ["in", names], "webflow_status": "Published"}, pluck="name")
+	)
+
+
+def tape_fits(category, status, width_mm, size_mm, published) -> bool:
+	"""A tape fits a kit when it is LED/COB, Active or Active + Live, its Webflow Product is
+	Published (owner, 2026-12-17), and it is no wider than the kit's tape size."""
 	return bool(
 		category in COMPATIBLE_TAPE_CATEGORIES
-		and status not in UNLISTED_TAPE_STATUSES
+		and status in LISTED_TAPE_STATUSES
+		and published
 		and (width_mm or 0) > 0
 		and (size_mm or 0) > 0
 		and width_mm <= size_mm
@@ -31,17 +44,19 @@ def fitting_tapes(size_mm) -> list[str]:
 	"""Tape templates that fit a kit whose Tape compatibility size is size_mm."""
 	if not size_mm or size_mm <= 0:
 		return []
-	return frappe.get_all(
+	tapes = frappe.get_all(
 		TAPE,
 		filters=[
 			["product_category", "in", COMPATIBLE_TAPE_CATEGORIES],
-			["product_status", "not in", UNLISTED_TAPE_STATUSES],
+			["product_status", "in", LISTED_TAPE_STATUSES],
 			["tape_width_mm", ">", 0],
 			["tape_width_mm", "<=", size_mm],
 		],
-		pluck="name",
+		fields=["name", "webflow_product"],
 		order_by="name asc",
 	)
+	published = published_products([tape.webflow_product for tape in tapes])
+	return [tape.name for tape in tapes if tape.webflow_product in published]
 
 
 def refresh_kits_for_tape(tape):
@@ -58,6 +73,7 @@ def refresh_kits_for_tape(tape):
 	):
 		(listed if row.calculated else manual).add(row.parent)
 	kits = frappe.get_all(KIT, fields=["name", "tape_compatibility_size_mm"])
+	published = bool(published_products([tape.webflow_product]))
 	stale = [
 		kit.name
 		for kit in kits
@@ -68,6 +84,7 @@ def refresh_kits_for_tape(tape):
 				tape.product_status,
 				tape.tape_width_mm,
 				kit.tape_compatibility_size_mm,
+				published,
 			)
 		)
 		!= (kit.name in listed)

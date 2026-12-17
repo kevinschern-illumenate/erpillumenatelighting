@@ -162,14 +162,6 @@ _LENGTHS = [
 	{"fieldname": "length_increment_mm", "fieldtype": "Int", "label": "Length Increment (mm)"},
 ]
 
-# Fixtures: the widest tape the fixture fits; the Tape Compatibility spec row (owner, 2026-12-10).
-_TAPE_COMPATIBILITY = {
-	"fieldname": "tape_compatibility_size_mm",
-	"fieldtype": "Float",
-	"label": "Tape compatibility size (mm)",
-	"description": "Fits tape up to this size.",
-}
-
 _FEED_LENGTHS = [
 	{
 		"fieldname": "feed_lengths",
@@ -469,6 +461,8 @@ _TAPE_WIDTH = {
 	"fieldname": "tape_width_mm",
 	"fieldtype": "Float",
 	"label": "Tape Width (mm)",
+	# Neon has its own jacket and never goes in a housing (owner, 2026-12-17).
+	"depends_on": "eval:doc.product_category!='LED Neon'",
 	"non_negative": 1,
 	"description": "Extrusion kits whose Tape compatibility size is at least this list the tape as compatible.",
 }
@@ -517,7 +511,6 @@ TEMPLATE_PARTS = {
 		**_FIXTURE_TAPE,
 		"delivered_lumens": True,
 		"kit": "Components",
-		"tape_compatibility": True,
 	},
 	# Output Options and a Dimensions Title for LED Neon spec sheets (owner, 2026-11-19).
 	"ilL-Tape-Neon-Template": {
@@ -557,7 +550,6 @@ def _tab_fields(doctype):
 		DISPLAY_NAME_FIELD,
 		_WARRANTY,
 		*(_LENGTHS if parts.get("lengths") else []),
-		*([_TAPE_COMPATIBILITY] if parts.get("tape_compatibility") else []),
 		*([WEIGHT_FIELD] if weight else []),
 		*([_TAPE_WEBFLOW_CATEGORY] if parts.get("category") else []),
 		*([_TAPE_SPEC_SHEET_DIMENSIONS] if parts.get("spec_sheet_dimensions") else []),
