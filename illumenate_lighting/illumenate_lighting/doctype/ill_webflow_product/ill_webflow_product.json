@@ -17,6 +17,7 @@
   "product_category",
   "series",
   "is_active",
+  "not_fully_launched",
   "is_configurable",
   "source_reference_section",
   "fixture_template",
@@ -163,6 +164,13 @@
    "fieldname": "is_active",
    "fieldtype": "Check",
    "label": "Is Active"
+  },
+  {
+   "default": "0",
+   "description": "Synced to the Webflow Products switch Not fully launched (field fully-launched). Unchecked turns it off in Webflow on the next sync.",
+   "fieldname": "not_fully_launched",
+   "fieldtype": "Check",
+   "label": "Not Fully Launched"
   },
   {
    "description": "Link the template (or single spec) this product page describes. Only the link for the selected Product Type is shown.",

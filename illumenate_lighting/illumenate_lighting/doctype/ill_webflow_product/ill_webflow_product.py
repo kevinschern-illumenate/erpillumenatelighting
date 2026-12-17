@@ -118,6 +118,7 @@ class ilLWebflowProduct(Document):
 		lens_spec: DF.Link | None
 		max_length_mm: DF.Int
 		min_length_mm: DF.Int
+		not_fully_launched: DF.Check
 		operating_temp_max_c: DF.Int
 		operating_temp_min_c: DF.Int
 		product_badge: DF.Literal["", "New", "On Sale", "Quick Ship", "Hide"] | None

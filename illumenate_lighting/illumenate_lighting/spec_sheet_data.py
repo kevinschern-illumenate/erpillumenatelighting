@@ -43,6 +43,7 @@ PRODUCT_FIELDS = (
 	("webflow_status", "Webflow Status stage; legacy key custom_webflow_status"),
 	("webflow_badge", "Badge (D50); legacy key product_badge"),
 	("is_discontinued", "Set on save from the Webflow Status and the template status (D48)"),
+	("not_fully_launched", "Webflow switch fully-launched (Not fully launched)"),
 	("is_configurable", "Shows the configurator on the website"),
 	("configurator_intro_text", ""),
 	("short_description", ""),
