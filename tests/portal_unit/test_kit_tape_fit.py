@@ -57,14 +57,17 @@ class Fits(KitCase):
 	def test_a_tape_fits_up_to_and_including_the_kit_size(self):
 		fits = self.module.tape_fits
 		self.assertTrue(fits("LED Tape", "Active", 10, 12.9))
-		self.assertTrue(fits("COB Tape", "Draft", 12.9, 12.9))
+		self.assertTrue(fits("COB Tape", "Active + Live", 12.9, 12.9))
 		self.assertFalse(fits("LED Tape", "Active", 13, 12.9))
 
-	def test_neon_unlisted_and_missing_values_never_fit(self):
+	def test_neon_inactive_and_missing_values_never_fit(self):
 		fits = self.module.tape_fits
 		self.assertFalse(fits("LED Neon", "Active", 8, 12.9))
 		self.assertFalse(fits("LED Tape", "Discontinued", 8, 12.9))
 		self.assertFalse(fits("LED Tape", "Archived", 8, 12.9))
+		self.assertFalse(fits("LED Tape", "Draft", 8, 12.9))
+		self.assertFalse(fits("LED Tape", "Internal Only", 8, 12.9))
+		self.assertFalse(fits("LED Tape", None, 8, 12.9))
 		self.assertFalse(fits("LED Tape", "Active", None, 12.9))
 		self.assertFalse(fits("LED Tape", "Active", 8, None))
 		self.assertFalse(fits("LED Tape", "Active", 8, 0))
@@ -81,7 +84,7 @@ class Fits(KitCase):
 		self.assertIn(["tape_width_mm", "<=", 12.9], filters)
 		self.assertIn(["tape_width_mm", ">", 0], filters)
 		self.assertIn(["product_category", "in", ("LED Tape", "COB Tape")], filters)
-		self.assertIn(["product_status", "not in", ("Discontinued", "Archived")], filters)
+		self.assertIn(["product_status", "in", ("Active", "Active + Live")], filters)
 
 
 class KitSave(KitCase):

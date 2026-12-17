@@ -10,17 +10,17 @@ from illumenate_lighting.illumenate_lighting.web_listing import apply_product_st
 
 # Tape template categories a kit can hold (CAD catalog plan WP2).
 COMPATIBLE_TAPE_CATEGORIES = ("LED Tape", "COB Tape")
-# Tapes in these statuses are never added by the width calculation.
-UNLISTED_TAPE_STATUSES = ("Discontinued", "Archived")
+# Only tapes in these statuses are added by the width calculation (owner, 2026-12-16).
+LISTED_TAPE_STATUSES = ("Active", "Active + Live")
 KIT = "ilL-Extrusion-Kit-Template"
 TAPE = "ilL-Tape-Neon-Template"
 
 
 def tape_fits(category, status, width_mm, size_mm) -> bool:
-	"""A tape fits a kit when it is LED/COB, still listed, and no wider than the kit's tape size."""
+	"""A tape fits a kit when it is LED/COB, Active or Active + Live, and no wider than the kit's tape size."""
 	return bool(
 		category in COMPATIBLE_TAPE_CATEGORIES
-		and status not in UNLISTED_TAPE_STATUSES
+		and status in LISTED_TAPE_STATUSES
 		and (width_mm or 0) > 0
 		and (size_mm or 0) > 0
 		and width_mm <= size_mm
@@ -35,7 +35,7 @@ def fitting_tapes(size_mm) -> list[str]:
 		TAPE,
 		filters=[
 			["product_category", "in", COMPATIBLE_TAPE_CATEGORIES],
-			["product_status", "not in", UNLISTED_TAPE_STATUSES],
+			["product_status", "in", LISTED_TAPE_STATUSES],
 			["tape_width_mm", ">", 0],
 			["tape_width_mm", "<=", size_mm],
 		],
