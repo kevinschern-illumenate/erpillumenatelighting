@@ -73,7 +73,8 @@ class PowerSupplyLinks(unittest.TestCase):
 
 class KitTapeLinks(unittest.TestCase):
 	"""An Extrusion Kit's Compatible Tapes become calculated Recommended With rows (owner,
-	2026-12-16): each tape template's own Webflow Product."""
+	2026-12-16): each tape template's own Webflow Product, only when it is Published on
+	Webflow (owner, 2026-12-16)."""
 
 	def test_kit_tapes_are_recommended(self):
 		import types
@@ -91,7 +92,14 @@ class KitTapeLinks(unittest.TestCase):
 				"ilL-Child-Kit-Compatible-Tape": ["LED-HD-SW", "COB-SD-SW", "NO-PRODUCT", "LED-HD-SW"],
 				"ilL-Webflow-Product": ["led-hd-sw", "cob-sd-sw", "led-old"],
 			}
-			frappe.get_all = MagicMock(side_effect=lambda doctype, **kw: tables.get(doctype, []))
+			published = ["led-hd-sw"]
+
+			def get_all(doctype, **kw):
+				if (kw.get("filters") or {}).get("webflow_status") == "Published":
+					return [name for name in published if name in kw["filters"]["name"][1]]
+				return tables.get(doctype, [])
+
+			frappe.get_all = MagicMock(side_effect=get_all)
 			products = {"LED-HD-SW": "led-hd-sw", "COB-SD-SW": "cob-sd-sw"}
 			frappe.db.get_value = MagicMock(side_effect=lambda doctype, name, field: products.get(name))
 			frappe.db.exists = MagicMock(return_value=True)
@@ -99,6 +107,8 @@ class KitTapeLinks(unittest.TestCase):
 			module.linked_template = lambda doc: ("ilL-Extrusion-Kit-Template", "KIT-RA01")
 			rows = [
 				{"related_product": "led-old", "relationship_type": "Recommended With", "is_calculated": 1},
+				# cob-sd-sw is not Published, so its old calculated row goes.
+				{"related_product": "cob-sd-sw", "relationship_type": "Recommended With", "is_calculated": 1},
 				{
 					"related_product": "hand-picked",
 					"relationship_type": "Recommended With",
@@ -113,7 +123,6 @@ class KitTapeLinks(unittest.TestCase):
 			[
 				("hand-picked", "Recommended With", 0),
 				("led-hd-sw", "Recommended With", 1),
-				("cob-sd-sw", "Recommended With", 1),
 			],
 		)
 		# The tape template without a Webflow Product is named.
