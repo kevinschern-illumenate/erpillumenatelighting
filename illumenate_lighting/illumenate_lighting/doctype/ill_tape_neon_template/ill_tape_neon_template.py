@@ -26,7 +26,10 @@ class ilLTapeNeonTemplate(Document):
 	def on_update(self):
 		if not template_link.on_template_update(self):
 			template_listing.push_to_product(self)
-		if any(self.has_value_changed(f) for f in ("tape_width_mm", "product_category", "product_status", "webflow_product")):
+		if any(
+			self.has_value_changed(f)
+			for f in ("tape_width_mm", "product_category", "product_status", "webflow_product")
+		):
 			refresh_kits_for_tape(self)
 
 	def on_trash(self):
