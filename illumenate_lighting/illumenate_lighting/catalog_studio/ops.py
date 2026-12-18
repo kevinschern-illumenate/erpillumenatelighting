@@ -245,6 +245,23 @@ def norm(value):
 	return value
 
 
+def is_default(field, value):
+	"""True when ``value`` is blank or the value a new record of this field gets without it."""
+	value = norm(value)
+	if value is None:
+		return True
+	default = field.get("default")
+	if field.get("fieldtype") in NUMBER_TYPES:
+		try:
+			return float(value) == float(default or 0)
+		except (TypeError, ValueError):
+			return False
+	return default not in (None, "") and str(value) == str(default)
+
+
+NUMBER_TYPES = {"Check", "Int", "Float", "Currency", "Percent"}
+
+
 def norm_row(row):
 	return {key: norm(value) for key, value in row.items() if norm(value) is not None}
 
@@ -403,8 +420,11 @@ def validate(ops, schema, current, existing, item_lookup=None):
 				finding(op_id, message, field, "warning")
 				for field, message in (_split(e, op_id) for e in warnings)
 			)
-			for key in op["values"]:
-				if fields.get(key, {}).get("no_write_access"):
+			for key, value in op["values"].items():
+				field = fields.get(key, {})
+				# A blank or default value is what ERPNext gives the record anyway (Frappe resets fields
+				# above the user's permission level on insert), so only a real choice is refused.
+				if field.get("no_write_access") and not is_default(field, value):
 					findings.append(finding(op_id, "You don't have permission to set this field", key))
 			if errors:
 				continue

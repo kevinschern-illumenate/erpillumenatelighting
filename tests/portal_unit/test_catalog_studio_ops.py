@@ -186,6 +186,38 @@ class Updates(unittest.TestCase):
 		)
 		self.assertEqual(findings[0]["message"], "You don't have permission to change this field")
 
+	def test_a_create_may_carry_the_default_of_a_field_the_user_cannot_write(self):
+		# Item's Restrict to Companies is permlevel 1; new records used to carry its 0 default and fail.
+		schema = json.loads(json.dumps(SCHEMA))
+		schema["doctypes"]["Item"]["fields"].append(
+			{
+				"fieldname": "restrict_to_companies",
+				"fieldtype": "Check",
+				"default": "0",
+				"permlevel": 1,
+				"read_only": 1,
+				"no_write_access": 1,
+			}
+		)
+
+		def refused(value):
+			values = {**DRIVER_ITEM, "restrict_to_companies": value}
+			findings, _ = ops.validate([create("c", "Item", values)], schema, {}, EXISTING)
+			return [f for f in findings if f["field"] == "restrict_to_companies"]
+
+		self.assertEqual(refused(0), [])
+		self.assertEqual(refused(False), [])
+		self.assertEqual(refused(None), [])
+		self.assertEqual(refused(1)[0]["message"], "You don't have permission to set this field")
+
+	def test_is_default(self):
+		self.assertTrue(ops.is_default({"fieldtype": "Check"}, 0))
+		self.assertTrue(ops.is_default({"fieldtype": "Check", "default": "1"}, True))
+		self.assertFalse(ops.is_default({"fieldtype": "Check", "default": "1"}, 0))
+		self.assertTrue(ops.is_default({"fieldtype": "Data"}, ""))
+		self.assertTrue(ops.is_default({"fieldtype": "Select", "default": "FIFO"}, "FIFO"))
+		self.assertFalse(ops.is_default({"fieldtype": "Data"}, "x"))
+
 
 class Merge(unittest.TestCase):
 	def test_merge_and_unchanged(self):

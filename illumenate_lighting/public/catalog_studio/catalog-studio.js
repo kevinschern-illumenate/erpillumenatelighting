@@ -1,1 +1,1 @@
-import{_ as n}from"./catalog-studio-loader-Du-ZIQLl.js";const e=n(()=>import("./catalog-studio-main-zk1GJcy9.js").then(t=>t.a7),[],import.meta.url);function r(t,o={}){return e.then(i=>i.mount(t,o))}typeof window<"u"&&(window.IllCatalogStudio={mount:r});export{r as mount};
+import{_ as n}from"./catalog-studio-loader-Du-ZIQLl.js";const e=n(()=>import("./catalog-studio-main-BSnxAJFM.js").then(t=>t.a7),[],import.meta.url);function r(t,o={}){return e.then(i=>i.mount(t,o))}typeof window<"u"&&(window.IllCatalogStudio={mount:r});export{r as mount};
