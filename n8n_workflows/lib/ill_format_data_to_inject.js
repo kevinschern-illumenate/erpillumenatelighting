@@ -11,7 +11,7 @@ if (!html) {
 // 2. NUKE COOKIE CONSENT BANNERS & LAZY LOADING
 html = html.replace(/<script[^>]*termly[^>]*><\/script>/gi, '');
 html = html.replace(/<script[^>]*cookie[^>]*><\/script>/gi, '');
-html = html.replace(/loading="lazy"/gi, ''); 
+html = html.replace(/loading="lazy"/gi, '');
 
 // 3. Extract fully enriched product
 let erpData;
@@ -167,6 +167,10 @@ if (erpData.product_type === 'Fixture Template') {
         mounting: optionTokens('Mounting Method'),
     };
 }
+// Extrusion Kits (owner, 2026-12-18): Accessories Dimensions titles take the Mounting step, as on fixtures.
+if (erpData.product_type === 'Extrusion Kit') {
+    erpData.kit_tokens = { mounting: optionTokens('Mounting Method') };
+}
 
 // 4. Inject global window.ERP_DATA object into head + Spacing CSS
 const dataScript = `
@@ -194,7 +198,7 @@ const mappingScript = `<script>
           const el = document.getElementById(id);
           if (el && value != null && value !== '') el.innerText = value;
       }
-      
+
       function setImg(id, url) {
           const el = document.getElementById(id);
           if (el && url) el.src = url;
@@ -244,7 +248,7 @@ const mappingScript = `<script>
           const masterSpecItem = specSection.querySelector('#spec-data-item');
           if (masterSpecItem) {
               masterSpecItem.style.display = 'none';
-              
+
               // With an Output Options table (fixtures), its numbers are not repeated here.
               const inTable = ((data.output_options || {}).rows || []).length
                   ? ['Watts per Foot', 'Max Run Length', 'Max Footage per 100W Supply'] : [];
@@ -298,16 +302,16 @@ const mappingScript = `<script>
                               });
                           }
                       }
-                      
+
                       specSection.appendChild(itemClone);
                   }
               });
-              
+
               const activeRows = specSection.querySelectorAll('.spec-data-item:not([style*="display: none"])');
               if (activeRows.length > 0) activeRows[activeRows.length - 1].classList.add('last-row');
           }
       }
-      
+
       // --- C2. POWER SUPPLY SPECIFICATIONS (drivers; 2026-12-08) ---
       // data.wattage_table: one column per wattage. In #wattage-section the first #wattage header is
       // the header pattern, cloned once per column (no headers with
@@ -409,7 +413,7 @@ const mappingScript = `<script>
       // --- D. PART NUMBER BUILDER ---
       const builderSection = document.getElementById('part-no-builder');
       if (builderSection && Array.isArray(data.configurator_options) && data.configurator_options.length > 0) {
-          
+
           // 1. Setup Fixed Series Block
           // A controller's block is its template's Series (owner, 2026-12-02), not the template
           // code: BLED, "ilLumenate Bluetooth Mesh Decoder". Without a Series, the code and name.
@@ -419,7 +423,7 @@ const mappingScript = `<script>
           const seriesCodes = builderSection.querySelectorAll('#series-code');
           seriesCodes.forEach(el => el.innerText = seriesSlug);
           setText('series-desc', "ilLumenate " + (controllerSeries ? (data.series_name || data.product_name || "") : (data.product_name || "")));
-          
+
           // Radio button colour for the PDF generator (owner, 2026-11-18): linear fixtures
           // #ffac33, LED Neon, LED Tape, COB Tape and LED Sheet #ff990a (owner, 2026-11-19); other
           // products keep the generator's green.
@@ -437,7 +441,7 @@ const mappingScript = `<script>
               seriesBtn.setAttribute('data-step', seriesStep);
               seriesBtn.setAttribute('data-code', seriesSlug);
           }
-          
+
           // 2. Setup Dynamic Option Blocks
           // Fixtures (owner, 2026-11-13): the Length step gets the .part-no-length block, a free text
           // box tagged data-input-step for the PDF generator; each Feed Direction step gets a
@@ -621,13 +625,13 @@ const mappingScript = `<script>
       // --- E. EXTRUSION KIT COMPONENTS ---
       const compSection = document.getElementById('components');
       if (compSection && Array.isArray(data.kit_components) && data.kit_components.length > 0) {
-          
+
           let listWrapper = compSection.querySelector('.component-list-wrapper') || compSection.querySelector('.div-12') || compSection;
           const masterGroup = compSection.querySelector('#component-wrapper');
-          
+
           if (masterGroup) {
               masterGroup.style.display = 'none';
-              
+
               Array.from(listWrapper.children).forEach(child => {
                   if (child.id === 'component-wrapper' && child !== masterGroup) child.remove();
               });
@@ -637,20 +641,20 @@ const mappingScript = `<script>
                   try {
                       parsedRows = JSON.parse(group.component_description || "[]");
                   } catch(e) {}
-                  
+
                   if (parsedRows.length > 0) {
                       const groupClone = masterGroup.cloneNode(true);
                       groupClone.style.display = '';
                       groupClone.removeAttribute('id');
-                      
+
                       const titleEl = groupClone.querySelector('#component-title');
                       if (titleEl) titleEl.innerText = group.component_type;
-                      
+
                       let heroUrl = null;
                       if (parsedRows[0] && parsedRows[0].hero_image) {
                           heroUrl = parsedRows.shift().hero_image;
                       }
-                      
+
                       const imgEl = groupClone.querySelector('#component-img');
                       if (imgEl && heroUrl) {
                           imgEl.src = heroUrl;
@@ -677,7 +681,7 @@ const mappingScript = `<script>
                           const masterRow = rowsContainer.querySelector('#component-option');
                           if (masterRow) {
                               masterRow.style.display = 'none';
-                              
+
                               Array.from(rowsContainer.children).forEach(child => {
                                   if (child !== masterRow) child.remove();
                               });
@@ -687,22 +691,22 @@ const mappingScript = `<script>
                                       const rowClone = masterRow.cloneNode(true);
                                       rowClone.style.display = '';
                                       rowClone.removeAttribute('id');
-                                      
+
                                       const codeEl = rowClone.querySelector('#comp-code');
                                       const descEl = rowClone.querySelector('#comp-desc');
-                                      
+
                                       if (codeEl) codeEl.innerText = row.code;
                                       if (descEl) descEl.innerText = row.label;
-                                      
+
                                       rowsContainer.appendChild(rowClone);
                                   }
                               });
-                              
+
                               const activeOptions = rowsContainer.querySelectorAll('.component-option:not([style*="display: none"])');
                               if (activeOptions.length > 0) activeOptions[activeOptions.length - 1].classList.add('last-row');
                           }
                       }
-                      
+
                       listWrapper.appendChild(groupClone);
                   }
               });
@@ -832,8 +836,9 @@ const mappingScript = `<script>
                   if (titleEl) {
                       titleEl.removeAttribute('id');
                       if (row.title) { titleEl.innerText = row.title; } else { titleEl.style.display = 'none'; }
-                      // Mounting (fixtures): the title names the mounting option.
-                      if (fx && row.title) tagText(titleEl, fx.mounting.byLabel[String(row.title).trim().toLowerCase()]);
+                      // Mounting (fixtures and kits): the title names the mounting option.
+                      const mounting = (fx || data.kit_tokens || {}).mounting;
+                      if (mounting && row.title) tagText(titleEl, mounting.byLabel[String(row.title).trim().toLowerCase()]);
                   }
                   const imgEl = item.querySelector('#accdim-img');
                   if (imgEl) {
@@ -1134,7 +1139,7 @@ const mappingScript = `<script>
       const mm = String(now.getMonth() + 1).padStart(2, '0');
       const dd = String(now.getDate()).padStart(2, '0');
       const yy = String(now.getFullYear()).slice(-2);
-      
+
       // <TAG>.<MMDDYY> from ERPNext (tag of the stored file, Pacific date); the date alone if missing.
       setText('generated-date', data.spec_sheet_stamp || (mm + dd + yy));
 
@@ -1143,26 +1148,26 @@ const mappingScript = `<script>
       // wrapped less than in the PDF and a section could run into the footer (owner, 2026-11-18).
       // SAFETY keeps a little room for what still differs when the PDF is drawn.
       const paginate = () => {
-      const PAGE_HEIGHT = 1056; 
+      const PAGE_HEIGHT = 1056;
       const SAFETY = 12;
       const container = document.querySelector('.pdf-spec-container');
       let currentPage = document.querySelector('.page-wrapper');
-      
+
       if (container && currentPage) {
           // Measured by its content: with its 1056px minimum height a page always measured full
           // once the safety margin was taken off (owner, 2026-11-18). Pages get 1056px at the end.
           currentPage.style.height = 'auto';
           currentPage.style.minHeight = '0px';
-          
+
           let currentMain = currentPage.querySelector('.spec-main-wrapper');
           const sections = Array.from(currentMain.children);
-          
+
           currentMain.innerHTML = '';
-          
+
           function addPage() {
               const newPage = currentPage.cloneNode(true);
               const newMain = newPage.querySelector('.spec-main-wrapper');
-              newMain.innerHTML = ''; 
+              newMain.innerHTML = '';
               container.appendChild(newPage);
               currentPage = newPage;
               currentMain = newMain;
@@ -1171,7 +1176,8 @@ const mappingScript = `<script>
           // Page rules (owner, 2026-11-18):
           // - the Part Number Builder starts its own page, title and example included, except on
           //   Extrusion Kits, where it may follow Dimensions (owner, 2026-11-25);
-          // - a kit's Components start their own page (fixtures' flow on);
+          // - on a kit, the first section shown after the Part Number Builder starts a page, and
+          //   the sections after it follow on (owner, 2026-12-18; was Components only);
           // - a section split over two pages keeps its title (.spec-h2, and the builder's
           //   example line) with the content that follows it, and a table its column headers
           //   (.table-title-wrapper; owner, 2026-12-10).
@@ -1179,9 +1185,11 @@ const mappingScript = `<script>
           const pageHasContent = () => Array.from(currentMain.children).some(visible);
           const isHeading = el => el.classList.contains('spec-h2') || el.classList.contains('table-title-wrapper') || !!el.querySelector('#part-no-ex') || el.id === 'part-no-ex';
           const kit = data.product_type === 'Extrusion Kit';
+          let afterBuilder = false;
           sections.forEach(section => {
-              const ownPage = visible(section) && ((section.id === 'part-no-builder' && !kit)
-                  || (section.id === 'components' && kit));
+              let ownPage = visible(section) && section.id === 'part-no-builder' && !kit;
+              if (kit && section.id === 'part-no-builder') afterBuilder = true;
+              else if (afterBuilder && visible(section)) { ownPage = true; afterBuilder = false; }
               if (ownPage && pageHasContent()) addPage();
 
               currentMain.appendChild(section);
@@ -1209,13 +1217,13 @@ const mappingScript = `<script>
                   moving.forEach(el => activeSection.appendChild(el));
               });
           });
-          
+
           const allPages = document.querySelectorAll('.page-wrapper');
           allPages.forEach((page, idx) => {
               page.style.height = PAGE_HEIGHT + 'px';
               page.style.minHeight = PAGE_HEIGHT + 'px';
               page.style.overflow = 'hidden';
-              
+
               const curEl = page.querySelector('#current-page-no');
               const totEl = page.querySelector('#total-page-no');
               if (curEl) curEl.innerText = (idx + 1).toString();
