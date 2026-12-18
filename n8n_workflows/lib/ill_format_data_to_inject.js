@@ -167,6 +167,10 @@ if (erpData.product_type === 'Fixture Template') {
         mounting: optionTokens('Mounting Method'),
     };
 }
+// Extrusion Kits (owner, 2026-12-18): Accessories Dimensions titles take the Mounting step, as on fixtures.
+if (erpData.product_type === 'Extrusion Kit') {
+    erpData.kit_tokens = { mounting: optionTokens('Mounting Method') };
+}
 
 // 4. Inject global window.ERP_DATA object into head + Spacing CSS
 const dataScript = `
@@ -832,8 +836,9 @@ const mappingScript = `<script>
                   if (titleEl) {
                       titleEl.removeAttribute('id');
                       if (row.title) { titleEl.innerText = row.title; } else { titleEl.style.display = 'none'; }
-                      // Mounting (fixtures): the title names the mounting option.
-                      if (fx && row.title) tagText(titleEl, fx.mounting.byLabel[String(row.title).trim().toLowerCase()]);
+                      // Mounting (fixtures and kits): the title names the mounting option.
+                      const mounting = (fx || data.kit_tokens || {}).mounting;
+                      if (mounting && row.title) tagText(titleEl, mounting.byLabel[String(row.title).trim().toLowerCase()]);
                   }
                   const imgEl = item.querySelector('#accdim-img');
                   if (imgEl) {

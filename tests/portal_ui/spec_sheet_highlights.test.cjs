@@ -344,6 +344,25 @@ test("Accessories Dimensions titles take the Mounting step", () => {
   );
 });
 
+test("Extrusion Kit Accessories Dimensions titles take the Mounting step too", () => {
+  const doc = render({ ...PRODUCT, product_type: "Extrusion Kit" });
+  assert.equal(
+    tagOf(byText(doc, "#acc-dimensions div > div", "Mounting Clip")),
+    "5:MC"
+  );
+  assert.equal(
+    tagOf(byText(doc, "#acc-dimensions div > div", "Pivot Clip")),
+    "5:PV"
+  );
+  // The kit gets none of the fixture-only tags.
+  assert.equal(
+    doc.querySelectorAll(
+      "#output-options [data-highlight], #delivered-lumens [data-highlight]"
+    ).length,
+    0
+  );
+});
+
 test("other product types get none of the fixture tags", () => {
   const doc = render({ ...PRODUCT, product_type: "LED Sheet" });
   assert.equal(
