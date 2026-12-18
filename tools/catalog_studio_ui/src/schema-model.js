@@ -61,10 +61,15 @@ export function plainText(html) {
   return html ? String(html).replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim() : '';
 }
 
-/** Static defaults for a new record (dynamic ones such as Today are set by ERPNext on save). */
+/**
+ * Static defaults for a new record (dynamic ones such as Today are set by ERPNext on save). Fields
+ * the user cannot edit are left out: ERPNext gives them their default itself, and sending one is
+ * refused as a field the user has no permission to set (Item's Restrict to Companies, permlevel 1).
+ */
 export function blankValues(doctype, schema) {
   const values = {};
   for (const field of doctypeOf(schema, doctype)?.fields || []) {
+    if (!editableField(field)) continue;
     if (field.default === undefined || field.default === null || field.default === '' || field.default_dynamic) continue;
     if (TABLE_TYPES.has(field.fieldtype)) continue;
     values[field.fieldname] = ['Check', 'Int'].includes(field.fieldtype) ? Number(field.default) || 0

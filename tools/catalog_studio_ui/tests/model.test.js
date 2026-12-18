@@ -57,6 +57,13 @@ test('schema helpers: naming, columns, defaults, identity and deactivation', () 
   assert.equal(columns('UOM', schema)[0].kind, 'name');
   assert.equal(columns('Item Price', schema)[0].kind, 'computed');
   assert.deepEqual(blankValues(DRIVER, schema), { is_active: 1 });
+  // A default on a field the user cannot write (Item's Restrict to Companies, permlevel 1) is not sent.
+  const restricted = { doctypes: { Item: { autoname: 'field:item_code', istable: 0, fields: [
+    { fieldname: 'item_code', fieldtype: 'Data', reqd: 1 },
+    { fieldname: 'is_stock_item', fieldtype: 'Check', default: '1' },
+    { fieldname: 'restrict_to_companies', fieldtype: 'Check', default: '0', permlevel: 1, read_only: 1, no_write_access: 1 },
+  ] } } };
+  assert.deepEqual(blankValues('Item', restricted), { is_stock_item: 1 });
   assert.equal(identity(DRIVER, { item: ' PS-1 ' }, schema), 'PS-1');
   assert.equal(identity('UOM', { name: 'Box' }, schema), 'Box');
   assert.equal(identity('ilL-Rel-Thing', { a: 'X', b: 'Y' }, schema), 'REL-X-Y');
