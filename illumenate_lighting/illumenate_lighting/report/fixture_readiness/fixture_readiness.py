@@ -70,7 +70,24 @@ CALCULATED = (
 		("allowed_tape_offerings",),
 	),
 )
-INPUT_LABELS = {"allowed_options": "Allowed Options", "allowed_tape_offerings": "Allowed Tape Offerings"}
+INPUT_LABELS = {
+	"allowed_options": "Allowed Options",
+	"allowed_tape_offerings": "Allowed Tape Offerings",
+	"stock_variants": "Stock Variants",
+}
+# A Pre-Assembled template (docs/PRE_ASSEMBLED_LINEAR_FIXTURES_PDR_2026_12.md) calculates its tables
+# from its Stock Variants; an Integral one has no power supplies to list.
+PRE_ASSEMBLED_CALCULATED = (
+	(
+		"Specifications",
+		lambda t: any(_has(r.get("spec_value")) for r in t.get("specifications") or []),
+		("stock_variants",),
+	),
+	("Part No. Configurator", lambda t: _has(t.get("part_no_configurator")), ("stock_variants",)),
+	("Output Options", lambda t: _has(t.get("output_options")), ("stock_variants",)),
+	("Delivered Lumens", lambda t: _has(t.get("delivered_lumens")), ("stock_variants",)),
+	("Stock Lengths", lambda t: _has(t.get("wattage_specs")), ("stock_variants",)),
+)
 OPTIONAL = (("Spec Gallery", lambda t: _has(t.get("spec_gallery"))),)
 
 
@@ -88,11 +105,18 @@ def readiness(template, listing):
 			fill_in.append(label)
 	# The link is listed first; keep the rest in field order.
 	fill_in.sort(key=lambda label: label != "Webflow Product link")
-	for label, has, inputs in CALCULATED:
+	pre_assembled = template.get("build_type") == "Pre-Assembled"
+	for label, has, inputs in PRE_ASSEMBLED_CALCULATED if pre_assembled else CALCULATED:
 		if has(template):
 			continue
 		missing = [INPUT_LABELS[field] for field in inputs if not _has(template.get(field))]
 		calculated.append(f"{label} (needs {', '.join(missing)})" if missing else label)
+	if pre_assembled:
+		from illumenate_lighting.illumenate_lighting.template_preassembled import REMOTE, readiness_issues
+
+		if template.get("power_mode") == REMOTE and not _has(template.get("compatible_power_supplies")):
+			calculated.append("Compatible Power Supplies (needs Driver Eligibility)")
+		fill_in += [problem for _field, problem in readiness_issues(template)]
 	optional = [label for label, has in OPTIONAL if not has(template)]
 	return {
 		"fill_in": fill_in,

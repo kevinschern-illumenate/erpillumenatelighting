@@ -16,6 +16,7 @@ from illumenate_lighting.illumenate_lighting.template_delivered_lumens import NO
 
 FIELD = "wattage_specs"
 DOCTYPE = "ilL-Driver-Template"
+FIXTURE = "ilL-Fixture-Template"
 SPEC = "ilL-Spec-Driver"
 SECTIONS = ("Specifications", "Input", "Output", "Dimming")
 DIMMING_PREFIX = "Dimming ("
@@ -212,8 +213,21 @@ def web_rows(rows):
 
 
 def refresh(template):
-	"""Rebuild the table. Called from template_listing.refresh_template."""
+	"""Rebuild the table. Called from template_listing.refresh_template.
+
+	A Pre-Assembled fixture template keeps its Stock Lengths in the same field
+	(``template_preassembled.stock_length_rows``); every other fixture template's stays empty.
+	"""
 	meta = getattr(template, "meta", None)
-	if template.doctype != DOCTYPE or (meta is not None and not meta.has_field(FIELD)):
+	if meta is not None and not meta.has_field(FIELD):
+		return
+	if template.doctype == FIXTURE:
+		from illumenate_lighting.illumenate_lighting import template_preassembled
+
+		preassembled = template_preassembled.is_pre_assembled(template)
+		if preassembled or template.get(FIELD):
+			template.set(FIELD, template_preassembled.stock_length_rows(template) if preassembled else [])
+		return
+	if template.doctype != DOCTYPE:
 		return
 	template.set(FIELD, rows_for(template))

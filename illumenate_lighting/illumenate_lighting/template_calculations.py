@@ -246,6 +246,12 @@ def _resolve_attribute_code_field(doctype: str) -> str | None:
 	return None
 
 
+def _attribute_code(doctype, name):
+	"""An attribute's short code ("" when it has none)."""
+	field = _resolve_attribute_code_field(doctype) if doctype else None
+	return (frappe.db.get_value(doctype, name, field) or "") if field and name else ""
+
+
 def format_inches(mm):
 	if not mm:
 		return None
@@ -564,7 +570,14 @@ class TemplateCalculator:
 			row for row in (self.webflow_specifications or []) if row.spec_label not in MANAGED_LABELS
 		]
 
-		if self.product_type == "Fixture Template":
+		from illumenate_lighting.illumenate_lighting import template_preassembled
+
+		if self.product_type == "Fixture Template" and template_preassembled.is_pre_assembled(template_doc):
+			# A vendor-built fixture: the rows come from its Stock Variants, not tape offerings.
+			for row in template_preassembled.specification_rows(template_doc):
+				append_spec(self, *row)
+				record(debug, row[1], 1, [row[2]], appended=True)
+		elif self.product_type == "Fixture Template":
 			from illumenate_lighting.illumenate_lighting.api import tape_strips
 
 			# Parallel tape strips in the extrusion: the published per-foot numbers are
@@ -1782,6 +1795,18 @@ class TemplateCalculator:
 		Endcap Color is auto-resolved from Finish via ilL-Rel-Finish Endcap Color.
 		"""
 		template = self._template_doc("ilL-Fixture-Template", self.fixture_template)
+
+		from illumenate_lighting.illumenate_lighting import template_preassembled
+
+		if template_preassembled.is_pre_assembled(template):
+			# A vendor-built fixture: its steps come from its Stock Variants (no feed steps and no
+			# tape output lookups).
+			self.configurator_options = []
+			for row in template_preassembled.configurator_steps(
+				template, self._get_existing_is_required(), _attribute_code
+			):
+				self.append("configurator_options", row)
+			return
 
 		# Configurator flow aligned with webflow_configurator.py CONFIGURATOR_STEPS
 		# (step, option_type, label, depends_on_step)

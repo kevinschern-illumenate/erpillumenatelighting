@@ -1561,6 +1561,11 @@ def validate_and_quote_multisegment(
 			"field": "fixture_template_code",
 		})
 		return response
+	refusal = pre_assembled_refusal(template_doc)
+	if refusal:
+		response["is_valid"] = False
+		response["messages"].append({"severity": "error", "text": refusal, "field": "fixture_template_code"})
+		return response
 
 	# Validate tape offering
 	if not frappe.db.exists("ilL-Rel-Tape Offering", tape_offering_id):
@@ -2849,6 +2854,23 @@ def _create_or_update_multisegment_fixture(
 
 
 
+def pre_assembled_refusal(template_doc) -> str | None:
+	"""Why this engine refuses ``template_doc``, or None.
+
+	A Pre-Assembled fixture template (docs/PRE_ASSEMBLED_LINEAR_FIXTURES_PDR_2026_12.md) is a
+	vendor-built fixture sold in set lengths: it is ordered by stock variant, never built to
+	length from tape, profile and endcaps, so nothing here applies to it.
+	"""
+	from illumenate_lighting.illumenate_lighting.template_preassembled import is_pre_assembled
+
+	if not is_pre_assembled(template_doc):
+		return None
+	return (
+		f"Fixture template '{template_doc.name}' is Pre-Assembled: it comes in set lengths and is "
+		"ordered by stock variant, not configured to length."
+	)
+
+
 def _validate_configuration(
 	fixture_template_code: str,
 	finish_code: str,
@@ -2895,6 +2917,11 @@ def _validate_configuration(
 		)
 		is_valid = False
 		return {"is_valid": is_valid, "messages": messages}
+
+	refusal = pre_assembled_refusal(template_doc)
+	if refusal:
+		messages.append({"severity": "error", "text": refusal, "field": "fixture_template_code"})
+		return {"is_valid": False, "messages": messages}
 
 	# Validate required fields are provided
 	required_fields = {
@@ -5137,6 +5164,9 @@ def auto_select_tape_for_configuration(
 		return {"success": False, "tape_offering_id": None, "tape_details": None, "error": f"Template '{fixture_template_code}' not found"}
 
 	template_doc = frappe.get_cached_doc("ilL-Fixture-Template", fixture_template_code)
+	refusal = pre_assembled_refusal(template_doc)
+	if refusal:
+		return {"success": False, "tape_offering_id": None, "tape_details": None, "error": refusal}
 	# Parallel tape strips multiply the light per foot of fixture.
 	strip_count = tape_strips.strip_setup(template_doc)[0]
 
@@ -5354,6 +5384,9 @@ def get_cascading_options_for_template(
 
 	# Use get_cached_doc to bypass permission checks (portal users call this)
 	template_doc = frappe.get_cached_doc("ilL-Fixture-Template", fixture_template_code)
+	refusal = pre_assembled_refusal(template_doc)
+	if refusal:
+		return {"success": False, "options": {}, "error": refusal}
 
 	options = {
 		"led_packages": [],

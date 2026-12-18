@@ -492,6 +492,29 @@ _DRIVER_WATTAGE_SPECS = [
 	},
 ]
 
+# Pre-Assembled fixture templates (docs/PRE_ASSEMBLED_LINEAR_FIXTURES_PDR_2026_12.md): the Stock
+# Lengths table, one column per stock length. Same fieldname and child doctype as the driver's
+# wattage table, so the spec sheet record already reads it (``wattage_table``); only
+# Pre-Assembled templates fill it, so built-in-house sheets do not change.
+_STOCK_LENGTHS = [
+	{
+		**_section("stock_lengths_section", "Stock Lengths"),
+		"depends_on": "eval:doc.build_type=='Pre-Assembled'",
+	},
+	{
+		"fieldname": "wattage_specs",
+		"fieldtype": "Table",
+		"label": "Stock Lengths",
+		"options": "ilL-Child-Driver-Wattage-Spec",
+		"read_only": 1,
+		"depends_on": "eval:doc.build_type=='Pre-Assembled'",
+		"description": (
+			"Rebuilt on save from the active Stock Variants: one column per stock length, with the "
+			"wattage, lumens and max run of each output."
+		),
+	},
+]
+
 # Photometric fields a template may hold; exports read them from the template.
 PHOTOMETRIC_FIELDS = ("photometric_image", "tm30_chart_image", "polar_chart_image", "photometric_data")
 
@@ -510,6 +533,7 @@ TEMPLATE_PARTS = {
 	"ilL-Fixture-Template": {
 		**_FIXTURE_TAPE,
 		"delivered_lumens": True,
+		"stock_lengths": True,
 		"kit": "Components",
 	},
 	# Output Options and a Dimensions Title for LED Neon spec sheets (owner, 2026-11-19).
@@ -581,6 +605,7 @@ def _tab_fields(doctype):
 		*(_FEED_LENGTHS if parts.get("feed") else []),
 		*(_OUTPUT_OPTIONS if parts.get("delivered_lumens") or parts.get("output_options") else []),
 		*(_DRIVER_WATTAGE_SPECS if parts.get("driver_sheet") else []),
+		*(_STOCK_LENGTHS if parts.get("stock_lengths") else []),
 		*(_DELIVERED_LUMENS if parts.get("delivered_lumens") else []),
 		*(
 			_kit_components(parts["kit"] if isinstance(parts["kit"], str) else "Kit Components")

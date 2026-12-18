@@ -281,6 +281,12 @@ def evaluate(product, channel="cms"):
 			issue(product.name, field, "Select the matching family template")
 		else:
 			template = frappe.get_doc(doctype, product.get(field))
+			from illumenate_lighting.illumenate_lighting import template_preassembled
+
+			pre_assembled = template_preassembled.is_pre_assembled(template)
+			if pre_assembled:
+				# A vendor-built fixture: its Stock Variants are what can be ordered.
+				choices = template_preassembled.VARIANTS
 			if not any(
 				row.get("is_active") if "is_active" in row.as_dict() else True
 				for row in template.get(choices) or []
@@ -299,7 +305,11 @@ def evaluate(product, channel="cms"):
 					if dependency["doctype"].startswith("ilL-"):
 						master = frappe.get_doc(dependency["doctype"], dependency["name"])
 						issues.extend(record_issues(master.doctype, master.as_dict()))
-				if template.doctype == "ilL-Fixture-Template":
+				if pre_assembled:
+					problems = template_preassembled.readiness_issues(template, include_empty=False)
+					for field_name, problem in problems:
+						issue(template.name, field_name, problem)
+				elif template.doctype == "ilL-Fixture-Template":
 					from illumenate_lighting.illumenate_lighting.api.guardrail_audits import _audit_template
 
 					coverage = _audit_template(template.name)

@@ -1,7 +1,7 @@
 # Pre-Assembled (Vendor) Linear Fixtures: PDR and Implementation Plan
 
-2026-12-18 · branch `claude/vibrant-goodall-6u92tf` · read at HEAD `63918e9` · status: **proposal, awaiting the
-decisions in section 10**
+2026-12-18 · branch `claude/vibrant-goodall-6u92tf` · read at HEAD `63918e9` · status: **decisions D1 to D11
+accepted (Kevin, 2026-12-18); G1 to G3 settled with Reigine (section 7); WP1 and WP2 built (section 0)**
 
 Audience: Kevin for the decisions, Reigine for section 7 (the generator asks), and the engineer (or chat) who
 builds it. Paths are repo-relative. `api/`, `portal/` and `doctype/` mean `illumenate_lighting/illumenate_lighting/api/`
@@ -18,6 +18,35 @@ and the generated-submittal resolver (`api/spec_sheet_steps.py`, `portal/packets
 read-only on 2026-12-18 and has **296 fixture templates** and **792 configured fixtures**.
 **Not done:** I did not read the generator repo or the Webflow `spec-sheet-templates` pages. I did not open a vendor
 data sheet or run anything on staging. Section 7 lists what Reigine needs to confirm.
+
+---
+
+## 0. As implemented: WP1 and WP2 (2026-12-18)
+
+Built on the recommended decisions (all of section 10) and Reigine's answers to G1 to G3 (section 7).
+
+| WP | Built | Where |
+|---|---|---|
+| WP1 | `build_type` (Built In-House by default, so every existing template keeps it), Power, Line Voltage / Input Voltage, Dimming, SKU Series Code, Lead Time Class, Housing Width and Height, and the Stock Variants table, above the Product Data tab. The in-house build sections (Defaults, Tape Strips, Pricing, Allowed Tape Offerings, Part Number Builder) hide on a Pre-Assembled template. A patch sets any empty Build Type to Built In-House | `doctype/ill_fixture_template/ill_fixture_template.json`, `doctype/ill_child_fixture_stock_variant/`, `patches/set_fixture_build_type.py` |
+| WP1 | Validation: no tape offerings; Power required; Variant Codes unique; each active row has a length, Length Code, watts, output, CCT and a max run; one Length Code per nominal length; Finish, Lens, Mounting and Environment must be active Allowed Options; active rows differ in at least one axis; one default (the first active row when none); an Item is a purchase item and used once; a missing Item or MSRP blocks Active and Active + Live templates and warns otherwise; Vendor Part Number read from the Item Supplier row. A Built In-House template may not carry Stock Variants | `template_preassembled.validate`, called from the template's `validate()` |
+| WP1 | Engine guard: `_validate_configuration` (every single-segment quote), `validate_and_quote_multisegment`, `get_cascading_options_for_template` and `auto_select_tape_for_configuration` refuse a Pre-Assembled template with one clear message | `api/configurator_engine.py` (`pre_assembled_refusal`) |
+| WP2 | Output Options, Delivered Lumens, Stock Lengths (`wattage_specs`, the driver's long table, so `spec_sheet_record.js` already builds `wattage_table`), configurator steps 1 to 7 (no feed steps; Length as coded options) and the specification rows, from the active variants. All labels are managed labels | `template_preassembled.py`; one-line branches in `template_output_options.refresh`, `template_delivered_lumens.refresh`, `driver_wattage_table.refresh`, `TemplateCalculator.calculate_specifications` and `populate_configurator_options`; the Stock Lengths field via `web_listing_schema.py` |
+| WP2 | Readiness: Product Readiness checks Stock Variants instead of tape offerings and build maps; the guardrail audit skips the build maps; Fixture Readiness lists Stock Variants as the input of the calculated tables; the spec sheet check needs an active variant and the Stock Lengths table; Catalog Studio maps the new gaps to their fields | `api/product_readiness.py`, `api/guardrail_audits.py`, `report/fixture_readiness/fixture_readiness.py`, `spec_sheet_check.py`, `catalog_studio/readiness.py` |
+
+Delivered Lumens shows each output's **nominal** lm/ft: the average over its stock lengths of delivered
+lumens ÷ length in feet, rounded half up to the nearest 10 (G2). Output Options shows the watts per foot (a
+range when the lengths differ), the shortest max run and, for Remote fixtures only, the max footage on a 100W
+supply.
+
+**Tests:** `tests/portal_unit/test_template_preassembled.py` (44 tests): the schema, every calculation,
+every validation rule, the engine guard and the readiness branches, plus a Built In-House template calculating
+exactly what one without the field did. The template calculation parity fixture still passes unchanged. The
+full suite runs 4,210 tests; the only failures are the 13 that already fail at `63918e9` (label rendering,
+`test_parity_registry`, `test_mutation_hygiene`). No new ruff findings.
+
+**Not built yet:** WP3 (staging sheet and Reigine's Stock Lengths block), WP4 (the Catalog Studio recipe),
+WP5 (ordering: until it ships, dealers cannot order a Pre-Assembled template, so keep these templates
+Internal Only or Draft), WP6, WP7.
 
 ---
 
@@ -301,7 +330,7 @@ All the new logic goes in one module, `template_preassembled.py`, so the existin
 | Table | Built In-House (today) | Pre-Assembled |
 |---|---|---|
 | `output_options` (`template_output_options.refresh`) | tape × lens | One column per output level. **Fixture Wattage** = the per-foot figure when watts/ft is constant across lengths (shown as "x.x W/ft"), else the range "10–40 W". **Max Run Length** = from `max_run_ft`, or `max_run_qty` × the longest length. **Max Footage per 100W** = blank for Integral, calculated for Remote |
-| `delivered_lumens` (`template_delivered_lumens.refresh`) | tape × lens transmission | lm/ft per output level (lumens ÷ length, median across lengths), in the column for the template's lens appearance |
+| `delivered_lumens` (`template_delivered_lumens.refresh`) | tape × lens transmission | Nominal lm/ft per output level: lumens ÷ length for each stock length, averaged and rounded half up to the nearest 10 (G2), in the column of the variant's lens (else the template's one lens) |
 | `part_no_configurator` steps (`template_calculations`) | steps 1-11, tape-driven | Series · Output · CCT · Finish · (Lens / Mounting / Environment if offered) · **Length as coded options** from the distinct `length_code`s · Power supply (Remote only). No feed-length steps unless D-later |
 | Managed spec rows | tape / profile | Watts (range), Max Run, CCT list, Output list, Finish list, Dimensions from housing fields, Input Voltage, Dimming |
 | `wattage_specs` (new on fixture) | — | Section `Specifications`, one column per length ("2 ft", "4 ft", …), with rows "Wattage (\<output\>)", "Lumens (\<output\>)" and "Max Run (\<output\>)" |
@@ -373,7 +402,29 @@ Catalog Studio creates one Item per variant at authoring time (D10), using the e
 
 ---
 
-## 7. What we need from Reigine's generator (verify with Reigine)
+## 7. What we need from Reigine's generator
+
+**Settled with Reigine, 2026-12-18:**
+
+- **G1 accepted, with two additions.** The `linear-fixtures` page gets a Stock Lengths block, hidden by
+  default; the page script shows it when `wattage_table` has columns, as the driver sheet does. Only
+  Pre-Assembled templates fill `wattage_table`, so our own fixtures' sheets do not change. When it shows, the
+  script hides the Output Options section (`#output-options`); the Part Number Builder still reads the Output
+  Options columns for the Output step. Delivered Lumens stays (nominal lm/ft per output; Stock Lengths has the
+  exact lumens per fixture). On a filled submittal the picked length's column is highlighted, which needs a
+  Length highlight rule for fixtures and Length tags on the Stock Lengths columns. Work: the Webflow block and
+  about a dozen lines in `ill_format_data_to_inject.js` (WP3).
+- **G2 declined.** Vendor outputs are numeric lm/ft levels (D11). Each output's lm/ft is the average of its
+  lengths' lm/ft rounded to the nearest 10 and shown as nominal (390, 410 and 420 average 407, shown as 410).
+  The generator's four lm/ft assumptions (the Output step label, the Output Options headers and "(lm/ft)"
+  title, the Delivered Lumens highlight) then hold unchanged. Open: where the sheet says "nominal" (WP3).
+- **G3 confirmed from the code.** The fixture highlight rules and `fixture_tokens` read the CCT, Lens,
+  Mounting, Finish, Environment and Output steps; a missing step gives no tags and no error. With no feed steps
+  the builder adds no feed blocks. A coded Length step is an ordinary radio step with a `step_N` radio. On our
+  side (WP6), `spec_sheet_steps.py` passes the variant's `length_code` as the Length selection, and the
+  packet's `line_summary` box takes the length, watts and max run from the picked variant.
+
+The original asks:
 
 The design needs **no generator change to produce a usable sheet**. Three small asks make it a good one:
 
@@ -488,7 +539,7 @@ Commands: `python -B -m unittest discover -s tests/portal_unit` and `ruff check 
 
 ---
 
-## 10. Decisions needed (recommendation first)
+## 10. Decisions (all recommendations accepted, Kevin, 2026-12-18)
 
 | ID | Question | Recommendation |
 |---|---|---|
@@ -500,9 +551,9 @@ Commands: `python -B -m unittest discover -s tests/portal_unit` and `ruff check 
 | D6 | Part number shown to dealers: ours (`ILL-{series}-{variant_code}`) or the vendor's? | **Ours**, with the vendor's on Item Supplier. It keeps the vendor private and the submittal codes stable |
 | D7 | Power: are the first vendor products integral (line voltage) or remote low voltage? | **Owner input needed.** The design supports both through `power_mode`; Remote uses the existing driver eligibility |
 | D8 | Run planner in Phase 1? | **No.** Phase 1 orders SKUs by quantity; WP8 later |
-| D9 | Ask Reigine for the stock-lengths block (G1)? | **Yes.** Small change; the data is already in the record |
+| D9 | Ask Reigine for the stock-lengths block (G1)? | **Yes.** Decided with Reigine, 2026-12-18: yes, and the Output Options table is hidden when the block shows |
 | D10 | Create Items at authoring time or on first order? | **At authoring**, because purchasing, stock and Item Price need them before anyone orders |
-| D11 | Express vendor outputs as lm/ft output levels? | **Yes**, unless Reigine takes G2. It keeps the sheet's Output step and the Output Options table consistent with our own fixtures |
+| D11 | Express vendor outputs as lm/ft output levels? | **Yes.** Decided with Reigine, 2026-12-18: G2 is declined. Each output's lm/ft is the average across lengths, rounded to the nearest 10 and shown as nominal. It keeps the sheet's Output step and the Output Options table consistent with our own fixtures |
 
 **Business questions (WP0):** Which vendor and product line first, and how many SKUs? Does the vendor allow our
 part numbers and branding on the sheet? Are lengths nominal or actual? Do we stock or drop-ship (this affects the
@@ -526,14 +577,17 @@ Finished Goods warehouse and lead time)? Does warranty pass through? Do we need 
 
 ## 12. Handoff prompt (for the next chat)
 
-> Read `docs/PRE_ASSEMBLED_LINEAR_FIXTURES_PDR_2026_12.md`. Section 10's decisions must be answered first; ask
-> Kevin for any marked "owner input needed". Then implement WP1 and WP2 on a new `claude/` branch from main:
-> `build_type` and `ilL-Child-Fixture-Stock-Variant` on `ilL-Fixture-Template`, the backfill patch, controller
-> validation, the engine entry guard, and `template_preassembled.py` with one-line branches in the output options,
-> delivered lumens, configurator-step and managed-spec refreshes. Do not change `configurator_engine.py` beyond
-> the guard, and do not create `ilL-Configured-Fixture` records for these templates. Before any refresh change,
-> snapshot three real templates' calculated tables and prove they are unchanged after. Run
-> `python -B -m unittest discover -s tests/portal_unit` and `ruff check .` before each commit.
+> Read `docs/PRE_ASSEMBLED_LINEAR_FIXTURES_PDR_2026_12.md`; section 0 lists what is built (WP1, WP2). The
+> decisions in section 10 and Reigine's G1 to G3 answers in section 7 are settled. Next is WP5 (ordering), on a
+> new `claude/` branch from main: `api/stock_fixture_configurator.py` modelled on
+> `driver_controller_configurator.py` (exact match against the active Stock Variants, price from the variant's
+> MSRP and the customer tier), the `Pre-Assembled Linear` schedule line kind with `fixture_template`,
+> `variant_selections` and `accessory_item`, `is_unconfigured`, and the schedule-to-quote branch that adds one
+> Item row and builds nothing. WP4 (the Catalog Studio N12 recipe) and WP6 (`spec_sheet_steps.py` passes the
+> variant's `length_code`; the packet `line_summary` from the variant) can follow in parallel. Never route these
+> templates through `configurator_engine.py` (it refuses them) or create `ilL-Configured-Fixture` records for
+> them. Run `python -B -m unittest discover -s tests/portal_unit` and `ruff check .` before each commit; 13 tests
+> already fail at `63918e9` (labels, `test_parity_registry`, `test_mutation_hygiene`).
 
 ## Appendix: key files
 

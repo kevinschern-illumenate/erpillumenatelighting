@@ -145,11 +145,27 @@ def check(template):
 
 	if template.doctype == KIT:
 		_check_kit(template, missing, warnings)
+	_check_pre_assembled(template, missing, warnings)
 
 	for row in get("certifications") or []:
 		if row.get("certification") and not row.get("badge_image"):
 			warnings.append(f"Certification {row.certification} has no Badge Image (its badge is skipped)")
 	return {"missing": missing, "warnings": warnings, "page_url": page_url}
+
+
+def _check_pre_assembled(template, missing, warnings):
+	"""A Pre-Assembled fixture's sheet is laid out from its Stock Variants: it needs at least one,
+	and its Stock Lengths table (docs/PRE_ASSEMBLED_LINEAR_FIXTURES_PDR_2026_12.md)."""
+	from illumenate_lighting.illumenate_lighting import template_preassembled
+
+	if not template_preassembled.is_pre_assembled(template):
+		return
+	if not template_preassembled.active_variants(template):
+		missing.append("Stock Variants (at least one active row)")
+	elif not template.get("wattage_specs"):
+		missing.append("Stock Lengths (save the template to calculate it)")
+	for _field, problem in template_preassembled.readiness_issues(template, include_empty=False):
+		warnings.append(problem)
 
 
 def _check_kit(template, missing, warnings):
