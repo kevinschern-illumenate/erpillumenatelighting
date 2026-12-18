@@ -1176,7 +1176,8 @@ const mappingScript = `<script>
           // Page rules (owner, 2026-11-18):
           // - the Part Number Builder starts its own page, title and example included, except on
           //   Extrusion Kits, where it may follow Dimensions (owner, 2026-11-25);
-          // - a kit's Components start their own page (fixtures' flow on);
+          // - on a kit, the first section shown after the Part Number Builder starts a page, and
+          //   the sections after it follow on (owner, 2026-12-18; was Components only);
           // - a section split over two pages keeps its title (.spec-h2, and the builder's
           //   example line) with the content that follows it, and a table its column headers
           //   (.table-title-wrapper; owner, 2026-12-10).
@@ -1184,9 +1185,11 @@ const mappingScript = `<script>
           const pageHasContent = () => Array.from(currentMain.children).some(visible);
           const isHeading = el => el.classList.contains('spec-h2') || el.classList.contains('table-title-wrapper') || !!el.querySelector('#part-no-ex') || el.id === 'part-no-ex';
           const kit = data.product_type === 'Extrusion Kit';
+          let afterBuilder = false;
           sections.forEach(section => {
-              const ownPage = visible(section) && ((section.id === 'part-no-builder' && !kit)
-                  || (section.id === 'components' && kit));
+              let ownPage = visible(section) && section.id === 'part-no-builder' && !kit;
+              if (kit && section.id === 'part-no-builder') afterBuilder = true;
+              else if (afterBuilder && visible(section)) { ownPage = true; afterBuilder = false; }
               if (ownPage && pageHasContent()) addPage();
 
               currentMain.appendChild(section);

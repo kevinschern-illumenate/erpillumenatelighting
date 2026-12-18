@@ -1,6 +1,6 @@
 // Spec sheet page breaks (owner, 2026-11-25): the Part Number Builder starts its own page,
-// except on Extrusion Kits, where it may follow Dimensions; a kit's Components start their own
-// page. JSDOM has no layout (every height is 0), so only these own-page rules add pages.
+// except on Extrusion Kits, where it may follow Dimensions; on a kit, the first section shown
+// after it starts a page and the rest follow on (owner, 2026-12-18). JSDOM has no layout (every height is 0), so only these own-page rules add pages.
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -17,11 +17,15 @@ const TEMPLATE = `<html><head></head><body>
 <div class="pdf-spec-container"><div class="page-wrapper"><div class="spec-main-wrapper">
   <div id="dimensions" class="section-wrapper"><div class="spec-h2">Dimensions</div></div>
   <div id="part-no-builder" class="section-wrapper"><div class="spec-h2">Part Number Builder</div></div>
+  <div id="acc-dimensions" class="section-wrapper"><div class="spec-h2">Accessories Dimensions</div>
+    <div id="accdimension-item"><div id="accdimension-title">#t</div><img id="accdim-img"></div></div>
   <div id="components" class="section-wrapper"><div class="spec-h2">Components</div></div>
 </div></div></div>
 </body></html>`;
 
-async function pages(productType) {
+const ACC = [{ section: "Accessories Dimensions", title: "Mounting Clip", image: "https://erp.test/mc.svg" }];
+
+async function pages(productType, gallery = []) {
   // A section with no data is hidden, so each gets one row.
   const product = {
     product_name: "Rainier",
@@ -31,6 +35,7 @@ async function pages(productType) {
       { option_step: 1, option_type: "Lens", option_label: "Lens", is_required: 1, allowed_values_json: "[]" },
     ],
     kit_components: [{ component_type: "Profile", component_item: "P1", component_description: "Profile" }],
+    spec_gallery: gallery,
   };
   const inputs = {
     "(ilL) Fetch Webflow Template": { data: TEMPLATE },
@@ -52,6 +57,13 @@ test("an Extrusion Kit's part number follows Dimensions; Components start a page
   assert.deepEqual(await pages("Extrusion Kit"), [
     ["dimensions", "part-no-builder"],
     ["components"],
+  ]);
+});
+
+test("on a kit, Accessories Dimensions start the page and Components follow on", async () => {
+  assert.deepEqual(await pages("Extrusion Kit", ACC), [
+    ["dimensions", "part-no-builder"],
+    ["acc-dimensions", "components"],
   ]);
 });
 
