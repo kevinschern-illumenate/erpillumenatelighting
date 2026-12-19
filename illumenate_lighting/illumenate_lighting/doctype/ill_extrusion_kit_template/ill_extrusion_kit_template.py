@@ -108,10 +108,50 @@ def refresh_kits_for_tape(tape):
 		)
 
 
+def save_tape_products(tapes):
+	"""Re-save the Webflow Products of these tape templates, so their calculated kit rows
+	follow (owner, 2026-12-19). Never blocks the save that called it: a failure is reported."""
+	failed = []
+	for tape in sorted({tape for tape in tapes if tape}):
+		product = frappe.db.get_value(TAPE, tape, "webflow_product")
+		if not product or not frappe.db.exists(PRODUCT, product):
+			continue
+		frappe.db.savepoint("tape_kit_refresh")
+		try:
+			frappe.get_doc(PRODUCT, product).save(ignore_permissions=True)
+		except Exception as error:
+			frappe.db.rollback(save_point="tape_kit_refresh")
+			frappe.log_error(title=f"Tape kit refresh failed: {product}")
+			failed.append(f"{product}: {error}")
+	if failed:
+		frappe.msgprint(
+			_("These tape products could not update their compatible kits:<br>{0}").format(
+				"<br>".join(failed)
+			),
+			indicator="orange",
+			title=_("Compatible Products"),
+		)
+
+
+def changed_tapes(before, after) -> set:
+	"""Tape templates added to or removed from a kit's Compatible Tapes."""
+
+	def tapes(doc):
+		return {
+			row.tape_template
+			for row in (doc.get("compatible_tapes") if doc else None) or []
+			if row.tape_template
+		}
+
+	return tapes(before) ^ tapes(after)
+
+
 class ilLExtrusionKitTemplate(Document):
 	def on_update(self):
 		if not template_link.on_template_update(self):
 			template_listing.push_to_product(self)
+		# The tapes this kit lists or stops listing show the kit on their products.
+		save_tape_products(changed_tapes(self.get_doc_before_save(), self))
 
 	def on_trash(self):
 		template_link.on_template_trash(self)

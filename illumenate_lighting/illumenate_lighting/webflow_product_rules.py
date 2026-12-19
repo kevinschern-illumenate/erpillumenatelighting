@@ -10,6 +10,9 @@
   With" rows in ``compatible_products``; rows added by hand are never touched.
 - Kit tapes (owner, 2026-12-16): an Extrusion Kit's Compatible Tapes become calculated
   Recommended With rows the same way, each tape template's own Webflow Product.
+- Tape kits (owner, 2026-12-19): a tape's product gets the same rows the other way, for
+  every kit whose Compatible Tapes list the tape. Each side calculates its own rows, so the
+  compatibility mirror does not copy these (``calculated_both_ways``).
 """
 
 import json
@@ -196,6 +199,35 @@ def kit_tape_products(kit):
 	return products, missing
 
 
+def tape_kit_products(tape):
+	"""The Webflow Products of the kits whose Compatible Tapes list this tape template."""
+	kits = frappe.get_all(
+		"ilL-Child-Kit-Compatible-Tape",
+		filters={"parenttype": KIT, "parentfield": "compatible_tapes", "tape_template": tape},
+		pluck="parent",
+		order_by="parent asc",
+	)
+	products = []
+	for kit in kits:
+		product = frappe.db.get_value(KIT, kit, "webflow_product")
+		if product and product not in products and frappe.db.exists("ilL-Webflow-Product", product):
+			products.append(product)
+	return products
+
+
+def kit_product_names():
+	"""Every Webflow Product of a kit template: the rows the tape calculation manages."""
+	return set(frappe.get_all("ilL-Webflow-Product", filters={"kit_template": ["is", "set"]}, pluck="name"))
+
+
+def calculated_both_ways(product, other):
+	"""A calculated link between a kit and a tape product: each side calculates its own row."""
+	return bool(
+		(product.get("kit_template") and other.get("tape_neon_template"))
+		or (product.get("tape_neon_template") and other.get("kit_template"))
+	)
+
+
 def tape_product_names():
 	"""Every Webflow Product of a tape template: the rows the kit calculation manages."""
 	return set(
@@ -204,8 +236,8 @@ def tape_product_names():
 
 
 def recommend_power_supplies(doc):
-	"""Fill the calculated Recommended With rows from the template's power supplies, and on an
-	Extrusion Kit from its Compatible Tapes."""
+	"""Fill the calculated Recommended With rows from the template's power supplies, on an
+	Extrusion Kit from its Compatible Tapes, and on a tape from the kits that list it."""
 	from illumenate_lighting.illumenate_lighting import template_power_supplies as supplies
 
 	doctype, name = linked_template(doc)
@@ -225,6 +257,9 @@ def recommend_power_supplies(doc):
 		tapes, missing_tapes = kit_tape_products(name)
 		products += [product for product in tapes if product not in products]
 		managed = set(managed) | tape_product_names()
+	elif doctype == TAPE:
+		products += [product for product in tape_kit_products(name) if product not in products]
+		managed = set(managed) | kit_product_names()
 	products = [product for product in products if product != doc.name]
 	# Only products live on Webflow are recommended (owner, 2026-12-16); hand-added rows stay.
 	published = (

@@ -129,5 +129,64 @@ class KitTapeLinks(unittest.TestCase):
 		self.assertIn("NO-PRODUCT", frappe.msgprint.call_args.args[0])
 
 
+class TapeKitLinks(unittest.TestCase):
+	"""A tape's product lists the Published kits whose Compatible Tapes name the tape
+	(owner, 2026-12-19); each side calculates its own rows, so the mirror skips them."""
+
+	def test_tape_lists_published_kits(self):
+		import types
+		from unittest.mock import MagicMock
+
+		supplies = types.ModuleType(ROOT + ".template_power_supplies")
+		supplies.DOCTYPES = ("ilL-Fixture-Template",)
+		supplies.power_supply_products = lambda part_numbers: ([], [])
+		supplies.power_supply_product_names = lambda: {"ps-univ"}
+		package = types.ModuleType(ROOT)
+		package.template_power_supplies = supplies
+		extras = {ROOT: package, ROOT + ".template_power_supplies": supplies}
+		with load_service(MODULE, extras) as (module, frappe):
+			published = ["kit-a", "kit-b"]
+
+			def get_all(doctype, **kw):
+				filters = kw.get("filters") or {}
+				if filters.get("webflow_status") == "Published":
+					return [name for name in published if name in filters["name"][1]]
+				if filters.get("kit_template"):
+					return ["kit-a", "kit-b", "kit-draft", "kit-old"]
+				if doctype == "ilL-Child-Kit-Compatible-Tape":
+					return ["KIT-A", "KIT-A", "KIT-B", "KIT-DRAFT"]
+				return []
+
+			frappe.get_all = MagicMock(side_effect=get_all)
+			kits = {"KIT-A": "kit-a", "KIT-B": "kit-b", "KIT-DRAFT": "kit-draft"}
+			frappe.db.get_value = MagicMock(side_effect=lambda doctype, name, field: kits.get(name))
+			frappe.db.exists = MagicMock(return_value=True)
+			frappe.msgprint = MagicMock()
+			module.linked_template = lambda doc: ("ilL-Tape-Neon-Template", "COB-SD-FS")
+			rows = [
+				{"related_product": "kit-old", "relationship_type": "Recommended With", "is_calculated": 1},
+				{"related_product": "kit-b", "relationship_type": "Recommended With", "is_calculated": 0},
+				{"related_product": "cob-sd-sw", "relationship_type": "Alternative To", "is_calculated": 0},
+			]
+			doc = types.SimpleNamespace(name="cob-sd-fs", get=lambda field: rows, set=MagicMock())
+			module.recommend_power_supplies(doc)
+			both = module.calculated_both_ways
+		result = doc.set.call_args.args[1]
+		self.assertEqual(
+			[(r["related_product"], r["relationship_type"], r["is_calculated"]) for r in result],
+			[
+				("kit-b", "Recommended With", 0),
+				("cob-sd-sw", "Alternative To", 0),
+				("kit-a", "Recommended With", 1),
+			],
+		)
+		frappe.msgprint.assert_not_called()
+		kit, tape, fixture = {"kit_template": "K"}, {"tape_neon_template": "T"}, {"fixture_template": "F"}
+		self.assertTrue(both(kit, tape))
+		self.assertTrue(both(tape, kit))
+		self.assertFalse(both(fixture, tape))
+		self.assertFalse(both(kit, kit))
+
+
 if __name__ == "__main__":
 	unittest.main()
