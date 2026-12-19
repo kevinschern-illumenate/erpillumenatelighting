@@ -165,6 +165,8 @@ if (erpData.product_type === 'Fixture Template') {
         lens: optionTokens('Lens Appearance'),
         output: optionTokens('Output Level'),
         mounting: optionTokens('Mounting Method'),
+        // Pre-Assembled fixtures (G1, 2026-12-19): the Length step tags the Stock Lengths columns.
+        length: optionTokens('Length'),
     };
 }
 // Extrusion Kits (owner, 2026-12-18): Accessories Dimensions titles take the Mounting step, as on fixtures.
@@ -407,6 +409,75 @@ const mappingScript = `<script>
                   return false;
               });
               if (!shown.length) safetySection.style.display = 'none';
+          }
+      }
+
+      // --- C3. STOCK LENGTHS (Pre-Assembled fixtures; G1, owner 2026-12-19) ---
+      // data.wattage_table: one column per stock length ("2 ft", "4 ft"), its Specifications rows
+      // the vendor figures per length. Only Pre-Assembled templates fill it, so every other fixture
+      // keeps #stock-lengths-section hidden (its "stock-lengths" combo class is display: none).
+      // When it has rows: the class comes off, #output-options is hidden (the Output step still
+      // reads its columns), the first #stock-length header is cloned once per column and the first
+      // #stock-length-row once per row (#stock-length-label, #stock-length-data per column). Each
+      // value is tagged with its column's Length option, so the picked length's column is highlighted.
+      if (data.product_type === 'Fixture Template') {
+          const stock = data.wattage_table || {};
+          const stockColumns = stock.columns || [];
+          const stockRows = (stock.sections || {}).specifications || [];
+          const stockSection = document.getElementById('stock-lengths-section');
+          if (stockSection && stockColumns.length && stockRows.length) {
+              const lengthTokens = (fx && fx.length && fx.length.byLabel) || {};
+              const headers = Array.from(stockSection.querySelectorAll('#stock-length'));
+              if (headers.length) {
+                  const headerPattern = headers[0];
+                  const headerParent = headerPattern.parentNode;
+                  headers.forEach(el => el.remove());
+                  stockColumns.forEach(column => {
+                      const header = headerPattern.cloneNode(true);
+                      header.removeAttribute('id');
+                      header.innerText = column;
+                      headerParent.appendChild(header);
+                  });
+              }
+              const lines = Array.from(stockSection.querySelectorAll('#stock-length-row'));
+              if (lines.length) {
+                  const rowPattern = lines[0];
+                  const rowParent = rowPattern.parentNode;
+                  lines.forEach(el => el.remove());
+                  stockRows.forEach((row, r) => {
+                      const line = rowPattern.cloneNode(true);
+                      line.removeAttribute('id');
+                      line.classList.toggle('last-row', r === stockRows.length - 1);
+                      const label = line.querySelector('#stock-length-label');
+                      if (label) { label.innerText = row.label || ''; label.removeAttribute('id'); }
+                      const cells = Array.from(line.querySelectorAll('#stock-length-data'));
+                      if (cells.length) {
+                          const cellPattern = cells[0];
+                          const cellParent = cellPattern.parentNode;
+                          cells.forEach(el => el.remove());
+                          (row.values || []).forEach((value, c) => {
+                              const cell = cellPattern.cloneNode(true);
+                              cell.removeAttribute('id');
+                              const token = lengthTokens[String(stockColumns[c] || '').trim().toLowerCase()];
+                              if (token) {
+                                  const span = document.createElement('span');
+                                  span.style.display = 'inline-block';
+                                  span.innerText = value;
+                                  cell.textContent = '';
+                                  cell.appendChild(span);
+                                  tag(span, token);
+                              } else {
+                                  cell.innerText = value;
+                              }
+                              cellParent.appendChild(cell);
+                          });
+                      }
+                      rowParent.appendChild(line);
+                  });
+              }
+              stockSection.classList.remove('stock-lengths');
+              const outputSection = document.getElementById('output-options');
+              if (outputSection) outputSection.style.display = 'none';
           }
       }
 
