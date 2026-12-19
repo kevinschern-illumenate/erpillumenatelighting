@@ -10,6 +10,7 @@ from illumenate_lighting.illumenate_lighting.api.configuration_contract import (
 	spec_categories_for,
 )
 from illumenate_lighting.illumenate_lighting.doctype.ill_extrusion_kit_template.ill_extrusion_kit_template import (
+	COMPATIBLE_TAPE_CATEGORIES,
 	refresh_kits_for_tape,
 )
 from illumenate_lighting.illumenate_lighting.web_listing import apply_product_status
@@ -40,11 +41,18 @@ class ilLTapeNeonTemplate(Document):
 		template_link.validate_template(self)
 		template_listing.refresh_template(self)
 		self._validate_product_category()
+		self._validate_tape_width()
 		self._validate_allowed_specs()
 
 	def _validate_product_category(self):
 		if self.product_category not in TAPE_NEON_CATEGORIES:
 			frappe.throw("Product Category must be 'LED Tape', 'COB Tape' or 'LED Neon'")
+
+	def _validate_tape_width(self):
+		"""LED and COB tape need a width above 0: it decides which kits they fit (owner, 2026-12-19).
+		Neon has its own jacket and no width."""
+		if self.product_category in COMPATIBLE_TAPE_CATEGORIES and not (self.tape_width_mm or 0) > 0:
+			frappe.throw("Tape Width (mm) is required on LED Tape and COB Tape and must be more than 0")
 
 	def _validate_allowed_specs(self):
 		"""Ensure linked tape specs match the template's product category.

@@ -451,12 +451,13 @@
    "description": "The Dimensions specification on the spec sheet, exactly as typed."
   },
   {
-   "description": "Extrusion kits whose Tape compatibility size is at least this list the tape as compatible.",
    "fieldname": "tape_width_mm",
    "fieldtype": "Float",
    "label": "Tape Width (mm)",
+   "depends_on": "eval:doc.product_category!='LED Neon'",
+   "mandatory_depends_on": "eval:doc.product_category!='LED Neon'",
    "non_negative": 1,
-   "depends_on": "eval:doc.product_category!='LED Neon'"
+   "description": "Required on LED Tape and COB Tape. Extrusion kits whose Tape compatibility size is at least this list the tape as compatible."
   },
   {
    "fieldname": "product_data_column",
@@ -653,7 +654,7 @@
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-17 12:00:00.000000",
+ "modified": "2026-12-19 12:04:31.000000",
  "modified_by": "Administrator",
  "module": "ilLumenate Lighting",
  "name": "ilL-Tape-Neon-Template",

@@ -463,8 +463,10 @@ _TAPE_WIDTH = {
 	"label": "Tape Width (mm)",
 	# Neon has its own jacket and never goes in a housing (owner, 2026-12-17).
 	"depends_on": "eval:doc.product_category!='LED Neon'",
+	# Required on LED and COB tape, and above 0 (owner, 2026-12-19; checked in validate).
+	"mandatory_depends_on": "eval:doc.product_category!='LED Neon'",
 	"non_negative": 1,
-	"description": "Extrusion kits whose Tape compatibility size is at least this list the tape as compatible.",
+	"description": "Required on LED Tape and COB Tape. Extrusion kits whose Tape compatibility size is at least this list the tape as compatible.",
 }
 
 _DRIVER_SHEET = [
