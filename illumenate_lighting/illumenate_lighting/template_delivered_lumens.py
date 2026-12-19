@@ -123,4 +123,9 @@ def refresh(template):
 	meta = getattr(template, "meta", None)
 	if template.doctype not in DOCTYPES or (meta is not None and not meta.has_field(FIELD)):
 		return
+	from illumenate_lighting.illumenate_lighting import template_preassembled
+
+	if template_preassembled.is_pre_assembled(template):
+		template.set(FIELD, template_preassembled.delivered_lumens_rows(template))
+		return
 	template.set(FIELD, rows_for(template))

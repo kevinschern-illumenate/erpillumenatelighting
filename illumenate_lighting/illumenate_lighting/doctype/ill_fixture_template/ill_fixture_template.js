@@ -3,7 +3,9 @@
 
 frappe.ui.form.on("ilL-Fixture-Template", {
 	refresh(frm) {
-		if (!frm.is_new()) {
+		// A Pre-Assembled template's part number is ILL-<SKU Series Code>-<Variant Code>: it has no
+		// Part Number Builder to fill from tape offerings.
+		if (!frm.is_new() && frm.doc.build_type !== "Pre-Assembled") {
 			frm.add_custom_button(__("Populate Part Number Builder"), function () {
 				frappe.call({
 					method:
@@ -33,6 +35,14 @@ frappe.ui.form.on("ilL-Fixture-Template", {
 	},
 	tape_strip_feed_mode(frm) {
 		ill_tape_strips.refresh(frm);
+	},
+	build_type(frm) {
+		// The Populate Part Number Builder button only applies to Built In-House templates.
+		if (frm.doc.build_type === "Pre-Assembled") {
+			frm.remove_custom_button(__("Populate Part Number Builder"));
+		} else {
+			frm.trigger("refresh");
+		}
 	},
 	allowed_tape_offerings_remove(frm) {
 		ill_tape_strips.refresh(frm);

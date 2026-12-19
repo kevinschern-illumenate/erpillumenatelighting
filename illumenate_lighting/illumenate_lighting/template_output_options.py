@@ -270,4 +270,10 @@ def refresh(template):
 	meta = getattr(template, "meta", None)
 	if template.doctype not in (DOCTYPE, TAPE_NEON) or (meta is not None and not meta.has_field(FIELD)):
 		return
+	if template.doctype == DOCTYPE:
+		from illumenate_lighting.illumenate_lighting import template_preassembled
+
+		if template_preassembled.is_pre_assembled(template):
+			template.set(FIELD, template_preassembled.output_options_rows(template))
+			return
 	template.set(FIELD, rows_for(template) if template.doctype == DOCTYPE else neon_rows_for(template))

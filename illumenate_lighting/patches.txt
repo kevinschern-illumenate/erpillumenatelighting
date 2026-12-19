@@ -140,3 +140,4 @@ illumenate_lighting.patches.catalog_studio_builtin_recipes #2026-12-13 rerun: th
 illumenate_lighting.patches.catalog_studio_builtin_recipes #2026-12-13 rerun: the recipe library, wave 2 (32 recipes), with versions
 illumenate_lighting.patches.migrate_gallery_case_study_to_blocks
 illumenate_lighting.patches.set_not_fully_launched
+illumenate_lighting.patches.set_fixture_build_type

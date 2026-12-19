@@ -91,6 +91,17 @@ def _audit_template(template_name: str) -> dict[str, Any]:
 		"ambiguous_mappings": [],
 	}
 
+	from illumenate_lighting.illumenate_lighting import template_preassembled
+
+	if template_preassembled.is_pre_assembled(template):
+		# A vendor-built fixture uses none of the build maps; its Stock Variants are checked instead.
+		result["build_type"] = template_preassembled.PRE_ASSEMBLED
+		result["stock_variant_issues"] = [
+			problem for _field, problem in template_preassembled.readiness_issues(template)
+		]
+		result["has_issues"] = bool(result["stock_variant_issues"])
+		return result
+
 	# Gather allowed options from template
 	allowed_options = _get_allowed_options(template)
 

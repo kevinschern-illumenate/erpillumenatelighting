@@ -118,6 +118,14 @@ LABEL_PREFIXES = (
 	("Delivered Lumens", "delivered_lumens"),
 	("Compatible Power Supplies", "compatible_power_supplies"),
 	("Spec Gallery", "spec_gallery"),
+	# Pre-Assembled fixture templates (template_preassembled.readiness_issues, spec_sheet_check).
+	("Stock Variant", "stock_variants"),
+	("Add at least one active Stock Variant", "stock_variants"),
+	("No Stock Variant has", "stock_variants"),
+	("Stock Lengths", "wattage_specs"),
+	("Housing Width", "housing_width_mm"),
+	("Choose the Power", "power_mode"),
+	("Give the variants a Lens", "allowed_options"),
 )
 
 SUBMITTAL_GAPS = {

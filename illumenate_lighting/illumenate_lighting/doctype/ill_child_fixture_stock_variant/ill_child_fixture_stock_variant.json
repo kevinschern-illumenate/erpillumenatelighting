@@ -1,0 +1,225 @@
+{
+ "actions": [],
+ "allow_rename": 1,
+ "creation": "2026-12-18 12:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "variant_code",
+  "is_active",
+  "is_default",
+  "column_break_identity",
+  "msrp",
+  "item",
+  "supplier_part_no",
+  "axes_section",
+  "nominal_length_in",
+  "length_code",
+  "actual_length_mm",
+  "output_level",
+  "cct",
+  "column_break_axes",
+  "finish",
+  "lens_appearance",
+  "mounting_method",
+  "environment_rating",
+  "performance_section",
+  "fixture_watts",
+  "delivered_lumens",
+  "cri",
+  "column_break_performance",
+  "max_run_qty",
+  "max_run_ft",
+  "weight_kg"
+ ],
+ "fields": [
+  {
+   "fieldname": "variant_code",
+   "fieldtype": "Data",
+   "label": "Variant Code",
+   "reqd": 1,
+   "in_list_view": 1,
+   "description": "Our code for this SKU. The part number is ILL-<SKU Series Code>-<Variant Code>. Unique on the template."
+  },
+  {
+   "default": "1",
+   "fieldname": "is_active",
+   "fieldtype": "Check",
+   "label": "Is Active",
+   "in_list_view": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "is_default",
+   "fieldtype": "Check",
+   "label": "Is Default",
+   "description": "Pre-select this variant when the configurator loads. One active variant at most."
+  },
+  {
+   "fieldname": "column_break_identity",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "msrp",
+   "fieldtype": "Currency",
+   "label": "MSRP",
+   "in_list_view": 1,
+   "non_negative": 1,
+   "description": "List price of one fixture."
+  },
+  {
+   "fieldname": "item",
+   "fieldtype": "Link",
+   "label": "Item",
+   "options": "Item",
+   "description": "The purchased stock Item we order from the vendor. Its Item Supplier row holds the vendor's part number."
+  },
+  {
+   "fieldname": "supplier_part_no",
+   "fieldtype": "Data",
+   "label": "Vendor Part Number",
+   "read_only": 1,
+   "description": "Read from the Item's Item Supplier table on save."
+  },
+  {
+   "fieldname": "axes_section",
+   "fieldtype": "Section Break",
+   "label": "Configurator Axes",
+   "description": "A dealer's choices match this variant only when every axis set here equals the choice. Leave an axis blank when the template offers one value for it."
+  },
+  {
+   "fieldname": "nominal_length_in",
+   "fieldtype": "Float",
+   "label": "Nominal Length (in)",
+   "reqd": 1,
+   "in_list_view": 1,
+   "non_negative": 1,
+   "description": "The orderable length dealers see, e.g. 48 for a 4 ft fixture."
+  },
+  {
+   "fieldname": "length_code",
+   "fieldtype": "Data",
+   "label": "Length Code",
+   "reqd": 1,
+   "description": "The Length option code on the spec sheet and in the part number, e.g. 4 or 48. One code per nominal length."
+  },
+  {
+   "fieldname": "actual_length_mm",
+   "fieldtype": "Float",
+   "label": "Actual Overall Length (mm)",
+   "non_negative": 1,
+   "description": "The real end-to-end length, for drawings and the spec sheet."
+  },
+  {
+   "fieldname": "output_level",
+   "fieldtype": "Link",
+   "label": "Output Level",
+   "options": "ilL-Attribute-Output Level",
+   "reqd": 1,
+   "in_list_view": 1,
+   "description": "The nominal lm/ft level this SKU is sold as."
+  },
+  {
+   "fieldname": "cct",
+   "fieldtype": "Link",
+   "label": "CCT",
+   "options": "ilL-Attribute-CCT",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "column_break_axes",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "finish",
+   "fieldtype": "Link",
+   "label": "Finish",
+   "options": "ilL-Attribute-Finish"
+  },
+  {
+   "fieldname": "lens_appearance",
+   "fieldtype": "Link",
+   "label": "Lens Appearance",
+   "options": "ilL-Attribute-Lens Appearance"
+  },
+  {
+   "fieldname": "mounting_method",
+   "fieldtype": "Link",
+   "label": "Mounting Method",
+   "options": "ilL-Attribute-Mounting Method"
+  },
+  {
+   "fieldname": "environment_rating",
+   "fieldtype": "Link",
+   "label": "Environment Rating",
+   "options": "ilL-Attribute-Environment Rating"
+  },
+  {
+   "fieldname": "performance_section",
+   "fieldtype": "Section Break",
+   "label": "Performance (from the vendor's data sheet)"
+  },
+  {
+   "fieldname": "fixture_watts",
+   "fieldtype": "Float",
+   "label": "Fixture Watts",
+   "reqd": 1,
+   "in_list_view": 1,
+   "non_negative": 1,
+   "description": "Input watts of one fixture."
+  },
+  {
+   "fieldname": "delivered_lumens",
+   "fieldtype": "Float",
+   "label": "Delivered Lumens",
+   "non_negative": 1,
+   "description": "Delivered lumens of one fixture."
+  },
+  {
+   "fieldname": "cri",
+   "fieldtype": "Link",
+   "label": "CRI",
+   "options": "ilL-Attribute-CRI",
+   "description": "Listed on the spec sheet; not a configurator choice."
+  },
+  {
+   "fieldname": "column_break_performance",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "max_run_qty",
+   "fieldtype": "Int",
+   "label": "Max Fixtures per Run",
+   "non_negative": 1,
+   "description": "How many fixtures one feed can daisy-chain. Set this or Max Run Length."
+  },
+  {
+   "fieldname": "max_run_ft",
+   "fieldtype": "Float",
+   "label": "Max Run Length (ft)",
+   "non_negative": 1,
+   "description": "When the vendor gives the max run in feet. Set this or Max Fixtures per Run."
+  },
+  {
+   "fieldname": "weight_kg",
+   "fieldtype": "Float",
+   "label": "Weight (kg)",
+   "non_negative": 1
+  }
+ ],
+ "index_web_pages_for_search": 1,
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-18 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "ilLumenate Lighting",
+ "name": "ilL-Child-Fixture-Stock-Variant",
+ "naming_rule": "Random",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "creation",
+ "sort_order": "ASC",
+ "states": []
+}

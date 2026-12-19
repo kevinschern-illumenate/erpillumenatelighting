@@ -4,7 +4,7 @@
 import frappe
 from frappe.model.document import Document
 
-from illumenate_lighting.illumenate_lighting import template_link, template_listing
+from illumenate_lighting.illumenate_lighting import template_link, template_listing, template_preassembled
 from illumenate_lighting.illumenate_lighting.api import tape_strips
 from illumenate_lighting.illumenate_lighting.web_listing import apply_product_status
 
@@ -31,6 +31,8 @@ class ilLFixtureTemplate(Document):
 	def validate(self):
 		apply_product_status(self)
 		template_link.validate_template(self)
+		# Pre-Assembled templates: their Stock Variants, before the tables are calculated from them.
+		template_preassembled.validate(self)
 		template_listing.refresh_template(self)
 		self._dedupe_allowed_options()
 		self._validate_tape_strips()
