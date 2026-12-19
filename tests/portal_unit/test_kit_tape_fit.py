@@ -180,6 +180,28 @@ class TapeSave(KitCase):
 		self.assertIn("NEW-FIT: bad finish", self.frappe.msgprint.call_args.args[0])
 
 
+class TapeProducts(KitCase):
+	"""A kit's tape list changing re-saves those tapes' products (owner, 2026-12-19)."""
+
+	def test_only_added_or_removed_tapes_are_named(self):
+		before = Record(compatible_tapes=[Record(tape_template="A"), Record(tape_template="B")])
+		after = Record(compatible_tapes=[Record(tape_template="B"), Record(tape_template="C")])
+		self.assertEqual(self.module.changed_tapes(before, after), {"A", "C"})
+		self.assertEqual(self.module.changed_tapes(None, after), {"B", "C"})
+
+	def test_tape_products_are_saved_and_failures_reported(self):
+		self.frappe.db.get_value.side_effect = lambda doctype, name, field: {"A": "a", "C": "c"}.get(name)
+		self.frappe.db.exists.return_value = True
+		saved = []
+		product = MagicMock()
+		product.save.side_effect = [None, ValueError("bad")]
+		self.frappe.get_doc.side_effect = lambda doctype, name: saved.append(name) or product
+		self.module.save_tape_products({"C", "A", "NO-PRODUCT", None})
+		self.assertEqual(saved, ["a", "c"])
+		self.frappe.db.rollback.assert_called_once_with(save_point="tape_kit_refresh")
+		self.assertIn("c: bad", self.frappe.msgprint.call_args.args[0])
+
+
 class TapeTrigger(unittest.TestCase):
 	def test_tape_save_refreshes_kits_only_when_fit_fields_change(self):
 		kit_module = types.ModuleType(KIT_MODULE)

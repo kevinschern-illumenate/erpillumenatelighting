@@ -348,6 +348,21 @@ class ilLWebflowProduct(Document):
 
 			if frappe.db.get_value(TAPE, self.tape_neon_template, "webflow_product") == self.name:
 				refresh_kits_for_tape(frappe.get_doc(TAPE, self.tape_neon_template))
+		# A kit's product going on or off Published changes which tapes list the kit.
+		if self.kit_template and self.has_value_changed("webflow_status"):
+			from illumenate_lighting.illumenate_lighting.doctype.ill_extrusion_kit_template.ill_extrusion_kit_template import (
+				KIT,
+				save_tape_products,
+			)
+
+			if frappe.db.get_value(KIT, self.kit_template, "webflow_product") == self.name:
+				save_tape_products(
+					frappe.get_all(
+						"ilL-Child-Kit-Compatible-Tape",
+						filters={"parenttype": KIT, "parent": self.kit_template, "parentfield": "compatible_tapes"},
+						pluck="tape_template",
+					)
+				)
 
 	def set_dynamic_hero_image(self):
 		# 1. Define a list of all possible template link fields on the Product doctype
@@ -398,8 +413,11 @@ class ilLWebflowProduct(Document):
 		related_field = "related_product"
 		rel_type_field = "relationship_type"
 
+		from illumenate_lighting.illumenate_lighting.webflow_product_rules import calculated_both_ways
+
 		# Create sets of (product, relationship) tuples to easily compare before and after
 		old_items = {(row.get(related_field), row.get(rel_type_field)) for row in old_doc.get(child_table) if row.get(related_field)}
+		old_calculated = {(row.get(related_field), row.get(rel_type_field)) for row in old_doc.get(child_table) if row.get("is_calculated")}
 		new_items = {(row.get(related_field), row.get(rel_type_field)) for row in self.get(child_table) if row.get(related_field)}
 		
 		# Find what exists in the old document but is missing from the new one
@@ -409,6 +427,9 @@ class ilLWebflowProduct(Document):
 			try:
 				target_doc = frappe.get_doc("ilL-Webflow-Product", target_product)
 			except frappe.DoesNotExistError:
+				continue
+			# A kit and a tape each calculate their own row (owner, 2026-12-19).
+			if (target_product, relationship) in old_calculated and calculated_both_ways(self, target_doc):
 				continue
 			
 			# Rebuild the child table on the target document, EXCLUDING the deleted link
@@ -432,6 +453,8 @@ class ilLWebflowProduct(Document):
 		related_field = "related_product"
 		rel_type_field = "relationship_type"
 
+		from illumenate_lighting.illumenate_lighting.webflow_product_rules import calculated_both_ways
+
 		for row in self.get(child_table):
 			if not row.get(related_field):
 				continue
@@ -442,6 +465,10 @@ class ilLWebflowProduct(Document):
 			try:
 				target_doc = frappe.get_doc("ilL-Webflow-Product", target_product)
 			except frappe.DoesNotExistError:
+				continue
+
+			# A kit and a tape each calculate their own row (owner, 2026-12-19).
+			if row.get("is_calculated") and calculated_both_ways(self, target_doc):
 				continue
 
 			# Check if the reciprocal link already exists in the target doc
