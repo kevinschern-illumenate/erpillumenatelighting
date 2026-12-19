@@ -196,6 +196,11 @@ const TEMPLATE = `<html><head></head><body>
   <div class="table-data-wrapper"><div class="table-item-wrapper"><div class="table-title">#t</div><div id="output-data" class="table-item">#d</div></div></div>
 </div>
 <div id="spec-data-item" class="spec-data-item"><div id="spec-data-title">#t</div><div id="spec-data-value">#v</div></div></div>
+<div id="stock-lengths-section" class="section-wrapper stock-lengths">
+  <div class="table-title-wrapper"><div class="spec-h2 no margin">Stock Lengths</div><div id="stock-length" class="spec-h2 wattage">#stock-length</div></div>
+  <div id="stock-length-row" class="spec-data-item"><div id="stock-length-label" class="spec-h3">#stock-length-label</div><div id="stock-length-data" class="spec-body power">#stock-length-data</div></div>
+  <div id="stock-length-row" class="spec-data-item last-row"><div id="stock-length-label" class="spec-h3">#stock-length-label</div><div id="stock-length-data" class="spec-body power">#stock-length-data</div></div>
+</div>
 <div id="delivered-lumens"><div class="table-title-wrapper"><div class="table-title">Output</div>
   <div id="lumen-table-lens" class="table-title">#l</div><div id="lumen-table-lens" class="table-title">#l</div>
   <div id="lumen-table-lens" class="table-title">#l</div><div id="lumen-table-lens" class="table-title">#l</div></div>
@@ -537,4 +542,80 @@ test("LED Neon: CCT, Mounting and Finish rows, the output table and the Damp bad
   assert.deepEqual(Array.from(row.children).slice(1).map(tagOf), ["3:100"]);
   const damp = Array.from(doc.querySelectorAll("img.cert-icon")).find((el) => el.getAttribute("src").endsWith("DampRated.svg"));
   assert.equal(tagOf(damp), "1:54");
+});
+
+// Pre-Assembled fixtures (G1, owner 2026-12-19): the template's Stock Lengths table (wattage_table)
+// fills #stock-lengths-section, one column per stock length, and hides Output Options. The picked
+// length's column is tagged with its Length option.
+const STOCK = {
+  ...PRODUCT,
+  configurator_options: [
+    ...PRODUCT.configurator_options,
+    {
+      option_step: 7,
+      option_type: "Length",
+      option_label: "Length",
+      allowed_values_json: values([
+        ["2", "2 ft"],
+        ["4", "4 ft"],
+        ["8", "8 ft"],
+      ]),
+    },
+  ],
+  wattage_table: {
+    columns: ["2 ft", "4 ft", "8 ft"],
+    sections: {
+      specifications: [
+        { label: "Wattage (410 lm/ft)", values: ["8W", "16W", "32W"] },
+        { label: "Delivered Lumens (410 lm/ft)", values: ["780 lm", "1640 lm", "3360 lm"] },
+        { label: "Max Run (410 lm/ft)", values: ["20 pcs", "10 pcs", "5 pcs"] },
+      ],
+      input: [],
+      output: [],
+      dimming: [],
+    },
+  },
+};
+
+test("Pre-Assembled: Stock Lengths shows one column per length and hides Output Options", () => {
+  const doc = render(STOCK);
+  const section = doc.getElementById("stock-lengths-section");
+  assert.ok(!section.classList.contains("stock-lengths"), "hiding class removed");
+  assert.equal(doc.getElementById("output-options").style.display, "none");
+  // Output Options is only hidden: its columns still drive the Output step.
+  assert.equal(doc.querySelectorAll("#output-options .table-title-wrapper .table-title").length, 4);
+  const headers = Array.from(section.querySelectorAll(".spec-h2.wattage")).map((el) => el.textContent);
+  assert.deepEqual(headers, ["2 ft", "4 ft", "8 ft"]);
+  const rows = Array.from(section.querySelectorAll(".spec-data-item"));
+  assert.deepEqual(
+    rows.map((row) => row.querySelector(".spec-h3").textContent),
+    ["Wattage (410 lm/ft)", "Delivered Lumens (410 lm/ft)", "Max Run (410 lm/ft)"]
+  );
+  assert.deepEqual(
+    Array.from(rows[1].querySelectorAll(".spec-body")).map((el) => el.textContent),
+    ["780 lm", "1640 lm", "3360 lm"]
+  );
+  assert.deepEqual(rows.map((row) => row.classList.contains("last-row")), [false, false, true]);
+  assert.equal(section.querySelectorAll("[id]").length, 0, "pattern ids removed");
+  assert.ok(!section.textContent.includes("#stock-length"), "no placeholders left");
+});
+
+test("Pre-Assembled: each Stock Lengths value takes its column's Length option", () => {
+  const doc = render(STOCK);
+  const row = doc.querySelectorAll("#stock-lengths-section .spec-data-item")[0];
+  assert.deepEqual(
+    Array.from(row.querySelectorAll(".spec-body")).map(tagOf),
+    ["7:2", "7:4", "7:8"]
+  );
+  // Headers stay untagged, as on the power supply sheet.
+  assert.equal(doc.querySelector("#stock-lengths-section .spec-h2.wattage[data-highlight]"), null);
+});
+
+test("a fixture without stock lengths keeps Stock Lengths hidden and Output Options shown", () => {
+  for (const product of [PRODUCT, { ...PRODUCT, wattage_table: { columns: [], sections: { specifications: [] } } }]) {
+    const doc = render(product);
+    assert.ok(doc.getElementById("stock-lengths-section").classList.contains("stock-lengths"));
+    assert.notEqual(doc.getElementById("output-options").style.display, "none");
+    assert.ok(doc.getElementById("stock-length-row"), "pattern left untouched");
+  }
 });
