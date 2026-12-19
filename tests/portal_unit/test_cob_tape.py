@@ -97,6 +97,7 @@ class TemplateValidation(unittest.TestCase):
 		frappe.db.get_value.side_effect = lambda doctype, name, field: spec_categories[name]
 		doc = module.ilLTapeNeonTemplate()
 		doc.product_category = category
+		doc.tape_width_mm = 8  # required on LED and COB tape (test_kit_tape_fit.py)
 		doc.allowed_tape_specs = [Record(idx=i + 1, tape_spec=name) for i, name in enumerate(spec_categories)]
 		return doc
 

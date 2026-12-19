@@ -641,6 +641,7 @@ class TestilLProjectFixtureSchedule(FrappeTestCase):
 			template.template_code = template_code
 			template.template_name = "Test Tape Neon Template"
 			template.product_category = "LED Tape"
+			template.tape_width_mm = 10  # required on LED and COB tape
 			template.is_active = 1
 			template.insert(ignore_permissions=True)
 

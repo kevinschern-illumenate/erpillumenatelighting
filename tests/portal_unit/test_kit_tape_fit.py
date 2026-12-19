@@ -206,6 +206,7 @@ class TapeTrigger(unittest.TestCase):
 	def test_tape_save_refreshes_kits_only_when_fit_fields_change(self):
 		kit_module = types.ModuleType(KIT_MODULE)
 		kit_module.refresh_kits_for_tape = MagicMock()
+		kit_module.COMPATIBLE_TAPE_CATEGORIES = ("LED Tape", "COB Tape")
 		contract = types.ModuleType(ROOT + ".api.configuration_contract")
 		contract.TAPE_NEON_CATEGORIES = ()
 		contract.spec_categories_for = lambda category: ()
@@ -222,6 +223,33 @@ class TapeTrigger(unittest.TestCase):
 				tape.changed = {field}
 				tape.on_update()
 			self.assertEqual(kit_module.refresh_kits_for_tape.call_count, 4)
+
+
+class TapeWidthRequired(unittest.TestCase):
+	"""LED and COB tape need a Tape Width above 0; neon needs none (owner, 2026-12-19)."""
+
+	def test_led_and_cob_need_a_width(self):
+		kit_module = types.ModuleType(KIT_MODULE)
+		kit_module.refresh_kits_for_tape = MagicMock()
+		kit_module.COMPATIBLE_TAPE_CATEGORIES = ("LED Tape", "COB Tape")
+		contract = types.ModuleType(ROOT + ".api.configuration_contract")
+		contract.TAPE_NEON_CATEGORIES = ()
+		contract.spec_categories_for = lambda category: ()
+		with load_service(TAPE_MODULE, {**stubs(), KIT_MODULE: kit_module, contract.__name__: contract}) as (
+			module,
+			frappe,
+		):
+			frappe.throw = MagicMock(side_effect=ValueError)
+			tape = module.ilLTapeNeonTemplate()
+			for category in ("LED Tape", "COB Tape"):
+				for width in (None, 0):
+					tape.product_category, tape.tape_width_mm = category, width
+					with self.assertRaises(ValueError):
+						tape._validate_tape_width()
+				tape.tape_width_mm = 8
+				tape._validate_tape_width()
+			tape.product_category, tape.tape_width_mm = "LED Neon", None
+			tape._validate_tape_width()
 
 
 if __name__ == "__main__":
