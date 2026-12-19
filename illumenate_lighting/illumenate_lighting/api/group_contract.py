@@ -172,6 +172,18 @@ def normalize(value):
 	if unknown:
 		raise ValueError("Unsupported shared specifications: " + ", ".join(sorted(unknown)))
 	shared = {k: v for k, v in shared.items() if v not in (None, "")}
+	if family == "LED Sheet" and "options" in shared:
+		# An option the form left blank (a type the template does not offer) is no choice at all,
+		# so the portal and the desk name the same group whichever blank keys they happen to send.
+		options = {
+			str(k): v
+			for k, v in object_value(shared["options"], "Sheet options").items()
+			if v not in (None, "")
+		}
+		if options:
+			shared["options"] = options
+		else:
+			del shared["options"]
 	if "delivered_output_value" in shared:
 		shared["delivered_output_value"] = finite_number(shared["delivered_output_value"], minimum=0)
 	if "mounting_accessory_qty" in shared:

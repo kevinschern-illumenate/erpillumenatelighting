@@ -325,6 +325,9 @@ class SheetBundles(unittest.TestCase):
 				self.assertEqual(result["pricing"]["total_msrp"], result["msrp"])
 				self.assertNotIn("unit_price", result["build_snapshot_json"])
 				self.assertEqual(sum(g["group_watts"] for g in result["groups"]), 120)
+				# The results table shows what each supply carries; the sealed build does not.
+				self.assertEqual(result["power_supplies"][0]["max_wattage"], 200)
+				self.assertNotIn("power_supplies", json.loads(result["build_snapshot_json"]))
 
 	def test_template_without_mounting_choices_calculates_without_mounting(self):
 		with load_service(ROOT + ".api.led_sheet_bundle") as (engine, db):

@@ -38,6 +38,11 @@ def feet_inches(mm):
 	return text
 
 
+def area_text(width_ft, height_ft):
+	"""A Sheet coverage area as builders read it, e.g. 2' 7\" x 4'; never float noise like 2.58333."""
+	return f"{feet_inches(float(width_ft) * 304.8)} x {feet_inches(float(height_ft) * 304.8)}"
+
+
 def group_item_prefix(group):
 	"""Tape/neon groups lead with their template's name; other families with the family."""
 	if group.template_type == "ilL-Tape-Neon-Template":
@@ -57,7 +62,7 @@ def run_noun(family, count=1):
 
 def run_line(index, geometry, label=None):
 	if "segments" not in geometry:
-		return f"{label or f'Area {index}'}: {geometry['coverage_width_ft']:g} x {geometry['coverage_height_ft']:g} ft"
+		return f"{label or f'Area {index}'}: {area_text(geometry['coverage_width_ft'], geometry['coverage_height_ft'])}"
 	segments = geometry["segments"]
 	total = sum(s["requested_length_mm"] for s in segments)
 	text = f"{label or f'Run {index}'}: {feet_inches(total)}"

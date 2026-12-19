@@ -22,13 +22,13 @@ def run_labels(line):
 
 
 def _member(index, member, label):
-	from illumenate_lighting.illumenate_lighting.api.fixture_group_bom import feet_inches
+	from illumenate_lighting.illumenate_lighting.api.fixture_group_bom import area_text, feet_inches
 
 	geometry, value = member["geometry"], member["build"]
 	circuits = member.get("circuits", [])
 	row = {
 		"key": member["member_key"],
-		"label": label or f"Run {index}",
+		"label": label or (f"Run {index}" if "segments" in geometry else f"Area {index}"),
 		"geometry": geometry,
 		"segments": (value.get("computed") or value).get("segments", []),
 		"cables": value.get("cables", []),
@@ -54,7 +54,7 @@ def _member(index, member, label):
 		if computed.get("tape_strip_count") and leader:
 			row["leader_count"] = computed.get("leader_qty") or len(computed.get("runs") or []) or None
 	else:
-		row["area"] = f"{geometry['coverage_width_ft']:g} x {geometry['coverage_height_ft']:g} ft"
+		row["area"] = area_text(geometry["coverage_width_ft"], geometry["coverage_height_ft"])
 	return row
 
 

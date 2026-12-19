@@ -9,6 +9,7 @@ running Frappe/ERPNext site.  Callers in ``led_sheet_configurator.py`` translate
 the ``ValueError``s raised here into user-facing ``frappe.throw`` messages.
 """
 
+import itertools
 import math
 from typing import Any
 
@@ -254,3 +255,78 @@ def aggregate_power_supplies(groups: list[dict[str, Any]]) -> list[dict[str, Any
         )
         entry["qty"] += 1
     return list(aggregated.values())
+
+
+# The buyer-facing option types, in the order the configurator asks for them.
+OPTION_TYPES = ("CCT", "Output Level", "Environment Rating", "Mounting", "Finish")
+
+
+def offer_coverage(options: list[dict[str, Any]], specs: list[dict[str, Any]], limit: int = 500) -> dict[str, Any]:
+    """What a template's active options and panel specs let a buyer configure.
+
+    ``options`` are the template's *active* option rows as dicts with ``option_type``,
+    ``attribute_link``, ``option_code`` and ``is_default``; ``specs`` are its matchable panel
+    specs (``name``, ``item``, ``cct``), as :func:`match_sheet_specs` takes them. Every
+    combination of one value per offered type is matched exactly as a buyer's choices are; at
+    most ``limit`` combinations are checked (``truncated`` says when there were more).
+    """
+    by_type: dict[str, list[dict[str, Any]]] = {}
+    seen: dict[tuple[str, str], int] = {}
+    duplicates, missing_codes = [], []
+    for row in options:
+        option_type, value = row.get("option_type"), row.get("attribute_link")
+        if not option_type or not value:
+            continue
+        key = (option_type, value)
+        seen[key] = seen.get(key, 0) + 1
+        if seen[key] == 2:
+            duplicates.append(key)
+        if seen[key] > 1:
+            continue
+        if not str(row.get("option_code") or "").strip():
+            missing_codes.append(key)
+        by_type.setdefault(option_type, []).append(row)
+
+    shared_codes, multiple_defaults = [], []
+    for option_type, rows in by_type.items():
+        values_by_code: dict[str, list[str]] = {}
+        for row in rows:
+            code = str(row.get("option_code") or "").strip().upper()
+            if code:
+                values_by_code.setdefault(code, []).append(row["attribute_link"])
+        shared_codes.extend((option_type, code, values) for code, values in values_by_code.items() if len(values) > 1)
+        defaults = [row["attribute_link"] for row in rows if row.get("is_default")]
+        if len(defaults) > 1:
+            multiple_defaults.append((option_type, defaults))
+
+    types = [t for t in OPTION_TYPES if t in by_type] + sorted(t for t in by_type if t not in OPTION_TYPES)
+    offered = {t: [row.get("option_code") for row in by_type[t]] for t in types}
+    total = math.prod(len(by_type[t]) for t in types) if types else 0
+    unmatched, ambiguous, matched = [], [], set()
+    for index, combo in enumerate(itertools.product(*(by_type[t] for t in types))):
+        if index >= limit:
+            break
+        choices = {t: {"value": row["attribute_link"], "code": row.get("option_code")} for t, row in zip(types, combo, strict=True)}
+        names = [spec["name"] for spec in match_sheet_specs(specs, choices, offered)]
+        label = {t: row["attribute_link"] for t, row in zip(types, combo, strict=True)}
+        if not names:
+            unmatched.append(label)
+        elif len(names) > 1:
+            ambiguous.append((label, names))
+        else:
+            matched.add(names[0])
+    return {
+        "duplicates": duplicates,
+        "missing_codes": missing_codes,
+        "shared_codes": shared_codes,
+        "multiple_defaults": multiple_defaults,
+        "combinations": total,
+        "checked": min(total, limit),
+        "truncated": total > limit,
+        "unmatched": unmatched,
+        "ambiguous": ambiguous,
+        "matched_specs": sorted(matched),
+        "unreachable_specs": sorted(spec["name"] for spec in specs if spec["name"] not in matched)
+        if total <= limit
+        else [],
+    }

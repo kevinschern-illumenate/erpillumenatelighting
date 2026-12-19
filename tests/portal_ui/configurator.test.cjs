@@ -528,6 +528,45 @@ test('group editor keeps independent geometry and only sends canonical intent on
   dom.window.close();
 });
 
+test('a Sheet group result reads as areas and feeds, with sizes in feet and inches', () => {
+  const {dom, $, api} = setup('<div id="host"><input id="width" value="2"></div>');
+  const instance = new api.Base($('#host'), {groups_enabled: true, saveHandler: () => {}});
+  instance.exportRequest = () => ({family: 'LED Sheet', template: 'led-snf-sw', selections: {
+    spec: 'SW', include_power_supply: true, coverage_width_ft: Number(instance.$('#width').val()), coverage_height_ft: 4
+  }});
+  instance.restoreGeometry = geometry => instance.$('#width').val(geometry.coverage_width_ft);
+  api.attachGroupEditor(instance);
+  const group = instance.groupEditor;
+  group.$toggle[0].click();
+  const result = {
+    presentation: [{member_key: 'M1', label: 'Lobby'}, {member_key: 'M2', label: 'Hall'}],
+    runs: [
+      {member_key: 'M1', label: 'Lobby', coverage_width_ft: 31 / 12, coverage_height_ft: 4, panels: 8, watts: 80},
+      {member_key: 'M2', label: 'Hall', coverage_width_ft: 2, coverage_height_ft: 4, panels: 4, watts: 40}
+    ],
+    build: {members: [{}, {}], total_watts: 120, voltage: '24VDC', output_protocol: null, power_plan: {
+      status: 'selected', requirements: [{run_key: 'M1:1'}, {run_key: 'M1:2'}, {run_key: 'M2:1'}],
+      drivers: [{driver_item: 'PS-UNIV-60', qty: 3}],
+      allocations: [{run_key: 'M1:2', supply: 2, output: 1, item_code: 'PS-UNIV-60', watts: 40}]
+    }}
+  };
+  group.renderResult(result);
+  const cells = group.$result.find('tbody tr').first().find('td').map((_, td) => $(td).text()).get();
+  assert.deepEqual(cells, ['Lobby', "2' 7\" × 4'", '8', '80 W']);
+  const power = group.$result.find('.ill-group-power').text();
+  assert.match(power, /3 supplies are needed to carry 3 feeds/);
+  assert.match(power, /Which supply output powers each feed/);
+  assert.match(power, /Lobby, feed 2 → supply 2/);
+  assert.doesNotMatch(power, /circuit/);
+  result.build.power_plan = {status: 'excluded', requirements: result.build.power_plan.requirements, drivers: [], allocations: []};
+  group.renderResult(result);
+  const excluded = group.$result.find('.ill-group-power').text();
+  assert.match(excluded, /Supply power for 3 feed\(s\) at 24VDC\./);
+  assert.doesNotMatch(excluded, /control/);
+  instance.destroy();
+  dom.window.close();
+});
+
 test('group editor explains when to use a group and nudges toward a single line', () => {
   const {dom, $, api} = setup('<div id="host"><input id="length" value="100"></div>');
   const instance = new api.Base($('#host'), {groups_enabled: true, saveHandler: () => {}});

@@ -198,7 +198,12 @@ def ensure_order_bundle(group_name, labels=None, target_doc=None, line=None):
 	build = snapshot(group)
 	labels = labels or {}
 	members = [
-		build_member(build["request"], member, labels.get(member["member_key"]) or f"Run {index}")
+		build_member(
+			build["request"],
+			member,
+			labels.get(member["member_key"])
+			or (f"Run {index}" if "segments" in member["geometry"] else f"Area {index}"),
+		)
 		for index, member in enumerate(build["members"], 1)
 	]
 	rows = bundle_rows(members, build)

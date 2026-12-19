@@ -4266,7 +4266,8 @@ def _led_sheet_templates() -> dict:
 			spec.name: spec
 			for spec in frappe.get_all(
 				"ilL-Spec-LED-Sheet",
-				filters={"name": ["in", active]},
+				# Only active panels, as the server's own panel match uses (led_sheet_configurator._matchable_specs).
+				filters={"name": ["in", active], "is_active": 1},
 				fields=["name", "item", "cct", "led_package", "sheet_width_ft", "sheet_height_ft", "sheet_area_sqft", "watts_per_sqft", "total_sheet_watts", "lumens_per_sqft", "total_sheet_lumens"],
 				ignore_permissions=True,
 			)

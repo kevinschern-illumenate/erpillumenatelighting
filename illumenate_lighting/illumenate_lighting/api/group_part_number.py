@@ -2,8 +2,8 @@
 
 A group's runs share every specification, so they share the configured part
 number up to its length. The group number keeps that prefix, puts the total of
-all runs in the length position (inches; square feet for LED Sheet areas) and
-replaces the run's feed segments with ``GRP(XXXX)``:
+all runs in the length position (inches; square feet for LED Sheet areas, whose
+own size code is dropped) and replaces the run's feed segments with ``GRP(XXXX)``:
 
     ILL-SH01-HD-DR-30-HO-FR-SM-WH-144.0-GRP(A1B2)
     LS01-DR-30-HO-AD-WH-48SF-GRP(A1B2)
@@ -89,13 +89,35 @@ def _length_tokens(family, member):
 	return tokens
 
 
+def _sheet_prefix(part_number, member):
+	"""A Sheet part number without its area's size code (``-48X96``), which the group total replaces.
+
+	Sheet numbers carry no feed segments. Older Sheet builds have no size code and are returned whole.
+	"""
+	from illumenate_lighting.illumenate_lighting.api.led_sheet_math import coverage_code
+
+	build = member.get("build") or {}
+	geometry = member.get("geometry") or {}
+	width = build.get("coverage_width_ft", geometry.get("coverage_width_ft"))
+	height = build.get("coverage_height_ft", geometry.get("coverage_height_ft"))
+	if width in (None, "") or height in (None, ""):
+		return part_number
+	try:
+		suffix = "-" + coverage_code(width, height)
+	except (TypeError, ValueError):
+		return part_number
+	if part_number.upper().endswith(suffix.upper()) and len(part_number) > len(suffix):
+		return part_number[: -len(suffix)]
+	return part_number
+
+
 def run_prefix(family, member):
 	"""The run's configured part number up to (not including) its length, or ``None``."""
 	part_number = str((member.get("build") or {}).get("part_number") or "").strip()
 	if not part_number:
 		return None
 	if family == SHEET:
-		return part_number  # Sheet numbers carry no length or feed segments.
+		return _sheet_prefix(part_number, member)
 	found = [part_number.rfind(f"-{token}-") for token in _length_tokens(family, member)]
 	found = [index for index in found if index > 0]
 	return part_number[: max(found)] if found else None
