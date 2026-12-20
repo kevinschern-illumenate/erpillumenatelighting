@@ -75,8 +75,16 @@ def is_unconfigured(line):
 		if line.product_type == "LED Sheet":
 			return not line.get("configured_led_sheet")
 		return not line.get("configured_fixture")
-	# A power supply added from its template is configured in the power supply configurator.
-	return line.manufacturer_type == "ACCESSORY" and bool(line.get("driver_template")) and not line.get("accessory_item")
+	# A power supply added from its template is configured in the power supply configurator, and
+	# a Pre-Assembled fixture added from its template in the stock fixture configurator.
+	return (
+		line.manufacturer_type == "ACCESSORY"
+		and bool(
+			line.get("driver_template")
+			or (line.get("product_type") == "Pre-Assembled Linear" and line.get("fixture_template"))
+		)
+		and not line.get("accessory_item")
+	)
 
 
 def _validate_tape_neon_mode(mode):
@@ -996,7 +1004,20 @@ class ilLProjectFixtureSchedule(Document):
 					driver_configuration,
 					line_description,
 				)
+				from illumenate_lighting.illumenate_lighting.portal.stock_fixture_lines import (
+					line_description as stock_fixture_description,
+				)
+				from illumenate_lighting.illumenate_lighting.portal.stock_fixture_lines import (
+					stock_fixture_configuration,
+				)
 
+				stock_fixture = stock_fixture_configuration(line)
+				if stock_fixture:
+					# A Pre-Assembled fixture reads like a fixture: template name, then our part number.
+					row.description = stock_fixture_description(
+						stock_fixture.get("template_name") or line.fixture_template,
+						stock_fixture.get("part_number"),
+					)
 				driver = driver_configuration(line)
 				if driver:
 					# A configured power supply leads with its template name, like kits and tape/neon.

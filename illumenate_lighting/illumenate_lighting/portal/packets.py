@@ -21,7 +21,14 @@ def _part_number(line):
 		return line.get("fixture_model_number")
 	if line.manufacturer_type == "ACCESSORY":
 		from illumenate_lighting.illumenate_lighting.portal.driver_configuration import driver_configuration
+		from illumenate_lighting.illumenate_lighting.portal.stock_fixture_lines import (
+			stock_fixture_configuration,
+		)
 
+		# A Pre-Assembled fixture is ILL-<SKU Series Code>-<Variant Code>, never the vendor's Item.
+		stock_fixture = stock_fixture_configuration(line)
+		if stock_fixture and stock_fixture.get("part_number"):
+			return stock_fixture["part_number"]
 		driver = driver_configuration(line)
 		return (driver or {}).get("part_number") or line.get("accessory_item")
 	if line.get("configured_group"):
@@ -134,7 +141,14 @@ _GROUP_TEMPLATES = {
 def _template_spec_sheet(build):
 	"""The (template doctype, template, spec sheet URL) backing a configured build."""
 	doctype, name = build["doctype"], build["name"]
-	if doctype in ("ilL-Extrusion-Kit-Template", "ilL-Driver-Template", "ilL-Controller-Template"):
+	# Templates with no build of their own (a Pre-Assembled ilL-Fixture-Template among them) back
+	# themselves.
+	if doctype in (
+		"ilL-Extrusion-Kit-Template",
+		"ilL-Driver-Template",
+		"ilL-Controller-Template",
+		"ilL-Fixture-Template",
+	):
 		template_doctype, template = doctype, name
 	elif doctype == "ilL-Configured-Group":
 		group = frappe.db.get_value(doctype, name, ["family", "template"], as_dict=True) or {}
@@ -145,6 +159,33 @@ def _template_spec_sheet(build):
 	if not (template_doctype and template):
 		return template_doctype, template, None
 	return template_doctype, template, frappe.db.get_value(template_doctype, template, "spec_sheet")
+
+
+def _stock_fixture_sheet(line, entry):
+	"""Put a configured Pre-Assembled fixture's template spec sheet (unfilled) on ``entry``.
+
+	The older path for these lines when no generated sheet applies (the kill switch, or a sheet
+	that cannot be read). False for any other line, and for one whose template has no sheet: it then
+	takes its Item's approved literature like any accessory.
+	"""
+	from illumenate_lighting.illumenate_lighting.portal.stock_fixture_lines import (
+		stock_fixture_configuration,
+	)
+
+	if line.manufacturer_type != "ACCESSORY" or not stock_fixture_configuration(line):
+		return False
+	build = {"doctype": "ilL-Fixture-Template", "name": line.fixture_template}
+	template_doctype, template, spec_sheet = _template_spec_sheet(build)
+	if not spec_sheet:
+		return False
+	entry.update(
+		spec_document_url=spec_sheet,
+		source_kind="template_spec_sheet",
+		filled_required=False,
+		build=build,
+		provenance={"template_type": template_doctype, "template": template, "source_url": spec_sheet},
+	)
+	return True
 
 
 def generated_enabled():
@@ -421,6 +462,9 @@ def gather(schedule, warnings, pinned=None, *, job_name=None, generated=False):
 					break
 		elif line.manufacturer_type == "OTHER":
 			entry.update(spec_document_url=line.spec_sheet, source_kind="uploaded_literature")
+		elif _stock_fixture_sheet(line, entry):
+			# A Pre-Assembled fixture without a generated sheet gets its template's spec sheet.
+			pass
 		elif line.manufacturer_type == "ACCESSORY" and (
 			_driver_submittal(line, entry, warnings)
 			or _driver_submittal(line, entry, warnings, "ilL-Controller-Template")

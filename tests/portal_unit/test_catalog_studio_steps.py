@@ -80,7 +80,7 @@ if __name__ == "__main__":
 
 
 # Wave 1 (S4) and wave 2 (S8) of the speed PDR.
-LIBRARY = "N1 N2 N3 N4 N5 N6 N7 N8 N9 N10 N11 E1 E2 E3 E4 E5 E6 E7 E8 E9 W1 W2 W3 CP1 CP2 CP3 M1 M2 M3 M4 M5 M6".split()
+LIBRARY = "N1 N2 N3 N4 N5 N6 N7 N8 N9 N10 N11 N12 E1 E2 E3 E4 E5 E6 E7 E8 E9 W1 W2 W3 CP1 CP2 CP3 M1 M2 M3 M4 M5 M6".split()
 
 
 class Library(unittest.TestCase):

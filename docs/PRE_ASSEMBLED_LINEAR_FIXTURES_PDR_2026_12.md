@@ -1,7 +1,8 @@
 # Pre-Assembled (Vendor) Linear Fixtures: PDR and Implementation Plan
 
 2026-12-18 · branch `claude/vibrant-goodall-6u92tf` · read at HEAD `63918e9` · status: **decisions D1 to D11
-accepted (Kevin, 2026-12-18); G1 to G3 settled with Reigine (section 7); WP1 and WP2 built (section 0)**
+accepted (Kevin, 2026-12-18); G1 to G3 settled with Reigine (section 7); WP1 to WP7 built (section 0,
+0.1); Phase 2 (WP8 to WP10) not started**
 
 Audience: Kevin for the decisions, Reigine for section 7 (the generator asks), and the engineer (or chat) who
 builds it. Paths are repo-relative. `api/`, `portal/` and `doctype/` mean `illumenate_lighting/illumenate_lighting/api/`
@@ -44,9 +45,61 @@ exactly what one without the field did. The template calculation parity fixture 
 full suite runs 4,210 tests; the only failures are the 13 that already fail at `63918e9` (label rendering,
 `test_parity_registry`, `test_mutation_hygiene`). No new ruff findings.
 
-**Not built yet:** WP3 (staging sheet and Reigine's Stock Lengths block), WP4 (the Catalog Studio recipe),
-WP5 (ordering: until it ships, dealers cannot order a Pre-Assembled template, so keep these templates
-Internal Only or Draft), WP6, WP7.
+WP3 to WP7 followed; see 0.1.
+
+---
+
+## 0.1 As implemented: WP3 to WP7 (2026-12-20)
+
+| WP | Built | Where |
+|---|---|---|
+| WP3 | Reigine's Stock Lengths block on the `linear-fixtures` page (G1): shown when `wattage_table` has columns, Output Options hidden, the picked length highlighted | PR #642 (`n8n_workflows/lib/ill_format_data_to_inject.js`) |
+| WP4 | Catalog Studio recipe **N12 Pre-assembled linear family**: purchased Items (Item Group "Pre-Assembled Fixtures", Supplier row) and the Draft template with its Allowed Options and Stock Variants; staff paste the vendor's figures afterwards. The Item Group patch. Studio's Validate no longer asks a Pre-Assembled template for tape offerings (it asks for an active Stock Variant), and the authoring contract asks for Power instead of a profile, stock length and assembled length. "Rebuild part number builder" does nothing on these templates | `tools/catalog_recipes/library/n12-pre-assembled-linear.yaml`, `catalog_studio/builtin/library.json`, `patches/create_pre_assembled_item_group.py`, `catalog_authoring/catalog.py`, `api/authoring_contract.py` |
+| WP5 | The stock fixture configurator API (init, cascading, validate: exact match on the active variants with enabled Items); the portal save; the schedule line kind; Add Line; the configure page, form and `IllConfigurator.StockFixture`; the schedule page (name, Pre-Assembled badge, our part number, Configure / Edit Config); reopen; the desk dialog's Pre-Assembled Fixture; the Webflow product page endpoints; the product catalog link | `api/stock_fixture_configurator.py`, `portal/stock_fixture_configuration.py`, `portal/stock_fixture_lines.py`, `portal/line_add.py`, `templates/pages/configure.{py,html}`, `templates/includes/configurator_stock_fixture_form.html`, `public/js/configurator/stock_fixture_steps.js`, `templates/pages/schedule.{py,html}`, `portal/configuration_reopen.py`, `api/desk_configurator.py`, `public/js/desk/dialog/state.js`, `api/webflow_configurator.py`, `api/product_projection.py`, `api/product_catalog.py` |
+| WP6 | Generated submittals: a configured line resolves to its fixture template, every step from its Stock Variant row (the stored selections hold only the steps the dealer was asked), the variant code is not read as step codes, and the line summary gives the length, watts each and max run. Packets: our part number, the template backs itself, and the template's spec sheet when no generated sheet applies. CAD leaves the templates out; System Designer and labels treat the lines as accessories | `api/spec_sheet_steps.py`, `portal/packets.py`, `system_design/cad_catalog.py` |
+| WP7 | This section; training module 11, lesson 11.7 | docs |
+
+**Decisions taken while building (review these):**
+
+1. **The line is an ACCESSORY line** (D3 said a new line kind). It carries `product_type = "Pre-Assembled
+   Linear"`, `fixture_template`, `accessory_item` (the variant's Item) and `variant_selections`
+   (`product_category`, selections, part number, variant row, length code and label, Item). Being an
+   accessory line, it quotes, orders, prices and shows stock exactly like a configured power supply, and every
+   Linear Fixture path skips it. A line counts as Pre-Assembled only while it also has `fixture_template` and
+   no `driver_template`, because the other families' writers clear the former but keep `product_type`.
+2. **Price.** Quotes price these lines from Standard Selling, like power supplies. Saving a Pre-Assembled
+   template writes each active variant's MSRP there (`template_preassembled.sync_selling_prices`), so the
+   configurator and the quote agree; customer pricing rules apply on top as usual.
+3. **Items must be purchase items and sales items** (WP1 checked purchase only). Quote conversion refuses an
+   Item that is not a sales item, so the template now refuses it on save.
+4. **A stale configuration is ignored.** When a quote edit changes a line's Item (schedule sync), the stored
+   configuration no longer names it, so the line is read as a plain accessory instead of the old variant.
+5. **Add Line.** A Pre-Assembled template picked from the Linear Fixture picker becomes a pending
+   Pre-Assembled line (Configure on the schedule). A Pre-Assembled Item picked from its Item Group becomes the
+   configured line for its variant. Any Linear Fixture link to a Pre-Assembled template opens the stock
+   fixture configurator; the linear configurator and the edit-fixture page no longer list these templates.
+6. **Webflow product page.** The fixture endpoints answer a Pre-Assembled product with
+   `configurator: "stock_fixture"` and the stock fixture endpoints to call; Download Spec Sheet returns the
+   template's generated sheet named with the part number.
+7. **No `PRODUCTS` entry** in `catalog_authoring/schema.py`: Pre-Assembled is a mode of the fixture template,
+   and an entry would require a v2 catalog example and a rehearsal through a configurator.
+
+**Still open:**
+
+- **Rollout.** A site that lists `ill_portal_enabled_families` must add "Pre-Assembled Linear" before dealers
+  can configure these fixtures; a site without the list offers them already.
+- **The Webflow page script** (`webflow_scripts/`, Webflow side) does not yet switch to the stock fixture
+  endpoints when told to; until it does, the website shows the spec sheet download only.
+- The portal Add Line modal has no picker of its own for these fixtures (the Linear Fixture picker and the
+  Item Group both work); the schedule summary counts them with accessories.
+- The legacy Spec Submittal Readiness dry run looks for configured fixtures, so it cannot test these templates.
+- Phase 2: WP8 run planner, WP9 System Designer and CAD, WP10 Product Finder facets.
+
+**Tests:** `test_template_preassembled.py` (46), `test_stock_fixture_ordering.py` (23),
+`test_stock_fixture_submittals.py` (11), `tests/portal_ui/stock_fixture.test.cjs` (3) and the N12 case in
+`tools/catalog_studio_ui/tests/library.test.js`. The full Python suite fails only the 13 tests that already fail
+on main; the Node UI suite, the workflow scripts, the template checks, the recipe tests and the Catalog Studio
+tests all pass; no new ruff findings.
 
 ---
 
@@ -577,17 +630,13 @@ Finished Goods warehouse and lead time)? Does warranty pass through? Do we need 
 
 ## 12. Handoff prompt (for the next chat)
 
-> Read `docs/PRE_ASSEMBLED_LINEAR_FIXTURES_PDR_2026_12.md`; section 0 lists what is built (WP1, WP2). The
-> decisions in section 10 and Reigine's G1 to G3 answers in section 7 are settled. Next is WP5 (ordering), on a
-> new `claude/` branch from main: `api/stock_fixture_configurator.py` modelled on
-> `driver_controller_configurator.py` (exact match against the active Stock Variants, price from the variant's
-> MSRP and the customer tier), the `Pre-Assembled Linear` schedule line kind with `fixture_template`,
-> `variant_selections` and `accessory_item`, `is_unconfigured`, and the schedule-to-quote branch that adds one
-> Item row and builds nothing. WP4 (the Catalog Studio N12 recipe) and WP6 (`spec_sheet_steps.py` passes the
-> variant's `length_code`; the packet `line_summary` from the variant) can follow in parallel. Never route these
-> templates through `configurator_engine.py` (it refuses them) or create `ilL-Configured-Fixture` records for
-> them. Run `python -B -m unittest discover -s tests/portal_unit` and `ruff check .` before each commit; 13 tests
-> already fail at `63918e9` (labels, `test_parity_registry`, `test_mutation_hygiene`).
+> Read `docs/PRE_ASSEMBLED_LINEAR_FIXTURES_PDR_2026_12.md`; sections 0 and 0.1 list what is built (WP1 to
+> WP7) and what is still open. Phase 2 is next, each as its own PDR: WP8 run planner (a requested run length
+> to stock lengths and feeds), WP9 System Designer and CAD, WP10 Product Finder facets. Pre-Assembled lines
+> are ACCESSORY lines read through `portal/stock_fixture_lines.py`; never route them through
+> `configurator_engine.py` or create `ilL-Configured-Fixture` records for them. Run
+> `python -B -m unittest discover -s tests/portal_unit`, `node --test tests/portal_ui/*.test.cjs` (after
+> `python -B tools/check_portal_templates.py`) and `ruff check .` before each commit.
 
 ## Appendix: key files
 

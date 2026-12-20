@@ -3561,6 +3561,236 @@
   }
  },
  {
+  "id": "N12",
+  "label": "Pre-assembled linear family",
+  "job": "New",
+  "description": "A vendor-built linear fixture sold in set lengths (docs/PRE_ASSEMBLED_LINEAR_FIXTURES_PDR_2026_12.md): one purchased Item per stock length, output, CCT and finish, from the vendor, and the Pre-Assembled fixture template with a Stock Variant for each. Paste the vendor's watts, lumens, max runs, prices and part numbers over the starting values afterwards.",
+  "body": {
+   "schema_version": 3,
+   "job": "New",
+   "inputs": {
+    "series": {
+     "type": "pick",
+     "doctype": "ilL-Attribute-Series",
+     "label": "Series"
+    },
+    "template_code": {
+     "type": "text",
+     "label": "Template code",
+     "help": "For example ILL-LN01-SW"
+    },
+    "code": {
+     "type": "text",
+     "label": "SKU series code",
+     "help": "Our part numbers are ILL-<code>-<length>FT-<output>-<CCT>-<finish>, for example LN01"
+    },
+    "name": {
+     "type": "text",
+     "label": "Family name",
+     "help": "For example Slim Linear Pre-Assembled"
+    },
+    "vendor": {
+     "type": "text",
+     "label": "Vendor (Supplier)",
+     "help": "The Supplier record the fixtures are bought from"
+    },
+    "power": {
+     "type": "choice",
+     "label": "Power",
+     "options": [
+      "Integral (Line Voltage)",
+      "Remote (Low Voltage)"
+     ],
+     "default": "Remote (Low Voltage)"
+    },
+    "lengths": {
+     "type": "number",
+     "many": true,
+     "label": "Stock lengths (ft)",
+     "help": "One per line: 2, 4, 8"
+    },
+    "outputs": {
+     "type": "pick",
+     "many": true,
+     "doctype": "ilL-Attribute-Output Level",
+     "label": "Outputs (lm/ft)"
+    },
+    "ccts": {
+     "type": "pick",
+     "many": true,
+     "doctype": "ilL-Attribute-CCT",
+     "label": "CCTs"
+    },
+    "finishes": {
+     "type": "pick",
+     "many": true,
+     "doctype": "ilL-Attribute-Finish",
+     "label": "Finishes"
+    },
+    "lens": {
+     "type": "pick",
+     "doctype": "ilL-Attribute-Lens Appearance",
+     "label": "Lens"
+    },
+    "mounting": {
+     "type": "pick",
+     "doctype": "ilL-Attribute-Mounting Method",
+     "label": "Mounting"
+    },
+    "watts_per_ft": {
+     "type": "number",
+     "label": "Watts per foot",
+     "help": "Starting value for every variant; paste each SKU's watts afterwards"
+    },
+    "max_run_ft": {
+     "type": "number",
+     "label": "Max run (ft)",
+     "help": "The longest run one feed takes"
+    },
+    "msrp_per_ft": {
+     "type": "number",
+     "label": "MSRP per foot",
+     "help": "Starting value for every variant; paste each SKU's MSRP afterwards"
+    },
+    "housing_width_mm": {
+     "type": "number",
+     "label": "Housing width (mm)",
+     "required": false
+    },
+    "housing_height_mm": {
+     "type": "number",
+     "label": "Housing height (mm)",
+     "required": false
+    }
+   },
+   "steps": [
+    {
+     "create": {
+      "doctype": "Item",
+      "for_each": [
+       "lengths",
+       "outputs",
+       "ccts",
+       "finishes"
+      ],
+      "values": {
+       "item_code": "{code}-{lengths}FT-{outputs.sku_code}-{ccts.code}-{finishes.code}",
+       "item_name": "{name} {lengths}ft {outputs} {ccts} {finishes}",
+       "item_group": "Pre-Assembled Fixtures",
+       "stock_uom": "Ea",
+       "is_stock_item": 1,
+       "is_sales_item": 1,
+       "is_purchase_item": 1
+      },
+      "tables": {
+       "supplier_items": [
+        {
+         "supplier": "{vendor}"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "create": {
+      "doctype": "ilL-Fixture-Template",
+      "values": {
+       "template_code": "{template_code}",
+       "template_name": "{series} {name}",
+       "series": "{series}",
+       "product_status": "Draft",
+       "build_type": "Pre-Assembled",
+       "power_mode": "{power}",
+       "sku_series_code": "{code}",
+       "housing_width_mm": "{housing_width_mm}",
+       "housing_height_mm": "{housing_height_mm}"
+      },
+      "tables": {
+       "allowed_options": [
+        {
+         "for_each": "finishes",
+         "row": {
+          "option_type": "Finish",
+          "finish": "{finishes}",
+          "is_active": 1
+         }
+        },
+        {
+         "option_type": "Lens Appearance",
+         "lens_appearance": "{lens}",
+         "is_active": 1
+        },
+        {
+         "option_type": "Mounting Method",
+         "mounting_method": "{mounting}",
+         "is_active": 1
+        }
+       ],
+       "stock_variants": [
+        {
+         "for_each": [
+          "lengths",
+          "outputs",
+          "ccts",
+          "finishes"
+         ],
+         "row": {
+          "variant_code": "{lengths}FT-{outputs.sku_code}-{ccts.code}-{finishes.code}",
+          "is_active": 1,
+          "item": "{code}-{lengths}FT-{outputs.sku_code}-{ccts.code}-{finishes.code}",
+          "nominal_length_in": "{lengths|times:12}",
+          "length_code": "{lengths}FT",
+          "output_level": "{outputs}",
+          "cct": "{ccts}",
+          "finish": "{finishes}",
+          "fixture_watts": "{lengths|times:watts_per_ft}",
+          "max_run_ft": "{max_run_ft}",
+          "msrp": "{lengths|times:msrp_per_ft}"
+         }
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "after": [
+    "Paste each SKU's vendor part number into its Item's Supplier row, and its cost as a Standard Buying Item Price",
+    "Paste each Stock Variant's watts, delivered lumens, max run and MSRP from the vendor's sheet (saving the template sets each Item's Standard Selling price to its MSRP)",
+    "Set the Line Voltage (Integral) or Input Voltage (Remote), Dimming, photometry, colorimetry, certifications and images on the template",
+    "Add Driver Eligibility rows for a Remote fixture's power supplies",
+    "Generate Spec on the template, then set it Active"
+   ]
+  },
+  "example": {
+   "series": "Example Series",
+   "template_code": "ILL-VND-SW",
+   "code": "VND",
+   "name": "Slim Linear Pre-Assembled",
+   "vendor": "Example Vendor",
+   "lengths": [
+    2,
+    4
+   ],
+   "outputs": [
+    "300 lm/ft"
+   ],
+   "ccts": [
+    "3000K",
+    "5000K"
+   ],
+   "finishes": [
+    "Black"
+   ],
+   "lens": "Frosted",
+   "mounting": "Mounting Clip",
+   "watts_per_ft": 4.5,
+   "max_run_ft": 40,
+   "msrp_per_ft": 25,
+   "housing_width_mm": 20,
+   "housing_height_mm": 30
+  }
+ },
+ {
   "id": "N2",
   "label": "LED packages for an existing profile",
   "job": "New",

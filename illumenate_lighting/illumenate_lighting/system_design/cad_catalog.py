@@ -1307,6 +1307,10 @@ def cad_filters(doctype, staff):
 	filters = template_filters(staff, is_active=1)
 	if frappe.db.has_column(doctype, "exclude_from_cad"):
 		filters["exclude_from_cad"] = ["!=", 1]
+	if doctype == "ilL-Fixture-Template" and frappe.db.has_column(doctype, "build_type"):
+		# A Pre-Assembled (vendor-built) fixture has no profile to draw and is not built to length
+		# from a drawing; it joins the CAD catalog with its own symbols later (PDR WP9).
+		filters["build_type"] = ["!=", "Pre-Assembled"]
 	return filters
 
 

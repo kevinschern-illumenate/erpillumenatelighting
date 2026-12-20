@@ -70,12 +70,14 @@
 		{ value: 'LED Sheet',      label: __('LED Sheet') },
 		{ value: 'Extrusion Kit',  label: __('Extrusion Kit') },
 		{ value: 'Driver',         label: __('Power Supply') },
-		{ value: 'Controller',     label: __('Controller') }
+		{ value: 'Controller',     label: __('Controller') },
+		{ value: 'Pre-Assembled Linear', label: __('Pre-Assembled Fixture') }
 	];
 
 	// Catalog families: the choice resolves to existing Items (no build).
-	var CATALOG_CLASSES = { 'Extrusion Kit': 'Kit', 'Driver': 'Driver', 'Controller': 'DriverController' };
-	var CATALOG_SCOPES = { 'Extrusion Kit': 'ill-configurator-kit', 'Driver': 'ill-configurator-driver', 'Controller': 'ill-configurator-controller' };
+	// A Pre-Assembled fixture reuses the power supply layout and styles (stock_fixture_steps.js).
+	var CATALOG_CLASSES = { 'Extrusion Kit': 'Kit', 'Driver': 'Driver', 'Controller': 'DriverController', 'Pre-Assembled Linear': 'StockFixture' };
+	var CATALOG_SCOPES = { 'Extrusion Kit': 'ill-configurator-kit', 'Driver': 'ill-configurator-driver', 'Controller': 'ill-configurator-controller', 'Pre-Assembled Linear': 'ill-configurator-driver ill-configurator-stock-fixture' };
 
 	// Row fields written from a build (quote_order_configurator._apply_artifact_to_row).
 	var BUILD_FIELDS = ['ill_product_type', 'ill_configured_group', 'ill_configured_fixture', 'ill_configured_tape_neon',

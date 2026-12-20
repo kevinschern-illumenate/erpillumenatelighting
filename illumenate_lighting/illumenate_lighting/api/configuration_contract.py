@@ -23,6 +23,8 @@ FAMILY_ALIASES = {
 	"LED Neon": "LED Neon",
 	"LED Sheet": "LED Sheet",
 	"LED Sheets": "LED Sheet",
+	# Vendor-built linear fixtures sold in set lengths (Pre-Assembled ilL-Fixture-Template).
+	"Pre-Assembled Linear": "Pre-Assembled Linear",
 }
 
 # ilL-Tape-Neon-Template product categories. COB Tape is its own product family

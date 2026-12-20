@@ -642,6 +642,45 @@ Staging as of 2026-11-24: 95 jobs, all STAGE: 55 COMPLETE, 37 SUPERSEDED, 3 FAIL
 
 ---
 
+### Lesson 11.7: Pre-Assembled (vendor) linear fixtures
+
+A vendor builds these fixtures in set lengths; we buy each SKU and resell it under our part number. They
+use the same ilL-Fixture-Template as our own fixtures, with **Build Type = Pre-Assembled**
+(docs/PRE_ASSEMBLED_LINEAR_FIXTURES_PDR_2026_12.md).
+
+**Add a family in Catalog Studio**
+
+1. Recipes → **N12 Pre-assembled linear family**. Enter the series, template code, SKU series code, family
+   name, the vendor's Supplier, Power (Integral or Remote), the stock lengths in feet, the outputs, CCTs and
+   finishes, the lens and mounting, and starting watts per foot, max run and MSRP per foot.
+2. Review and Apply. You get one purchased Item per length × output × CCT × finish (Item Group
+   "Pre-Assembled Fixtures") and a Draft template with a **Stock Variant** row for each.
+3. In the Stock Variants grid, paste the vendor's real figures over the starting values: Fixture Watts,
+   Delivered Lumens, Max Fixtures per Run or Max Run Length, and MSRP. Saving the template sets each Item's
+   Standard Selling price to its MSRP.
+4. On each Item, paste the vendor's part number into its Supplier row and its cost as a Standard Buying price.
+5. On the template, fill Line Voltage (Integral) or Input Voltage (Remote), Dimming, photometry,
+   colorimetry, certifications and images. A Remote fixture also needs Driver Eligibility rows for its power
+   supplies.
+6. Generate Spec. The sheet is the linear-fixtures page with a **Stock Lengths** table (watts, lumens and max
+   run per length); each output shows its nominal lm/ft. Then set the template Active or Active + Live.
+
+**What the template checks on save:** no tape offerings; Power is set; every active variant has a length,
+Length Code, watts, output, CCT and max run; one Length Code per length; finishes, lenses, mountings and
+environments are active Allowed Options and set on every variant or on none; no two active variants share
+the same choices; each Item is a purchase item and a sales item and is used once. An Active or Active +
+Live template also needs an Item and an MSRP on every active variant.
+
+**How dealers order them:** from the portal (Configure → the fixture, or a schedule line → Configure), the
+desk Quotation / Sales Order dialog (Pre-Assembled Fixture), or by adding the Item from the "Pre-Assembled
+Fixtures" group. Each becomes a schedule line on the variant's Item showing our part number
+(ILL-<SKU series code>-<variant code>); it quotes and orders like any stocked Item, with no BOM or Work
+Order. A Linear Fixture link to a Pre-Assembled template opens the stock fixture configurator, and the
+linear configurator refuses these templates.
+
+**Not yet:** run planning (type a run length, get stock lengths), System Designer runs, CAD symbols and
+Product Finder facets. The CAD catalog leaves these templates out for now.
+
 ## Behind the scenes
 
 | Trigger | What happens automatically | Where to see it |

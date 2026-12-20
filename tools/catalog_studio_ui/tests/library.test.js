@@ -124,6 +124,8 @@ const expected = {
   N9: 'creates 3 Item, 3 Spec-Driver, 1 Driver-Template',
   N10: 'creates 1 Item, 1 Spec-Controller, 1 Controller-Template',
   N11: 'creates 2 Item, 2 Spec-LED-Sheet, 1 LED-Sheet-Template',
+  // Pre-assembled (vendor) linear fixtures: 2 lengths x 1 output x 2 CCTs x 1 finish.
+  N12: 'creates 4 Item, 1 Fixture-Template',
   E3: 'creates 4 Item, 4 Spec-LED Tape, 4 Rel-Tape Offering, 4 Rel-Leader-Cable-Map; changes 1 Tape-Neon-Template',
   E5: 'creates 1 Item, 1 Spec-Lens, 1 Rel-Kit-Lens-Map; changes 3 Rel-Profile Lens, 4 Fixture-Template, 1 Extrusion-Kit-Template',
   E6: 'creates 1 Item, 1 Spec-Accessory, 4 Rel-Mounting-Accessory-Map, 1 Rel-Kit-Mounting-Map; changes 4 Fixture-Template, 1 Extrusion-Kit-Template',
@@ -138,8 +140,8 @@ const expected = {
   M5: 'deactivates 9 Rel-Driver-Eligibility',
 };
 
-test('the library holds the 32 recipes of waves 1 and 2', () => {
-  assert.equal(library.length, 32);
+test('the library holds the 32 recipes of waves 1 and 2 and the pre-assembled family', () => {
+  assert.equal(library.length, 33);
   assert.deepEqual(library.map(recipe => recipe.id).sort(), Object.keys(expected).sort());
 });
 

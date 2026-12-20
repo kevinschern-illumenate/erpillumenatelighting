@@ -126,6 +126,10 @@ def _record_errors(doctype, record, schema, path):
 def _configuration_errors(doctype, record, path):
 	errors = []
 	choices = CONFIGURATION_TABLES.get(doctype)
+	if doctype == "ilL-Fixture-Template" and record.get("build_type") == "Pre-Assembled":
+		# A vendor-built fixture is orderable through its Stock Variants, not tape offerings
+		# (template_preassembled; not imported here, the catalog tools run without Frappe).
+		choices = "stock_variants"
 	if (
 		choices
 		and record.get("is_active", 1)

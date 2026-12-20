@@ -115,10 +115,10 @@ class ScheduleImport(unittest.TestCase):
 	@contextmanager
 	def module(self):
 		with load_service(ROOT + ".portal.line_add", self.extras) as (line_add, frappe):
-			frappe.db.get_value.side_effect = lambda doctype, name, fields, as_dict=False: self.items.get(name)
+			frappe.db.get_value.side_effect = lambda doctype, name, fields, as_dict=False: self.items.get(name) if isinstance(name, str) else None
 			extras = {**self.extras, ROOT + ".portal.line_add": line_add}
 			with load_service(ROOT + ".portal.schedule_import", extras) as (module, frappe):
-				frappe.db.get_value.side_effect = lambda doctype, name, fields, as_dict=False: self.items.get(name)
+				frappe.db.get_value.side_effect = lambda doctype, name, fields, as_dict=False: self.items.get(name) if isinstance(name, str) else None
 				self.frappe = frappe
 				yield module
 

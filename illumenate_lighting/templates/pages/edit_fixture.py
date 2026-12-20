@@ -95,9 +95,13 @@ def get_context(context):
 	# Get the templates offered to the user (Internal Only ones for staff only)
 	from illumenate_lighting.illumenate_lighting.portal_listing import template_filters
 
+	filters = template_filters()
+	if frappe.db.has_column("ilL-Fixture-Template", "build_type"):
+		# A built fixture can only move to another template built in-house.
+		filters["build_type"] = ["!=", "Pre-Assembled"]
 	templates = frappe.get_all(
 		"ilL-Fixture-Template",
-		filters=template_filters(),
+		filters=filters,
 		fields=["template_code", "template_name"],
 		order_by="template_name asc",
 	)

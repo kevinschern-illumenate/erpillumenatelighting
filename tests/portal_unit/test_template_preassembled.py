@@ -354,8 +354,8 @@ def site_data():
 		}
 	)
 	data["Item"].update(
-		{f"ITM-V{i}": {"disabled": 0, "is_purchase_item": 1} for i in range(1, 6)}
-		| {"ITM-SOLD": {"disabled": 0, "is_purchase_item": 0}}
+		{f"ITM-V{i}": {"disabled": 0, "is_purchase_item": 1, "is_sales_item": 1} for i in range(1, 6)}
+		| {"ITM-SOLD": {"disabled": 0, "is_purchase_item": 0, "is_sales_item": 1}}
 	)
 	return data
 
@@ -689,7 +689,7 @@ class Validation(unittest.TestCase):
 		self.rejects(template, "Item ITM-V1 is already used in row 1")
 		template = pre_assembled()
 		template.stock_variants[0].item = "ITM-SOLD"
-		self.rejects(template, "is not a purchase item")
+		self.rejects(template, "must be both a purchase item and a sales item")
 
 	def test_missing_item_or_msrp_blocks_only_dealer_statuses(self):
 		module = self.enter()
@@ -815,3 +815,51 @@ class Readiness(unittest.TestCase):
 
 if __name__ == "__main__":
 	unittest.main()
+
+
+# ---------------------------------------------------------------- Catalog Studio checks (WP4)
+
+
+class StudioChecks(unittest.TestCase):
+	"""Catalog Studio's Validate / Apply checks: a Pre-Assembled template is orderable through its
+	Stock Variants, and needs no profile, cut lengths or tape strips."""
+
+	def test_configuration_needs_an_active_stock_variant_not_a_tape_offering(self):
+		from illumenate_lighting.illumenate_lighting.catalog_authoring.catalog import _configuration_errors
+
+		record = {"build_type": "Pre-Assembled", "stock_variants": [{"is_active": 1}]}
+		self.assertEqual(_configuration_errors("ilL-Fixture-Template", record, "t"), [])
+		self.assertEqual(
+			_configuration_errors(
+				"ilL-Fixture-Template", {**record, "stock_variants": [{"is_active": 0}]}, "t"
+			),
+			["t.stock_variants: at least one active compatible specification is required"],
+		)
+		# A Built In-House template still needs a tape offering.
+		self.assertEqual(
+			_configuration_errors("ilL-Fixture-Template", {"stock_variants": [{"is_active": 1}]}, "t"),
+			["t.allowed_tape_offerings: at least one active compatible specification is required"],
+		)
+
+	def test_authoring_contract(self):
+		from illumenate_lighting.illumenate_lighting.api.authoring_contract import record_issues
+
+		fields = {
+			row["field"] for row in record_issues("ilL-Fixture-Template", {"build_type": "Pre-Assembled"})
+		}
+		self.assertEqual(
+			fields & {"default_profile_spec", "default_profile_stock_len_mm", "assembled_max_len_mm"}, set()
+		)
+		self.assertIn("power_mode", fields)
+		self.assertNotIn(
+			"power_mode",
+			{
+				row["field"]
+				for row in record_issues(
+					"ilL-Fixture-Template",
+					{"build_type": "Pre-Assembled", "power_mode": "Integral (Line Voltage)"},
+				)
+			},
+		)
+		built = {row["field"] for row in record_issues("ilL-Fixture-Template", {})}
+		self.assertIn("default_profile_spec", built)

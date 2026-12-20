@@ -108,7 +108,11 @@ def record_issues(doctype, record):
 	if doctype in ("ilL-Fixture-Template", "ilL-Tape-Neon-Template"):
 		for field in ("base_price_msrp", "price_per_ft_msrp"):
 			number(field, positive=False)
-		if doctype == "ilL-Fixture-Template":
+		if doctype == "ilL-Fixture-Template" and record.get("build_type") == "Pre-Assembled":
+			# A vendor-built fixture: no profile, cut lengths or tape strips; its Stock Variants
+			# are checked by the template itself (template_preassembled.validate).
+			required("power_mode")
+		elif doctype == "ilL-Fixture-Template":
 			required("default_profile_spec")
 			for field in ("default_profile_stock_len_mm", "assembled_max_len_mm"):
 				number(field)
