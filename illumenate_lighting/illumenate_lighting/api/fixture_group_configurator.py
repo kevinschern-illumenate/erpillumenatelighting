@@ -16,7 +16,7 @@ from illumenate_lighting.illumenate_lighting.api.group_contract import (
 	merge_components,
 	normalize,
 )
-from illumenate_lighting.illumenate_lighting.api.power_planner import MAX_CIRCUITS, plan_power
+from illumenate_lighting.illumenate_lighting.api.power_planner import MAX_CIRCUITS, plan_batched, plan_power
 from illumenate_lighting.illumenate_lighting.portal.configurator_access import price_scoped
 
 
@@ -111,7 +111,11 @@ def _preview_member(request, geometry):
 	from illumenate_lighting.illumenate_lighting.api.supply_protocol import supply_output_protocol
 
 	voltage, protocol = spec.get("input_voltage"), spec.get("input_protocol")
-	if not voltage or not protocol:
+	if not voltage:
+		raise ValueError("Member light engines require an approved voltage and output protocol")
+	if not protocol and family != "LED Sheet":
+		# A Sheet panel with no declared protocol is matched to supplies on voltage alone, exactly
+		# as a single coverage area is (led_sheet_bundle._drivers); other families must declare it.
 		raise ValueError("Member light engines require an approved voltage and output protocol")
 	build = engineering(build)
 	if family == "LED Sheet":
@@ -121,7 +125,7 @@ def _preview_member(request, geometry):
 			{"run_key": str(i + 1), "watts": run["run_watts"]}
 			for i, run in enumerate(build["computed"]["runs"])
 		]
-	return {
+	member = {
 		"build": build,
 		"pricing_inputs": pricing_inputs,
 		"circuits": circuits,
@@ -130,6 +134,10 @@ def _preview_member(request, geometry):
 		"supply_protocol": supply_output_protocol(spec),
 		"unit_msrp": finite_number(unit_msrp, minimum=0, field="member MSRP"),
 	}
+	if family == "LED Sheet":
+		# The group's shared supplies are chosen the way this area's feeds were sized.
+		member["sheet_supply"] = {"spec": spec, "watts_per_panel": result["watts_per_panel"]}
+	return member
 
 
 def _length(value):
@@ -189,8 +197,10 @@ def calculate(request):
 	labels = {row["member_key"]: row["label"] for row in presentation}
 	order = {row["member_key"]: position for position, row in enumerate(presentation)}
 	include = request["power"]["include_power_supply"]
+	sheet = family == "LED Sheet"
 	members, circuits, components, breakdown, runs = [], [], [], [], []
 	compatibility = None
+	sheet_supply = None
 	for index, geometry in enumerate(request["members"], 1):
 		key = f"M{index}"
 		try:
@@ -203,12 +213,18 @@ def calculate(request):
 			raise ValueError("All runs in a group need the same input voltage and control protocol")
 		compatibility = electrical
 		supply_protocol = member.get("supply_protocol", member["output_protocol"])
+		if sheet:
+			spec_name = member["sheet_supply"]["spec"].name
+			if sheet_supply is not None and sheet_supply["spec"].name != spec_name:
+				raise ValueError("All areas in a group must use the same LED Sheet panel")
+			sheet_supply = sheet_supply or member["sheet_supply"]
 		member_circuits = [
 			{**c, "run_key": key + ":" + c["run_key"], "member": key} for c in member["circuits"]
 		]
 		circuits.extend(member_circuits)
 		# The supply search is bounded; externally powered groups only report their circuits.
-		if include and len(circuits) > MAX_CIRCUITS:
+		# Sheet feeds are planned in bounded batches, as one large coverage area already is.
+		if include and not sheet and len(circuits) > MAX_CIRCUITS:
 			raise ValueError(
 				f"Included power supplies can be planned for up to {MAX_CIRCUITS} circuits; this group needs "
 				"more. Split it into two lines, exclude power, or ask engineering to review it."
@@ -236,18 +252,28 @@ def calculate(request):
 			}
 		)
 		runs.append(run_summary(key, labels.get(key, key), geometry, member["build"], member_circuits))
-	drivers, revisions = (
-		candidates(
+	if not include:
+		drivers, revisions = [], {}
+	elif sheet:
+		from illumenate_lighting.illumenate_lighting.api.led_sheet_bundle import supply_candidates
+
+		# Approved supplies, else the catalog, that carry a panel: the set each area's feeds were sized by.
+		drivers, revisions = supply_candidates(
+			template,
+			sheet_supply["spec"],
+			sheet_supply["watts_per_panel"],
+			request["power"]["dimming_protocol_code"],
+		)
+	else:
+		drivers, revisions = candidates(
 			TEMPLATE_TYPES[family],
 			template,
 			compatibility[0],
 			supply_protocol,
 			request["power"]["dimming_protocol_code"],
 		)
-		if include
-		else ([], {})
-	)
-	plan = plan_power(
+	planner = plan_batched if sheet else plan_power
+	plan = planner(
 		circuits, drivers, include_power=include, allocation=request["power"].get("power_allocation")
 	)
 	plan["dependency_revisions"] = {

@@ -14,12 +14,9 @@ from illumenate_lighting.illumenate_lighting.api.configuration_contract import (
 	parse_bool,
 )
 from illumenate_lighting.illumenate_lighting.api.power_planner import (
-	GROUPED,
 	MAX_CANDIDATES,
-	MAX_CIRCUITS,
 	PER_RUN,
-	allocation_mode,
-	plan_power,
+	plan_batched,
 )
 
 ENGINE_VERSION = "led-sheet-2"
@@ -87,26 +84,18 @@ def _drivers(template, spec, watts_per_panel, protocol=None):
 	)
 
 
+def supply_candidates(template, spec, watts_per_panel, protocol=None):
+	"""``(candidates, revisions)`` that may power this template's panels: approved, else catalog.
+
+	The same supplies a single coverage area is planned with, so a multi-area group plans its
+	shared supplies from the set its areas' feeds were sized against.
+	"""
+	return _drivers(template, spec, watts_per_panel, protocol)
+
+
 def plan_feeds(circuits, candidates, include_power=True, allocation=PER_RUN):
 	"""Plan any number of feeds by planning bounded batches and numbering their supplies in sequence."""
-	if not include_power or len(circuits) <= MAX_CIRCUITS:
-		return plan_power(circuits, candidates, include_power=include_power, allocation=allocation)
-	quantities, allocations = {}, []
-	for start in range(0, len(circuits), MAX_CIRCUITS):
-		part = plan_power(circuits[start : start + MAX_CIRCUITS], candidates, allocation=allocation)
-		offset = max((a["supply"] for a in allocations), default=0)
-		allocations.extend({**a, "supply": a["supply"] + offset} for a in part["allocations"])
-		for row in part["drivers"]:
-			quantities[row["driver_item"]] = quantities.get(row["driver_item"], 0) + row["qty"]
-	plan = {
-		"status": "selected",
-		"drivers": [{"driver_item": item, "qty": qty} for item, qty in sorted(quantities.items())],
-		"allocations": allocations,
-		"requirements": circuits,
-	}
-	if allocation_mode(allocation) == GROUPED:
-		plan["allocation"] = GROUPED
-	return plan
+	return plan_batched(circuits, candidates, include_power=include_power, allocation=allocation)
 
 
 def feed_limit(watts_per_panel, candidates, maximum=None):

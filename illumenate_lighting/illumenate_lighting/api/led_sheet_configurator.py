@@ -14,6 +14,7 @@ from illumenate_lighting.illumenate_lighting.api import led_sheet_bundle
 from illumenate_lighting.illumenate_lighting.api.configuration_contract import (
     fingerprint,
     finite_number,
+    is_count_uom,
     parse_bool,
 )
 from illumenate_lighting.illumenate_lighting.api.item_availability import enabled_rows
@@ -29,6 +30,7 @@ from illumenate_lighting.illumenate_lighting.api.led_sheet_math import (
     leader_cable_qty,
     match_sheet_specs,
     normalize_dimension,
+    offer_coverage,
 )
 from illumenate_lighting.illumenate_lighting.api.power_planner import GROUPED, allocation_mode
 from illumenate_lighting.illumenate_lighting.portal.configurator_access import price_scoped
@@ -118,7 +120,8 @@ def _matchable_specs(template_doc) -> list[dict[str, Any]]:
     """The template's active, sellable panel specs as ``{name, item, cct}`` rows."""
     specs = []
     for row in template_doc.allowed_specs or []:
-        if not row.is_active:
+        # A row left without a spec offers nothing.
+        if not row.is_active or not row.spec:
             continue
         doc = frappe.get_doc("ilL-Spec-LED-Sheet", row.spec)
         if doc.is_active:
@@ -132,6 +135,94 @@ def _offered_codes(template_doc) -> dict[str, list[str]]:
         if row.is_active:
             offered.setdefault(row.option_type, []).append(row.option_code)
     return offered
+
+
+def _choice_text(choice: dict[str, Any]) -> str:
+    return " / ".join(str(value) for value in choice.values())
+
+
+def template_offer_problems(template_doc) -> dict[str, list[str]]:
+    """What stops buyers configuring this template, as ``{"errors": [...], "warnings": [...]}``.
+
+    Errors are option rows the configurator cannot tell apart; warnings are choices that match
+    no panel (or several), panels no choice reaches, cables that cannot be quoted by the each,
+    and panels with no wattage, size or power supply. Nothing here changes the template.
+    """
+    errors: list[str] = []
+    warnings: list[str] = []
+    options = [
+        {
+            "option_type": row.option_type,
+            "attribute_link": row.attribute_link,
+            "option_code": row.option_code,
+            "is_default": cint(row.is_default),
+        }
+        for row in template_doc.allowed_options or []
+        if row.is_active
+    ]
+    specs = _matchable_specs(template_doc)
+    coverage = offer_coverage(options, specs)
+
+    for option_type, value in coverage["duplicates"]:
+        errors.append(_("{0} {1} is listed more than once among the active options.").format(option_type, value))
+    for option_type, value in coverage["missing_codes"]:
+        warnings.append(_("{0} {1} has no option code, so its panels cannot be matched.").format(option_type, value))
+    for option_type, code, values in coverage["shared_codes"]:
+        warnings.append(_("{0} options {1} share the code {2}.").format(option_type, ", ".join(values), code))
+    for option_type, values in coverage["multiple_defaults"]:
+        warnings.append(_("{0} has more than one default: {1}.").format(option_type, ", ".join(values)))
+    if not specs:
+        warnings.append(_("No active panel spec with an enabled Item is allowed, so nothing can be configured."))
+    elif coverage["combinations"]:
+        for choice in coverage["unmatched"][:10]:
+            warnings.append(_("No panel matches {0}.").format(_choice_text(choice)))
+        if len(coverage["unmatched"]) > 10:
+            warnings.append(_("{0} more option combinations match no panel.").format(len(coverage["unmatched"]) - 10))
+        for choice, names in coverage["ambiguous"][:10]:
+            warnings.append(_("{0} matches several panels: {1}.").format(_choice_text(choice), ", ".join(names)))
+        for name in coverage["unreachable_specs"]:
+            warnings.append(_("Panel {0} matches no combination of the active options.").format(name))
+        if coverage["truncated"]:
+            warnings.append(
+                _("Only the first {0} of {1} option combinations were checked.").format(
+                    coverage["checked"], coverage["combinations"]
+                )
+            )
+
+    for label, item_code in ((_("Jumper cable"), template_doc.jumper_cable_item), (_("Leader cable"), template_doc.leader_cable_item)):
+        if not item_code:
+            warnings.append(_("{0} Item is not set, so it is left off quotes and orders.").format(label))
+            continue
+        item = frappe.db.get_value("Item", item_code, ["disabled", "stock_uom"], as_dict=True)
+        if not item:
+            warnings.append(_("{0} Item {1} does not exist.").format(label, item_code))
+        elif cint(item.disabled):
+            warnings.append(_("{0} Item {1} is disabled.").format(label, item_code))
+        elif not is_count_uom(item.stock_uom):
+            warnings.append(_("{0} Item {1} is stocked in {2}, not by the each.").format(label, item_code, item.stock_uom))
+
+    no_protocol: list[str] = []
+    for spec in specs:
+        spec_doc = frappe.get_doc("ilL-Spec-LED-Sheet", spec["name"])
+        width, height = flt(spec_doc.sheet_width_ft), flt(spec_doc.sheet_height_ft)
+        if width <= 0 or height <= 0:
+            warnings.append(_("Panel {0} has no sheet width and height.").format(spec["name"]))
+            continue
+        watts = flt(spec_doc.total_sheet_watts) or flt(spec_doc.watts_per_sqft) * (flt(spec_doc.sheet_area_sqft) or width * height)
+        if watts <= 0:
+            warnings.append(_("Panel {0} has no wattage.").format(spec["name"]))
+            continue
+        if not spec_doc.input_protocol:
+            no_protocol.append(spec["name"])
+        try:
+            led_sheet_bundle.supply_candidates(template_doc.name, spec_doc, watts)
+        except ValueError as exc:
+            warnings.append(_("Panel {0}: {1}").format(spec["name"], str(exc)))
+    if no_protocol:
+        warnings.append(
+            _("No input protocol on {0}, so power supplies are matched on voltage alone.").format(", ".join(no_protocol))
+        )
+    return {"errors": errors, "warnings": warnings}
 
 
 def resolve_sheet_spec(template_doc, resolved: dict[str, Any], spec: str | None = None) -> str:
@@ -397,8 +488,15 @@ def _calculate_sheet(
     leader_qty = leader_cable_qty(len(groups))
     jumper_qty = jumper_cable_qty(panels_needed)
     power_supplies = [dict(row) for row in physical["power_supplies"]]
+    revisions = (physical.get("power_plan") or {}).get("dependency_revisions") or {}
     for ps in power_supplies:
         ps["item_name"] = _item_name(ps.get("driver_item"))
+        # What each supply carries, for the results table; display only (not in the sealed build).
+        revision = revisions.get(ps.get("driver_item")) or {}
+        if revision.get("max_wattage") is not None:
+            ps["max_wattage"] = revision["max_wattage"]
+        if revision.get("outputs_count") is not None:
+            ps["outputs_count"] = revision["outputs_count"]
 
     sku = {SKU_FIELD_BY_TYPE[k]: v["code"] for k, v in resolved.items()}
     sku["sku_series_code"] = template_doc.sku_series_code

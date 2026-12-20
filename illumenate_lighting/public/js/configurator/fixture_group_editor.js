@@ -72,7 +72,7 @@
         if (isSheet(family)) {
             var width = areaFt(input, 'width'), height = areaFt(input, 'height');
             return {empty: !(width > 0 && height > 0), lengthMm: 0,
-                text: width > 0 && height > 0 ? (Math.round(width * 100) / 100) + ' × ' + (Math.round(height * 100) / 100) + ' ft' : __('Enter the width and height')};
+                text: width > 0 && height > 0 ? feetInches(width * 304.8) + ' × ' + feetInches(height * 304.8) : __('Enter the width and height')};
         }
         var segments = input.segments || [], total = 0;
         segments.forEach(function (segment) { total += segmentMm(segment); });
@@ -265,6 +265,12 @@
     }
 
     Editor.prototype.noun = function () { return nouns(this.family || this.readMember().family); };
+    /** The prompt shown until the group has been calculated. */
+    Editor.prototype.calculatePrompt = function () {
+        return isSheet(this.family)
+            ? __('Calculate the group to check every area, plan power and see the price before saving.')
+            : __('Calculate the group to check every run, plan power and see the price before saving.');
+    };
     Editor.prototype.newId = function () {
         return root.crypto && root.crypto.randomUUID ? root.crypto.randomUUID() : 'run-' + Date.now() + '-' + Math.random().toString(16).slice(2);
     };
@@ -314,7 +320,7 @@
         this.validatedRequest = null;
         this.$save.prop('disabled', true);
         this.$result.empty();
-        this.setStatus(this.enabled ? __('Calculate the group to check every run, plan power and see the price before saving.') : '');
+        this.setStatus(this.enabled ? this.calculatePrompt() : '');
     };
     Editor.prototype.setStatus = function (text, tone) {
         this.$status.empty().removeClass('text-danger text-success');
@@ -394,7 +400,7 @@
             ? __('the coverage width and height below apply to this area only. Options and power apply to every area.')
             : __('the length, leader and end controls below apply to this run only. Options and power apply to every run.'))).appendTo(this.$editing);
         this.refreshSummaries();
-        if (!this.result) this.setStatus(__('Calculate the group to check every run, plan power and see the price before saving.'));
+        if (!this.result) this.setStatus(this.calculatePrompt());
     };
     Editor.prototype.rename = function (index, value) {
         if (!this.members[index]) return;
@@ -495,7 +501,7 @@
         }
         var signature = JSON.stringify(request);
         this.$calculate.prop('disabled', true).text(__('Calculating…'));
-        this.setStatus(__('Checking every run and planning power…'));
+        this.setStatus(isSheet(this.family) ? __('Checking every area and planning power…') : __('Checking every run and planning power…'));
         instance.request({method: 'illumenate_lighting.illumenate_lighting.api.fixture_group_configurator.preview',
             args: {request: JSON.stringify(request)},
             isCurrent: function () { return self.enabled && JSON.stringify(self.request()) === signature; },
@@ -509,7 +515,9 @@
                 self.validatedRequest = request;
                 self.renderResult(result);
                 self.$save.prop('disabled', false);
-                self.setStatus(__('Group checked. Review the runs, power and price, then save.'), 'success');
+                self.setStatus(isSheet(self.family)
+                    ? __('Group checked. Review the areas, power and price, then save.')
+                    : __('Group checked. Review the runs, power and price, then save.'), 'success');
             },
             error: function (response) {
                 self.setStatus(errorText(response) || __('The group could not be calculated. Review the selections and try again.'), 'error');
@@ -519,7 +527,7 @@
     };
     Editor.prototype.runLabel = function (runKey, labels) {
         var parts = String(runKey).split(':'), label = labels[parts[0]] || parts[0];
-        return parts.length > 1 ? label + ', ' + __('circuit') + ' ' + parts[1] : label;
+        return parts.length > 1 ? label + ', ' + (isSheet(this.family) ? __('feed') : __('circuit')) + ' ' + parts[1] : label;
     };
     Editor.prototype.renderResult = function (result) {
         var self = this, target = this.$result.empty(), build = result.build || {}, plan = build.power_plan || {}, labels = {};
@@ -541,7 +549,7 @@
             runs.forEach(function (row) {
                 var tr = $('<tr></tr>').appendTo(table.find('tbody'));
                 var cells = sheet
-                    ? [row.label, row.coverage_width_ft + ' × ' + row.coverage_height_ft + ' ft', row.panels != null ? row.panels : '—', row.watts + ' W']
+                    ? [row.label, feetInches(number(row.coverage_width_ft) * 304.8) + ' × ' + feetInches(number(row.coverage_height_ft) * 304.8), row.panels != null ? row.panels : '—', row.watts + ' W']
                     : [row.label, feetInches(row.requested_length_mm) + (row.segments > 1 ? ' (' + row.segments + ' ' + __('segments') + ')' : ''),
                         row.manufactured_length_mm ? feetInches(row.manufactured_length_mm) : '—', row.circuits, row.watts + ' W'];
                 cells.forEach(function (value) { el('td', null, value).appendTo(tr); });
@@ -550,21 +558,33 @@
 
         var power = el('div', 'ill-group-power').appendTo(card);
         el('h6', null, __('Power')).appendTo(power);
-        var circuits = (plan.requirements || []).length;
+        var circuits = (plan.requirements || []).length, sheet = isSheet(this.family);
         if (plan.status === 'excluded') {
-            el('p', 'small mb-1', __('Power supplies are not included. Supply power for {0} circuit(s) at {1}, {2} control.',
-                [circuits, build.voltage || '—', build.output_protocol || '—'])).appendTo(power);
+            if (sheet) {
+                el('p', 'small mb-1', build.output_protocol
+                    ? __('Power supplies are not included. Supply power for {0} feed(s) at {1}, {2} control.', [circuits, build.voltage || '—', build.output_protocol])
+                    : __('Power supplies are not included. Supply power for {0} feed(s) at {1}.', [circuits, build.voltage || '—'])).appendTo(power);
+            } else {
+                el('p', 'small mb-1', __('Power supplies are not included. Supply power for {0} circuit(s) at {1}, {2} control.',
+                    [circuits, build.voltage || '—', build.output_protocol || '—'])).appendTo(power);
+            }
         } else {
             var supplies = (plan.drivers || []).reduce(function (sum, row) { return sum + row.qty; }, 0);
-            el('p', 'small mb-1', supplies > 1
-                ? __('{0} supplies are needed to carry {1} circuits within each supply\'s total and per-output limits.', [supplies, circuits])
-                : __('One supply carries all {0} circuit(s).', [circuits])).appendTo(power);
+            if (sheet) {
+                el('p', 'small mb-1', supplies > 1
+                    ? __('{0} supplies are needed to carry {1} feeds within each supply\'s total and per-output limits.', [supplies, circuits])
+                    : __('One supply carries all {0} feed(s).', [circuits])).appendTo(power);
+            } else {
+                el('p', 'small mb-1', supplies > 1
+                    ? __('{0} supplies are needed to carry {1} circuits within each supply\'s total and per-output limits.', [supplies, circuits])
+                    : __('One supply carries all {0} circuit(s).', [circuits])).appendTo(power);
+            }
             var list = el('ul', 'small mb-1').appendTo(power);
             (plan.drivers || []).forEach(function (driver) { el('li', null, driver.qty + ' × ' + driver.driver_item).appendTo(list); });
             el('p', 'small text-muted mb-1', __('Supplies are added as their own line under this group, priced separately.')).appendTo(power);
             if ((plan.allocations || []).length) {
                 var details = $('<details class="small"></details>').appendTo(power);
-                el('summary', null, __('Which supply output feeds each run')).appendTo(details);
+                el('summary', null, sheet ? __('Which supply output powers each feed') : __('Which supply output feeds each run')).appendTo(details);
                 (plan.allocations || []).forEach(function (a) {
                     el('div', null, self.runLabel(a.run_key, labels) + ' → ' + __('supply') + ' ' + a.supply + ' (' + a.item_code + '), '
                         + __('output') + ' ' + a.output + ' · ' + a.watts + ' W').appendTo(details);

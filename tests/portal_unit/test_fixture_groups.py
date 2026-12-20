@@ -352,10 +352,13 @@ class GroupPresentation(unittest.TestCase):
 				module.description(sheet).split("\n"),
 				[
 					"LED Sheet multi-run group: 1 independent area",
-					"Area 1: 2 x 4 ft",
+					"Area 1: 2' x 4'",
 					"Power supplies not included (external power required)",
 				],
 			)
+			# A 31" width is stored as 2.583333333 ft; it reads as feet and inches, never float noise.
+			self.assertEqual(module.area_text(31 / 12, 4), "2' 7\" x 4'")
+			self.assertEqual(module.area_text(0.5, 1.25), '6" x 1\' 3"')
 
 	def test_schedule_lines_recover_run_labels_from_their_saved_request(self):
 		from illumenate_lighting.illumenate_lighting.api.configuration_contract import canonical_json

@@ -76,6 +76,11 @@ class GroupPartNumber(unittest.TestCase):
 				("LED Tape", tape_member("TAPE-120-C", 3048), "TAPE"),
 				("LED Neon", tape_member("NEON-27-96.5-J(FFFF)", 1219.2, 1231.9), "NEON-27"),
 				("LED Sheet", sheet_member("LS01-DR-30-HO-AD-WH", 4, 6), "LS01-DR-30-HO-AD-WH"),
+				# A Sheet's own size code gives way to the group's total area.
+				("LED Sheet", sheet_member("LED-SNF-67-30K-10W-3M-WH-48X72", 4, 6), "LED-SNF-67-30K-10W-3M-WH"),
+				("LED Sheet", sheet_member("LED-SNF-67-30K-10W-3M-WH-30x60", 2.5, 5), "LED-SNF-67-30K-10W-3M-WH"),
+				# A code for another size is not this area's, so the number is kept whole.
+				("LED Sheet", sheet_member("LED-SNF-67-30K-10W-3M-WH-48X72", 2, 3), "LED-SNF-67-30K-10W-3M-WH-48X72"),
 			]
 			for family, member, prefix in cases:
 				self.assertEqual(module.run_prefix(family, member), prefix, member["build"]["part_number"])
@@ -123,6 +128,11 @@ class GroupPartNumber(unittest.TestCase):
 			self.assertEqual(module.for_group(group, build), self.LINEAR + "-144.0-GRP(A1B2)")
 			sheet = group_build("LED Sheet", [sheet_member("LS01-DR-30-HO-AD-WH", 4, 6)] * 2)
 			self.assertEqual(module.for_group(group, sheet), "LS01-DR-30-HO-AD-WH-48SF-GRP(A1B2)")
+			areas = group_build("LED Sheet", [
+				sheet_member("LED-SNF-67-30K-10W-3M-WH-48X72", 4, 6),
+				sheet_member("LED-SNF-67-30K-10W-3M-WH-30X60", 2.5, 5),
+			])
+			self.assertEqual(module.for_group(group, areas), "LED-SNF-67-30K-10W-3M-WH-36.5SF-GRP(A1B2)")
 
 	def test_one_run_group_matches_the_standalone_part_number_with_a_group_tail(self):
 		with load_service(ROOT + ".api.group_part_number") as (module, frappe):

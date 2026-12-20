@@ -25,6 +25,7 @@ class ilLLEDSheetTemplate(Document):
 		# Environment codes come from the rating (Dry 20 / Damp 54 / Wet 67), not per template.
 		sync_sheet_template(self)
 		self._validate_allowed_specs()
+		self._check_offer()
 
 	def _validate_allowed_specs(self):
 		if not self.allowed_specs:
@@ -38,3 +39,29 @@ class ilLLEDSheetTemplate(Document):
 					f"Row {row.idx}: LED Sheet Spec '{row.spec}' has series '{spec_series}' "
 					f"but this template uses '{self.sku_series_code}'"
 				)
+
+	def _check_offer(self):
+		"""Refuse options buyers cannot tell apart; flag choices that cannot be configured."""
+		flags = frappe.flags
+		if not self.is_active or any(
+			flags.get(f) for f in ("in_install", "in_migrate", "in_import", "in_patch")
+		):
+			return
+		from frappe.utils import escape_html
+
+		from illumenate_lighting.illumenate_lighting.api.led_sheet_configurator import template_offer_problems
+
+		try:
+			problems = template_offer_problems(self)
+		except Exception:
+			# The check advises; a catalog it cannot read must not stop the template being saved.
+			frappe.log_error(title=f"LED Sheet template check failed: {self.name}"[:140])
+			return
+		if problems["errors"]:
+			frappe.throw("<br>".join(escape_html(text) for text in problems["errors"]))
+		if problems["warnings"]:
+			frappe.msgprint(
+				"<br>".join(escape_html(text) for text in problems["warnings"]),
+				title="LED Sheet configurator check",
+				indicator="orange",
+			)

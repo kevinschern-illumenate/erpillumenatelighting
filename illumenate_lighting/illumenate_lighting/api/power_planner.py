@@ -178,3 +178,33 @@ def plan_power(circuits, candidates, *, include_power=True, allocation=PER_RUN):
 		# Only the non-default mode is recorded, so existing per-run build identities are unchanged.
 		plan["allocation"] = GROUPED
 	return plan
+
+
+def plan_batched(circuits, candidates, *, include_power=True, allocation=PER_RUN):
+	"""Plan any number of circuits: bounded batches of ``MAX_CIRCUITS``, supplies numbered in sequence.
+
+	Up to ``MAX_CIRCUITS`` circuits this is exactly :func:`plan_power`. Past that each batch is
+	planned on its own, so the result is always feasible but supplies are not shared between
+	batches. LED Sheet feeds use it: one large coverage area alone can need dozens of feeds.
+	"""
+	if not include_power or len(circuits) <= MAX_CIRCUITS:
+		return plan_power(circuits, candidates, include_power=include_power, allocation=allocation)
+	keys = [row["run_key"] for row in circuits]
+	if len(set(keys)) != len(keys):
+		raise ValueError("Electrical run keys must be unique")
+	quantities, allocations = {}, []
+	for start in range(0, len(circuits), MAX_CIRCUITS):
+		part = plan_power(circuits[start : start + MAX_CIRCUITS], candidates, allocation=allocation)
+		offset = max((a["supply"] for a in allocations), default=0)
+		allocations.extend({**a, "supply": a["supply"] + offset} for a in part["allocations"])
+		for row in part["drivers"]:
+			quantities[row["driver_item"]] = quantities.get(row["driver_item"], 0) + row["qty"]
+	plan = {
+		"status": "selected",
+		"drivers": [{"driver_item": item, "qty": qty} for item, qty in sorted(quantities.items())],
+		"allocations": allocations,
+		"requirements": circuits,
+	}
+	if allocation_mode(allocation) == GROUPED:
+		plan["allocation"] = GROUPED
+	return plan

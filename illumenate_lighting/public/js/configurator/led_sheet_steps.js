@@ -573,8 +573,10 @@
 				+ '<td>' + num(g.group_watts, 1) + '</td><td>' + escapeHtml(g.compatible_driver || '—') + '</td></tr>';
 		}).join('');
 		var psRows = (r.power_supplies || []).map(function (ps) {
+			var supports = Number(ps.max_wattage) > 0 ? num(ps.max_wattage, 0) + ' W' : '—';
+			if (Number(ps.outputs_count) > 1) supports += ' · ' + __('{0} outputs', [ps.outputs_count]);
 			return '<tr><td>' + escapeHtml(ps.item_name || ps.driver_item) + '</td><td class="text-center">' + escapeHtml(ps.qty) + '</td>'
-				+ '<td>' + escapeHtml(ps.max_wattage || '') + 'W</td>' + (showPricing ? '<td class="text-right">' + money(ps.line_total) + '</td>' : '') + '</tr>';
+				+ '<td>' + escapeHtml(supports) + '</td>' + (showPricing ? '<td class="text-right">' + money(ps.line_total) + '</td>' : '') + '</tr>';
 		}).join('');
 		var p = r.pricing || {};
 
