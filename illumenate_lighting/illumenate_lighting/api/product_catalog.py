@@ -47,9 +47,13 @@ def _per_foot_prices(products) -> dict:
 
     prices = {}
     for doctype, by_product in wanted.items():
+        filters = {"name": ["in", list(set(by_product.values()))]}
+        if doctype == "ilL-Fixture-Template" and frappe.db.has_column(doctype, "build_type"):
+            # A Pre-Assembled fixture is priced per stock variant, not by the foot.
+            filters["build_type"] = ["!=", "Pre-Assembled"]
         rows = frappe.get_all(
             doctype,
-            filters={"name": ["in", list(set(by_product.values()))]},
+            filters=filters,
             fields=["name", "price_per_ft_msrp"],
             ignore_permissions=True,
         )
@@ -77,13 +81,18 @@ def _template_activity(products) -> dict:
 
     activity = {}
     for doctype, names in wanted.items():
+        # Pre-Assembled fixture templates are recorded as ("pre_assembled", name).
+        build_type = doctype == "ilL-Fixture-Template" and frappe.db.has_column(doctype, "build_type")
         rows = frappe.get_all(
             doctype,
             filters={"name": ["in", list(names)]},
-            fields=["name", "is_active"],
+            fields=["name", "is_active", *(["build_type"] if build_type else [])],
             ignore_permissions=True,
         )
         activity.update({(doctype, row.name): bool(cint(row.is_active)) for row in rows})
+        activity.update(
+            {("pre_assembled", row.name): True for row in rows if row.get("build_type") == "Pre-Assembled"}
+        )
     return activity
 
 
@@ -105,13 +114,17 @@ def _project(product, activity, public=False, **kwargs) -> dict:
     from illumenate_lighting.illumenate_lighting.api.product_projection import project_product
     from illumenate_lighting.illumenate_lighting.portal.rollout import reason
 
-    gate = reason(product.get("product_type"), public=public)
+    pre_assembled = bool(
+        product.get("fixture_template") and activity.get(("pre_assembled", product.get("fixture_template")))
+    )
+    gate = reason("Pre-Assembled Linear" if pre_assembled else product.get("product_type"), public=public)
     return project_product(
         product,
         commercial=True,
         configure_available=gate == "ok",
         rollout_reason=gate,
         template_active=_is_template_active(product, activity),
+        pre_assembled=pre_assembled,
         **kwargs,
     )
 

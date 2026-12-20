@@ -1101,7 +1101,7 @@ for name, signed_in_as in (("guest", None), ("signed-in", "Invitee@Studio.test")
 	accept_html = accept_page.render(signed_in_as=signed_in_as, signup_enabled=True)
 	(render_dir / f"accept-invitation-{name}.html").write_text(accept_html, encoding="utf8")
 configurator = environment.get_template("templates/pages/configure.html")
-for category in ("Linear Fixture", "LED Tape", "COB Tape", "LED Neon", "LED Sheet", "Driver", "Controller", "Extrusion Kit"):
+for category in ("Linear Fixture", "LED Tape", "COB Tape", "LED Neon", "LED Sheet", "Driver", "Controller", "Extrusion Kit", "Pre-Assembled Linear"):
 	context = dict(
 		product_category=category,
 		is_led_sheet=category == "LED Sheet",
@@ -1129,6 +1129,9 @@ for category in ("Linear Fixture", "LED Tape", "COB Tape", "LED Neon", "LED Shee
 		driver_templates=[
 			View(name="DRV-A", template_name="Slim <Driver>", image="/files/drv.jpg", gallery_json='[{"image": "/files/drv.jpg"}]', description="Class 2"),
 			View(name="DRV-B", template_name="Wet Driver", image=None, gallery_json="[]", description=""),
+		],
+		preassembled_templates=[
+			View(name="VND-LN01", template_name="Vendor <Linear>", image="/files/vnd.jpg", gallery_json='[{"image": "/files/vnd.jpg"}]', description="Set lengths"),
 		],
 	)
 	for mode in ["coordinator", "wizard"] if category == "Linear Fixture" else ["coordinator"]:
@@ -1240,6 +1243,7 @@ for category, mode in (
 	("LED Sheet", "coordinator"),
 	("Driver", "coordinator"),
 	("Extrusion Kit", "coordinator"),
+	("Pre-Assembled Linear", "coordinator"),
 ):
 	unpriced = configurator.render(
 		**{

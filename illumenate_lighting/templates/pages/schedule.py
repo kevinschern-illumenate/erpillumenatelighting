@@ -43,6 +43,12 @@ def schedule_js_version() -> str:
 	return _schedule_js_hash()
 
 
+
+def _is_stock_fixture_line(line):
+	from illumenate_lighting.illumenate_lighting.portal.stock_fixture_lines import is_stock_fixture_line
+
+	return is_stock_fixture_line(line)
+
 def get_context(context):
 	"""Get context for the schedule detail portal page."""
 	require_login()
@@ -285,6 +291,7 @@ def get_context(context):
 					)
 				)
 				or (line.get("driver_template") and line.get("accessory_item"))
+				or (_is_stock_fixture_line(line) and line.get("accessory_item"))
 			),
 			"cls_details": {},  # Configured LED Sheet display details
 			# Accessory/Component fields
@@ -400,6 +407,25 @@ def get_context(context):
 			)
 			line_dict["driver_part_number"] = driver.get("part_number")
 			line_dict["variant_selections"] = selection_labels(driver.get("selections") or {})
+
+		# Pre-Assembled (vendor-built) fixtures name their template and, once configured, our part
+		# number and their choices.
+		if _is_stock_fixture_line(line):
+			from illumenate_lighting.illumenate_lighting.portal.stock_fixture_lines import (
+				selection_labels as stock_fixture_labels,
+			)
+			from illumenate_lighting.illumenate_lighting.portal.stock_fixture_lines import (
+				stock_fixture_configuration,
+			)
+
+			stored = stock_fixture_configuration(line) or {}
+			line_dict["is_stock_fixture"] = True
+			line_dict["stock_fixture_template_name"] = (
+				lookup.value("ilL-Fixture-Template", line.fixture_template, "template_name")
+				or line.fixture_template
+			)
+			line_dict["stock_fixture_part_number"] = stored.get("part_number")
+			line_dict["variant_selections"] = stock_fixture_labels(stored)
 
 		# Parse variant_selections for Extrusion Kit lines to extract display selections
 		if getattr(line, "product_type", None) == "Extrusion Kit":

@@ -24,6 +24,8 @@ class ilLFixtureTemplate(Document):
 	def on_update(self):
 		if not template_link.on_template_update(self):
 			template_listing.push_to_product(self)
+		# Pre-Assembled templates: each Stock Variant's Item sells at its MSRP.
+		template_preassembled.sync_selling_prices(self)
 
 	def on_trash(self):
 		template_link.on_template_trash(self)
@@ -253,6 +255,9 @@ def populate_part_number_builder(docname):
 	``sync_environment_section``).
 	"""
 	doc = frappe.get_doc("ilL-Fixture-Template", docname)
+	if template_preassembled.is_pre_assembled(doc):
+		# Its part number is ILL-<SKU Series Code>-<Variant Code>: there is no builder to fill.
+		return False
 
 	# ── Series ──
 	if doc.series:

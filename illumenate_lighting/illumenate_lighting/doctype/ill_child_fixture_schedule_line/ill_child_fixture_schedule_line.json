@@ -134,15 +134,15 @@
    "label": "ilLumenate Fixture"
   },
   {
-   "depends_on": "eval:doc.manufacturer_type=='ILLUMENATE'",
+   "depends_on": "eval:doc.manufacturer_type=='ILLUMENATE' || doc.product_type=='Pre-Assembled Linear'",
    "description": "Select a product type to start. Choose a fixture template below, then configure it.",
    "fieldname": "product_type",
    "fieldtype": "Select",
    "label": "Product Type",
-   "options": "\nLinear Fixture\nLinear Fixtures\nLED Tape\nCOB Tape\nLED Neon\nLED Sheet\nExtrusion Kit"
+   "options": "\nLinear Fixture\nLinear Fixtures\nLED Tape\nCOB Tape\nLED Neon\nLED Sheet\nExtrusion Kit\nPre-Assembled Linear"
   },
   {
-   "depends_on": "eval:doc.manufacturer_type=='ILLUMENATE' && doc.product_type",
+   "depends_on": "eval:(doc.manufacturer_type=='ILLUMENATE' && doc.product_type) || doc.product_type=='Pre-Assembled Linear'",
    "description": "Select a fixture template to use as a starting point",
    "fieldname": "fixture_template",
    "fieldtype": "Link",
@@ -572,7 +572,7 @@
  "index_web_pages_for_search": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-12-01 12:00:00.000000",
+ "modified": "2026-12-20 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "ilLumenate Lighting",
  "name": "ilL-Child-Fixture-Schedule-Line",

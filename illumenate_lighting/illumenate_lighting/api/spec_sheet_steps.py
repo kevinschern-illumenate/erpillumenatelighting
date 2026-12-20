@@ -129,6 +129,29 @@ _CONTROLLER_SELECTIONS = {
 	"wireless_protocol": "Wireless Protocol",
 	"mounting_type": "Mounting Type",
 }
+# A Pre-Assembled fixture's Stock Variant: field -> option type. The keys are the ``name`` of
+# ``stock_fixture_configurator.STEPS`` (``template_preassembled.STEPS``; a test keeps them in step).
+_STOCK_FIXTURE_SELECTIONS = {
+	"environment_rating": "Environment Rating",
+	"cct": "CCT",
+	"lens_appearance": "Lens Appearance",
+	"output_level": "Output Level",
+	"mounting_method": "Mounting Method",
+	"finish": "Finish",
+	"length_code": "Length",
+}
+_STOCK_FIXTURE = "Pre-Assembled Linear"
+# The Stock Variant fields a Pre-Assembled line's sheet reads.
+_STOCK_VARIANT_FIELDS = (
+	*_STOCK_FIXTURE_SELECTIONS,
+	"parent",
+	"item",
+	"nominal_length_in",
+	"actual_length_mm",
+	"fixture_watts",
+	"max_run_qty",
+	"max_run_ft",
+)
 
 # Built length, runs and watts for the line summary: (doctype, length mm, runs, watts).
 _SUMMARY_FIELDS = {
@@ -546,13 +569,29 @@ def fed_lines(schedule, line):
 	return ", ".join(dict.fromkeys(ids.get(target) or target for target in targets))
 
 
-def line_summary(schedule, line, build_doctype=None, build=None):
-	"""One line for the sheet: qty, built length, runs, watts and the supplies that power it."""
+def line_summary(schedule, line, build_doctype=None, build=None, stock_variant=None):
+	"""One line for the sheet: qty, built length, runs, watts and the supplies that power it.
+
+	A Pre-Assembled fixture (``stock_variant``, its Stock Variant row) has no build: its stock
+	length, its watts per fixture and its max run.
+	"""
 	from illumenate_lighting.illumenate_lighting.portal.packets import _part_number
 
 	parts = []
 	if line.get("qty"):
 		parts.append(f"Qty {int(line.qty)}")
+	if stock_variant:
+		from illumenate_lighting.illumenate_lighting import template_preassembled
+
+		inches = template_preassembled._number(stock_variant.get("nominal_length_in"))
+		if inches:
+			parts.append(f"Length {template_preassembled.length_label(inches)}")
+		watts = template_preassembled._number(stock_variant.get("fixture_watts"))
+		if watts:
+			parts.append(f"{watts:g}W each")
+		run = template_preassembled._run_text([stock_variant])
+		if run != template_preassembled.NOT_REACHED:
+			parts.append(f"Max run {run}")
 	length_field, runs_field, watts_field = _SUMMARY_FIELDS.get(build_doctype, (None, None, None))
 	length = (build or {}).get(length_field) if length_field else None
 	length = _mm_to_inches(length or line.get("manufacturable_length_mm"))
@@ -593,6 +632,9 @@ def _template_for(line):
 	from illumenate_lighting.illumenate_lighting.portal.packets import _template_spec_sheet
 
 	if line.get("manufacturer_type") == "ACCESSORY":
+		stock_fixture = _stock_fixture_context(line)
+		if stock_fixture is not False:
+			return stock_fixture
 		for doctype, resolver in (
 			("ilL-Driver-Template", spec_submittal._driver_document_source),
 			("ilL-Controller-Template", spec_submittal._controller_document_source),
@@ -622,6 +664,44 @@ def _template_for(line):
 		"build_doctype": build_doctype,
 		"build_name": build_name,
 		"source": None,
+	}
+
+
+def _stock_fixture_context(line):
+	"""A Pre-Assembled fixture line's context (its fixture template, no build, its stored
+	configuration and Stock Variant row as ``source``), None while it is not configured, and False
+	for any other line."""
+	from illumenate_lighting.illumenate_lighting.portal.stock_fixture_lines import (
+		is_stock_fixture_line,
+		stock_fixture_configuration,
+	)
+
+	if not is_stock_fixture_line(line):
+		return False
+	stored = stock_fixture_configuration(line)
+	if not stored:
+		return None
+	variant = (
+		frappe.db.get_value(
+			"ilL-Child-Fixture-Stock-Variant",
+			stored.get("variant_name"),
+			list(_STOCK_VARIANT_FIELDS),
+			as_dict=True,
+		)
+		if stored.get("variant_name")
+		else None
+	) or {}
+	if variant and (
+		variant.get("parent") != line.fixture_template or variant.get("item") != line.accessory_item
+	):
+		# The row was reused for another SKU: only the stored selections are trusted.
+		variant = {}
+	return {
+		"template_doctype": "ilL-Fixture-Template",
+		"template": line.fixture_template,
+		"build_doctype": None,
+		"build_name": None,
+		"source": {**stored, "variant": variant},
 	}
 
 
@@ -676,6 +756,15 @@ def build_choices(context, line, build=None):
 	if context.get("template_doctype") == "ilL-Driver-Template":
 		for key, option_type in _DRIVER_SELECTIONS.items():
 			add(option_type, (source.get("selections") or {}).get(key))
+	elif source.get("product_category") == _STOCK_FIXTURE:
+		# The variant row first: the stored selections hold only the steps the dealer was asked.
+		variant = source.get("variant") or {}
+		stored = source.get("selections") or {}
+		for key, option_type in _STOCK_FIXTURE_SELECTIONS.items():
+			add(option_type, variant.get(key))
+			add(option_type, stored.get(key))
+		if not variant.get("length_code"):
+			add("Length", source.get("length_code"))
 	elif context.get("template_doctype") == "ilL-Controller-Template":
 		stored = _stored(line.get("variant_selections")).get("selections") or {}
 		if not stored and source.get("variant_name"):
@@ -732,6 +821,7 @@ def resolve(schedule, line):
 		return None
 	sheet = frappe.db.get_value(template_doctype, template, "spec_sheet") or None
 	part_number = _part_number(line) or ""
+	source = context.get("source") or {}
 	rows = configurator_rows(template_doctype, template)
 	fields = _build_fields(build_doctype) if build_doctype else []
 	build = (frappe.db.get_value(build_doctype, build_name, fields, as_dict=True) or {}) if fields else {}
@@ -742,8 +832,11 @@ def resolve(schedule, line):
 			"warnings": [f"{template} has no Part Number Builder steps; save the template to rebuild them"],
 		}
 	else:
+		# A Pre-Assembled part number is ILL-<SKU Series Code>-<Variant Code>: the variant code is
+		# not step codes, and every step comes from the variant row, so it is not read.
+		stock_fixture = source.get("product_category") == _STOCK_FIXTURE
 		found = selections(
-			part_number,
+			"" if stock_fixture else part_number,
 			template,
 			rows,
 			choices=build_choices(context, line, build),
@@ -751,7 +844,15 @@ def resolve(schedule, line):
 			group=build_doctype == "ilL-Configured-Group",
 		)
 	text = project_text(schedule, line)
-	text["line_summary"] = line_summary(schedule, line, build_doctype, build)
+	text["line_summary"] = line_summary(
+		schedule,
+		line,
+		build_doctype,
+		build,
+		stock_variant=(source.get("variant") or None)
+		if source.get("product_category") == _STOCK_FIXTURE
+		else None,
+	)
 	# Printed only once the generator adds these fields (asked for; decision D8).
 	text["configured_part_number"] = part_number
 	text["quantity"] = str(int(line.qty)) if line.get("qty") else ""

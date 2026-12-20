@@ -420,6 +420,13 @@ Also handles new schedule creation when is_new is True
 												<i class="fa fa-tag" aria-hidden="true"></i> {{ _('Part') }}: <strong>{{ (line.get('driver_part_number') or line.get('accessory_item')) | e }}</strong>
 												{% if line.get('driver_part_number') and line.get('driver_part_number') != line.get('accessory_item') %}<span class="ml-1">({{ line.get('accessory_item') | e }})</span>{% endif %}
 											</div>
+											{% elif line.get('is_stock_fixture') %}
+											<!-- Configured Pre-Assembled fixture: template name, then our part number (not the vendor's) -->
+											<strong class="text-success">{{ line.get('stock_fixture_template_name') | e }}</strong>
+											<span class="badge badge-info ml-1">{{ _('Pre-Assembled') }}</span>
+											<div class="small text-muted">
+												<i class="fa fa-tag" aria-hidden="true"></i> {{ _('Part') }}: <strong>{{ (line.get('stock_fixture_part_number') or line.get('accessory_item')) | e }}</strong>
+											</div>
 											{% else %}
 											<strong class="text-success">{{ (line.get('accessory_item_name') or line.get('accessory_item')) | e }}</strong>
 											<div class="small text-muted">
@@ -564,6 +571,15 @@ Also handles new schedule creation when is_new is True
 												</table>
 											</details>
 											{% endif %}
+										</div>
+										{% elif line.get('manufacturer_type') == 'ACCESSORY' and line.get('is_stock_fixture') %}
+										<!-- Unconfigured Pre-Assembled fixture line -->
+										<div class="fixture-details">
+											<strong>{{ (line.get('stock_fixture_template_name') or line.get('fixture_template')) | e }}</strong>
+											<span class="badge badge-info ml-1">{{ _('Pre-Assembled') }}</span>
+											<div class="small text-warning mt-1">
+												<i class="fa fa-exclamation-triangle" aria-hidden="true"></i> {{ _("Not configured - click Configure to choose its length and options") }}
+											</div>
 										</div>
 										{% elif line.get('manufacturer_type') == 'ACCESSORY' and line.get('driver_template') %}
 										<!-- Unconfigured power supply line -->
@@ -1011,6 +1027,11 @@ Also handles new schedule creation when is_new is True
 													<i class="fa fa-cog" aria-hidden="true"></i> {{ _('Configure') }}
 												</a>
 												{% endif %}
+											{% elif line.get('manufacturer_type') == 'ACCESSORY' and line.get('is_stock_fixture') %}
+												<!-- Pre-Assembled fixture - edit or configure in the stock fixture configurator -->
+												<a href="/portal/configure?category=Pre-Assembled%20Linear&amp;schedule={{ schedule.name | urlencode }}&amp;line_key={{ (line.get('line_key') or line.get('name')) | urlencode }}&amp;template={{ line.get('fixture_template') | urlencode }}" class="btn btn-sm {{ ('btn-info' if line.get('accessory_item') else 'btn-primary') | e }}" title="{{ (_('Edit Configuration') if line.get('accessory_item') else _('Configure')) | e }}">
+													{% if line.get('accessory_item') %}<i class="fa fa-edit" aria-hidden="true"></i> {{ _('Edit Config') }}{% else %}<i class="fa fa-cog" aria-hidden="true"></i> {{ _('Configure') }}{% endif %}
+												</a>
 											{% elif line.get('manufacturer_type') == 'ACCESSORY' and line.get('driver_template') %}
 												<!-- Power supply - edit or configure in the power supply configurator -->
 												<a href="/portal/configure?category=Driver&amp;schedule={{ schedule.name | urlencode }}&amp;line_key={{ (line.get('line_key') or line.get('name')) | urlencode }}&amp;template={{ line.get('driver_template') | urlencode }}" class="btn btn-sm {{ ('btn-info' if line.get('accessory_item') else 'btn-primary') | e }}" title="{{ (_('Edit Configuration') if line.get('accessory_item') else _('Configure')) | e }}">

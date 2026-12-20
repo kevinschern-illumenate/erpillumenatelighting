@@ -50,6 +50,16 @@ def _request_for_line(line):
 
 		stored = driver_configuration(line) or {}
 		return {"family": "Driver", "template": line.driver_template, "selections": stored.get("selections") or {}}
+	from illumenate_lighting.illumenate_lighting.portal.stock_fixture_lines import (
+		FAMILY,
+		is_stock_fixture_line,
+		stock_fixture_configuration,
+	)
+
+	if is_stock_fixture_line(line):
+		# A Pre-Assembled fixture reopens in the stock fixture configurator, pending or configured.
+		stored = stock_fixture_configuration(line) or {}
+		return {"family": FAMILY, "template": line.fixture_template, "selections": stored.get("selections") or {}}
 	if line.get("ill_configurator_request"):
 		return json.loads(line.ill_configurator_request)
 	if line.get("configured_group"):

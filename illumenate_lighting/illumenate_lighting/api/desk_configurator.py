@@ -107,7 +107,10 @@ DESK_PRODUCT_TYPES = (
 PRODUCT_TYPE_KIT = "Extrusion Kit"
 PRODUCT_TYPE_DRIVER = "Driver"
 PRODUCT_TYPE_CONTROLLER = "Controller"
-CATALOG_PRODUCT_TYPES = (PRODUCT_TYPE_KIT, PRODUCT_TYPE_DRIVER, PRODUCT_TYPE_CONTROLLER)
+# Vendor-built linear fixtures sold in set lengths (a Pre-Assembled ilL-Fixture-Template): one
+# Stock Variant's purchased Item, scheduled like a power supply.
+PRODUCT_TYPE_STOCK_FIXTURE = "Pre-Assembled Linear"
+CATALOG_PRODUCT_TYPES = (PRODUCT_TYPE_KIT, PRODUCT_TYPE_DRIVER, PRODUCT_TYPE_CONTROLLER, PRODUCT_TYPE_STOCK_FIXTURE)
 CATALOG_PRODUCT_TYPE_ALIASES = {
 	"extrusion kit": PRODUCT_TYPE_KIT,
 	"extrusion kits": PRODUCT_TYPE_KIT,
@@ -118,6 +121,8 @@ CATALOG_PRODUCT_TYPE_ALIASES = {
 	"power supplies": PRODUCT_TYPE_DRIVER,
 	"controller": PRODUCT_TYPE_CONTROLLER,
 	"controllers": PRODUCT_TYPE_CONTROLLER,
+	"pre-assembled linear": PRODUCT_TYPE_STOCK_FIXTURE,
+	"pre-assembled": PRODUCT_TYPE_STOCK_FIXTURE,
 }
 DEFAULT_SCHEDULE_NAME = "Main Schedule"
 SCHEDULE_LINE_SAVEPOINT = "ill_desk_cfg_line"
@@ -965,6 +970,8 @@ def _build_catalog_line(
 	try:
 		if product_type == PRODUCT_TYPE_KIT:
 			result, rows, write_line = _kit_choice(selections)
+		elif product_type == PRODUCT_TYPE_STOCK_FIXTURE:
+			result, rows, write_line = _stock_fixture_choice(selections, template)
 		else:
 			result, rows, write_line = _variant_choice(product_type, selections, product_slug, template)
 	except (frappe.ValidationError, ValueError) as exc:
@@ -1169,6 +1176,50 @@ def _variant_choice(product_type: str, selections: dict[str, Any], product_slug:
 			"variant_code": variant.get("variant_code"),
 			"item_code": item,
 		})
+
+	return result, rows, write_line
+
+
+def _stock_fixture_choice(selections: dict[str, Any], template: str | None):
+	"""``(result, rows, write_line)`` for a Pre-Assembled fixture, or ``(None, error, None)``.
+
+	It resolves to one Stock Variant's Item and is scheduled as the ACCESSORY line the portal's
+	stock fixture configurator writes (``portal.stock_fixture_configuration``).
+	"""
+	from illumenate_lighting.illumenate_lighting.api.portal import orderable_item_problem
+	from illumenate_lighting.illumenate_lighting.api.stock_fixture_configurator import STEPS, validate
+	from illumenate_lighting.illumenate_lighting.portal.stock_fixture_configuration import (
+		line_description,
+	)
+	from illumenate_lighting.illumenate_lighting.portal.stock_fixture_configuration import (
+		write_line as write_stock_fixture_line,
+	)
+
+	template = template or selections.get("template") or None
+	if not template:
+		return None, _("Choose a fixture."), None
+	clean = {
+		step["name"]: selections[step["name"]] for step in STEPS if selections.get(step["name"]) not in (None, "")
+	}
+	result = validate(None, clean, template)
+	item = (result.get("variant") or {}).get("item")
+	if not result.get("success") or not item:
+		return None, result.get("error") or _("This configuration has no orderable Item."), None
+	problem = orderable_item_problem(item, is_sales_staff=True)
+	if problem:
+		return None, problem, None
+	result = {**result, "template": result.get("template_code")}
+	rows = [
+		{
+			"item_code": item,
+			"qty_per_build": 1,
+			"description": line_description(result.get("template_name"), result.get("part_number")),
+			"msrp": (result.get("pricing") or {}).get("total_msrp"),
+		}
+	]
+
+	def write_line(schedule_doc, line):
+		write_stock_fixture_line(line, result)
 
 	return result, rows, write_line
 

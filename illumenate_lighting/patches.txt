@@ -141,3 +141,5 @@ illumenate_lighting.patches.catalog_studio_builtin_recipes #2026-12-13 rerun: th
 illumenate_lighting.patches.migrate_gallery_case_study_to_blocks
 illumenate_lighting.patches.set_not_fully_launched
 illumenate_lighting.patches.set_fixture_build_type
+illumenate_lighting.patches.create_pre_assembled_item_group
+illumenate_lighting.patches.catalog_studio_builtin_recipes #2026-12-20 rerun: N12 pre-assembled linear family

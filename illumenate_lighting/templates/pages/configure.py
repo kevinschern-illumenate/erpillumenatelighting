@@ -257,6 +257,10 @@ def get_context(context):
 	from illumenate_lighting.illumenate_lighting.portal.configuration import family_for_template
 
 	product_category = family_for_template(product_category, template_code)
+	if product_category == "Linear Fixture" and _is_pre_assembled(template_code):
+		# A vendor-built fixture sold in set lengths is chosen by stock variant, never built to
+		# length: any Linear Fixture link to one opens the stock fixture configurator.
+		product_category, configurator_mode = PRE_ASSEMBLED, "coordinator"
 	require_family(product_category)
 	quiz_prefill = None
 	if context.finder and template_code and initial_request is None:
@@ -304,6 +308,7 @@ def get_context(context):
 		"COB Tape": "Configure COB Tape",
 		"LED Neon": "Configure LED Neon",
 		"LED Sheet": "Configure LED Sheet",
+		PRE_ASSEMBLED: "Configure Fixture",
 	}
 
 	# For tape/neon, track whether templates exist.  When none are available
@@ -366,6 +371,16 @@ def get_context(context):
 			)
 			context.selected_template = template_code
 		context.driver_templates = _get_driver_templates()
+	elif product_category == PRE_ASSEMBLED:
+		# Configured from its Pre-Assembled ilL-Fixture-Template; product links resolve to it.
+		if not template_code and context.product_slug:
+			template_code = frappe.db.get_value(
+				"ilL-Webflow-Product",
+				{"product_slug": context.product_slug, "product_type": "Fixture Template"},
+				"fixture_template",
+			)
+			context.selected_template = template_code
+		context.preassembled_templates = _get_pre_assembled_templates()
 	elif product_category == "Controller":
 		context.family_products = _controller_products()
 		if not context.product_slug and template_code:
@@ -416,17 +431,73 @@ def _normalize_product_category(category):
 		"LED Sheets": "LED Sheet",
 		"led-sheet": "LED Sheet",
 		"led-sheets": "LED Sheet",
+		PRE_ASSEMBLED: PRE_ASSEMBLED,
+		"pre-assembled-linear": PRE_ASSEMBLED,
+		"pre-assembled": PRE_ASSEMBLED,
 	}
 	return category_map.get(category, "Linear Fixture")
 
 
-def _get_linear_fixture_templates():
-	"""Fetch the ilL-Fixture-Template records offered to the user, with Webflow gallery images."""
+PRE_ASSEMBLED = "Pre-Assembled Linear"
+
+
+def _is_pre_assembled(template_code):
+	"""Whether ``template_code`` is a Pre-Assembled (vendor-built) ilL-Fixture-Template."""
+	if not template_code or not frappe.db.has_column("ilL-Fixture-Template", "build_type"):
+		return False
+	return frappe.db.get_value("ilL-Fixture-Template", template_code, "build_type") == "Pre-Assembled"
+
+
+def _fixture_filters(pre_assembled):
+	"""``template_filters()`` for the fixture templates built in-house, or the Pre-Assembled ones."""
 	from illumenate_lighting.illumenate_lighting.portal_listing import template_filters
 
+	filters = template_filters()
+	if frappe.db.has_column("ilL-Fixture-Template", "build_type"):
+		filters["build_type"] = "Pre-Assembled" if pre_assembled else ["!=", "Pre-Assembled"]
+	elif pre_assembled:
+		filters["name"] = ["in", []]
+	return filters
+
+
+def _get_pre_assembled_templates():
+	"""The Pre-Assembled ilL-Fixture-Template records offered to the user, for the stock fixture picker."""
 	templates = frappe.get_all(
 		"ilL-Fixture-Template",
-		filters=template_filters(),
+		filters=_fixture_filters(pre_assembled=True),
+		fields=["name", "template_code", "template_name", "webflow_product"],
+		order_by="template_name asc",
+		ignore_permissions=True,
+	)
+	attach_images("ilL-Fixture-Template", templates)
+	descriptions = (
+		dict(
+			frappe.get_all(
+				"ilL-Webflow-Product",
+				filters={"name": ["in", [t.webflow_product for t in templates if t.webflow_product]]},
+				fields=["name", "short_description"],
+				as_list=True,
+				ignore_permissions=True,
+			)
+		)
+		if any(t.webflow_product for t in templates)
+		else {}
+	)
+	for t in templates:
+		t.template_code = t.template_code or t.name
+		t.template_name = t.template_name or t.name
+		t.description = descriptions.get(t.webflow_product) or ""
+	return templates
+
+
+def _get_linear_fixture_templates():
+	"""Fetch the ilL-Fixture-Template records offered to the user, with Webflow gallery images.
+
+	Pre-Assembled templates are left out: they are configured by stock variant
+	(``_get_pre_assembled_templates``), never through the linear engine."""
+	templates = frappe.get_all(
+		"ilL-Fixture-Template",
+		filters=_fixture_filters(pre_assembled=False),
 		fields=["name", "template_code", "template_name", "webflow_product"],
 		order_by="template_name asc",
 		ignore_permissions=True,
@@ -533,9 +604,14 @@ def get_configurator_markup(product_category="Linear Fixture", product_slug=None
 
 	build_preview = build_preview_enabled()
 	product_category = _normalize_product_category(product_category)
-	if product_category in ("Extrusion Kit", "Driver", "Controller"):
+	if product_category in ("Extrusion Kit", "Driver", "Controller", PRE_ASSEMBLED):
 		# Embedded: the desk dialog collects the line details and owns the save.
 		context = {"embedded": True, "selected_template": selected_template, "can_save": True, "show_pricing": True}
+		if product_category == PRE_ASSEMBLED:
+			context["preassembled_templates"] = _get_pre_assembled_templates()
+			return frappe.render_template(
+				"illumenate_lighting/templates/includes/configurator_stock_fixture_form.html", context
+			)
 		if product_category == "Extrusion Kit":
 			return frappe.render_template("illumenate_lighting/templates/includes/configurator_kit_form.html", context)
 		if product_category == "Driver":

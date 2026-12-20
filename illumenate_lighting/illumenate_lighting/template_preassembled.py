@@ -185,6 +185,7 @@ def validate(template):
 		_check_row(row)
 	_check_lengths(variants)
 	_check_allowed_axes(template, variants)
+	_check_axes_set_alike(variants)
 	_check_unique_axes(variants)
 	_check_default(rows, variants)
 	_check_items(template, rows, variants)
@@ -252,6 +253,18 @@ def _check_allowed_axes(template, variants):
 				)
 
 
+def _check_axes_set_alike(variants):
+	"""An optional axis (finish, lens, mounting, environment) is set on every active variant or
+	on none: a dealer who picks a finish can never be matched to a variant that has none."""
+	for field, axis_type in OPTION_AXES.items():
+		blank = [row for row in variants if not row.get(field)]
+		if blank and len(blank) < len(variants):
+			frappe.throw(
+				f"Stock Variants row {blank[0].idx}: {axis_type} is blank, but other active variants "
+				f"set one. Set {axis_type} on every active variant, or on none."
+			)
+
+
 def axis_key(row):
 	return tuple(str(row.get(field) or "").strip() for field in AXES)
 
@@ -299,11 +312,17 @@ def _check_items(template, rows, variants):
 					f"Stock Variants row {row.idx}: Item {item} is already used in row {used[item]}."
 				)
 			used[item] = row.idx
-			data = frappe.db.get_value("Item", item, ["disabled", "is_purchase_item"], as_dict=True) or {}
-			if not data.get("is_purchase_item"):
+			data = (
+				frappe.db.get_value(
+					"Item", item, ["disabled", "is_purchase_item", "is_sales_item"], as_dict=True
+				)
+				or {}
+			)
+			if not data.get("is_purchase_item") or not data.get("is_sales_item"):
 				frappe.throw(
-					f"Stock Variants row {row.idx}: Item {item} is not a purchase item. Pre-Assembled "
-					"fixtures are bought from the vendor; tick Is Purchase Item on the Item."
+					f"Stock Variants row {row.idx}: Item {item} must be both a purchase item and a sales "
+					"item: Pre-Assembled fixtures are bought from the vendor and sold to dealers. Tick Is "
+					"Purchase Item and Is Sales Item on the Item."
 				)
 			if data.get("disabled"):
 				missing.append(f"row {row.idx}: Item {item} is disabled")
@@ -330,6 +349,42 @@ def _check_items(template, rows, variants):
 			+ " Dealers can order this template, so every active Stock Variant needs an Item and an MSRP."
 		)
 	frappe.msgprint(text, indicator="orange", alert=True)
+
+
+def sync_selling_prices(template):
+	"""Make each active variant's Item priced at its MSRP on Standard Selling (WP5).
+
+	Quotes and orders price a Pre-Assembled line like any catalog Item, from Standard Selling
+	(and the customer's pricing rules on top), so that rate must be the variant's MSRP. Run after
+	the template is saved; a price that cannot be written is logged and never blocks the save.
+	Returns the Items whose price changed.
+	"""
+	if not is_pre_assembled(template):
+		return []
+	from illumenate_lighting.illumenate_lighting.api.manufacturing_generator import (
+		DEFAULT_SELLING_PRICE_LIST,
+		_existing_selling_price,
+		_write_selling_price,
+	)
+
+	changed = []
+	for row in active_variants(template):
+		item, msrp = row.get("item"), _number(row.get("msrp"))
+		if not item or not msrp or msrp <= 0:
+			continue
+		try:
+			existing = _existing_selling_price(item, DEFAULT_SELLING_PRICE_LIST)
+			if (
+				existing
+				and _number(existing.get("price_list_rate")) == msrp
+				and not existing.get("valid_from")
+			):
+				continue
+			_write_selling_price(item, msrp, DEFAULT_SELLING_PRICE_LIST, existing)
+			changed.append(item)
+		except Exception:
+			frappe.log_error(title=f"Pre-Assembled price sync failed: {template.get('name')} {item}")
+	return changed
 
 
 # ---------------------------------------------------------------- attribute data
@@ -559,12 +614,73 @@ def _attribute_label(doctype, name):
 	return name, 0
 
 
+def step_values(template, variants, step, code_of, levels=None, default=None):
+	"""Pure on its lookups: the options of one configurator ``step`` (a ``STEPS`` entry) among
+	``variants``, as [{value, label, code, is_default}].
+
+	Lengths are coded by Length Code, shortest first; outputs and CCTs are in value order. An
+	option step the variants leave blank takes the template's active Allowed Options. The
+	``default`` variant's value is preselected, and so is a step's only value.
+	``code_of(doctype, name)`` returns an attribute's code.
+	"""
+	_step, option_type, _label, field, doctype = step
+	if levels is None:
+		levels = _levels(row.get("output_level") for row in variants)
+	values = []
+	if field == "length_code":
+		lengths = {}
+		for row in variants:
+			code = str(row.get("length_code") or "").strip()
+			if code and code not in lengths:
+				lengths[code] = _number(row.get("nominal_length_in")) or 0
+		for code, inches in sorted(lengths.items(), key=lambda item: item[1]):
+			values.append(
+				{
+					"value": code,
+					"label": length_label(inches) if inches else code,
+					"code": code,
+					"is_default": (bool(default) and code == str(default.get("length_code") or "").strip())
+					or len(lengths) == 1,
+				}
+			)
+		return values
+	names = list(dict.fromkeys(row.get(field) for row in variants if row.get(field)))
+	if not names and field in OPTION_AXES:
+		names = list(
+			dict.fromkeys(
+				option.get(field)
+				for option in template.get("allowed_options") or []
+				if option.get("option_type") == option_type and option.get(field) and not _inactive(option)
+			)
+		)
+	for name in names:
+		if field == "output_level":
+			level = levels.get(name) or _levels([name])[name]
+			label, order, code = level["label"], level["value"], level["code"]
+		else:
+			label, order = _attribute_label(doctype, name)
+			code = code_of(doctype, name)
+		values.append(
+			{
+				"value": name,
+				"label": label,
+				"code": code or "",
+				"is_default": (bool(default) and name == default.get(field)) or len(names) == 1,
+				"_order": order,
+			}
+		)
+	if field in ("output_level", "cct"):
+		values.sort(key=lambda value: value["_order"])
+	for value in values:
+		value.pop("_order", None)
+	return values
+
+
 def configurator_steps(template, existing_is_required, code_of):
 	"""The configurator rows (dicts) of a Pre-Assembled template.
 
-	One step per choice the active variants offer, with the fixture flow's numbers; an option
-	step the variants leave blank takes the template's active Allowed Options. The default
-	variant's values are preselected. ``code_of(doctype, name)`` returns an attribute's code.
+	One step per choice the active variants offer, with the fixture flow's numbers
+	(``step_values``). ``code_of(doctype, name)`` returns an attribute's code.
 	"""
 	variants = active_variants(template)
 	if not variants:
@@ -572,62 +688,15 @@ def configurator_steps(template, existing_is_required, code_of):
 	default = default_variant(variants)
 	levels = _levels(row.get("output_level") for row in variants)
 	steps = []
-	for step, option_type, label, field, doctype in STEPS:
-		values = []
-		if field == "length_code":
-			lengths = {}
-			for row in variants:
-				code = str(row.get("length_code") or "").strip()
-				if code and code not in lengths:
-					lengths[code] = _number(row.get("nominal_length_in")) or 0
-			for code, inches in sorted(lengths.items(), key=lambda item: item[1]):
-				values.append(
-					{
-						"value": code,
-						"label": length_label(inches) if inches else code,
-						"code": code,
-						"is_default": code == str(default.get("length_code") or "").strip(),
-					}
-				)
-		else:
-			names = list(dict.fromkeys(row.get(field) for row in variants if row.get(field)))
-			if not names and field in OPTION_AXES:
-				names = list(
-					dict.fromkeys(
-						option.get(field)
-						for option in template.get("allowed_options") or []
-						if option.get("option_type") == option_type
-						and option.get(field)
-						and not _inactive(option)
-					)
-				)
-			for name in names:
-				if field == "output_level":
-					label, order = levels[name]["label"], levels[name]["value"]
-					code = levels[name]["code"]
-				else:
-					label, order = _attribute_label(doctype, name)
-					code = code_of(doctype, name)
-				values.append(
-					{
-						"value": name,
-						"label": label,
-						"code": code or "",
-						"is_default": name == default.get(field) or len(names) == 1,
-						"_order": order,
-					}
-				)
-			if field in ("output_level", "cct"):
-				values.sort(key=lambda value: value["_order"])
-			for value in values:
-				value.pop("_order", None)
+	for step in STEPS:
+		values = step_values(template, variants, step, code_of, levels, default)
 		if values:
 			steps.append(
 				{
-					"option_step": step,
-					"option_type": option_type,
-					"option_label": label,
-					"is_required": existing_is_required.get(step, 1),
+					"option_step": step[0],
+					"option_type": step[1],
+					"option_label": step[2],
+					"is_required": existing_is_required.get(step[0], 1),
 					"depends_on_step": 0,
 					"allowed_values_json": frappe.as_json(values),
 				}

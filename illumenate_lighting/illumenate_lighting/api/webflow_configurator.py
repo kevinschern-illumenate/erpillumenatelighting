@@ -79,6 +79,9 @@ def get_configurator_init(product_slug: str) -> dict:
             "success": False,
             "error": "Product not found or not configurable"
         }
+    refusal = _stock_fixture_refusal(product)
+    if refusal:
+        return refusal
     
     template = frappe.get_doc("ilL-Fixture-Template", product.fixture_template)
     
@@ -248,6 +251,9 @@ def get_cascading_options(
     product = _get_configurable_product(product_slug)
     if not product:
         return {"success": False, "error": "Product not found or not configurable"}
+    refusal = _stock_fixture_refusal(product)
+    if refusal:
+        return refusal
     
     template = frappe.get_doc("ilL-Fixture-Template", product.fixture_template)
     
@@ -345,6 +351,9 @@ def validate_configuration(
     product = _get_configurable_product(product_slug)
     if not product:
         return {"success": False, "error": "Product not found"}
+    refusal = _stock_fixture_refusal(product)
+    if refusal:
+        return refusal
     
     template = frappe.get_doc("ilL-Fixture-Template", product.fixture_template)
     series_info = _get_series_info(template)
@@ -460,6 +469,9 @@ def get_part_number_preview(
     product = _get_configurable_product(product_slug)
     if not product:
         return {"success": False, "error": "Product not found"}
+    refusal = _stock_fixture_refusal(product)
+    if refusal:
+        return refusal
     
     template = frappe.get_doc("ilL-Fixture-Template", product.fixture_template)
     series_info = _get_series_info(template)
@@ -599,6 +611,9 @@ def download_spec_sheet(
         )
 
     product = _get_configurable_product(product_slug)
+    if product and _stock_fixture_template(product):
+        # A Pre-Assembled fixture: resolve its Stock Variant and return its template's spec sheet.
+        return _stock_fixture_spec_sheet(product, selections_dict)
     tape_neon_template = getattr(product, "tape_neon_template", None) if product else None
 
     if product_type in ("LED Tape", "COB Tape", "LED Neon") or (
@@ -1846,6 +1861,60 @@ def _output_level_matches(tape_output_level: str, selected_output: str, selected
 # =============================================================================
 # HELPER FUNCTIONS
 # =============================================================================
+
+STOCK_FIXTURE_API = "illumenate_lighting.illumenate_lighting.api.stock_fixture_configurator."
+
+
+def _stock_fixture_template(product):
+    """The product's fixture template when it is Pre-Assembled (docs/PRE_ASSEMBLED_LINEAR_FIXTURES_PDR_2026_12.md)."""
+    template = getattr(product, "fixture_template", None)
+    if template and frappe.db.get_value("ilL-Fixture-Template", template, "build_type") == "Pre-Assembled":
+        return template
+    return None
+
+
+def _stock_fixture_refusal(product):
+    """For a Pre-Assembled product: the reply that sends the page to the stock fixture endpoints.
+
+    Its options are its Stock Variants, not tape offerings, so this configurator has nothing to
+    offer it; ``configurator`` and ``endpoints`` tell the page script where to go instead.
+    """
+    template = _stock_fixture_template(product)
+    if not template:
+        return None
+    return {
+        "success": False,
+        "error": "This fixture comes in set lengths: choose it by its stock options.",
+        "configurator": "stock_fixture",
+        "template": template,
+        "endpoints": {
+            "init": STOCK_FIXTURE_API + "get_stock_fixture_configurator_init",
+            "cascading": STOCK_FIXTURE_API + "get_stock_fixture_cascading_options",
+            "validate": STOCK_FIXTURE_API + "validate_stock_fixture_configuration",
+        },
+    }
+
+
+def _stock_fixture_spec_sheet(product, selections):
+    """A Pre-Assembled fixture's Download Spec Sheet: its template's generated sheet, named with
+    the configuration's part number when the selections resolve to one variant (as a power supply
+    with no fillable submittal returns its static sheet)."""
+    from illumenate_lighting.illumenate_lighting.api.stock_fixture_configurator import validate
+
+    template = _stock_fixture_template(product)
+    sheet = frappe.db.get_value("ilL-Fixture-Template", template, "spec_sheet")
+    if not sheet:
+        return {"success": False, "error": "No spec sheet is configured for this product"}
+    result = validate(None, selections or {}, template)
+    part_number = result.get("part_number") if result.get("success") else ""
+    return {
+        "success": True,
+        "file_url": sheet,
+        "filename": f"Spec_Sheet_{part_number or template}.pdf",
+        "part_number": part_number,
+        "note": "Static spec sheet returned (a Pre-Assembled fixture has no build to fill)",
+    }
+
 
 def _get_configurable_product(product_slug: str):
     """The configurable product for ``product_slug`` (see ``_find_configurable_product``).

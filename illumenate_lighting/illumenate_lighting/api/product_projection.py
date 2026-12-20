@@ -244,6 +244,7 @@ def project_product(
 	template_active=True,
 	rollout_reason=None,
 	images=None,
+	pre_assembled=False,
 ):
 	"""Project a catalog product; ``price`` is the template MSRP per foot for per-foot families.
 
@@ -251,11 +252,16 @@ def project_product(
 	``configure_available`` is false (for example ``pilot_only``).
 	``images`` is this product's ``resolve_product_images()`` entry. Without it the product's
 	own ``hero_image`` (copied from its template on save) leads, so the result stays D1-ordered.
+	``pre_assembled``: the product's fixture template is Pre-Assembled (a vendor-built fixture
+	in set lengths). It is configured in the stock fixture configurator, so its family is
+	"Pre-Assembled Linear".
 	"""
 	get = product.get
 	family = FAMILY_ALIASES.get(get("product_type"), get("product_type"))
 	template_field = TEMPLATE_FIELDS.get(family)
 	template = get(template_field) if template_field else None
+	if pre_assembled and family == "Linear Fixture":
+		family = "Pre-Assembled Linear"
 	active = parse_bool(get("is_active"))
 	options, errors = [], []
 	for row in get("configurator_options") or []:

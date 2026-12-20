@@ -11,6 +11,7 @@ import "./configurator/coordinator.js";
 import "./configurator/driver_controller_steps.js";
 import "./configurator/kit_steps.js";
 import "./configurator/driver_steps.js";
+import "./configurator/stock_fixture_steps.js";
 import "./desk/dialog/state.js";
 import "./desk/dialog/family_steps.js";
 import "./desk/dialog/pricing.js";

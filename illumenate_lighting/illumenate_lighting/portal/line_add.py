@@ -18,6 +18,43 @@ from illumenate_lighting.illumenate_lighting.api.configuration_contract import T
 from illumenate_lighting.illumenate_lighting.utils import parse_positive_int
 
 
+def _pre_assembled_template(line_data):
+	"""For a line naming a Pre-Assembled fixture template: the template when it is active, else "".
+	None for every other line."""
+	manufacturer = line_data.get("manufacturer_type", "ILLUMENATE")
+	template = line_data.get("fixture_template")
+	if manufacturer not in ("ILLUMENATE", "ACCESSORY"):
+		return None
+	if not template and line_data.get("product_type") != "Pre-Assembled Linear":
+		return None
+	values = (
+		frappe.db.get_value("ilL-Fixture-Template", template, ["is_active", "build_type"], as_dict=True)
+		if template
+		else None
+	)
+	marked = line_data.get("product_type") == "Pre-Assembled Linear"
+	if not isinstance(values, dict) or values.get("build_type") != "Pre-Assembled":
+		# Any other fixture template (or one not found) is not intercepted here, unless the line
+		# itself asks for a Pre-Assembled fixture.
+		return "" if marked else None
+	return template if values.get("is_active") else ""
+
+
+def _stock_fixture_item(line):
+	"""Write ``line`` as a configured Pre-Assembled fixture when its Item is an active Stock
+	Variant's; otherwise leave it the plain accessory line it is."""
+	if not line.get("accessory_item"):
+		return
+	from illumenate_lighting.illumenate_lighting.api.stock_fixture_configurator import configuration_for_item
+
+	result = configuration_for_item(line.accessory_item)
+	if not result:
+		return
+	from illumenate_lighting.illumenate_lighting.portal.stock_fixture_configuration import write_line
+
+	write_line(line, result)
+
+
 def append_line(schedule, line_data, is_sales_staff):
 	from illumenate_lighting.illumenate_lighting.api.portal import (
 		is_extrusion_kit_group,
@@ -67,6 +104,20 @@ def append_line(schedule, line_data, is_sales_staff):
 				line_data.get("configuration_status", "Pending") if is_sales_staff else "Pending"
 			)
 
+	pre_assembled = _pre_assembled_template(line_data)
+	if pre_assembled is not None:
+		# A Pre-Assembled (vendor-built) fixture: an ACCESSORY line on one of its Stock Variants'
+		# Items, picked later in the stock fixture configurator (portal.stock_fixture_configuration).
+		if not pre_assembled:
+			return _("Choose an active Pre-Assembled fixture")
+		for field in ("tape_neon_template", "led_sheet_template", "kit_template", "configured_fixture"):
+			line.set(field, None)
+		line.manufacturer_type = "ACCESSORY"
+		line.product_type = "Pre-Assembled Linear"
+		line.fixture_template = pre_assembled
+		line.configuration_status = "Pending"
+		return None
+
 	if line.manufacturer_type == "ACCESSORY" and (
 		line_data.get("driver_template") or is_power_supply_group(line_data.get("accessory_product_type"))
 	):
@@ -92,6 +143,8 @@ def append_line(schedule, line_data, is_sales_staff):
 				line.variant_selections = json.dumps(variant_selections)
 		# For accessories, set configuration_status to Configured since no config needed
 		line.configuration_status = "Configured"
+		# A Pre-Assembled fixture's Item picked from its Item Group: the configured fixture line.
+		_stock_fixture_item(line)
 
 	if line.manufacturer_type == "OTHER":
 		line.manufacturer_name = line_data.get("manufacturer_name")
