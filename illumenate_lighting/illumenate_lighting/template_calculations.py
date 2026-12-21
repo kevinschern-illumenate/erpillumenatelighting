@@ -2272,6 +2272,8 @@ class TemplateCalculator:
 				continue
 			if hasattr(opt, "is_active") and not opt.is_active:
 				continue
+			if outside_part_number(opt):
+				continue
 
 			# For Start/End Feed Direction, include rows whose feed_position is
 			# "Both" OR matches the requested side.
@@ -2647,6 +2649,12 @@ LOOKUP_STEP_FROM = 98
 NEON_FEED_LABELS = ("Start Feed Direction", "Start Feed Length", "End Feed Direction", "End Feed Length")
 
 
+def outside_part_number(row):
+	"""Whether a Mounting Method option is kept out of the part number builder (owner,
+	2026-12-21). It still shows in Specifications."""
+	return row.get("option_type") == "Mounting Method" and bool(row.get("exclude_from_part_number"))
+
+
 def refresh_hand_set_tape_neon(template):
 	"""Refresh a hand-set Tape/Neon template's steps (``_refresh_hand_set_values``).
 
@@ -2904,12 +2912,22 @@ def _refresh_hand_set_values(template):
 		return values
 
 	options_by_type = {}
+	left_out = set()
 	for t_row in template_doc.allowed_options or []:
 		if not t_row.is_active:
+			continue
+		if outside_part_number(t_row):
+			left_out.add(t_row.option_type)
 			continue
 		if t_row.option_type not in options_by_type:
 			options_by_type[t_row.option_type] = []
 		options_by_type[t_row.option_type].append(t_row)
+
+	# A type with every option left out of the part number builder has no step.
+	left_out -= set(options_by_type)
+	if left_out:
+		rows = [row for row in template.get(CONFIGURATOR_FIELD) or [] if row.option_type not in left_out]
+		template.set(CONFIGURATOR_FIELD, rows)
 
 	feed_lengths_by_step = {}
 	for fl in template_doc.feed_lengths or []:
