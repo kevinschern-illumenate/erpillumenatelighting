@@ -33,6 +33,7 @@ from template_calculation_cases import (
 	option,
 	scenarios,
 	site,
+	neon_template,
 	tape_template,
 )
 from test_services import load_service
@@ -136,6 +137,49 @@ class TemplateCalculations(unittest.TestCase):
 		found = {row["spec_label"]: row["spec_value"] for row in specifications}
 		self.assertEqual(found.get("Mounting Options"), "3M Adhesive Backing")
 		self.assertEqual(found.get("Finish Options"), "White PCB")
+
+	def test_mounting_left_out_of_the_part_number_builder_still_shows_in_specifications(self):
+		# Owner, 2026-12-21: the row's checkbox drops the choice, or the step when all are ticked.
+		def mountings(*excluded):
+			return rows(
+				option("CCT", cct="3000K"),
+				*(
+					option("Mounting Method", mounting_method=name, exclude_from_part_number=name in excluded)
+					for name in ("Surface", "Channel")
+				),
+			)
+
+		for auto in (1, 0):
+			for excluded, choices in (
+				((), ["Surface", "Channel"]),
+				(("Channel",), ["Surface"]),
+				(("Surface", "Channel"), None),
+			):
+				with self.subTest(auto=auto, excluded=excluded), site():
+					calculations = load(CALCULATIONS)
+					template = neon_template(
+						allowed_options=mountings(*excluded), auto_populate_configurator=auto
+					)
+					specifications, steps = outcome(lambda: load(LISTING).compute(template))
+					found = {row["spec_label"]: row["spec_value"] for row in specifications}
+					self.assertEqual(found.get("Mounting Options"), "Channel, Surface")
+					if not auto:
+						template.set("part_no_configurator", [dict(step) for step in HAND_SET_TAPE_STEPS])
+						# A Mounting step from before the boxes were ticked.
+						template.append(
+							"part_no_configurator",
+							{
+								"option_type": "Mounting Method",
+								"option_label": "Mounting",
+								"option_step": 50,
+								"allowed_values_json": "[]",
+							},
+						)
+						calculations.refresh_hand_set_tape_neon(template)
+						steps = plain(template["part_no_configurator"])
+					step = next((row for row in steps if row["option_type"] == "Mounting Method"), None)
+					found = step and [value["value"] for value in json.loads(step["allowed_values_json"])]
+					self.assertEqual(found, choices)
 
 	def test_feed_lengths_start_with_blank_endcap(self):
 		# Owner, 2026-12-07: "None (Endcap)" (no code) is always the first feed length, once.
