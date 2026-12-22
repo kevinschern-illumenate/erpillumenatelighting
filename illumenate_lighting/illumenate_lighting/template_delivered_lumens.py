@@ -10,8 +10,8 @@ CSV (``api/spec_sheet_export.py``) without the CCT multiplier:
     delivered = tape spec Lumens per Foot x lens Transmission
 
 for each of the template's allowed tape offerings and active Lens Appearance options (lens
-Code WH, FR, CL or BK; an offering limited to one lens counts for that lens only). Each value
-goes to the one fixture output level (lm/ft, never lm/sqft) nearest to it; when two land on the
+Code WH, FR, CL or BK, or a louvered or optical version of one; an offering limited to one lens
+counts for that lens only). Each value goes to the one fixture output level (lm/ft, never lm/sqft) nearest to it; when two land on the
 same level the nearer one wins. Levels no lens reaches are left out; a lens that does not reach
 a level leaves its cell empty.
 """
@@ -23,6 +23,9 @@ import frappe
 FIELD = "delivered_lumens"
 DOCTYPES = ("ilL-Fixture-Template",)
 LENS_COLUMNS = {"WH": "white", "FR": "frosted", "CL": "clear", "BK": "black"}
+# Louvered and optical lenses go in the column of their base lens, when the template does not
+# have that plain lens too (ILL-CR01 has only louvered ones).
+VARIANT_LENS_COLUMNS = {"WL": "white", "WX": "white", "OP": "clear", "OL": "clear", "OX": "clear"}
 NOT_REACHED = "\u2014"
 
 
@@ -78,9 +81,10 @@ def transmission_fraction(value):
 	return value / 100 if value > 1 else value
 
 
-def rows_for(template):
-	"""The template's delivered lumens rows, read from its options, tape offerings and levels."""
-	lenses = {}
+def template_lenses(template):
+	"""{lens column: (lens name, transmission fraction)} of the active Lens Appearance options, in
+	column order. One lens per column: the plain lens, else the first louvered or optical one."""
+	plain, variants = {}, {}
 	for option in template.get("allowed_options") or []:
 		if option.get("option_type") != "Lens Appearance" or not option.get("lens_appearance"):
 			continue
@@ -89,9 +93,19 @@ def rows_for(template):
 		lens = frappe.db.get_value(
 			"ilL-Attribute-Lens Appearance", option.lens_appearance, ["code", "transmission"], as_dict=True
 		)
-		column = LENS_COLUMNS.get(str((lens or {}).get("code") or "").upper())
-		if column and column not in lenses:
-			lenses[column] = (option.lens_appearance, transmission_fraction((lens or {}).get("transmission")))
+		code = str((lens or {}).get("code") or "").upper()
+		entry = (option.lens_appearance, transmission_fraction((lens or {}).get("transmission")))
+		if code in LENS_COLUMNS:
+			plain.setdefault(LENS_COLUMNS[code], entry)
+		elif code in VARIANT_LENS_COLUMNS:
+			variants.setdefault(VARIANT_LENS_COLUMNS[code], entry)
+	found = {**variants, **plain}
+	return {column: found[column] for column in LENS_COLUMNS.values() if column in found}
+
+
+def rows_for(template):
+	"""The template's delivered lumens rows, read from its options, tape offerings and levels."""
+	lenses = template_lenses(template)
 	from illumenate_lighting.illumenate_lighting.api.item_availability import allowed_tape_offering_rows
 	from illumenate_lighting.illumenate_lighting.api.tape_strips import strip_setup
 

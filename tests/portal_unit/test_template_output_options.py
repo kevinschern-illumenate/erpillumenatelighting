@@ -64,6 +64,11 @@ class OutputOptions(unittest.TestCase):
 		groups = {row["lens_group"] for row in self.module().table(lenses, TAPES, LEVELS)}
 		self.assertEqual(groups, {"White & Frosted Lenses", "Clear & Black Lenses"})
 
+	def test_louvered_lenses_are_named_by_their_base_lens(self):
+		lenses = [("White Lens / Linear Louver", 0.56), ("Clear Optical Lens / Hex Louver", 1.0)]
+		groups = {row["lens_group"] for row in self.module().table(lenses, TAPES, LEVELS)}
+		self.assertEqual(groups, {"White Lens", "Clear Optical Lens"})
+
 	def test_the_highest_wattage_and_shortest_run_of_equal_tapes(self):
 		tapes = [(100, None, 0.8, 45), (100, None, 0.9, 40)]
 		rows = self.module().table([("Clear", 1.0)], tapes, LEVELS)
