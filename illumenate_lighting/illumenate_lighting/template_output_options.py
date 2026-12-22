@@ -12,8 +12,8 @@ tape specs have that lumen output) and its max run length the tape spec's Max Ru
 shortest). Max Footage per 100W is 80 / that wattage, rounded up.
 
 Lenses with the same numbers at every level share a row group: a lens on its own is "White
-Lens"; a group of several is "Other Lenses" (or their names, when there is more than one such
-group). A lens that does not reach a level shows a dash. One row per lens group and level,
+Lens", also when its louvered versions ("White Lens / Hex Louver") share its numbers; a group of
+several is "Other Lenses" (or their names, when no other group is named). A lens that does not reach a level shows a dash. One row per lens group and level,
 rebuilt on every save; the spec sheet lays it out with the levels as columns.
 
 Tape/Neon templates (owner, 2026-11-19, LED Neon): no lens, so one group with no name. The
@@ -22,14 +22,14 @@ Lumens per Foot is nearest that output (the highest wattage and shortest run whe
 """
 
 import math
+import re
 
 import frappe
 
 from illumenate_lighting.illumenate_lighting.template_delivered_lumens import (
-	LENS_COLUMNS,
 	NOT_REACHED,
 	per_foot,
-	transmission_fraction,
+	template_lenses,
 )
 
 FIELD = "output_options"
@@ -43,6 +43,11 @@ def _watts(value):
 
 def _run(value):
 	return f"{float(value):g}ft" if value else NOT_REACHED
+
+
+def _base_lens(name):
+	"""Pure: "White Lens / Hex Louver" -> "White", as the spec sheet's lens highlighting names it."""
+	return re.sub(r"\s+Lens$", "", name.split("/")[0].strip())
 
 
 def _per_100w(watts):
@@ -98,13 +103,21 @@ def table(lenses, tapes, levels):
 				break
 		else:
 			groups.append(([lens], values[lens]))
+	# Each group's lenses by their base lens; in full when another group has that base lens too.
+	bases = [{_base_lens(name) for name in names} for names, _v in groups]
+
+	def shown(index, names):
+		others = set().union(*(b for i, b in enumerate(bases) if i != index))
+		return list(dict.fromkeys(n if _base_lens(n) in others else _base_lens(n) for n in names))
+
+	groups = [(shown(index, names), group_values) for index, (names, group_values) in enumerate(groups)]
 	singles = [group for group in groups if len(group[0]) == 1]
 	several = [group for group in groups if len(group[0]) > 1]
 
 	def label(names):
 		if len(names) == 1:
-			return f"{names[0]} Lens"
-		if len(several) == 1:
+			return names[0] if "/" in names[0] else f"{names[0]} Lens"
+		if singles and len(several) == 1:
 			return "Other Lenses"
 		return " & ".join(names) + " Lenses"
 
@@ -149,20 +162,7 @@ def multi_strip_tape(tape, strip_count, strip_mode, watts_override=None):
 
 def rows_for(template):
 	"""The template's Output Options rows, read from its options, tape offerings and levels."""
-	order = list(LENS_COLUMNS)
-	found = {}
-	for option in template.get("allowed_options") or []:
-		if option.get("option_type") != "Lens Appearance" or not option.get("lens_appearance"):
-			continue
-		if option.get("is_active") == 0:
-			continue
-		lens = frappe.db.get_value(
-			"ilL-Attribute-Lens Appearance", option.lens_appearance, ["code", "transmission"], as_dict=True
-		)
-		code = str((lens or {}).get("code") or "").upper()
-		if code in LENS_COLUMNS and code not in found:
-			found[code] = (option.lens_appearance, transmission_fraction((lens or {}).get("transmission")))
-	lenses = [found[code] for code in order if code in found]
+	lenses, _missing = template_lenses(template)
 	from illumenate_lighting.illumenate_lighting.api import tape_strips
 	from illumenate_lighting.illumenate_lighting.api.item_availability import allowed_tape_offering_rows
 

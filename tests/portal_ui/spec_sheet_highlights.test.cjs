@@ -456,6 +456,58 @@ test("louvered lenses count as their lens in Output Options and Delivered Lumens
   );
 });
 
+// One Delivered Lumens column per lens (owner, 2026-12-22): a louvered lens with its own column or
+// row takes its own tag, and the page's four lens cells are no limit.
+test("each lens has its own Delivered Lumens column, however many there are", () => {
+  const product = structuredClone(PRODUCT);
+  const lenses = [
+    ["WH", "White"],
+    ["WX", "White Lens / Hex Louver"],
+    ["WL", "White Lens / Linear Louver"],
+    ["OX", "Clear Optical Lens / Hex Louver"],
+    ["AM", "Amber"],
+  ];
+  product.configurator_options.find(
+    (o) => o.option_type === "Lens Appearance"
+  ).allowed_values_json = values(lenses);
+  product.output_options = {
+    columns: ["50"],
+    rows: [
+      { label: "Fixture Wattage (White Lens)", values: ["0.8W"] },
+      { label: "Fixture Wattage (White Lens / Hex Louver)", values: ["1.7W"] },
+      { label: "Fixture Wattage (Other Lenses)", values: ["2.5W"] },
+    ],
+  };
+  product.delivered_lumens = {
+    lenses: lenses.map(([, label]) => ({ key: label, label })),
+    rows: [
+      {
+        output: "50 lm/ft",
+        values: Object.fromEntries(lenses.map(([, label], i) => [label, String(50 + i)])),
+      },
+    ],
+  };
+  const doc = render(product);
+  const head = Array.from(
+    doc.querySelectorAll("#delivered-lumens .table-title-wrapper .table-title")
+  ).slice(1);
+  assert.deepEqual(head.map((el) => el.textContent), lenses.map(([, label]) => label));
+  assert.deepEqual(head.map(tagOf), lenses.map(([code]) => `3:${code}`));
+  const cells = Array.from(
+    doc.querySelector("#delivered-lumens .table-data-wrapper .table-item-wrapper").children
+  ).slice(1);
+  assert.deepEqual(cells.map((el) => el.textContent), ["50", "51", "52", "53", "54"]);
+  assert.deepEqual(cells.map(tagOf), lenses.map(([code]) => `4:50+3:${code}`));
+  const options = Array.from(
+    doc.querySelectorAll("#output-options .table-data-wrapper .table-item-wrapper")
+  ).map((row) => tagOf(row.children[1]));
+  assert.deepEqual(options, [
+    "4:50+3:WH 4:50+3:WL",
+    "4:50+3:WX",
+    "4:50+3:OX 4:50+3:AM",
+  ]);
+});
+
 // LED and COB Tape (owner, 2026-12-02; data: led-hd-sw). The IP Rating step ties to the
 // Dry/Damp/Wet Rated badges through the environment ratings of the allowed tape specs.
 const TAPE = {

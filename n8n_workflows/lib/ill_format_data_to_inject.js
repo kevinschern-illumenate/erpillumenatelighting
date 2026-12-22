@@ -223,6 +223,16 @@ const mappingScript = `<script>
       };
       const both = (outputToken, lensTokens) => outputToken
           ? lensTokens.map(lens => outputToken + '+' + lens).join(' ') : '';
+      // Fixtures: the Lens step tags a table row or column named for a lens answers to. "White" takes
+      // its louvered options too (fx.lens.byBase), except those with a row or column of their own.
+      const lensKey = label => String(label).trim().toLowerCase().replace(/\\s+lens(es)?$/, '');
+      const lensTokensOf = (name, named) => {
+          const exact = key => fx.lens.byLabel[key] || fx.lens.byLabel[key + ' lens'];
+          const key = lensKey(name);
+          if (key.includes('/')) return [exact(key)].filter(Boolean);
+          const own = named.map(lensKey).filter(other => other !== key).map(exact).filter(Boolean);
+          return (fx.lens.byBase[key] || [exact(key)].filter(Boolean)).filter(token => !own.includes(token));
+      };
 
       // --- A. CORE HEADERS & INFO ---
       setText('product-name', data.product_name);
@@ -1116,16 +1126,21 @@ const mappingScript = `<script>
                   else if (tp) tagText(cell, tp.output.byCode[String(column)]);
                   head.appendChild(cell);
               });
-              // Fixtures: a value cell needs its column's output and its row's lens ("(White
-              // Lens)"); "(Other Lenses)" is every lens no other row names.
-              const lensOf = label => { const m = /\\(([^)]+?)\\s+lens(es)?\\)/i.exec(label || ''); return m ? m[1].trim().toLowerCase() : null; };
-              const namedLenses = new Set(optionRows.map(row => lensOf(row.label)).filter(name => name && name !== 'other'));
-              // A lens named here takes its louvered options too (fx.lens.byBase).
+              // Fixtures: a value cell needs its column's output and its row's lens or lenses ("(White
+              // Lens)", "(White & Black Lenses)"); "(Other Lenses)" is every lens no other row names.
+              const lensesOf = label => {
+                  const m = /\\(([^)]+)\\)\\s*$/.exec(label || '');
+                  return m ? m[1].split(/\\s+&\\s+/).map(lensKey) : [];
+              };
+              const namedLenses = [...new Set(optionRows.flatMap(row => lensesOf(row.label)).filter(name => name !== 'other'))];
               const rowLensTokens = label => {
                   if (!fx) return [];
-                  const name = lensOf(label);
-                  if (name === 'other') return [].concat(...Object.entries(fx.lens.byBase).filter(([key]) => !namedLenses.has(key)).map(([, tokens]) => tokens));
-                  return (name && (fx.lens.byBase[name] || (fx.lens.byLabel[name] ? [fx.lens.byLabel[name]] : []))) || [];
+                  const names = lensesOf(label);
+                  if (names[0] === 'other') {
+                      const taken = namedLenses.flatMap(name => lensTokensOf(name, namedLenses));
+                      return Object.values(fx.lens.byBase).flat().filter(token => !taken.includes(token));
+                  }
+                  return names.flatMap(name => lensTokensOf(name, namedLenses));
               };
               const items = Array.from(rowPattern.children);
               const cellPattern = rowPattern.querySelector('#output-data') || items[1] || items[0];
@@ -1152,10 +1167,11 @@ const mappingScript = `<script>
       }
 
       // --- E4. DELIVERED LUMENS (fixtures; owner, 2026-11-13) ---
-      // Header: the first .table-title is "Output"; the next ones (#lumen-table-lens) take the
-      // template's lenses in order. Rows: the first .table-item-wrapper is the pattern, copied once
-      // per output (#output-item, then #output-c1..c4 for the lenses). Cells for lenses the
-      // template does not have are removed. No rows: the section is hidden.
+      // Header: the first .table-title is "Output"; the next one is the pattern for a lens heading,
+      // copied once per lens. Rows: the first .table-item-wrapper is the pattern, copied once per
+      // output: its first cell is the output, the next one the pattern for a lens's value. Any
+      // further heading or value cells on the page are dropped (owner, 2026-12-22: one column per
+      // lens, however many). No rows: the section is hidden.
       const lumenSection = document.getElementById('delivered-lumens');
       if (lumenSection) {
           const lumens = data.delivered_lumens || {};
@@ -1165,19 +1181,21 @@ const mappingScript = `<script>
               lumenSection.style.display = 'none';
           } else {
               const head = lumenSection.querySelector('.table-title-wrapper');
-              const lensCells = head ? Array.from(head.querySelectorAll('.table-title')).slice(1) : [];
-              // Fixtures: the lens headers take the Lens step (with the lens's louvered options,
-              // fx.lens.byBase), the output labels the Output step, and each value both.
-              const lensTokens = i => {
-                  if (!fx || !lenses[i]) return [];
-                  const label = String(lenses[i].label).trim().toLowerCase();
-                  const byBase = fx.lens.byBase[label.replace(/\\s+lens(es)?$/, '')];
-                  return byBase || (fx.lens.byLabel[label] ? [fx.lens.byLabel[label]] : []);
+              // Fixtures: the lens headers take the Lens step, the output labels the Output step, and
+              // each value both.
+              const lensTokens = lenses.map(lens => fx ? lensTokensOf(lens.label, lenses.map(l => l.label)) : []);
+              const fill = (parent, cells, text, tags) => {
+                  if (!cells.length) return;
+                  cells.forEach(cell => cell.remove());
+                  lenses.forEach((lens, i) => {
+                      const cell = cells[0].cloneNode(true);
+                      cell.removeAttribute('id');
+                      cell.innerText = text(lens);
+                      tagText(cell, tags(i));
+                      parent.appendChild(cell);
+                  });
               };
-              lensCells.forEach((cell, i) => {
-                  if (i < lenses.length) { cell.innerText = lenses[i].label; cell.removeAttribute('id'); tagText(cell, lensTokens(i).join(' ')); }
-                  else cell.remove();
-              });
+              if (head) fill(head, Array.from(head.querySelectorAll('.table-title')).slice(1), lens => lens.label, i => lensTokens[i].join(' '));
               const body = lumenSection.querySelector('.table-data-wrapper');
               const pattern = body ? body.querySelector('.table-item-wrapper') : null;
               if (body && pattern) {
@@ -1188,17 +1206,7 @@ const mappingScript = `<script>
                       const label = line.querySelector('#output-item');
                       const outputToken = fx ? fx.output.byCode[String(parseFloat(row.output))] : '';
                       if (label) { label.innerText = row.output || ''; label.removeAttribute('id'); tagText(label, outputToken); }
-                      for (let i = 1; i <= 4; i++) {
-                          const cell = line.querySelector('#output-c' + i);
-                          if (!cell) continue;
-                          if (i <= lenses.length) {
-                              cell.innerText = (row.values || {})[lenses[i - 1].key] || '—';
-                              cell.removeAttribute('id');
-                              if (fx && lensTokens(i - 1).length) tagText(cell, both(outputToken, lensTokens(i - 1)));
-                          } else {
-                              cell.remove();
-                          }
-                      }
+                      fill(line, Array.from(line.children).slice(1), lens => (row.values || {})[lens.key] || '—', i => both(outputToken, lensTokens[i]));
                       body.appendChild(line);
                   });
               }

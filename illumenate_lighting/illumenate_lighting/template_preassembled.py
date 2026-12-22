@@ -36,8 +36,6 @@ STOCK_LENGTHS_SECTION = "Specifications"
 # The usable load of a 100W supply, as everywhere else (template_output_options._per_100w).
 SUPPLY_USABLE_WATTS = 80.0
 
-LENS_COLUMNS = {"WH": "white", "FR": "frosted", "CL": "clear", "BK": "black"}
-
 # Configurator steps: the fixture flow's step numbers and labels for the steps a stock fixture
 # has (template_calculations.populate_configurator_options), so the spec sheet treats them as it
 # treats every fixture's. No feed steps: a vendor fixture comes with its own leads.
@@ -408,13 +406,6 @@ def _levels(names):
 	return levels
 
 
-def _lens_codes(names):
-	return {
-		name: str(frappe.db.get_value("ilL-Attribute-Lens Appearance", name, "code") or "").upper()
-		for name in dict.fromkeys(n for n in names if n)
-	}
-
-
 def _by_output(variants, levels):
 	"""[(output level, [variants])] in output value order (then name)."""
 	groups = {}
@@ -480,38 +471,35 @@ def output_options_rows(template):
 # ---------------------------------------------------------------- Delivered Lumens (WP2)
 
 
-def delivered_lumens_table(variants, columns, levels):
-	"""Pure: the Delivered Lumens rows.
+def delivered_lumens_table(variants, lenses, levels, order):
+	"""Pure: the Delivered Lumens rows, as ``template_delivered_lumens.table`` returns them.
 
-	``columns``: [lens column ("white", "frosted", "clear", "black") or None] per variant. One row
-	per output with each lens column's nominal lm/ft (``nominal``); a column the template has but
-	this output does not reach shows a dash. Variants without lumens, length or lens column are
-	left out.
+	``lenses``: [lens or None] per variant. ``order``: the lenses in column order. One row per
+	output and lens with the nominal lm/ft (``nominal``); a lens this output does not have shows a
+	dash. Variants without lumens, length or lens are left out.
 	"""
 	measured = [
-		(row, column)
-		for row, column in zip(variants, columns, strict=True)
-		if column and lumens_per_foot(row)
+		(row, lens) for row, lens in zip(variants, lenses, strict=True) if lens and lumens_per_foot(row)
 	]
-	present = [c for c in LENS_COLUMNS.values() if any(column == c for _r, column in measured)]
+	present = [lens for lens in order if any(lens == name for _r, name in measured)]
 	rows = []
-	for output, members in _by_output([row for row, _c in measured], levels):
+	for output, members in _by_output([row for row, _l in measured], levels):
 		ids = {id(row) for row in members}
-		row_out = {"output_level": output}
-		for column in present:
-			value = nominal(lumens_per_foot(row) for row, c in measured if c == column and id(row) in ids)
-			row_out[column] = str(value) if value else NOT_REACHED
-		rows.append(row_out)
+		for lens in present:
+			value = nominal(lumens_per_foot(row) for row, name in measured if name == lens and id(row) in ids)
+			lumens = str(value) if value else NOT_REACHED
+			rows.append({"output_level": output, "lens": lens, "lumens": lumens})
 	return rows
 
 
 def delivered_lumens_rows(template):
+	from illumenate_lighting.illumenate_lighting.template_delivered_lumens import lens_records
+
 	variants = active_variants(template)
 	lenses = [variant_lens(template, row) for row in variants]
-	codes = _lens_codes(lenses)
-	columns = [LENS_COLUMNS.get(codes.get(lens, "")) if lens else None for lens in lenses]
 	levels = _levels(row.get("output_level") for row in variants)
-	return delivered_lumens_table(variants, columns, levels)
+	order = [record["name"] for record in lens_records(lenses)]
+	return delivered_lumens_table(variants, lenses, levels, order)
 
 
 # ---------------------------------------------------------------- Stock Lengths (WP2)
