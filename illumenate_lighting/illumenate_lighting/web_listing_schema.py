@@ -403,8 +403,8 @@ _DELIVERED_LUMENS = [
 		"options": "ilL-Child-Delivered-Lumens",
 		"read_only": 1,
 		"description": (
-			"Rebuilt on save: each allowed tape's Lumens per Foot x the lens Transmission, placed "
-			"at the nearest fixture output level. Change the tape or lens data to change it."
+			"Rebuilt on save: each allowed tape's Lumens per Foot x the Transmission of each "
+			"allowed lens, placed at the nearest fixture output level. Change the tape or lens data to change it."
 		),
 	},
 ]

@@ -94,11 +94,20 @@ const SUPPLY_FIELDS = ['part_number', 'input_protocol', 'voltagefrequency', 'out
 record.custom_compatible_power_supplies = (t.compatible_power_supplies || [])
   .map(row => Object.fromEntries(SUPPLY_FIELDS.map(f => [f, row[f] ?? ''])));
 
-// Delivered lumens per foot (owner, 2026-11-13; fixture templates): the lenses the template has,
-// in White, Frosted, Clear, Black order, and one row per output with a value (or a dash) each.
+// Delivered lumens per foot (owner, 2026-11-13; fixture templates): one column per lens (owner,
+// 2026-12-22; one stored row per output and lens) and one row per output with a value (or a dash)
+// each. A fixture not saved since then has its values in the four old lens fields.
 const LUMEN_LENSES = [['white', 'White'], ['frosted', 'Frosted'], ['clear', 'Clear'], ['black', 'Black']];
 const lumenRows = t.delivered_lumens || [];
-record.delivered_lumens = {
+const lumensByLens = lumenRows.some(row => row.lens);
+const lumenOutputs = [...new Set(lumenRows.map(row => row.output_level))];
+record.delivered_lumens = lumensByLens ? {
+  lenses: [...new Set(lumenRows.map(row => row.lens))].map(lens => ({key: lens, label: lens})),
+  rows: lumenOutputs.map(output => ({
+    output,
+    values: Object.fromEntries(lumenRows.filter(row => row.output_level === output).map(row => [row.lens, row.lumens || ''])),
+  })),
+} : {
   lenses: LUMEN_LENSES.filter(([key]) => lumenRows.some(row => row[key])).map(([key, label]) => ({key, label})),
   rows: lumenRows.map(row => ({
     output: row.output_level,

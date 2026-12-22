@@ -243,13 +243,15 @@ class Pure(unittest.TestCase):
 			variant(output_level="450 lm/ft", delivered_lumens=1800, lens_appearance="Clear"),
 			variant(output_level="450 lm/ft", delivered_lumens=None),  # no lumens: left out
 		]
-		columns = ["frosted", "frosted", "frosted", "clear", "frosted"]
-		rows = module.delivered_lumens_table(variants, columns, LEVELS)
+		lenses = ["Frosted", "Frosted", "Frosted", "Clear", "Frosted"]
+		rows = module.delivered_lumens_table(variants, lenses, LEVELS, ["Frosted", "Clear"])
 		self.assertEqual(
 			rows,
 			[
-				{"output_level": "300 lm/ft", "frosted": "410", "clear": DASH},
-				{"output_level": "450 lm/ft", "frosted": DASH, "clear": "450"},
+				{"output_level": "300 lm/ft", "lens": "Frosted", "lumens": "410"},
+				{"output_level": "300 lm/ft", "lens": "Clear", "lumens": DASH},
+				{"output_level": "450 lm/ft", "lens": "Frosted", "lumens": DASH},
+				{"output_level": "450 lm/ft", "lens": "Clear", "lumens": "450"},
 			],
 		)
 
@@ -463,12 +465,12 @@ class OnTheSite(unittest.TestCase):
 			[("300 lm/ft", "4.5W", "40ft", "18ft"), ("450 lm/ft", "6.0W", "32ft", "14ft")],
 		)
 		self.assertEqual({r["lens_group"] for r in module.output_options_rows(template)}, {"Frosted Lens"})
-		# 290, 310 and 320 lm/ft average 306.7: 310 nominal. Frosted (FR) is the frosted column.
+		# 290, 310 and 320 lm/ft average 306.7: 310 nominal.
 		self.assertEqual(
 			module.delivered_lumens_rows(template),
 			[
-				{"output_level": "300 lm/ft", "frosted": "310"},
-				{"output_level": "450 lm/ft", "frosted": "450"},
+				{"output_level": "300 lm/ft", "lens": "Frosted", "lumens": "310"},
+				{"output_level": "450 lm/ft", "lens": "Frosted", "lumens": "450"},
 			],
 		)
 		columns = {row["column_label"] for row in module.stock_length_rows(template)}

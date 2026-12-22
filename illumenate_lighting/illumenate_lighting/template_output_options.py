@@ -12,8 +12,8 @@ tape specs have that lumen output) and its max run length the tape spec's Max Ru
 shortest). Max Footage per 100W is 80 / that wattage, rounded up.
 
 Lenses with the same numbers at every level share a row group: a lens on its own is "White
-Lens"; a group of several is "Other Lenses" (or their names, when there is more than one such
-group). A lens that does not reach a level shows a dash. One row per lens group and level,
+Lens", also when its louvered versions ("White Lens / Hex Louver") share its numbers; a group of
+several is "Other Lenses" (or their names, when no other group is named). A lens that does not reach a level shows a dash. One row per lens group and level,
 rebuilt on every save; the spec sheet lays it out with the levels as columns.
 
 Tape/Neon templates (owner, 2026-11-19, LED Neon): no lens, so one group with no name. The
@@ -103,14 +103,21 @@ def table(lenses, tapes, levels):
 				break
 		else:
 			groups.append(([lens], values[lens]))
+	# Each group's lenses by their base lens; in full when another group has that base lens too.
+	bases = [{_base_lens(name) for name in names} for names, _v in groups]
+
+	def shown(index, names):
+		others = set().union(*(b for i, b in enumerate(bases) if i != index))
+		return list(dict.fromkeys(n if _base_lens(n) in others else _base_lens(n) for n in names))
+
+	groups = [(shown(index, names), group_values) for index, (names, group_values) in enumerate(groups)]
 	singles = [group for group in groups if len(group[0]) == 1]
 	several = [group for group in groups if len(group[0]) > 1]
 
 	def label(names):
-		names = [_base_lens(name) for name in names]
 		if len(names) == 1:
-			return f"{names[0]} Lens"
-		if len(several) == 1:
+			return names[0] if "/" in names[0] else f"{names[0]} Lens"
+		if singles and len(several) == 1:
 			return "Other Lenses"
 		return " & ".join(names) + " Lenses"
 
@@ -155,7 +162,7 @@ def multi_strip_tape(tape, strip_count, strip_mode, watts_override=None):
 
 def rows_for(template):
 	"""The template's Output Options rows, read from its options, tape offerings and levels."""
-	lenses = list(template_lenses(template).values())
+	lenses, _missing = template_lenses(template)
 	from illumenate_lighting.illumenate_lighting.api import tape_strips
 	from illumenate_lighting.illumenate_lighting.api.item_availability import allowed_tape_offering_rows
 

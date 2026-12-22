@@ -32,9 +32,9 @@ class DeliveredLumens(unittest.TestCase):
 
 	def test_each_tape_goes_to_its_nearest_level_and_the_nearer_wins(self):
 		module = self.module()
-		rows = module.table({"white": ("White", 0.56)}, TAPES, LEVELS)
+		rows = module.table([("White", 0.56)], TAPES, LEVELS)
 		self.assertEqual(
-			[(row["output_level"], row["white"]) for row in rows],
+			[(row["output_level"], row["lumens"]) for row in rows],
 			[
 				("50lm/ft", "56"),
 				("100 lm/ft", "112"),
@@ -46,60 +46,60 @@ class DeliveredLumens(unittest.TestCase):
 			],
 		)
 
-	def test_lenses_are_columns_and_unreached_cells_stay_empty(self):
+	def test_every_lens_has_a_value_or_a_dash_at_each_output(self):
 		module = self.module()
 		rows = module.table(
-			{"white": ("White", 0.56), "black": ("Black", 0.32)},
+			[("White", 0.56), ("White Lens / Hex Louver", 0.56), ("Black", 0.32)],
 			[(100, None), (200, None), (1500, "White")],
 			LEVELS,
 		)
-		by_level = {row["output_level"]: row for row in rows}
-		self.assertEqual(by_level["50lm/ft"], {"output_level": "50lm/ft", "white": "56", "black": "64"})
-		# The 1500 tape is limited to White: Black does not reach 750, so a dash, never 0.
-		self.assertEqual(by_level["750 lm/ft"]["black"], "\u2014")
-		# Only the template's lenses are columns.
-		self.assertEqual(set(by_level["50lm/ft"]), {"output_level", "white", "black"})
+		by_level = {}
+		for row in rows:
+			by_level.setdefault(row["output_level"], []).append((row["lens"], row["lumens"]))
+		# Lenses with the same Transmission each keep their own value.
 		self.assertEqual(
-			module.table({"white": ("White", 0.56)}, [(226.07, None)], LEVELS)[0]["white"], "127"
+			by_level["50lm/ft"], [("White", "56"), ("White Lens / Hex Louver", "56"), ("Black", "64")]
 		)
-		# 742.5 rounds up; 100 x 0.56 (float noise 56.000...01) stays 56.
-		self.assertEqual(module.table({"clear": ("Clear", 0.99)}, [(750, None)], LEVELS)[0]["clear"], "743")
+		# The 1500 tape is limited to White: the others do not reach 750, so a dash, never 0.
+		self.assertEqual(
+			by_level["750 lm/ft"],
+			[("White", "840"), ("White Lens / Hex Louver", "\u2014"), ("Black", "\u2014")],
+		)
 		self.assertNotIn("1000 lm/ft", by_level)
+		self.assertEqual(module.table([("White", 0.56)], [(226.07, None)], LEVELS)[0]["lumens"], "127")
+		# 742.5 rounds up; 100 x 0.56 (float noise 56.000...01) stays 56.
+		self.assertEqual(module.table([("Clear", 0.99)], [(750, None)], LEVELS)[0]["lumens"], "743")
 
-	def test_louvered_lenses_use_their_base_lens_column(self):
+	def test_the_lenses_come_from_the_allowed_options_and_their_records(self):
 		context = load_service(ROOT + ".template_delivered_lumens")
 		module, frappe = context.__enter__()
 		self.addCleanup(context.__exit__, None, None, None)
 		records = {
-			"White": {"code": "WH", "transmission": 0.5},
-			"White Lens / Hex Louver": {"code": "WX", "transmission": 0.56},
-			"White Lens / Linear Louver": {"code": "WL", "transmission": 0.56},
-			"Clear Optical Lens / Hex Louver": {"code": "OX", "transmission": 0.9},
-			"White Drop Lens": {"code": "DR", "transmission": 0.56},
+			"White": {"code": "WH", "transmission": 0.56},
+			"Black": {"code": "BK", "transmission": 0.32},
+			"Amber": {"code": "AM", "transmission": 40},
+			"White Lens / Hex Louver": {"code": "WX", "transmission": 0.5},
+			"Clear Optical Lens": {"code": "OP", "transmission": 0},
 		}
 		frappe.db.get_value = lambda _doctype, name, *_args, **_kwargs: records[name]
-
-		class Option(dict):
-			__getattr__ = dict.get
-
-		def lenses(*names):
-			options = [Option(option_type="Lens Appearance", lens_appearance=n, is_active=1) for n in names]
-			return module.template_lenses({"allowed_options": options})
-
-		# Louvers only (ILL-CR01): the first of each base lens, White before Clear.
-		found = lenses(
-			"Clear Optical Lens / Hex Louver", "White Lens / Linear Louver", "White Lens / Hex Louver"
-		)
+		options = [
+			{"option_type": "Lens Appearance", "lens_appearance": name, "is_active": active}
+			for name, active in (
+				("Amber", 1),
+				("Black", 0),
+				("White Lens / Hex Louver", 1),
+				("Clear Optical Lens", 1),
+				("White", 1),
+			)
+		]
+		# White keeps its place in front; a lens this code has never heard of needs only its record.
 		self.assertEqual(
-			list(found.items()),
-			[
-				("white", ("White Lens / Linear Louver", 0.56)),
-				("clear", ("Clear Optical Lens / Hex Louver", 0.9)),
-			],
+			module.template_lenses({"allowed_options": options}),
+			(
+				[("White", 0.56), ("Amber", 0.4), ("White Lens / Hex Louver", 0.5)],
+				["Clear Optical Lens"],
+			),
 		)
-		# The plain lens wins its column, wherever it is in the list.
-		self.assertEqual(lenses("White Lens / Hex Louver", "White"), {"white": ("White", 0.5)})
-		self.assertEqual(lenses("White Drop Lens"), {})
 
 	def test_only_per_foot_levels_count(self):
 		module = self.module()

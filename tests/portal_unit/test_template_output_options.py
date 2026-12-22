@@ -64,10 +64,21 @@ class OutputOptions(unittest.TestCase):
 		groups = {row["lens_group"] for row in self.module().table(lenses, TAPES, LEVELS)}
 		self.assertEqual(groups, {"White & Frosted Lenses", "Clear & Black Lenses"})
 
-	def test_louvered_lenses_are_named_by_their_base_lens(self):
-		lenses = [("White Lens / Linear Louver", 0.56), ("Clear Optical Lens / Hex Louver", 1.0)]
-		groups = {row["lens_group"] for row in self.module().table(lenses, TAPES, LEVELS)}
-		self.assertEqual(groups, {"White Lens", "Clear Optical Lens"})
+	def groups(self, *lenses):
+		rows = self.module().table(list(lenses), TAPES, LEVELS)
+		return list(dict.fromkeys(row["lens_group"] for row in rows))
+
+	def test_louvered_lenses_share_their_base_lens_name(self):
+		white, hexa, linear = "White", "White Lens / Hex Louver", "White Lens / Linear Louver"
+		self.assertEqual(self.groups((white, 0.56), (hexa, 0.56), (linear, 0.56)), ["White Lens"])
+		self.assertEqual(
+			self.groups((hexa, 0.56), (linear, 0.56), ("Clear Optical Lens / Hex Louver", 1.0)),
+			["White Lens", "Clear Optical Lens"],
+		)
+		# A louver with numbers of its own is named in full.
+		self.assertEqual(self.groups((white, 0.56), (hexa, 0.25)), ["White Lens", hexa])
+		# One group of different lenses: their names, not "Other Lenses".
+		self.assertEqual(self.groups((white, 0.56), ("White Drop Lens", 0.56)), ["White & White Drop Lenses"])
 
 	def test_the_highest_wattage_and_shortest_run_of_equal_tapes(self):
 		tapes = [(100, None, 0.8, 45), (100, None, 0.9, 40)]
