@@ -13,8 +13,9 @@ for each of the template's allowed tape offerings and active Lens Appearance opt
 2026-12-22: every lens, each on its own, with the Transmission of its own record; an offering
 limited to one lens counts for that lens only). Each value goes to the one fixture output level
 (lm/ft, never lm/sqft) nearest to it; when two land on the same level the nearer one wins.
-Levels no lens reaches are left out; a lens that does not reach a level shows a dash. A lens
-with no Transmission is left out, with a warning.
+Levels no lens reaches are left out; a lens that does not reach a level shows a dash. A
+Transmission of 0 means the lens loses no light, 100% (owner, 2026-12-22: the clear optical
+lenses); the lens record requires the field, so it is never left empty.
 """
 
 import math
@@ -71,7 +72,7 @@ def table(lenses, tapes, levels):
 
 
 def transmission_fraction(value):
-	"""Pure: 0.56 or 56 -> 0.56; empty counts as 100%."""
+	"""Pure: 0.56 or 56 -> 0.56; 0 (no light lost) counts as 100%."""
 	if not value:
 		return 1.0
 	value = float(value)
@@ -93,20 +94,18 @@ def lens_records(names):
 
 
 def template_lenses(template):
-	"""([(lens name, transmission fraction)], [names of the lenses with no Transmission]) of the
-	template's active Lens Appearance options."""
+	"""[(lens name, transmission fraction)] of the template's active Lens Appearance options."""
 	records = lens_records(
 		option.get("lens_appearance")
 		for option in template.get("allowed_options") or []
 		if option.get("option_type") == "Lens Appearance" and option.get("is_active") != 0
 	)
-	lenses = [(r["name"], transmission_fraction(r["transmission"])) for r in records if r["transmission"]]
-	return lenses, [r["name"] for r in records if not r["transmission"]]
+	return [(r["name"], transmission_fraction(r["transmission"])) for r in records]
 
 
 def rows_for(template):
 	"""The template's delivered lumens rows, read from its options, tape offerings and levels."""
-	lenses, _missing = template_lenses(template)
+	lenses = template_lenses(template)
 	from illumenate_lighting.illumenate_lighting.api.item_availability import allowed_tape_offering_rows
 	from illumenate_lighting.illumenate_lighting.api.tape_strips import strip_setup
 
@@ -144,10 +143,3 @@ def refresh(template):
 		template.set(FIELD, template_preassembled.delivered_lumens_rows(template))
 		return
 	template.set(FIELD, rows_for(template))
-	missing = template_lenses(template)[1]
-	if missing:
-		frappe.msgprint(
-			f"Not in Delivered Lumens and Output Options, because Transmission is empty: {', '.join(missing)}",
-			indicator="orange",
-			alert=True,
-		)

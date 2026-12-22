@@ -33,7 +33,7 @@ class TestManufacturingGenerator(FrappeTestCase):
 
 		# Create attribute docs
 		self._ensure({"doctype": "ilL-Attribute-Finish", "finish_name": self.finish_code, "code": self.finish_code})
-		self._ensure({"doctype": "ilL-Attribute-Lens Appearance", "label": self.lens_appearance_code, "code": self.lens_appearance_code})
+		self._ensure({"doctype": "ilL-Attribute-Lens Appearance", "label": self.lens_appearance_code, "code": self.lens_appearance_code, "transmission": 100})
 		self._ensure({"doctype": "ilL-Attribute-Mounting Method", "label": self.mounting_method_code, "code": self.mounting_method_code})
 		self._ensure({
 			"doctype": "ilL-Attribute-Endcap Style",

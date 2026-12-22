@@ -95,10 +95,8 @@ class DeliveredLumens(unittest.TestCase):
 		# White keeps its place in front; a lens this code has never heard of needs only its record.
 		self.assertEqual(
 			module.template_lenses({"allowed_options": options}),
-			(
-				[("White", 0.56), ("Amber", 0.4), ("White Lens / Hex Louver", 0.5)],
-				["Clear Optical Lens"],
-			),
+			# 0 is a lens that loses no light (owner, 2026-12-22), not a lens to leave out.
+			[("White", 0.56), ("Amber", 0.4), ("White Lens / Hex Louver", 0.5), ("Clear Optical Lens", 1.0)],
 		)
 
 	def test_only_per_foot_levels_count(self):
@@ -108,6 +106,7 @@ class DeliveredLumens(unittest.TestCase):
 		self.assertFalse(module.per_foot({"output_level_name": "550 lm / sqft"}))
 		self.assertEqual(module.transmission_fraction(56), 0.56)
 		self.assertEqual(module.transmission_fraction(0.56), 0.56)
+		self.assertEqual(module.transmission_fraction(0), 1.0)
 		self.assertEqual(module.transmission_fraction(None), 1.0)
 
 

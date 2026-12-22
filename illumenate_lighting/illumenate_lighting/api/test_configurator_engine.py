@@ -35,7 +35,7 @@ class TestConfiguratorEngine(FrappeTestCase):
 
 		self._ensure({"doctype": "ilL-Attribute-Finish", "finish_name": self.finish_code, "code": self.finish_code})
 		self._ensure(
-			{"doctype": "ilL-Attribute-Lens Appearance", "label": self.lens_appearance_code, "code": self.lens_appearance_code}
+			{"doctype": "ilL-Attribute-Lens Appearance", "label": self.lens_appearance_code, "code": self.lens_appearance_code, "transmission": 100}
 		)
 		self._ensure(
 			{"doctype": "ilL-Attribute-Mounting Method", "label": self.mounting_method_code, "code": self.mounting_method_code}
@@ -1867,7 +1867,7 @@ class TestConfiguratorEngine(FrappeTestCase):
 		# Create a new lens appearance that doesn't have a mapping
 		unmapped_lens = "UNMAPPED-LENS"
 		self._ensure(
-			{"doctype": "ilL-Attribute-Lens Appearance", "label": unmapped_lens, "code": unmapped_lens}
+			{"doctype": "ilL-Attribute-Lens Appearance", "label": unmapped_lens, "code": unmapped_lens, "transmission": 100}
 		)
 
 		# Add the lens appearance to allowed options for the template
@@ -3186,7 +3186,7 @@ class TestCascadingConfiguratorAPI(FrappeTestCase):
 		# but is NOT listed in the ilL-Rel-Profile Lens child rows.
 		other_lens_code = "LENS-OTHER"
 		self._ensure(
-			{"doctype": "ilL-Attribute-Lens Appearance", "label": other_lens_code, "code": other_lens_code}
+			{"doctype": "ilL-Attribute-Lens Appearance", "label": other_lens_code, "code": other_lens_code, "transmission": 100}
 		)
 		self._ensure(
 			{

@@ -23,7 +23,7 @@ class TestilLConfiguredFixture(FrappeTestCase):
 		# Ensure basic attributes exist
 		self._ensure({"doctype": "ilL-Attribute-Finish", "finish_name": self.finish_code, "code": "WH"})
 		self._ensure(
-			{"doctype": "ilL-Attribute-Lens Appearance", "label": self.lens_appearance_code, "code": "MC"}
+			{"doctype": "ilL-Attribute-Lens Appearance", "label": self.lens_appearance_code, "code": "MC", "transmission": 100}
 		)
 		self._ensure(
 			{"doctype": "ilL-Attribute-Mounting Method", "label": self.mounting_method_code, "code": "SV"}
