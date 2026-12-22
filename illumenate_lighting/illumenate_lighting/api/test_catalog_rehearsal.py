@@ -99,6 +99,7 @@ class CatalogRehearsalFixture:
 								"protocol": "DMX512" if value == "DMX" else value
 							},
 							"ilL-Attribute-LED Package": {"spectrum_type": "Static White"},
+							"ilL-Attribute-Lens Appearance": {"transmission": 100},
 							"ilL-Attribute-Output Level": {"value": 400},
 							"ilL-Attribute-SDCM": {"sdcm": int(self.prefix[-6:], 36) % 10000000},
 							"ilL-Attribute-Output Voltage": {"dc_voltage": "24V"},

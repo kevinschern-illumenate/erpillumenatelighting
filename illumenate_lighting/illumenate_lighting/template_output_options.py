@@ -162,7 +162,7 @@ def multi_strip_tape(tape, strip_count, strip_mode, watts_override=None):
 
 def rows_for(template):
 	"""The template's Output Options rows, read from its options, tape offerings and levels."""
-	lenses, _missing = template_lenses(template)
+	lenses = template_lenses(template)
 	from illumenate_lighting.illumenate_lighting.api import tape_strips
 	from illumenate_lighting.illumenate_lighting.api.item_availability import allowed_tape_offering_rows
 

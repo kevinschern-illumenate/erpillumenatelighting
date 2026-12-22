@@ -64,6 +64,8 @@ class TestCatalogImport(IntegrationTestCase):
 					for required in self.schema["doctypes"][doctype]["fields"]:
 						if required.get("reqd") and required["fieldtype"] == "Data":
 							values.setdefault(required["fieldname"], name)
+					if doctype == "ilL-Attribute-Lens Appearance":
+						values["transmission"] = 100
 					self.seed(doctype, **values)
 				names[doctype, value] = name
 
