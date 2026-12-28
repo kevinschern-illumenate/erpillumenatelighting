@@ -6,13 +6,17 @@
    4. Sync to Webflow (with a Webflow Product) or Publish Spec Sheet (without one): publishes
       the waiting sheet, then syncs.
    Each step leads to the next (Preview's Generate, Generate's Publish & Sync), and each can be
-   run on its own from the menu. The template must be saved first. */
+   run on its own from the menu. The template must be saved first.
+   A template with an outside Brand has no Preview or Generate: Upload Vendor Spec takes the vendor's
+   PDF to the same approval step (vendor_spec.py). */
 (() => {
     const JOB = 'illumenate_lighting.illumenate_lighting.spec_sheet_job.';
     const CHECK = 'illumenate_lighting.illumenate_lighting.spec_sheet_check.check_template';
+    const VENDOR = 'illumenate_lighting.illumenate_lighting.vendor_spec.use_uploaded_pdf';
     const POLL_MS = 3000;
     const escape = text => frappe.utils.escape_html(String(text == null ? '' : text));
     const list = items => `<ul>${items.map(item => `<li>${escape(item)}</li>`).join('')}</ul>`;
+    const vendor = frm => Boolean(frm.doc.__onload && frm.doc.__onload.vendor_spec);
     const args = frm => ({template_doctype: frm.doctype, template_id: frm.doc.name});
 
     function saved(frm) {
@@ -103,6 +107,27 @@
         });
     }
 
+    function uploadVendor(frm) {
+        if (!saved(frm)) return;
+        new frappe.ui.FileUploader({
+            doctype: frm.doctype,
+            docname: frm.doc.name,
+            allow_multiple: false,
+            restrictions: {allowed_file_types: ['.pdf']},
+            on_success(file) {
+                frappe.call({
+                    method: VENDOR,
+                    args: {...args(frm), file: file.name},
+                    freeze: true,
+                    freeze_message: __('Checking the PDF...'),
+                }).then(r => {
+                    frm.reload_doc();
+                    if (r && r.message) showGenerated(frm, r.message, []);
+                });
+            },
+        });
+    }
+
     function showGenerated(frm, status, warnings) {
         const linked = Boolean(frm.doc.webflow_product);
         const note = status.pending
@@ -112,7 +137,7 @@
             ? (linked ? __('Publish & Sync to Webflow') : __('Publish Spec Sheet'))
             : (linked ? __('Sync to Webflow') : null);
         const dialog = new frappe.ui.Dialog({
-            title: __('Spec Sheet Generated: {0}', [frm.doc.name]),
+            title: vendor(frm) ? __('Vendor Spec Sheet: {0}', [frm.doc.name]) : __('Spec Sheet Generated: {0}', [frm.doc.name]),
             size: 'extra-large',
             fields: [{fieldtype: 'HTML', fieldname: 'body'}],
             secondary_action_label: __('Done'),
@@ -205,7 +230,7 @@
                 confirm(
                     linked ? __('Publish & Sync to Webflow') : __('Publish Spec Sheet'),
                     (state.stale ? STALE() : '')
-                    + `<p>${__('This publishes the spec sheet generated on {0}: the stable link, the portal and the configurators switch to it.', [escape(when)])}`
+                    + `<p>${__('This publishes the spec sheet from {0}: the stable link, the portal and the configurators switch to it.', [escape(when)])}`
                     + (linked ? ` ${__('Then the Webflow Product is synced.')}` : '') + '</p>'
                     + `<p><a href="${escape(state.pending)}" target="_blank" rel="noopener">${__('View the spec sheet waiting for approval')}</a></p>`,
                     {
@@ -214,9 +239,11 @@
                     }
                 );
             } else if (!linked) {
-                frappe.msgprint(__('No spec sheet is waiting for approval. Use Spec Sheet > Generate to make one.'));
+                frappe.msgprint(vendor(frm)
+                    ? __('No spec sheet is waiting for approval. Use Spec Sheet > Upload Vendor Spec to add one.')
+                    : __('No spec sheet is waiting for approval. Use Spec Sheet > Generate to make one.'));
             } else if (!state.current) {
-                sync(frm, __('This template has no spec sheet yet, so its spec sheet link on Webflow will not work until one is generated and published.'));
+                sync(frm, __('This template has no spec sheet yet, so its spec sheet link on Webflow will not work until one is added and published.'));
             } else if (state.stale) {
                 confirm(__('Sync to Webflow'), STALE() + `<p>${__('Generate a new spec sheet first, or sync with the current one?')}</p>`, {
                     secondary: [__('Generate first'), () => generate(frm)],
@@ -239,8 +266,12 @@
             const group = __('Spec Sheet');
             const linked = Boolean(frm.doc.webflow_product);
             frm.add_custom_button(__('Apply Spec Calculations'), () => window.illApplySpecCalculations(frm), group);
-            frm.add_custom_button(__('Preview'), () => window.illSpecPreview(frm), group);
-            frm.add_custom_button(__('Generate'), () => generate(frm), group);
+            if (vendor(frm)) {
+                frm.add_custom_button(__('Upload Vendor Spec'), () => uploadVendor(frm), group);
+            } else {
+                frm.add_custom_button(__('Preview'), () => window.illSpecPreview(frm), group);
+                frm.add_custom_button(__('Generate'), () => generate(frm), group);
+            }
             frm.add_custom_button(linked ? __('Sync to Webflow') : __('Publish Spec Sheet'), () => publishOrSync(frm), group);
             // Owner, 2026-11-11: accent with primary text when it also syncs; light blue with
             // secondary text when it only makes the spec. First in the toolbar, left of Actions.

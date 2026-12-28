@@ -41,6 +41,7 @@ LENGTH_METADATA = "__length_metadata__"
 COVERAGE_METADATA = "__coverage_metadata__"
 FEED_PAIRS = (("Start Feed Direction", "Start Feed Length"), ("End Feed Direction", "End Feed Length"))
 OUT_OF_SCOPE_BRANDS = ("lighting_206",)
+VENDOR_SHEET_MISSING = "no vendor spec sheet; use Upload Vendor Spec on the template"
 # Staff who may run the schedule pre-flight (``preflight``), besides System Managers.
 PREFLIGHT_CAPABILITIES = ("support", "sales", "engineering", "design_review", "catalog")
 # Who may read ``readiness`` besides System Managers: the Spec Submittal Readiness page's readers.
@@ -809,6 +810,7 @@ def resolve(schedule, line):
 	came from: ``build``, ``part_number`` or ``default``.
 	"""
 	from illumenate_lighting.illumenate_lighting.portal.packets import _part_number
+	from illumenate_lighting.illumenate_lighting.vendor_spec import uses_vendor_spec
 
 	if line.get("manufacturer_type") not in ("ILLUMENATE", "ACCESSORY"):
 		return None
@@ -862,6 +864,8 @@ def resolve(schedule, line):
 		"build": {"doctype": build_doctype, "name": build_name} if build_doctype else None,
 		"config_hash": build.get("config_hash"),
 		"sheet_url": sheet,
+		# An outside brand's own PDF: used as it is, never filled.
+		"vendor": uses_vendor_spec(template_doctype, template),
 		"part_number": part_number,
 		"steps": found["steps"],
 		"sources": found["sources"],
@@ -909,6 +913,7 @@ def _sheet_report(template_doctype, template, rows=None):
 	"""One template's generated sheet: what a packet would get from it, and why not."""
 	from illumenate_lighting.illumenate_lighting.api import spec_sheet_fill
 	from illumenate_lighting.illumenate_lighting.api.spec_submittal import _get_file_doc_by_url
+	from illumenate_lighting.illumenate_lighting.vendor_spec import uses_vendor_spec
 
 	rows = configurator_rows(template_doctype, template) if rows is None else rows
 	entry = {
@@ -922,7 +927,14 @@ def _sheet_report(template_doctype, template, rows=None):
 		"sheet_version": None,
 		"stale_steps": {},
 		"reasons": [],
+		"vendor": uses_vendor_spec(template_doctype, template),
 	}
+	if entry["vendor"]:
+		entry["reasons"].append(
+			"vendor spec sheet, included as it is" if entry["spec_sheet"] else VENDOR_SHEET_MISSING
+		)
+		entry.update(ready=bool(entry["spec_sheet"]), stale=False)
+		return entry
 	if not entry["steps"]:
 		entry["reasons"].append("no Part Number Builder steps; save the template to rebuild them")
 	if not entry["spec_sheet"]:
@@ -1024,7 +1036,13 @@ def regenerate_stale(apply=False, include_without_form=False):
 		entry
 		for entry in readiness()["templates"]
 		if entry["stale"]
-		or (include_without_form and entry["spec_sheet"] and not entry["has_form"] and "error" not in entry)
+		or (
+			include_without_form
+			and entry["spec_sheet"]
+			and not entry["has_form"]
+			and not entry["vendor"]
+			and "error" not in entry
+		)
 	]
 	if not chosen:
 		return {"applied": False, "to_generate": 0, "skipped": [], "templates": []}
@@ -1041,7 +1059,7 @@ def preflight(schedule_name):
 	"""Before a packet (staff): which lines will get a filled generated spec sheet, and why the
 	others will not. Read only; nothing is filled or saved.
 
-	Each line: ``tier`` 1 (filled generated sheet), 3 (older submittal) or None (not an
+	Each line: ``tier`` 1 (filled generated sheet), 2 (a vendor's PDF, as it is), 3 (older submittal) or None (not an
 	ilLumenate template line: other makers, approved literature, 206 Lighting), ``reasons``,
 	the resolved ``steps`` and their ``sources``, and the chosen codes the sheet lacks
 	(``off_sheet``). A sheet that fails while filling (tier 2) can only be found by a packet.
@@ -1084,6 +1102,10 @@ def preflight(schedule_name):
 			reasons=list(resolved["warnings"]),
 		)
 		url = resolved["sheet_url"]
+		if resolved.get("vendor"):
+			entry["tier"] = 2 if url else 3
+			entry["reasons"] = ["vendor spec sheet, included as it is" if url else VENDOR_SHEET_MISSING]
+			continue
 		if not url:
 			entry["tier"] = 3
 			entry["reasons"].insert(0, "the template has no spec sheet; run Generate Spec")

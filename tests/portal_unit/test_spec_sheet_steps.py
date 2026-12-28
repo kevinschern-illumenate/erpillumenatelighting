@@ -745,6 +745,21 @@ class Readiness(unittest.TestCase):
 			doctypes=["ilL-Extrusion-Kit-Template", "ilL-Fixture-Template"],
 		)
 
+	def test_a_vendor_spec_sheet_is_ready_and_never_regenerated(self):
+		def call(module):
+			with unittest.mock.patch(
+				ROOT + ".vendor_spec.uses_vendor_spec", lambda doctype, name: name == "KIT-OLD"
+			):
+				return module.readiness(), module.regenerate_stale(include_without_form=True)
+
+		job = types.ModuleType("spec_sheet_job")
+		job.regenerate_spec_sheets = MagicMock(return_value={"applied": False})
+		(report, _result), _frappe = self.run_service(call, job)
+		entry = next(row for row in report["templates"] if row["template"] == "KIT-OLD")
+		self.assertEqual((entry["ready"], entry["stale"]), (True, False))
+		self.assertEqual(entry["reasons"], ["vendor spec sheet, included as it is"])
+		self.assertEqual(job.regenerate_spec_sheets.call_args.kwargs["templates"], ["ILL-SH01-SW"])
+
 	def test_a_sheet_that_matches_its_template_is_not_stale(self):
 		with service() as (module, _frappe):
 			from illumenate_lighting.illumenate_lighting.api import spec_sheet_fill

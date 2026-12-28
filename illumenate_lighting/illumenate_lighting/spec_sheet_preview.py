@@ -53,7 +53,10 @@ def preview_inputs(template_doctype, template_id):
 	"""What the preview needs: the spec sheet data, the page HTML, the scripts, and what
 	Generate Spec would still refuse the template for."""
 	from illumenate_lighting.illumenate_lighting.spec_sheet_check import check
+	from illumenate_lighting.illumenate_lighting.vendor_spec import refuse_generation
 
+	template = frappe.get_doc(template_doctype, template_id)
+	refuse_generation(template)
 	data = spec_sheet_data.get_spec_sheet_data(template_doctype, template_id, check_ready=False)
 	brand = (data.get("context") or {}).get("brand")
 	if brand != BRAND:
@@ -66,7 +69,7 @@ def preview_inputs(template_doctype, template_id):
 		response.raise_for_status()
 	except requests.RequestException as error:
 		frappe.throw(_("The spec sheet page {0} could not be downloaded: {1}").format(url, error))
-	missing = check(frappe.get_doc(template_doctype, template_id))["missing"]
+	missing = check(template)["missing"]
 	return {
 		"data": data,
 		"html": response.text,

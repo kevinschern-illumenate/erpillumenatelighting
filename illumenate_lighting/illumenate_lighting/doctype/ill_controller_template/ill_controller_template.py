@@ -4,7 +4,7 @@
 import frappe
 from frappe.model.document import Document
 
-from illumenate_lighting.illumenate_lighting import template_link, template_listing
+from illumenate_lighting.illumenate_lighting import template_link, template_listing, vendor_spec
 from illumenate_lighting.illumenate_lighting.doctype.ill_driver_template.ill_driver_template import (
 	_normalise_axis_value,
 )
@@ -27,6 +27,10 @@ CONTROLLER_SCALAR_OPTION_TYPES = ("Channels", "Zones", "Wireless Protocol", "Out
 
 
 class ilLControllerTemplate(Document):
+	def onload(self):
+		# The Spec Sheet menu offers Upload Vendor Spec instead of Generate (template_spec_sheet.js).
+		self.set_onload("vendor_spec", bool(vendor_spec.vendor_brand(self)))
+
 	def on_update(self):
 		if not template_link.on_template_update(self):
 			template_listing.push_to_product(self)

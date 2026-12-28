@@ -16,6 +16,7 @@
   "product_category",
   "is_active",
   "series",
+  "brand",
   "target_brands",
   "sku_series_code",
   "webflow_product",
@@ -113,6 +114,13 @@
    "fieldtype": "Link",
    "label": "Series",
    "options": "ilL-Attribute-Series"
+  },
+  {
+   "description": "Who makes the product. Blank or our own brand: the spec sheet is generated. Any other brand: upload the vendor's PDF instead (Spec Sheet > Upload Vendor Spec). The website it is listed on is Target Brand.",
+   "fieldname": "brand",
+   "fieldtype": "Link",
+   "label": "Brand",
+   "options": "Brand"
   },
   {
    "fieldname": "target_brands",
@@ -325,7 +333,7 @@
  "index_web_pages_for_search": 1,
  "istable": 0,
  "links": [],
- "modified": "2026-11-11 21:31:07.000000",
+ "modified": "2026-12-28 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "ilLumenate Lighting",
  "name": "ilL-Controller-Template",
