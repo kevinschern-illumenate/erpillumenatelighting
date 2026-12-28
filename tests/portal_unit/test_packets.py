@@ -591,6 +591,32 @@ class GeneratedGather(unittest.TestCase):
 		self.assertEqual(errors, [])
 		self.assertEqual(manifest[0]["status"], "included")
 
+	def vendor_line(self, sheet_url):
+		return self.gather(
+			self.fixture_row(),
+			resolved={
+				"template_doctype": "ilL-Controller-Template",
+				"template": "E16-S-MK3",
+				"build": None,
+				"sheet_url": sheet_url,
+				"part_number": "E16-S MK3",
+				"warnings": ["not shown"],
+				"vendor": True,
+			},
+		)
+
+	def test_a_vendor_spec_sheet_goes_in_as_it_is(self):
+		lines, warnings, saved = self.vendor_line("/files/advatek.pdf")
+		self.assertEqual((saved, warnings), ([], []))
+		self.assertEqual(lines[0]["spec_document_url"], "/files/advatek.pdf")
+		self.assertEqual((lines[0]["source_kind"], lines[0]["generated_tier"]), ("template_spec_sheet", 2))
+		self.assertEqual(lines[0]["build"], {"doctype": "ilL-Controller-Template", "name": "E16-S-MK3"})
+		self.stubs[ROOT + ".api.spec_sheet_fill"].fill.assert_not_called()
+
+	def test_a_vendor_product_without_its_pdf_says_so(self):
+		lines, _warnings, _saved = self.vendor_line(None)
+		self.assertIn("no vendor spec sheet", lines[0]["warnings"][0])
+
 	def test_a_sheet_without_form_fields_falls_back_to_the_old_submittal_with_a_note(self):
 		lines, warnings, saved = self.gather(self.fixture_row(), inspect={"has_form": False, "steps": {}})
 		self.assertEqual(saved, [])

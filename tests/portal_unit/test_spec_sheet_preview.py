@@ -19,6 +19,8 @@ class SpecSheetPreview(unittest.TestCase):
 		self.requests.get = MagicMock(return_value=MagicMock(text="<html>page</html>"))
 		check = types.ModuleType(ROOT + ".spec_sheet_check")
 		check.check = lambda template: {"missing": ["Hero Image"]}
+		vendor = types.ModuleType(ROOT + ".vendor_spec")
+		self.refuse = vendor.refuse_generation = MagicMock()
 		package = types.ModuleType(ROOT)
 		package.spec_sheet_data = self.data
 		context = load_service(
@@ -27,11 +29,18 @@ class SpecSheetPreview(unittest.TestCase):
 				ROOT: package,
 				ROOT + ".spec_sheet_data": self.data,
 				ROOT + ".spec_sheet_check": check,
+				ROOT + ".vendor_spec": vendor,
 				"requests": self.requests,
 			},
 		)
 		self.module, self.frappe = context.__enter__()
 		self.addCleanup(context.__exit__, None, None, None)
+
+	def test_an_outside_brands_template_has_no_preview(self):
+		self.refuse.side_effect = ValueError("vendor")
+		with self.assertRaisesRegex(ValueError, "vendor"):
+			self.module.preview_inputs("ilL-Controller-Template", "E16-S-MK3")
+		self.requests.get.assert_not_called()
 
 	def test_page_follows_the_workflows_product_type_slugs(self):
 		self.assertEqual(

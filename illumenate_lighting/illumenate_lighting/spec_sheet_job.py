@@ -63,6 +63,9 @@ def generate_spec_sheet(template_doctype, template_id, brand=None):
 	n8n_config.require_doctype_in_scope(template_doctype)
 	require_template_access(template_doctype, template_id)
 	template = frappe.get_doc(template_doctype, template_id)
+	from illumenate_lighting.illumenate_lighting.vendor_spec import refuse_generation
+
+	refuse_generation(template)
 	brand = _brand(template, brand)
 	n8n_config.require_brand_in_scope(brand)
 	# What the spec sheet needs (owner, 2026-11-03): stop and list what is missing.
@@ -303,6 +306,8 @@ def spec_sheet_state(template_doctype, template_id):
 	def created(url):
 		return frappe.db.get_value("File", {"file_url": url}, "creation") if url else None
 
+	from illumenate_lighting.illumenate_lighting.vendor_spec import uses_vendor_spec
+
 	newest = row.get(PENDING) or row.spec_sheet
 	newest_created = created(newest)
 	return {
@@ -310,7 +315,9 @@ def spec_sheet_state(template_doctype, template_id):
 		"pending": row.get(PENDING),
 		"pending_created": created(row.get(PENDING)),
 		"public_url": row.spec_sheet_public_url,
-		"stale": is_stale(row.modified, newest_created),
+		# A vendor's PDF is not made from the template, so saving the template does not date it.
+		"stale": is_stale(row.modified, newest_created)
+		and not uses_vendor_spec(template_doctype, template_id),
 	}
 
 
@@ -396,8 +403,12 @@ def plan_regeneration(statuses=DEFAULT_STATUSES, names=None, doctypes=None):
 				skipped.append({**entry, "reason": "no Target Brand"})
 				continue
 			from illumenate_lighting.illumenate_lighting.spec_sheet_check import check, page_slug
+			from illumenate_lighting.illumenate_lighting.vendor_spec import vendor_brand
 
 			template = frappe.get_doc(doctype, row.name)
+			if vendor_brand(template):
+				skipped.append({**entry, "reason": "vendor spec sheet"})
+				continue
 			readiness = check(template)
 			entry["webflow_page"] = page_slug(template)
 			if readiness["missing"]:

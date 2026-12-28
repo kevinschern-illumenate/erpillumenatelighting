@@ -24,6 +24,9 @@ Required for Extrusion Kits:
 
 Warnings: certifications without a Badge Image, component types without a Component Image.
 
+An outside brand's template (``vendor_spec``) needs only its Target Brand, name, category and the
+vendor's PDF.
+
 Other template types get their own required fields when their Webflow page is built.
 """
 
@@ -93,9 +96,11 @@ def webflow_site(brand):
 def check(template):
 	"""Returns {"missing": [...], "warnings": [...], "page_url": url or None}."""
 	from illumenate_lighting.illumenate_lighting.template_images import template_brand
+	from illumenate_lighting.illumenate_lighting.vendor_spec import NO_PDF, has_vendor_sheet, vendor_brand
 
 	missing, warnings = [], []
 	get = template.get
+	vendor = vendor_brand(template)
 	brand = template_brand(template)
 	if not brand:
 		missing.append("Target Brand (one enabled row)")
@@ -106,9 +111,9 @@ def check(template):
 		("hero_image", "Hero Image"),
 		("dimensions_image", "Dimensions Image"),
 	):
-		if not (get(field) or "").strip():
+		if not vendor and not (get(field) or "").strip():
 			missing.append(label)
-	if not any((row.get("spec_value") or "").strip() for row in get("specifications") or []):
+	if not vendor and not any((row.get("spec_value") or "").strip() for row in get("specifications") or []):
 		missing.append("Specifications (at least one row with a value)")
 	from illumenate_lighting.illumenate_lighting.web_listing_schema import (
 		template_category,
@@ -122,6 +127,10 @@ def check(template):
 			else "Product Category"
 		)
 		missing.append(label)
+	if vendor:
+		if not has_vendor_sheet(template):
+			missing.append(NO_PDF)
+		return {"missing": missing, "warnings": warnings, "page_url": None}
 	steps = get("part_no_configurator") or []
 	if not steps:
 		missing.append("Part No. Configurator (at least one step)")

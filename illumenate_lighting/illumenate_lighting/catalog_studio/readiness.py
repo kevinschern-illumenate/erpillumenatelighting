@@ -105,6 +105,7 @@ SAME_GAP = {
 }
 # Longer text the reports start with a field's label (checked after SAME_GAP, first match wins).
 LABEL_PREFIXES = (
+	("Vendor Spec Sheet", "spec_sheet"),
 	("Dimensions (or width and height) on Default Profile Spec", "default_profile_spec"),
 	("Default Profile Spec", "default_profile_spec"),
 	("Specifications", "specifications"),
@@ -314,7 +315,9 @@ def spec_sheet_rows(doctype, name, label, result):
 				name,
 				problem,
 				field=field,
-				fix="Generate Spec stops until this is filled in",
+				fix="Use Upload Vendor Spec on the template"
+				if field == "spec_sheet"
+				else "Generate Spec stops until this is filled in",
 				**common,
 			)
 		)

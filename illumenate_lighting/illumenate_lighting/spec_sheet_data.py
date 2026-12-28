@@ -411,7 +411,9 @@ def get_spec_sheet_data(template_doctype, template_id, brand=None, check_ready=T
 	brand = _brand(template, brand)
 	if frappe.parse_json(check_ready) if isinstance(check_ready, str) else check_ready:
 		from illumenate_lighting.illumenate_lighting.spec_sheet_check import check
+		from illumenate_lighting.illumenate_lighting.vendor_spec import refuse_generation
 
+		refuse_generation(template)
 		missing = check(template)["missing"]
 		if missing:
 			frappe.throw(

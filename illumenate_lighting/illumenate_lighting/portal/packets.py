@@ -199,7 +199,7 @@ def generated_enabled():
 TIER_FILLED, TIER_UNFILLED, TIER_OLDER = 1, 2, 3
 TIER_NAMES = {
 	TIER_FILLED: "filled generated spec sheet",
-	TIER_UNFILLED: "unfilled generated spec sheet",
+	TIER_UNFILLED: "unfilled spec sheet",
 	TIER_OLDER: "older submittal",
 }
 
@@ -246,6 +246,30 @@ def _generated_sheet(schedule, line, entry, warnings, job_name):
 	if not resolved:
 		return False
 	template = resolved["template"]
+	if resolved.get("vendor"):
+		if not resolved["sheet_url"]:
+			return _older_path(
+				entry, warnings, label, f"{template} has no vendor spec sheet; upload it on the template"
+			)
+		# We only resell these: the vendor's PDF goes in as it is, with nothing added.
+		entry.update(
+			spec_document_url=resolved["sheet_url"],
+			has_submittal=True,
+			source_kind="template_spec_sheet",
+			filled_required=False,
+			build=resolved["build"] or {"doctype": resolved["template_doctype"], "name": template},
+			generated_tier=TIER_UNFILLED,
+			provenance={
+				"template_type": resolved["template_doctype"],
+				"template": template,
+				"source_url": resolved["sheet_url"],
+				"part_number": resolved["part_number"],
+				"generated_tier": TIER_UNFILLED,
+				"vendor": True,
+			},
+		)
+		entry.pop("render_error", None)
+		return True
 	if not resolved["sheet_url"]:
 		return _older_path(
 			entry, warnings, label, f"{template} has no spec sheet; run Generate Spec on the template"
