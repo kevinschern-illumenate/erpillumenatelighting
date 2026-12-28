@@ -18,6 +18,7 @@ const record = {
   sublabel: t.sublabel || '',
   product_slug: String(t.template_code || t.name || '').toLowerCase(),
   // A controller sheet's SERIES block (owner, 2026-12-02): the template's Series code and name.
+  // A Pre-Assembled fixture's is its SKU Series Code, the start of its part numbers (2026-12-28).
   series_code: t.series_code || '',
   series_name: t.series_name || '',
   product_type: ctx.product_type || legacy.product_type,

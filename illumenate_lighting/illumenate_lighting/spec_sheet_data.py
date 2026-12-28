@@ -131,6 +131,8 @@ def _clean(value):
 
 def template_section(template):
 	"""Everything the template owns: all its fields and tables."""
+	from illumenate_lighting.illumenate_lighting import template_preassembled
+
 	data = template.as_dict()
 	result = {
 		key: _clean(value) for key, value in data.items() if key not in DOC_META and not key.startswith("__")
@@ -138,6 +140,9 @@ def template_section(template):
 	result["doctype"] = template.doctype
 	if template.doctype in ("ilL-Controller-Template", "ilL-Driver-Template"):
 		result.update(series_details(result.get("series")))
+	if template_preassembled.is_pre_assembled(template) and result.get("sku_series_code"):
+		# The sheet's SERIES block starts our part numbers: LIN-LNC-SW, not the template code.
+		result["series_code"] = result["sku_series_code"]
 	if template.doctype == "ilL-Driver-Template":
 		from illumenate_lighting.illumenate_lighting.api.webflow_export_v2 import (
 			controller_temperature_text,

@@ -10,7 +10,7 @@ description: >-
 inputs:
   series: {type: pick, doctype: ilL-Attribute-Series, label: Series}
   template_code: {type: text, label: Template code, help: "For example ILL-LN01-SW"}
-  code: {type: text, label: SKU series code, help: "Our part numbers are ILL-<code>-<length>FT-<output>-<CCT>-<finish>, for example LN01"}
+  code: {type: text, label: SKU series code, help: "Starts with LIN- (pre-made lengths, assembled by a vendor), for example LIN-LN01. Our part numbers and Item codes are <code>-<length>FT-<output>-<CCT>-<finish>"}
   name: {type: text, label: Family name, help: For example Slim Linear Pre-Assembled}
   vendor: {type: text, label: Vendor (Supplier), help: The Supplier record the fixtures are bought from}
   power:
@@ -84,7 +84,7 @@ after:
 example:
   series: Example Series
   template_code: ILL-VND-SW
-  code: VND
+  code: LIN-VND
   name: Slim Linear Pre-Assembled
   vendor: Example Vendor
   lengths: [2, 4]

@@ -38,7 +38,7 @@ STORED = {
 	"template_name": "Vendor Linear",
 	# Only the steps the dealer was asked: finish had one value among orderable variants.
 	"selections": {"cct": "4000K", "output_level": "300 lm/ft", "length_code": "4"},
-	"part_number": "ILL-LN01-4-30-40-BK",
+	"part_number": "LIN-LN01-4-30-40-BK",
 	"variant_name": "row-3",
 	"variant_code": "4-30-40-BK",
 	"length_code": "4",
@@ -69,7 +69,7 @@ def line(**values):
 			"fixture_template": "VND-LN01",
 			"accessory_item": "ITM-V3",
 			"variant_selections": json.dumps(STORED),
-			"part_number": "ILL-LN01-4-30-40-BK",
+			"part_number": "LIN-LN01-4-30-40-BK",
 			**values,
 		}
 	)
@@ -108,8 +108,8 @@ class Resolve(unittest.TestCase):
 		self.assertEqual(result["sources"]["7"], "build")
 		# The variant code is not read as step codes: no spurious warnings.
 		self.assertEqual(result["warnings"], [])
-		self.assertEqual(result["part_number"], "ILL-LN01-4-30-40-BK")
-		self.assertEqual(result["text"]["configured_part_number"], "ILL-LN01-4-30-40-BK")
+		self.assertEqual(result["part_number"], "LIN-LN01-4-30-40-BK")
+		self.assertEqual(result["text"]["configured_part_number"], "LIN-LN01-4-30-40-BK")
 		self.assertEqual(
 			result["text"]["line_summary"], "Qty 6 · Length 4 ft · 18W each · Max run 10 fixtures (40 ft)"
 		)
@@ -155,7 +155,7 @@ class Packets(unittest.TestCase):
 
 	def test_the_part_number_is_ours_not_the_vendors(self):
 		module, _frappe = self.module()
-		self.assertEqual(module._part_number(line()), "ILL-LN01-4-30-40-BK")
+		self.assertEqual(module._part_number(line()), "LIN-LN01-4-30-40-BK")
 		# A pending line, like any accessory, shows its Item (none yet).
 		self.assertIsNone(module._part_number(line(accessory_item=None, variant_selections=None)))
 

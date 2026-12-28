@@ -650,8 +650,9 @@ use the same ilL-Fixture-Template as our own fixtures, with **Build Type = Pre-A
 
 **Add a family in Catalog Studio**
 
-1. Recipes → **N12 Pre-assembled linear family**. Enter the series, template code, SKU series code, family
-   name, the vendor's Supplier, Power (Integral or Remote), the stock lengths in feet, the outputs, CCTs and
+1. Recipes → **N12 Pre-assembled linear family**. Enter the series, template code, SKU series code (the
+   start of the part numbers, `LIN-` included, for example `LIN-LNC-SW`), family name,
+   the vendor's Supplier, Power (Integral or Remote), the stock lengths in feet, the outputs, CCTs and
    finishes, the lens and mounting, and starting watts per foot, max run and MSRP per foot.
 2. Review and Apply. You get one purchased Item per length × output × CCT × finish (Item Group
    "Pre-Assembled Fixtures") and a Draft template with a **Stock Variant** row for each.
@@ -674,8 +675,9 @@ Live template also needs an Item and an MSRP on every active variant.
 **How dealers order them:** from the portal (Configure → the fixture, or a schedule line → Configure), the
 desk Quotation / Sales Order dialog (Pre-Assembled Fixture), or by adding the Item from the "Pre-Assembled
 Fixtures" group. Each becomes a schedule line on the variant's Item showing our part number
-(ILL-<SKU series code>-<variant code>); it quotes and orders like any stocked Item, with no BOM or Work
-Order. A Linear Fixture link to a Pre-Assembled template opens the stock fixture configurator, and the
+(`<SKU series code>-<variant code>`, for example `LIN-LNC-SW-20-30K-200-120V-SV-48`, the same as the Item
+code). `LIN-` means pre-made lengths assembled by a vendor; `ILL-` means a fixture we assemble from tape and
+extrusions. The line quotes and orders like any stocked Item, with no BOM or Work Order. A Linear Fixture link to a Pre-Assembled template opens the stock fixture configurator, and the
 linear configurator refuses these templates.
 
 **Not yet:** run planning (type a run length, get stock lengths), System Designer runs, CAD symbols and

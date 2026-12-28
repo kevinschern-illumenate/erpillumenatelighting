@@ -86,7 +86,7 @@ class Configurator(unittest.TestCase):
 		)
 		self.assertEqual([o["value"] for o in result["options"]["length_code"]], ["2", "4"])
 		self.assertEqual([o["label"] for o in result["options"]["length_code"]], ["2 ft", "4 ft"])
-		self.assertEqual(result["part_number_prefix"], "ILL-LN01")
+		self.assertEqual(result["part_number_prefix"], "LIN-LN01")
 		self.assertEqual(result["product"]["product_type"], "Pre-Assembled Linear")
 
 	def test_cascading_narrows_to_reachable_variants(self):
@@ -117,7 +117,7 @@ class Configurator(unittest.TestCase):
 			template="VND-LN01", selections=json.dumps(selections)
 		)
 		self.assertTrue(result["success"], result)
-		self.assertEqual(result["part_number"], "ILL-LN01-4-30-40-BK")
+		self.assertEqual(result["part_number"], "LIN-LN01-4-30-40-BK")
 		self.assertEqual(result["variant"]["item"], "ITM-V3")
 		self.assertEqual(result["variant"]["variant_name"], "row-3")
 		self.assertEqual(result["variant"]["length_code"], "4")
@@ -127,6 +127,15 @@ class Configurator(unittest.TestCase):
 		self.assertEqual(labels["Wattage"], "18 W")
 		self.assertEqual(labels["Delivered lumens"], "1280 lm")
 		self.assertEqual(labels["Max run"], "10 fixtures per feed")
+
+	def test_the_part_number_is_the_sku_series_code_and_the_variant_code(self):
+		# Owner, 2026-12-28: LIN- is a vendor's pre-made length, never ILL-LIN-.
+		module = self.enter()
+		template = {"name": "ILL-LNC-SW", "sku_series_code": "LIN-LNC-SW"}
+		self.assertEqual(
+			module.part_number(template, {"variant_code": "20-30K-200-120V-SV-48"}),
+			"LIN-LNC-SW-20-30K-200-120V-SV-48",
+		)
 
 	def test_validate_needs_every_step(self):
 		module = self.enter()
@@ -185,7 +194,7 @@ SERVER_RESULT = {
 	"success": True,
 	"template_code": "VND-LN01",
 	"template_name": "Vendor Linear",
-	"part_number": "ILL-LN01-4-30-40-BK",
+	"part_number": "LIN-LN01-4-30-40-BK",
 	"selections": {"cct": "4000K", "output_level": "300 lm/ft", "finish": "Black", "length_code": "4"},
 	"variant": {"variant_name": "row-3", "variant_code": "4-30-40-BK", "item": "ITM-V3", "length_code": "4"},
 }
@@ -253,7 +262,7 @@ class Line(unittest.TestCase):
 		self.assertEqual(line.accessory_item, "ITM-V3")
 		self.assertEqual(line.accessory_product_type, "Pre-Assembled Fixtures")
 		# Our part number, never the vendor's.
-		self.assertEqual(line.accessory_item_name, "Vendor Linear · ILL-LN01-4-30-40-BK")
+		self.assertEqual(line.accessory_item_name, "Vendor Linear · LIN-LN01-4-30-40-BK")
 		# Whatever product the line had before is gone.
 		self.assertIsNone(line.configured_fixture)
 		self.assertIsNone(line.tape_neon_template)
@@ -523,11 +532,11 @@ class Desk(unittest.TestCase):
 		self.assertEqual(selections, SERVER_RESULT["selections"])
 		row = result["row_values"]
 		self.assertEqual((row["item_code"], row["qty"]), ("ITM-V3", 5))
-		self.assertEqual(row["description"], "Vendor Linear · ILL-LN01-4-30-40-BK")
+		self.assertEqual(row["description"], "Vendor Linear · LIN-LN01-4-30-40-BK")
 		self.assertEqual(result["accessory_rows"], [])
 		request = json.loads(row["ill_configurator_request"])
 		self.assertEqual((request["family"], request["template"]), ("Pre-Assembled Linear", "VND-LN01"))
-		self.assertEqual(result["item_code"], "ILL-LN01-4-30-40-BK")
+		self.assertEqual(result["item_code"], "LIN-LN01-4-30-40-BK")
 
 
 class PickedItem(unittest.TestCase):

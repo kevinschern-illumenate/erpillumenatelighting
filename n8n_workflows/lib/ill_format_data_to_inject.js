@@ -499,7 +499,9 @@ const mappingScript = `<script>
           // A controller's block is its template's Series (owner, 2026-12-02), not the template
           // code: BLED, "ilLumenate Bluetooth Mesh Decoder". Without a Series, the code and name.
           // Drivers too (2026-12-08): PS, "ilLumenate AC to DC Constant Voltage Power Supply".
-          const controllerSeries = ['Controller', 'Driver'].includes(data.product_type) && data.series_code;
+          // A Pre-Assembled fixture's is its SKU Series Code (2026-12-28): LIN-LNC-SW. ERPNext sends
+          // no series_code for the other fixtures, which keep the template code.
+          const controllerSeries = (['Controller', 'Driver'].includes(data.product_type) || data.fixture_template) && data.series_code;
           const seriesSlug = controllerSeries ? String(data.series_code).toUpperCase() : (data.product_slug || "").toUpperCase();
           const seriesCodes = builderSection.querySelectorAll('#series-code');
           seriesCodes.forEach(el => el.innerText = seriesSlug);

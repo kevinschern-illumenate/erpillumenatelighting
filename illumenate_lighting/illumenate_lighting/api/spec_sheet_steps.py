@@ -832,7 +832,7 @@ def resolve(schedule, line):
 			"warnings": [f"{template} has no Part Number Builder steps; save the template to rebuild them"],
 		}
 	else:
-		# A Pre-Assembled part number is ILL-<SKU Series Code>-<Variant Code>: the variant code is
+		# A Pre-Assembled part number is <SKU Series Code>-<Variant Code> (LIN-...): the variant code is
 		# not step codes, and every step comes from the variant row, so it is not read.
 		stock_fixture = source.get("product_category") == _STOCK_FIXTURE
 		found = selections(

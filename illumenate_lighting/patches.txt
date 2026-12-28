@@ -143,3 +143,4 @@ illumenate_lighting.patches.set_not_fully_launched
 illumenate_lighting.patches.set_fixture_build_type
 illumenate_lighting.patches.create_pre_assembled_item_group
 illumenate_lighting.patches.catalog_studio_builtin_recipes #2026-12-20 rerun: N12 pre-assembled linear family
+illumenate_lighting.patches.catalog_studio_builtin_recipes #2026-12-28 rerun: N12 part numbers start with LIN-

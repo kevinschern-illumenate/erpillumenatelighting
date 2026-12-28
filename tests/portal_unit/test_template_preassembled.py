@@ -320,6 +320,10 @@ class Pure(unittest.TestCase):
 		problems = [problem for _f, problem in module.readiness_issues(template)]
 		self.assertIn("Choose the Power (Integral or Remote)", problems)
 		self.assertIn("Stock Variant V has no Item", problems)
+		self.assertTrue(any(p.startswith("SKU Series Code must start with LIN-") for p in problems))
+		for code, wrong in (("LN01", True), ("ILL-LN01", True), ("LIN-LN01", False)):
+			fields = [f for f, _p in module.readiness_issues(dict(template, sku_series_code=code))]
+			self.assertEqual("sku_series_code" in fields, wrong, code)
 		self.assertIn("Stock Variant V has no MSRP", problems)
 		self.assertIn("No Stock Variant has Delivered Lumens", problems)
 		self.assertTrue(any(p.startswith("Give the variants a Lens") for p in problems))
@@ -374,7 +378,7 @@ def pre_assembled(**overrides):
 		power_mode="Remote (Low Voltage)",
 		input_voltage="24V",
 		dimming_protocol="0-10V",
-		sku_series_code="LN01",
+		sku_series_code="LIN-LN01",
 		housing_width_mm=20,
 		housing_height_mm=30,
 		warranty_years=5,
@@ -797,6 +801,7 @@ class Readiness(unittest.TestCase):
 				template_name="Vendor Linear",
 				build_type="Pre-Assembled",
 				power_mode="Remote (Low Voltage)",
+				sku_series_code="LIN-LN01",
 				housing_width_mm=20,
 				housing_height_mm=30,
 				allowed_options=[option("Lens Appearance", lens_appearance="Frosted")],
@@ -813,6 +818,7 @@ class Readiness(unittest.TestCase):
 			self.assertEqual(module.field_for("Stock Variant V has no Item")[0], "stock_variants")
 			self.assertEqual(module.field_for("Stock Lengths (needs Stock Variants)")[0], "wattage_specs")
 			self.assertEqual(module.field_for("Choose the Power (Integral or Remote)")[0], "power_mode")
+			self.assertEqual(module.field_for("SKU Series Code must start with LIN-")[0], "sku_series_code")
 
 
 if __name__ == "__main__":

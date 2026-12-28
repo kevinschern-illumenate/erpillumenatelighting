@@ -346,7 +346,7 @@ One row = one orderable vendor SKU.
 | Field | Type | Req | Notes |
 |---|---|---|---|
 | `is_active`, `is_default` | Check | | |
-| `variant_code` | Data | ✓ | Our code; the part number is `ILL-{sku_series_code}-{variant_code}` unless D6 says otherwise |
+| `variant_code` | Data | ✓ | Our code; the part number is `{sku_series_code}-{variant_code}` (D6), for example `LIN-LNC-SW-20-30K-200-120V-SV-48` |
 | `nominal_length_in` | Float | ✓ | The orderable length shown to dealers ("48") |
 | `actual_length_mm` | Float | | Real overall length for drawings and run math |
 | `length_code` | Data | ✓ | The Length step code on the sheet ("4" or "48") |
@@ -601,7 +601,7 @@ Commands: `python -B -m unittest discover -s tests/portal_unit` and `ruff check 
 | D3 | Schedule line kind: reuse `Linear Fixture` or add `Pre-Assembled Linear`? | **Add `Pre-Assembled Linear`.** Existing `Linear Fixture` code assumes a `configured_fixture`; a separate kind makes each new branch explicit and every old one skip cleanly |
 | D4 | One variant row per orderable vendor SKU, or a lengths × options matrix? | **One row per SKU.** That is what we buy and stock; Studio's "Generate rows" and TSV paste make the grid fast to fill |
 | D5 | Vendor figures on the variant row, or a new `ilL-Spec-*` per SKU (driver style)? | **On the row.** A SKU belongs to one template; one grid to paste into |
-| D6 | Part number shown to dealers: ours (`ILL-{series}-{variant_code}`) or the vendor's? | **Ours**, with the vendor's on Item Supplier. It keeps the vendor private and the submittal codes stable |
+| D6 | Part number shown to dealers: ours (`{sku_series_code}-{variant_code}`) or the vendor's? | **Ours**, with the vendor's on Item Supplier. It keeps the vendor private and the submittal codes stable. **Changed 2026-12-28 (owner):** it starts with `LIN-` (pre-made lengths, pre-assembled by a vendor), not `ILL-` (tape and extrusions we assemble as a custom fixture). SKU Series Code holds the whole prefix, `LIN-` included (`LIN-LNC-SW`), so the part number equals the Item code; readiness reports a code without it |
 | D7 | Power: are the first vendor products integral (line voltage) or remote low voltage? | **Owner input needed.** The design supports both through `power_mode`; Remote uses the existing driver eligibility |
 | D8 | Run planner in Phase 1? | **No.** Phase 1 orders SKUs by quantity; WP8 later |
 | D9 | Ask Reigine for the stock-lengths block (G1)? | **Yes.** Decided with Reigine, 2026-12-18: yes, and the Output Options table is hidden when the block shows |

@@ -25,7 +25,7 @@ def _part_number(line):
 			stock_fixture_configuration,
 		)
 
-		# A Pre-Assembled fixture is ILL-<SKU Series Code>-<Variant Code>, never the vendor's Item.
+		# A Pre-Assembled fixture is <SKU Series Code>-<Variant Code> (LIN-...), never the vendor's Item.
 		stock_fixture = stock_fixture_configuration(line)
 		if stock_fixture and stock_fixture.get("part_number"):
 			return stock_fixture["part_number"]

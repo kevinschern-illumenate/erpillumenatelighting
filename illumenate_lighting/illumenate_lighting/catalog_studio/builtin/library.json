@@ -3582,7 +3582,7 @@
     "code": {
      "type": "text",
      "label": "SKU series code",
-     "help": "Our part numbers are ILL-<code>-<length>FT-<output>-<CCT>-<finish>, for example LN01"
+     "help": "Starts with LIN- (pre-made lengths, assembled by a vendor), for example LIN-LN01. Our part numbers and Item codes are <code>-<length>FT-<output>-<CCT>-<finish>"
     },
     "name": {
      "type": "text",
@@ -3764,7 +3764,7 @@
   "example": {
    "series": "Example Series",
    "template_code": "ILL-VND-SW",
-   "code": "VND",
+   "code": "LIN-VND",
    "name": "Slim Linear Pre-Assembled",
    "vendor": "Example Vendor",
    "lengths": [

@@ -3,7 +3,7 @@
 
 frappe.ui.form.on("ilL-Fixture-Template", {
 	refresh(frm) {
-		// A Pre-Assembled template's part number is ILL-<SKU Series Code>-<Variant Code>: it has no
+		// A Pre-Assembled template's part number is <SKU Series Code>-<Variant Code> (LIN-...): it has no
 		// Part Number Builder to fill from tape offerings.
 		if (!frm.is_new() && frm.doc.build_type !== "Pre-Assembled") {
 			frm.add_custom_button(__("Populate Part Number Builder"), function () {
