@@ -255,6 +255,15 @@ class ControllerSeries(unittest.TestCase):
 		fixture = self.module.template_section(Doc("ilL-Fixture-Template", "ILL-SH03-SW", series="SH03"))
 		self.assertNotIn("series_code", fixture)
 
+	def test_a_pre_assembled_fixture_sheet_carries_its_sku_series_code(self):
+		def section(build_type):
+			return self.module.template_section(
+				Doc("ilL-Fixture-Template", "ILL-LNC-SW", build_type=build_type, sku_series_code="LIN-LNC-SW")
+			)
+
+		self.assertEqual(section("Pre-Assembled")["series_code"], "LIN-LNC-SW")
+		self.assertNotIn("series_code", section("Built In-House"))
+
 	def test_series_and_temperature_for_a_driver_template(self):
 		self.frappe.db.get_value.return_value = {
 			"code": "PS",

@@ -157,6 +157,20 @@ function test_series_fields_do_not_change_other_product_types() {
   assert.deepEqual(textOf(html, "series-code"), ["BLED-PWM-5C-SF", "BLED-PWM-5C-SF"]);
 }
 
+function test_pre_assembled_fixture_series_block_is_its_sku_series_code() {
+  const template = { name: "ILL-LNC-SW", template_code: "ILL-LNC-SW", template_name: "Lance", series_code: "LIN-LNC-SW" };
+  const context = { template_doctype: "ilL-Fixture-Template", template_id: "ILL-LNC-SW", product_type: "Fixture Template" };
+  const { configurator_options } = controllerRecord({});
+  const sheet = (values) =>
+    renderPage(CONTROLLER_BUILDER_PAGE, { ...runRecord({ ...template, ...values }, context), configurator_options });
+  const html = sheet({});
+  if (!html) return;
+  assert.deepEqual(textOf(html, "series-code"), ["LIN-LNC-SW", "LIN-LNC-SW"]);
+  assert.deepEqual(textOf(html, "series-desc"), ["ilLumenate Lance"]);
+  // ERPNext sends no series_code for a Built In-House fixture: it keeps the template code.
+  assert.deepEqual(textOf(sheet({ series_code: "" }), "series-code"), ["ILL-LNC-SW", "ILL-LNC-SW"]);
+}
+
 // --- Power supply (Driver) spec sheet: /spec-sheet-templates/power-supply ----------------------
 
 // Runs "Get Product Info" (spec_sheet_record.js) on a get_spec_sheet_data reply; plain objects out.
@@ -732,6 +746,7 @@ const tests = [
   test_controller_series_block_uses_the_template_series,
   test_controller_without_a_series_keeps_the_template_code,
   test_series_fields_do_not_change_other_product_types,
+  test_pre_assembled_fixture_series_block_is_its_sku_series_code,
   test_driver_record_pivots_the_wattage_table,
   test_driver_sheet_fills_one_column_per_wattage,
   test_driver_sheet_tags_each_wattage_column,

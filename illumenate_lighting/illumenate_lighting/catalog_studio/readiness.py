@@ -125,6 +125,7 @@ LABEL_PREFIXES = (
 	("Stock Lengths", "wattage_specs"),
 	("Housing Width", "housing_width_mm"),
 	("Choose the Power", "power_mode"),
+	("SKU Series Code", "sku_series_code"),
 	("Give the variants a Lens", "allowed_options"),
 )
 

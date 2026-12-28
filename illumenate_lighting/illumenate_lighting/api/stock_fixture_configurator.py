@@ -333,11 +333,13 @@ def coerce_selections(selections: Any) -> dict:
 
 
 def part_number_prefix(template_doc) -> str:
-	return f"ILL-{template_doc.get('sku_series_code') or template_doc.name}"
+	"""The SKU Series Code, which is the whole prefix: LIN- and the series (LIN-LNC-SW). LIN- marks
+	a fixture a vendor pre-assembles in set lengths; ILL- is only for fixtures we assemble."""
+	return template_doc.get("sku_series_code") or template_doc.name
 
 
 def part_number(template_doc, variant) -> str:
-	"""Our part number (D6): ILL-<SKU Series Code>-<Variant Code>. The vendor's stays on the Item."""
+	"""Our part number (D6): <SKU Series Code>-<Variant Code>, LIN-LNC-SW-20-30K-200-120V-SV-48. The vendor's stays on the Item."""
 	return f"{part_number_prefix(template_doc)}-{variant.get('variant_code')}"
 
 

@@ -31,6 +31,9 @@ VARIANTS = "stock_variants"
 INTEGRAL = "Integral (Line Voltage)"
 REMOTE = "Remote (Low Voltage)"
 DEALER_STATUSES = ("Active", "Active + Live")
+# Our part numbers for vendor-built fixtures start with this (owner, 2026-12-28); the SKU Series Code
+# holds it. ILL- is for fixtures we assemble from tape and extrusions.
+PART_NUMBER_PREFIX = "LIN-"
 NOT_REACHED = "\u2014"
 STOCK_LENGTHS_SECTION = "Specifications"
 # The usable load of a 100W supply, as everywhere else (template_output_options._per_100w).
@@ -853,6 +856,14 @@ def readiness_issues(template, include_empty=True):
 	variants = active_variants(template)
 	if not template.get("power_mode"):
 		issues.append(("power_mode", "Choose the Power (Integral or Remote)"))
+	if not str(template.get("sku_series_code") or "").upper().startswith(PART_NUMBER_PREFIX):
+		issues.append(
+			(
+				"sku_series_code",
+				f"SKU Series Code must start with {PART_NUMBER_PREFIX} (for example LIN-LNC-SW): part numbers are "
+				"made from it",
+			)
+		)
 	if not variants and include_empty:
 		issues.append((VARIANTS, "Add at least one active Stock Variant"))
 	for row in variants:

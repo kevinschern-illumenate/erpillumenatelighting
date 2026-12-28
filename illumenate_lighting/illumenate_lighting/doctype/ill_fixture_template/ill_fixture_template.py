@@ -256,7 +256,7 @@ def populate_part_number_builder(docname):
 	"""
 	doc = frappe.get_doc("ilL-Fixture-Template", docname)
 	if template_preassembled.is_pre_assembled(doc):
-		# Its part number is ILL-<SKU Series Code>-<Variant Code>: there is no builder to fill.
+		# Its part number is <SKU Series Code>-<Variant Code> (LIN-...): there is no builder to fill.
 		return False
 
 	# ── Series ──
