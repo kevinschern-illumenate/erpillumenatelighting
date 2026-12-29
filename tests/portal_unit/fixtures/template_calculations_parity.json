@@ -1389,6 +1389,22 @@
    ],
    "specifications": [
     {
+     "attribute_doctype": null,
+     "attribute_options_json": null,
+     "display_order": 0,
+     "is_calculated": 1,
+     "spec_label": "Doc",
+     "spec_value": "{\"l70_life_hours\": null, \"operating_temp_max_c\": null, \"operating_temp_min_c\": null, \"warranty_years\": null} doc"
+    },
+    {
+     "attribute_doctype": "X",
+     "attribute_options_json": null,
+     "display_order": 0,
+     "is_calculated": 1,
+     "spec_label": "Existing",
+     "spec_value": "Beam Spread, Color Rendering (CRI), Cut Interval, Dimensions, Finish, Input Voltage, Light Color (CCT), Max Footage per 100W Supply, Mounting, Operating Temperature, Output Options, Warranty, Watts per Square Foot"
+    },
+    {
      "attribute_doctype": "ilL-Attribute-Output Level",
      "attribute_options_json": "[\n {\n  \"attribute_type\": \"Output Level\",\n  \"attribute_doctype\": \"ilL-Attribute-Output Level\",\n  \"code\": \"06\",\n  \"display_label\": \"600 lm/ft\"\n },\n {\n  \"attribute_type\": \"Output Level\",\n  \"attribute_doctype\": \"ilL-Attribute-Output Level\",\n  \"code\": \"02\",\n  \"display_label\": \"200 lm/ft\"\n }\n]",
      "display_order": 10,
@@ -1453,6 +1469,14 @@
      "spec_value": "Matte Black, White"
     },
     {
+     "attribute_doctype": null,
+     "attribute_options_json": null,
+     "display_order": 85,
+     "is_calculated": 1,
+     "spec_label": "Record",
+     "spec_value": "{\"accessory_spec\": null, \"controller_spec\": null, \"controller_template\": null, \"driver_spec\": null, \"driver_template\": null, \"fixture_template\": null, \"kit_template\": null, \"led_sheet_template\": \"SHEET-TPL\", \"lens_spec\": null, \"name\": \"sheet-product\", \"product_name\": \"Sheet\", \"product_type\": \"LED Sheet\", \"profile_spec\": null, \"tape_neon_template\": null, \"tape_spec\": null}"
+    },
+    {
      "attribute_doctype": "ilL-Attribute-Output Voltage",
      "attribute_options_json": null,
      "display_order": 90,
@@ -1465,7 +1489,7 @@
      "attribute_options_json": null,
      "display_order": 95,
      "is_calculated": 1,
-     "spec_label": "Dimensions (ft)",
+     "spec_label": "Dimensions",
      "spec_value": "12.00\" (304.8mm) \u00d7 24.00\" (609.6mm)"
     },
     {
@@ -1485,44 +1509,20 @@
      "spec_value": "-4\u00b0F (-20\u00b0C) to 104\u00b0F (40\u00b0C)"
     },
     {
-     "attribute_doctype": "",
-     "attribute_options_json": null,
-     "display_order": 130,
-     "is_calculated": 1,
-     "spec_label": "Warranty",
-     "spec_value": "3 years"
-    },
-    {
-     "attribute_doctype": null,
-     "attribute_options_json": null,
-     "display_order": 85,
-     "is_calculated": 1,
-     "spec_label": "Record",
-     "spec_value": "{\"accessory_spec\": null, \"controller_spec\": null, \"controller_template\": null, \"driver_spec\": null, \"driver_template\": null, \"fixture_template\": null, \"kit_template\": null, \"led_sheet_template\": \"SHEET-TPL\", \"lens_spec\": null, \"name\": \"sheet-product\", \"product_name\": \"Sheet\", \"product_type\": \"LED Sheet\", \"profile_spec\": null, \"tape_neon_template\": null, \"tape_spec\": null}"
-    },
-    {
-     "attribute_doctype": null,
-     "attribute_options_json": null,
-     "display_order": 0,
-     "is_calculated": 1,
-     "spec_label": "Doc",
-     "spec_value": "{\"l70_life_hours\": null, \"operating_temp_max_c\": null, \"operating_temp_min_c\": null, \"warranty_years\": null} doc"
-    },
-    {
-     "attribute_doctype": "X",
-     "attribute_options_json": null,
-     "display_order": 0,
-     "is_calculated": 1,
-     "spec_label": "Existing",
-     "spec_value": "Beam Spread, Color Rendering (CRI), Cut Interval, Dimensions (ft), Finish, Input Voltage, Light Color (CCT), Max Footage per 100W Supply, Mounting, Operating Temperature, Output Options, Warranty, Watts per Square Foot"
-    },
-    {
      "attribute_doctype": null,
      "attribute_options_json": "[]",
      "display_order": 120,
      "is_calculated": 1,
      "spec_label": "Certifications & Ratings",
      "spec_value": "[]"
+    },
+    {
+     "attribute_doctype": "",
+     "attribute_options_json": null,
+     "display_order": 130,
+     "is_calculated": 1,
+     "spec_label": "Warranty",
+     "spec_value": "3 years"
     }
    ]
   },
@@ -3913,7 +3913,7 @@
       "idx": 11,
       "is_calculated": 1,
       "spec_group": "Physical",
-      "spec_label": "Dimensions (ft)",
+      "spec_label": "Dimensions",
       "spec_unit": "",
       "spec_value": "12.00\" (304.8mm) \u00d7 24.00\" (609.6mm)"
      },
@@ -4081,7 +4081,7 @@
       "idx": 11,
       "is_calculated": 1,
       "spec_group": "Physical",
-      "spec_label": "Dimensions (ft)",
+      "spec_label": "Dimensions",
       "spec_unit": "",
       "spec_value": "12.00\" (304.8mm) \u00d7 24.00\" (609.6mm)"
      },

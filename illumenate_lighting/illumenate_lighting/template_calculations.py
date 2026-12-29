@@ -350,8 +350,12 @@ def calculate(template):
 	calculator = TemplateCalculator.for_template(template)
 	specifications = plain_rows(calculator.specification_rows(), SPEC_FIELDS)
 	configurator = calculator.configurator_rows()
+	specifications += linked_spec_rows(calculator, specifications)
+	if calculator.product_type == "LED Sheet":
+		# In the spec sheet's order: Sheet Area right after Dimensions (owner, 2026-12-29).
+		specifications.sort(key=lambda row: int(row.get("display_order") or 0))
 	return (
-		specifications + linked_spec_rows(calculator, specifications),
+		specifications,
 		plain_rows(configurator, CONFIGURATOR_FIELDS),
 	)
 
@@ -1533,7 +1537,7 @@ class TemplateCalculator:
 					h_mm = h_ft * 304.8
 					dims_list.add(f'{w_in:.2f}" ({w_mm:.1f}mm) × {h_in:.2f}" ({h_mm:.1f}mm)')  # noqa: RUF001
 			if dims_list:
-				append_spec(self, "Physical", "Dimensions (ft)", ", ".join(sorted(dims_list)), "", 95)
+				append_spec(self, "Physical", "Dimensions", ", ".join(sorted(dims_list)), "", 95)
 
 			cut_list = set()
 			for s in sheet_specs:

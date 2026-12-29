@@ -334,6 +334,23 @@ class HandSetTapeNeon(unittest.TestCase):
 				[(1, "Environment", 0), (2, "CCT", 0), (3, "Output", 2), (4, "Mounting", 0), (5, "Coverage", 0)],
 			)
 
+	def test_led_sheet_area_follows_dimensions_in_the_specifications_table(self):
+		sheet = _dict(sheet_area_sqft=2.0, total_sheet_watts=10, total_sheet_lumens=1000)
+		template = scenarios()["led_sheet"]
+		template["allowed_specs"] = rows({"spec": "SHEET-A", "is_active": 1})
+		with load_service(ROOT + ".api.webflow_export_v2", _dependencies()) as (export, frappe):
+			frappe.db.exists = lambda *args: True
+			frappe.get_doc = lambda *args: sheet
+			with patch.object(export, "_load_template", lambda *args: template):
+				linked = export._enrich_led_sheet_template_specs({"led_sheet_template": "S"}, set())
+		with site():
+			calculations = load(CALCULATIONS)
+			with patch.object(calculations, "linked_spec_rows", lambda *args: linked):
+				specifications, _steps = calculations.calculate(template)
+		labels = [row["spec_label"] for row in specifications]
+		start = labels.index("Dimensions")
+		self.assertEqual(labels[start : start + 3], ["Dimensions", "Sheet Area", "Cut Interval"])
+
 	def test_led_tape_pcb_steps_take_the_mounting_and_finish_steps(self):
 		# Owner, 2026-11-19: on LED Tape, PCB Mounting replaces Mounting Method and PCB Finish
 		# replaces Finish; the separate step-99 PCB rows go.
