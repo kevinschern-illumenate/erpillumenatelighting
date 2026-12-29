@@ -1877,15 +1877,31 @@ class TemplateCalculator:
 			)
 
 	def populate_led_sheet_configurator_options(self):
-		"""Populate configurator options from LED Sheet template allowed options."""
+		"""Populate configurator options from LED Sheet template allowed options.
+
+		The steps follow the row order of the template's Allowed Options (owner, 2026-12-29), as the
+		configured part number does, with Coverage last. Output depends on the CCT step.
+		"""
+		from illumenate_lighting.illumenate_lighting.api.led_sheet_math import option_order
+
 		template = self._template_doc("ilL-LED-Sheet-Template", self.led_sheet_template)
+		labels = {
+			"CCT": "CCT",
+			"Output Level": "Output",
+			"Environment Rating": "Environment",
+			"Mounting": "Mounting",
+			"Finish": "Finish",
+			"Coverage": "Coverage",
+		}
+		order = [
+			option_type
+			for option_type in option_order(template.allowed_options)
+			if option_type in labels and self._get_led_sheet_allowed_values(template, option_type)
+		]
+		cct_step = order.index("CCT") + 1 if "CCT" in order else 0
 		option_flow = [
-			(1, "CCT", "CCT", 0),
-			(2, "Output Level", "Output", 1),
-			(3, "Environment Rating", "Environment", 0),
-			(4, "Mounting", "Mounting", 0),
-			(5, "Finish", "Finish", 0),
-			(6, "Coverage", "Coverage", 0),
+			(step, option_type, labels[option_type], cct_step if option_type == "Output Level" else 0)
+			for step, option_type in enumerate([*order, "Coverage"], start=1)
 		]
 
 		existing_is_required = self._get_existing_is_required()

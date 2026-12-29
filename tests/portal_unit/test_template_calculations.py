@@ -317,6 +317,23 @@ class HandSetTapeNeon(unittest.TestCase):
 			# Start Feed Length moved from 6 to 8; its feed lengths follow.
 			self.assertEqual(plain(template["feed_lengths"])[0]["step"], 8)
 
+	def test_led_sheet_steps_follow_the_allowed_options_with_coverage_last(self):
+		with site():
+			calculations = load(LISTING)
+			template = scenarios()["led_sheet"]
+			template["allowed_options"] = rows(
+				option("Environment Rating", attribute_link="Wet", option_code="67"),
+				option("Finish", attribute_link="Black", is_active=0),
+				option("CCT", attribute_link="3000K", option_code="30K"),
+				option("Output Level", attribute_link="TAPE-600"),
+				option("Mounting", attribute_link="Adhesive"),
+			)
+			_specifications, steps = calculations.compute(template)
+			self.assertEqual(
+				[(row["option_step"], row["option_label"], row["depends_on_step"]) for row in plain(steps)],
+				[(1, "Environment", 0), (2, "CCT", 0), (3, "Output", 2), (4, "Mounting", 0), (5, "Coverage", 0)],
+			)
+
 	def test_led_tape_pcb_steps_take_the_mounting_and_finish_steps(self):
 		# Owner, 2026-11-19: on LED Tape, PCB Mounting replaces Mounting Method and PCB Finish
 		# replaces Finish; the separate step-99 PCB rows go.

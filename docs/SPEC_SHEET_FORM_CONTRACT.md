@@ -38,6 +38,9 @@ generator adds it. Optional, also asked for: `configured_part_number` and `quant
 - **A free Length has no `step_N` radio**, only `display_step_N` (the fixture's step 7, a tape's
   step 6, a neon's step 5). Its value is the ordered length as the part number writes it
   (`36.0` inches for a fixture, `120` for tape).
+- **An LED sheet's Coverage has no `step_N` radio** and two boxes instead of one:
+  `display_step_N_width` and `display_step_N_height`, in inches, with an X printed between them.
+  A Coverage of `36X48` fills them with `36` and `48`. Sheets made before 2026-12-29 have neither.
 - **A step whose template row has no options is left off the sheet** (for example `led-hd-sw`
   steps 4 Mounting Method and 5 Finish). Lookup rows (`option_step` 90 and up) are never on it.
 

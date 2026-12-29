@@ -1383,7 +1383,7 @@
      "is_required": 1,
      "option_description": null,
      "option_label": "Coverage",
-     "option_step": 6,
+     "option_step": 5,
      "option_type": "Coverage"
     }
    ],
@@ -3784,7 +3784,7 @@
       "idx": 5,
       "is_required": 1,
       "option_label": "Coverage",
-      "option_step": 6,
+      "option_step": 5,
       "option_type": "Coverage"
      }
     ],
