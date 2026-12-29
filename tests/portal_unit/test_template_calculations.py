@@ -350,6 +350,8 @@ class HandSetTapeNeon(unittest.TestCase):
 		labels = [row["spec_label"] for row in specifications]
 		start = labels.index("Dimensions")
 		self.assertEqual(labels[start : start + 3], ["Dimensions", "Sheet Area", "Cut Interval"])
+		# The other rows from the sheet specs stay at the end of the table.
+		self.assertEqual(labels[-2:], ["Sheet Wattage", "Sheet Lumens"])
 
 	def test_led_tape_pcb_steps_take_the_mounting_and_finish_steps(self):
 		# Owner, 2026-11-19: on LED Tape, PCB Mounting replaces Mounting Method and PCB Finish

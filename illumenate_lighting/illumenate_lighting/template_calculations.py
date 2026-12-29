@@ -156,10 +156,11 @@ SKIPPED_LINKED_ROWS = {
 	# still adds "Input Voltage" from the default variant. "Available Models" stays.
 	"Driver": ("Input Voltage",),
 	# The calculation has "Color Rendering (CRI)" already (owner, 2026-11-13; Tape/Neon
-	# 2026-11-19).
+	# 2026-11-19; LED Sheet 2026-12-29).
 	"Fixture Template": ("Color Rendering",),
 	"LED Tape": ("Color Rendering",),
 	"COB Tape": ("Color Rendering",),
+	"LED Sheet": ("Color Rendering",),
 	# "Minimum Bending Diameter" has both bends already (owner, 2026-11-19).
 	"LED Neon": ("Color Rendering", "Minimum Side Bend Diameter", "Minimum Top Bend Diameter"),
 }
@@ -351,9 +352,12 @@ def calculate(template):
 	specifications = plain_rows(calculator.specification_rows(), SPEC_FIELDS)
 	configurator = calculator.configurator_rows()
 	specifications += linked_spec_rows(calculator, specifications)
-	if calculator.product_type == "LED Sheet":
-		# In the spec sheet's order: Sheet Area right after Dimensions (owner, 2026-12-29).
-		specifications.sort(key=lambda row: int(row.get("display_order") or 0))
+	# An LED Sheet's Sheet Area sits right after Dimensions (owner, 2026-12-29).
+	labels = [row["spec_label"] for row in specifications]
+	if "Sheet Area" in labels and "Dimensions" in labels:
+		area = specifications.pop(labels.index("Sheet Area"))
+		labels.remove("Sheet Area")
+		specifications.insert(labels.index("Dimensions") + 1, area)
 	return (
 		specifications,
 		plain_rows(configurator, CONFIGURATOR_FIELDS),

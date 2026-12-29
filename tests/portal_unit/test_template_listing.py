@@ -421,6 +421,16 @@ class Listing(unittest.TestCase):
 				["Dimensions", "Color Rendering", "Minimum Side Bend Diameter", "Minimum Top Bend Diameter"],
 			),
 			("LED Neon", ["Dimensions", "Certifications & Ratings"]),
+			# LED Sheets too (owner, 2026-12-29).
+			(
+				"LED Sheet",
+				[
+					"Dimensions",
+					"Certifications & Ratings",
+					"Minimum Side Bend Diameter",
+					"Minimum Top Bend Diameter",
+				],
+			),
 			(
 				"Driver",
 				[
