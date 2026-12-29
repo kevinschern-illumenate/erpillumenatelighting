@@ -9,6 +9,8 @@ The generated spec sheets (n8n plus the PDF generator; plan 4.20) carry form fie
   in order, and the widget states are their indexes (``/0``, ``/1``, ...), not the codes. A
   blank code is listed under its label (``None (Endcap)``, or ``Endcap`` on older sheets);
 - ``display_step_N``: the code box above each step. A free Length has only this box;
+- ``display_step_N_width`` and ``display_step_N_height``: an LED sheet's Coverage has these two
+  boxes instead, with an X printed between them;
 - the PDF Subject: a JSON list of highlight boxes ``{code, pageIndex, x, y, width, height,
   isRow}``, where ``code`` holds space-separated alternatives, each one ``<step>:<code>`` tag
   or several joined by ``+`` (all of them must be selected).
@@ -36,6 +38,8 @@ TEXT_FIELDS = (
 )
 STEP_PREFIX = "step_"
 DISPLAY_PREFIX = "display_step_"
+# An LED sheet's Coverage (``36X48``) is typed into two boxes, in this order.
+COVERAGE_PARTS = ("_width", "_height")
 HIGHLIGHT_RGB = (1, 0.92, 0.25)
 HIGHLIGHT_OPACITY = 0.3
 # A blank selection's radio is named by its label (as the page script's optionFor).
@@ -173,7 +177,11 @@ def inspect(source):
 			elif kind == "/Tx":
 				info["steps"][step] = []
 		elif name.startswith(DISPLAY_PREFIX):
-			info["display_steps"].append(name[len(DISPLAY_PREFIX) :])
+			step = name[len(DISPLAY_PREFIX) :]
+			for part in COVERAGE_PARTS:
+				step = step.removesuffix(part)
+			if step not in info["display_steps"]:
+				info["display_steps"].append(step)
 		elif kind == "/Tx":
 			info["text_fields"].append(name)
 	return info
@@ -322,7 +330,7 @@ def fill(source, *, text=None, steps=None, display=None, title=None):
 
 	``text``: values for the footer fields (and ``line_summary``); a field the sheet lacks is skipped.
 	``steps``: ``{"1": "WL", "7": "216.0", "10": "", ...}``: a step's code, ``""`` for its blank
-	option, or the free value of a step that has only a ``display_step_N`` box (a Length).
+	option, or the free value of a step with no radio (a Length, or a Coverage ``36X48``).
 	``display``: values for ``display_step_N`` boxes; by default each step's value upper-cased.
 
 	Returns ``{pdf, has_form, selected, unmatched, missing_steps, highlights, highlight_tags,
@@ -368,6 +376,14 @@ def fill(source, *, text=None, steps=None, display=None, title=None):
 			if box in fields and code:
 				values[box] = str(shown.get(step, code)).upper()
 				result["selected"][step] = code
+			elif code and all(box + part in fields for part in COVERAGE_PARTS):
+				sizes = str(shown.get(step, code)).upper().split("X")
+				if len(sizes) == len(COVERAGE_PARTS):
+					for part, size in zip(COVERAGE_PARTS, sizes, strict=True):
+						values[box + part] = size
+					result["selected"][step] = code
+				else:
+					result["unmatched"][step] = code
 			elif code:
 				result["missing_steps"].append(step)
 			continue

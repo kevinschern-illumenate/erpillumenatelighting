@@ -364,7 +364,8 @@ class SheetBundles(unittest.TestCase):
 						"Snowfield", "PANEL", coverage_width_ft=3, coverage_height_ft=4
 					)
 				self.assertNotIn("Mounting", result["options"])
-				self.assertEqual(result["part_number"], "SNOW-EN-CC-OU-FI-36X48")
+				# The codes follow the row order of the Allowed Options (owner, 2026-12-29), the size last.
+				self.assertEqual(result["part_number"], "SNOW-CC-OU-EN-FI-36X48")
 
 	def test_offered_options_are_still_required_unless_only_one_exists(self):
 		with load_service(ROOT + ".api.led_sheet_configurator") as (api, _frappe):

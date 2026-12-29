@@ -538,6 +538,7 @@ const mappingScript = `<script>
               const dashTemplate = wrapper.querySelector('.part-no-dash');
               const sectionTemplate = wrapper.querySelector('.part-no-section');
               const lengthTemplate = wrapper.querySelector('.part-no-length');
+              const coverageTemplate = wrapper.querySelector('.part-no-coverage');
               const feedTemplates = Array.from(wrapper.querySelectorAll('.part-no-feed-section'));
               const feedDirTemplate = feedTemplates.find(el => el.querySelector('#feed-direction-title')) || feedTemplates[0];
               const feedLenTemplate = feedTemplates.find(el => el.querySelector('#feed-length-title')) || feedTemplates[1] || feedDirTemplate;
@@ -545,7 +546,7 @@ const mappingScript = `<script>
               if (dashTemplate && sectionTemplate) {
                   dashTemplate.style.display = 'none';
                   sectionTemplate.style.display = 'none';
-                  [lengthTemplate, ...feedTemplates].forEach(el => { if (el) el.remove(); });
+                  [lengthTemplate, coverageTemplate, ...feedTemplates].forEach(el => { if (el) el.remove(); });
 
                   // Clear placeholder dynamic sections
                   Array.from(wrapper.children).forEach(child => {
@@ -642,6 +643,26 @@ const mappingScript = `<script>
                           if (lengthInput) lengthInput.innerHTML = '';
                           wrapper.appendChild(lengthClone);
                           example.push('50');
+                          return;
+                      }
+
+                      // An LED Sheet's Coverage (owner, 2026-12-29): two free text boxes, width and height
+                      // in inches, with the page's own X between them. Each is tagged data-input-part, so
+                      // the PDF generator names its field display_step_N_width or display_step_N_height.
+                      if (coverageTemplate && currentValues.some(v => v && v.value === '__coverage_metadata__')) {
+                          lastWasFeedDir = false;
+                          addDash();
+                          const coverageClone = coverageTemplate.cloneNode(true);
+                          coverageClone.style.display = '';
+                          coverageClone.setAttribute('data-input-step', opt.option_step);
+                          ['width', 'height'].forEach(part => {
+                              const input = coverageClone.querySelector('#part-no-' + part + '-input');
+                              if (!input) return;
+                              input.innerHTML = '';
+                              input.setAttribute('data-input-part', part);
+                          });
+                          wrapper.appendChild(coverageClone);
+                          example.push('36X48');
                           return;
                       }
 

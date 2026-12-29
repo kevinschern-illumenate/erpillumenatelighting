@@ -31,6 +31,7 @@ from illumenate_lighting.illumenate_lighting.api.led_sheet_math import (
     match_sheet_specs,
     normalize_dimension,
     offer_coverage,
+    option_order,
 )
 from illumenate_lighting.illumenate_lighting.api.power_planner import GROUPED, allocation_mode
 from illumenate_lighting.illumenate_lighting.portal.configurator_access import price_scoped
@@ -503,11 +504,8 @@ def _calculate_sheet(
     part_number = "-".join([
         part for part in [
             sku.get("sku_series_code") or "",
-            sku.get("sku_environment_code") or "",
-            sku.get("sku_cct_code") or "",
-            sku.get("sku_output_code") or "",
-            sku.get("sku_mounting_code") or "",
-            sku.get("sku_finish_code") or "",
+            # The options in the row order of the template's Allowed Options, as its spec sheet lists them.
+            *(resolved[key]["code"] or "" for key in option_order(template_doc.allowed_options) if key in resolved),
             # The configured size, so each coverage area has its own part number.
             coverage_code(width, height),
         ] if part

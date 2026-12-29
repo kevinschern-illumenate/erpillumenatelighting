@@ -48,6 +48,18 @@ def coverage_code(width_ft: float, height_ft: float) -> str:
     return f"{inches(width_ft)}X{inches(height_ft)}"
 
 
+def option_order(rows) -> list[str]:
+    """Option types in the row order of a template's Allowed Options, active rows only.
+
+    The part number and the Part Number Builder steps both read in this order.
+    """
+    order: list[str] = []
+    for row in rows or []:
+        if row.option_type and getattr(row, "is_active", 1) and row.option_type not in order:
+            order.append(row.option_type)
+    return order
+
+
 def _spec_tokens(spec: dict[str, Any]) -> set[str]:
     code = str(spec.get("item") or spec.get("name") or "").upper()
     return {token for token in code.split("-") if token}

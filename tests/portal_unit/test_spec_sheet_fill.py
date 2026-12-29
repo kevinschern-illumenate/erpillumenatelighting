@@ -148,8 +148,8 @@ def generated_sheet(pages=2, steps=None, subject=None, text_steps=(), display_on
 			),
 		}
 	)
-	for step in display_only:
-		x = 40 + int(step) * 100
+	for index, step in enumerate(display_only):
+		x = 40 + index * 100
 		text_field(f"display_step_{step}", (x, 295, x + 60, 307))
 	if subject is not None:
 		writer.add_metadata({"/Subject": json.dumps(subject)})
@@ -346,6 +346,17 @@ class BlankAndFreeSteps(unittest.TestCase):
 		self.assertEqual(result["selected"], {"1": "20", "7": "36.0"})
 		self.assertEqual(result["missing_steps"], ["9"])
 		self.assertIn("36.0", page_text(result["pdf"])[0])
+
+	def test_an_led_sheet_coverage_fills_its_width_and_height_boxes(self):
+		sheet = generated_sheet(steps={"0": ["LED-SNF-SW"]}, display_only=("6_width", "6_height"))
+		self.assertEqual(spec_sheet_fill.inspect(sheet)["display_steps"], ["6"])
+		result = spec_sheet_fill.fill(sheet, steps={"6": "10.5X48"})
+		self.assertEqual((result["selected"], result["missing_steps"]), ({"6": "10.5X48"}, []))
+		text = page_text(result["pdf"])[0]
+		self.assertIn("10.5", text)
+		self.assertIn("48", text)
+		self.assertNotIn("X48", text)
+		self.assertEqual(spec_sheet_fill.fill(sheet, steps={"6": "48"})["unmatched"], {"6": "48"})
 
 	def test_option_index_matches_codes_case_insensitively_and_blank_by_label(self):
 		options = ["Endcap", "2", "WH"]
