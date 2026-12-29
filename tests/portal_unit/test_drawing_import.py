@@ -1443,7 +1443,7 @@ class DrawnSupply(ImportHarness):
 		self.assertTrue(result["success"], result)
 		(line,) = self.supply_lines()
 		self.assertEqual((line["manufacturer_type"], line["accessory_item"], line["qty"]), ("ACCESSORY", "PSU-100W", 1))
-		self.assertEqual((line["line_id"], line["location"]), ("L1", "Kitchen"))
+		self.assertEqual((line["line_id"], line["location"]), ("PS-01", "Kitchen"))
 		self.assertIn("L1-01, L1-02, L1-03", line["notes"])
 		self.assertEqual(result["receipt"]["supplies"], {"PS-01": line["line_key"]})
 		row = self.row(self.preview(self.drawn()), "PS-01")
@@ -1513,7 +1513,7 @@ class DrawnSupply(ImportHarness):
 		self.assertTrue(result["confirm_removals_required"])
 		self.assertIn("PS-01", [row["id"] for row in result["removals"]])
 
-	def test_an_unchanged_reimport_leaves_the_supply_line_alone_and_a_new_type_follows_the_first_run(self):
+	def test_an_unchanged_reimport_leaves_the_supply_line_alone_and_its_type_stays_the_tag(self):
 		self.commit(self.drawn())
 		self.assertEqual(self.row(self.preview(self.drawn()), "PS-01")["action"], "unchanged")
 		value = self.drawn()
@@ -1521,7 +1521,16 @@ class DrawnSupply(ImportHarness):
 			if run["id"] == "L1-01":
 				run["fixture_type"] = "L9"
 		self.assertTrue(self.commit(value)["success"])
-		self.assertEqual(self.supply_lines()[0]["line_id"], "L9")
+		self.assertEqual(self.supply_lines()[0]["line_id"], "PS-01")
+
+	def test_reimport_gives_a_supply_line_saved_with_its_runs_type_its_own_tag(self):
+		self.commit(self.drawn())
+		(line,) = self.supply_lines()
+		line["line_id"] = "L1"
+		self.assertEqual(self.row(self.preview(self.drawn()), "PS-01")["action"], "update")
+		self.assertTrue(self.commit(self.drawn())["success"])
+		(updated,) = self.supply_lines()
+		self.assertEqual((updated["line_id"], updated["line_key"]), ("PS-01", line["line_key"]))
 
 	def test_a_group_fed_entirely_by_a_drawn_supply_plans_none_of_its_own(self):
 		value = package("group-gather.json")

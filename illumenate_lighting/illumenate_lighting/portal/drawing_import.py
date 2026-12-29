@@ -1899,8 +1899,9 @@ class Planner:
 	def plan_supplies(self, rows):
 		"""``[(row, data)]``: one accessory line per drawn supply that feeds runs, checked against their load.
 
-		The line takes the Fixture Type and Location of the first run it feeds, quantity 1; it is
-		matched by the PSU's id, so a re-import updates it and a PSU removed from the drawing removes it.
+		The line's Fixture Type is the PSU's own tag (PS-01) and its Location that of the first run it
+		feeds, quantity 1; it is matched by the PSU's id, so a re-import updates it and a PSU removed from
+		the drawing removes it.
 		"""
 		from illumenate_lighting.illumenate_lighting.api.portal import (
 			is_power_supply_group,
@@ -1972,7 +1973,7 @@ class Planner:
 				row["messages"].extend(warnings)
 			first = runs[fed[0]]
 			line_data = {
-				"line_id": first["fixture_type"],
+				"line_id": psu_id,
 				"qty": 1,
 				"location": _location(first),
 				"manufacturer_type": "ACCESSORY",
@@ -3621,7 +3622,7 @@ CONTROL_FIELDS = (
 )
 
 
-# A drawn supply line also follows its first run's Type, which a control's line (keyed by its id) never does.
+# A re-import also sets a drawn supply line's Type to its tag: older imports gave it its first run's Type.
 SUPPLY_FIELDS = ("line_id", *CONTROL_FIELDS)
 
 
