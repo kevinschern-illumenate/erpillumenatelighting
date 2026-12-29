@@ -111,7 +111,8 @@ class Resolve(unittest.TestCase):
 		self.assertEqual(result["part_number"], "LIN-LN01-4-30-40-BK")
 		self.assertEqual(result["text"]["configured_part_number"], "LIN-LN01-4-30-40-BK")
 		self.assertEqual(
-			result["text"]["line_summary"], "Qty 6 · Length 4 ft · 18W each · Max run 10 fixtures (40 ft)"
+			result["text"]["line_summary"],
+			"Qty 6 · Length 4ft (48in) · 18W each · Max run 10 fixtures (40 ft)",
 		)
 
 	def test_a_variant_row_of_another_template_is_not_trusted(self):
@@ -198,7 +199,10 @@ class CleanSkips(unittest.TestCase):
 
 	def test_the_cad_catalog_leaves_pre_assembled_templates_out(self):
 		listing = types.SimpleNamespace(template_filters=lambda staff, **filters: dict(filters))
-		with load_service(ROOT + ".system_design.cad_catalog", {ROOT + ".portal_listing": listing}) as (module, frappe):
+		with load_service(ROOT + ".system_design.cad_catalog", {ROOT + ".portal_listing": listing}) as (
+			module,
+			frappe,
+		):
 			frappe.db.has_column.return_value = True
 			filters = module.cad_filters("ilL-Fixture-Template", False)
 			self.assertEqual(filters["build_type"], ["!=", "Pre-Assembled"])

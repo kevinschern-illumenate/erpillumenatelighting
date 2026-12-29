@@ -85,7 +85,7 @@ class Configurator(unittest.TestCase):
 			[step["name"] for step in result["steps"]], ["cct", "output_level", "finish", "length_code"]
 		)
 		self.assertEqual([o["value"] for o in result["options"]["length_code"]], ["2", "4"])
-		self.assertEqual([o["label"] for o in result["options"]["length_code"]], ["2 ft", "4 ft"])
+		self.assertEqual([o["label"] for o in result["options"]["length_code"]], ["2ft (24in)", "4ft (48in)"])
 		self.assertEqual(result["part_number_prefix"], "LIN-LN01")
 		self.assertEqual(result["product"]["product_type"], "Pre-Assembled Linear")
 
@@ -123,7 +123,7 @@ class Configurator(unittest.TestCase):
 		self.assertEqual(result["variant"]["length_code"], "4")
 		self.assertEqual(result["pricing"]["total_msrp"], 100.0)
 		labels = {row["label"]: row["value"] for row in result["specs"]}
-		self.assertEqual(labels["Length"], "4 ft")
+		self.assertEqual(labels["Length"], "4ft (48in)")
 		self.assertEqual(labels["Wattage"], "18 W")
 		self.assertEqual(labels["Delivered lumens"], "1280 lm")
 		self.assertEqual(labels["Max run"], "10 fixtures per feed")

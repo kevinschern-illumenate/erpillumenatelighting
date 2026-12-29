@@ -60,7 +60,7 @@ SELECTION_LABELS = (
 
 
 def selection_labels(stored):
-	"""A stored configuration's choices keyed by their labels, e.g. {"Length": "4 ft"}, for display."""
+	"""A stored configuration's choices keyed by their labels, e.g. {"Length": "4ft (48in)"}, for display."""
 	selections = (stored or {}).get("selections") or {}
 	labels = {}
 	for key, label in SELECTION_LABELS:
