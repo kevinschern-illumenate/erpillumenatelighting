@@ -103,11 +103,19 @@ def length_feet(row):
 
 
 def length_label(inches):
-	"""Pure: 48 -> "4 ft"; 30 -> '30"'."""
+	"""Pure: 48 -> "4ft (48in)"; 30 -> "30in". Configurator options and Stock Lengths columns."""
 	inches = float(inches)
 	if inches % 12 == 0:
-		return f"{inches / 12:g} ft"
-	return f'{inches:g}"'
+		return f"{inches / 12:g}ft ({inches:g}in)"
+	return f"{inches:g}in"
+
+
+def spec_length_label(inches):
+	"""Pure: 48 -> "48in (4ft)"; 30 -> "30in". The Stock Length specification row."""
+	inches = float(inches)
+	if inches % 12 == 0:
+		return f"{inches:g}in ({inches / 12:g}ft)"
+	return f"{inches:g}in"
 
 
 def watts_per_foot(row):
@@ -791,7 +799,7 @@ def specification_rows(template):
 	lengths = sorted(
 		{_number(row.get("nominal_length_in")) for row in variants if _number(row.get("nominal_length_in"))}
 	)
-	add("Physical", "Stock Length", ", ".join(length_label(inches) for inches in lengths), "", 31)
+	add("Physical", "Stock Length", ", ".join(spec_length_label(inches) for inches in lengths), "", 31)
 
 	for option_type, field, label, order, doctype in (
 		("Lens Appearance", "lens_appearance", "Lens Options", 60, "ilL-Attribute-Lens Appearance"),

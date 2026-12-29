@@ -175,9 +175,11 @@ class Pure(unittest.TestCase):
 
 	def test_length_labels(self):
 		module = self.module()
-		self.assertEqual(module.length_label(48), "4 ft")
-		self.assertEqual(module.length_label(96.0), "8 ft")
-		self.assertEqual(module.length_label(30), '30"')
+		self.assertEqual(module.length_label(48), "4ft (48in)")
+		self.assertEqual(module.length_label(96.0), "8ft (96in)")
+		self.assertEqual(module.length_label(30), "30in")
+		self.assertEqual(module.spec_length_label(12), "12in (1ft)")
+		self.assertEqual(module.spec_length_label(6), "6in")
 
 	def test_nominal_is_the_average_rounded_half_up_to_ten(self):
 		module = self.module()
@@ -293,20 +295,22 @@ class Pure(unittest.TestCase):
 				"Max Run (450 lm/ft)",
 			],
 		)
-		self.assertEqual(grid["Overall Length"], {"2 ft": '23.62" (600mm)', "4 ft": DASH})
-		self.assertEqual(grid["Wattage (300 lm/ft)"], {"2 ft": "9W", "4 ft": "18W"})
+		self.assertEqual(grid["Overall Length"], {"2ft (24in)": '23.62" (600mm)', "4ft (48in)": DASH})
+		self.assertEqual(grid["Wattage (300 lm/ft)"], {"2ft (24in)": "9W", "4ft (48in)": "18W"})
 		# Two CCTs of one length: the range.
 		self.assertEqual(
-			grid["Delivered Lumens (300 lm/ft)"], {"2 ft": "580 lm", "4 ft": "1240 lm\u20131280 lm"}
+			grid["Delivered Lumens (300 lm/ft)"],
+			{"2ft (24in)": "580 lm", "4ft (48in)": "1240 lm\u20131280 lm"},
 		)
 		self.assertEqual(
-			grid["Max Run (300 lm/ft)"], {"2 ft": "20 fixtures (40 ft)", "4 ft": "10 fixtures (40 ft)"}
+			grid["Max Run (300 lm/ft)"],
+			{"2ft (24in)": "20 fixtures (40 ft)", "4ft (48in)": "10 fixtures (40 ft)"},
 		)
-		self.assertEqual(grid["Wattage (450 lm/ft)"], {"2 ft": DASH, "4 ft": "24W"})
-		self.assertEqual(grid["Max Run (450 lm/ft)"], {"2 ft": DASH, "4 ft": "32 ft"})
+		self.assertEqual(grid["Wattage (450 lm/ft)"], {"2ft (24in)": DASH, "4ft (48in)": "24W"})
+		self.assertEqual(grid["Max Run (450 lm/ft)"], {"2ft (24in)": DASH, "4ft (48in)": "32 ft"})
 		# No weight on any variant: no Weight row. Columns are shortest first.
 		self.assertNotIn("Weight", grid)
-		self.assertEqual([row["column_label"] for row in table[:2]], ["2 ft", "4 ft"])
+		self.assertEqual([row["column_label"] for row in table[:2]], ["2ft (24in)", "4ft (48in)"])
 
 	def test_readiness_issues(self):
 		module = self.module()
@@ -479,7 +483,7 @@ class OnTheSite(unittest.TestCase):
 		)
 		columns = {row["column_label"] for row in module.stock_length_rows(template)}
 		# The inactive 8 ft variant is left out.
-		self.assertEqual(columns, {"2 ft", "4 ft"})
+		self.assertEqual(columns, {"2ft (24in)", "4ft (48in)"})
 
 	def test_refreshes_fill_the_tables_from_the_variants(self):
 		self.enter()
@@ -521,7 +525,7 @@ class OnTheSite(unittest.TestCase):
 		# Length: coded options (a radio step on the sheet), shortest first, the default's length chosen.
 		self.assertEqual(
 			[(v["value"], v["label"], v["code"], v["is_default"]) for v in values[7]],
-			[("2", "2 ft", "2", True), ("4", "4 ft", "4", False)],
+			[("2", "2ft (24in)", "2", True), ("4", "4ft (48in)", "4", False)],
 		)
 		self.assertEqual({row["depends_on_step"] for row in steps}, {0})
 		self.assertEqual({row["is_required"] for row in steps}, {1})
@@ -552,7 +556,7 @@ class OnTheSite(unittest.TestCase):
 				"Watts per Foot": "4.5, 6",
 				"Max Footage per 100W Supply": "18 ft, 14 ft",
 				"Max Run Length": "40 ft, 32 ft",
-				"Stock Length": "2 ft, 4 ft",
+				"Stock Length": "24in (2ft), 48in (4ft)",
 				"Lens Options": "Frosted",
 				"Mounting Options": "Surface",
 				"Finish Options": "Matte Black, White",
