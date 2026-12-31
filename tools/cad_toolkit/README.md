@@ -6,7 +6,7 @@ A thin AutoCAD front end to the fixture schedule and the System Designer
 ```
 AutoCAD (this toolkit)          Portal (illumenate_lighting)                 System Designer
 ILSTYLE / ILTAPE / ILROOM  ->   Import Drawing (portal/drawing_import.py) -> new design starts from
-ILCAB / ILPSU / ILWIRE          plans every run through the configurators     the drawing's rooms,
+ILCAB / ILPSU / ILROUTE         plans every run through the configurators     the drawing's rooms,
 ILCHECK -> ILQUOTE (ilq/2)      saves configured builds on the schedule       cabinets and measured
 ILRECEIPT <- receipt            keeps package + receipt (ilL-CAD-Import)      home runs
 ```
@@ -15,7 +15,7 @@ ILRECEIPT <- receipt            keeps package + receipt (ilL-CAD-Import)      ho
 
 | Path | What |
 | --- | --- |
-| `lisp/il-util.lsp`, `il-json.lsp`, `il-math.lsp`, `il-sha256.lsp`, `il-catalog.lsp`, `il-model.lsp`, `il-controls.lsp` | Pure AutoLISP: helpers, JSON, hint math, SHA-256, catalog lookups, model, ILCHECK rules, `ilq/2` writer, receipt. CI runs them. |
+| `lisp/il-util.lsp`, `il-json.lsp`, `il-math.lsp`, `il-route.lsp`, `il-sha256.lsp`, `il-catalog.lsp`, `il-model.lsp`, `il-controls.lsp` | Pure AutoLISP: helpers, JSON, hint math, wire routing, SHA-256, catalog lookups, model, ILCHECK rules, `ilq/2` writer, receipt. CI runs them. |
 | `lisp/il-assets.lsp` | **Generated** layers, linetypes and blocks (riser symbols, plan symbols, title blocks): `npm run cad:export --prefix tools/system_designer`. |
 | `lisp/il-core.lsp`, `il-blocks.lsp`, `il-types.lsp`, `il-commands.lsp` | AutoCAD side: command wrapper (undo, sysvars, `*error*`), XData (`ILLUMENATE`, schema version and migration), drawing dictionary, `entmake` blocks, fixture types (ILTYPE, ILAMEND), the `IL*` commands. |
 | `reference/cad_subset.py` | Python reference for the hint math, tested against the configurator's own functions. |
@@ -101,6 +101,35 @@ Golden cases and fixtures live with the System Designer's so Python, TypeScript 
   `w_per_ft_circuit` (`cad_subset.split_w_per_ft`), so Separate Feeds keeps the one-strip max run and
   Single Feed halves its watt limit for two strips; PROFILE_OVER_WATTS compares the fixture W/ft. An older toolkit
   splits on the fixture W/ft (shorter runs than the configurator in Separate Feeds; never longer).
+- **Parallel wires (0.14.0).** ILROUTE wires many runs, fixtures, controls or PSUs back to one place. Pick where
+  the wires start (or Settings, Lengths), the wire kind, then select what to wire (a window may cover
+  everything: PSUs are left out of low-voltage wires from a PSU, and anything already wired there is named and
+  skipped), or press Enter and pick exact points with object snaps. Pick the corners of the shared path (Undo
+  steps back) or press Enter for none. Each wire is its own open polyline with ILWIRE's layer, XData and tag,
+  so grips, ILUPDATE, ILTAGS, ILCHECK and ILQUOTE treat it like any wire.
+  - **Geometry** (`il-route.lsp`, pure): horizontal and vertical legs only; each wire leaves the path at the leg
+    nearest its point, square to it; lanes are given out in leaving order so wires on one path do not cross,
+    and are centred on the path. A corner less than one spacing out of line is taken as in line. Rounded corners
+    of the shared path share one centre, so the lanes stay evenly spaced round them (the tightest has the set
+    radius). Crossings that remain, and wires over another's connection, are counted and reported.
+  - **Ends**: a run's feed (both ends when double-end fed, halfway for a centre feed), the middle of a PSU or
+    control symbol, a fixture's insertion point, or the exact point picked. The starts sit side by side when they
+    all fit on the home symbol or in its cabinet; otherwise every wire starts at the picked point.
+  - **Settings** (in the drawing): `route_spacing_in` (default 1/8 in on paper at the symbol scale),
+    `route_direction` (`auto` keeps the fewer crossings, then the shorter wires; `h`, `v`), `route_radius_in`
+    (0: square), `route_leave` (`nearest`, or `end`: only after the path's last corner), `route_kind`.
+  - **Routing again**: select the wires themselves (with or without their objects) and they are redrawn in place
+    with their ids, following a run or fixture that has moved.
+  - **Lengths**: printed per wire, for the route and for everything at the home; ILROUTE Lengths lists every wire
+    in the drawing (ILWIRE's too) with totals per kind, and can draw that as a table. These are drawn paths, as
+    in the package: slack and waste are the System Designer's. Wire gauge is not chosen in CAD either.
+  - After low-voltage wires from a PSU it offers to connect the runs to that PSU, as ILCONNECT does.
+  - Placed fixtures (`FX-...`) can now be wire ends, in ILWIRE too. Servers older than this release reject a
+    package with such a wire, so deploy the portal first. Coordinates are World, as for the other commands.
+- **Printable layer colors (0.14.0).** Three plan layers were too pale on paper: `E-LITE-FEED` (feed points, jumpers)
+  is orange (AutoCAD color 30, was yellow 2), `E-LITE-TAPE` a darker green (92, was 3) and `E-LITE-EXTR` teal (132,
+  was cyan 4). Runs without problems are painted the same green 92 (`il-run-color`); ILCHECK repaints older ones.
+  Layer colors come from `planLayers` in `layers.json`. A layer a drawing or template already has keeps its own color.
 - **Minimum toolkit version.** A catalog's optional `settings.min_toolkit_version` (dotted integers,
   `il-version<`) newer than `*il-version*` prints a warning on ILCATALOG and the first catalog load (and in
   ILVERSION) to download the current toolkit from the portal Resources page; ILCHECK adds the warning
@@ -294,7 +323,7 @@ Golden cases and fixtures live with the System Designer's so Python, TypeScript 
 ## Commands
 
 `ILSETUP` `ILCATALOG` `ILSTYLE` `ILSTYLEOUT` `ILTAGS` `ILTAPE` `ILCONVERT` `ILJUMPER` `ILFEED` `ILSCALE` `ILROOM` `ILCAB` `ILPSU`
-`ILCONNECT` `ILGROUP` `ILSTACK` `ILCTRL` `ILZONE` `ILDMX` `ILWIRE` `ILTYPE` `ILAMEND` `ILOTHER` `ILOVERRIDE` `ILUPDATE` `ILCHECK` `ILQUOTE` `ILRECEIPT` `ILOUT` `ILRISER`
+`ILCONNECT` `ILGROUP` `ILSTACK` `ILCTRL` `ILZONE` `ILDMX` `ILWIRE` `ILROUTE` `ILTYPE` `ILAMEND` `ILOTHER` `ILOVERRIDE` `ILUPDATE` `ILCHECK` `ILQUOTE` `ILRECEIPT` `ILOUT` `ILRISER`
 `ILSTRIP` `ILVERSION` `ILHELP` (see `ILHELP` in AutoCAD).
 
 ## Release checklist

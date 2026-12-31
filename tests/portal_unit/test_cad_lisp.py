@@ -35,6 +35,7 @@ PURE = (
 	"il-util.lsp",
 	"il-json.lsp",
 	"il-math.lsp",
+	"il-route.lsp",
 	"il-sha256.lsp",
 	"il-catalog.lsp",
 	"il-model.lsp",
@@ -2373,9 +2374,11 @@ class CustomStyles(unittest.TestCase):
 			[colour(state, style) for state in ("error", "warning", "ok", "imported")], [1, 2, 30, 30]
 		)
 		self.assertEqual(
-			[colour(state, tape) for state in ("error", "warning", "ok", "imported")], [1, 2, 3, 256]
+			[colour(state, tape) for state in ("error", "warning", "ok", "imported")], [1, 2, 92, 256]
 		)
-		self.assertEqual(colour("ok", None), 3)
+		self.assertEqual(colour("ok", None), 92)
+		# A clean run looks the same before and after import: the tape layer's own colour.
+		self.assertIn('("E-LITE-TAPE" 92 ', (LISP / "il-assets.lsp").read_text(encoding="ascii"))
 
 
 class CustomStyleCommands(unittest.TestCase):

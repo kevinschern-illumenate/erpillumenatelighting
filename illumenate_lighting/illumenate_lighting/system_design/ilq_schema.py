@@ -196,7 +196,8 @@ def reference_problems(package):
 		if (run.get("copies") or 1) > 1 and run.get("id") not in grouped:
 			problems.append(f"runs/{index}/copies: Stacked run {run.get('id')} is in no group")
 	problems.extend(fixture_problems(package, rooms, handles, known_sheet))
-	ends = runs | psus | cabinets | controls | groups
+	fixtures = {fixture.get("id") for fixture in package.get("fixtures") or []}
+	ends = runs | psus | cabinets | controls | groups | fixtures
 	for index, wire in enumerate(package.get("wire_paths") or []):
 		for end in ("from", "to"):
 			if wire.get(end) not in ends:

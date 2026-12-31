@@ -192,6 +192,22 @@
 			}
 		},
 		{
+			"id": "ILEXTR",
+			"kind": "command",
+			"autocad": {
+				"status": "supported",
+				"how": "Puts drawn tape runs in an extrusion kit"
+			},
+			"bluebeam": {
+				"status": "toolkit_only",
+				"how": "Change each markup Subject to a kit style (see ILRESTYLE); one step for many tapes needs the toolkit"
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "Extrusion kits are chosen as presets when the layers are matched to styles"
+			}
+		},
+		{
 			"id": "ILJUMPER",
 			"kind": "command",
 			"autocad": {
@@ -321,6 +337,22 @@
 				"tests": [
 					"tests/portal_unit/test_bluebeam_ingest.py::test_cabinets_psus_controls_and_wires_by_position"
 				]
+			},
+			"dxf": {
+				"status": "not_applicable",
+				"how": "Wire paths are not read; the System Designer estimates home runs"
+			}
+		},
+		{
+			"id": "ILROUTE",
+			"kind": "command",
+			"autocad": {
+				"status": "supported",
+				"how": "Draws evenly spaced parallel home runs on a shared path; Lengths lists every wire with totals"
+			},
+			"bluebeam": {
+				"status": "toolkit_only",
+				"how": "Revu cannot route markups: draw each wire as its own IL Wire Polylength (see ILWIRE)"
 			},
 			"dxf": {
 				"status": "not_applicable",
@@ -1848,7 +1880,7 @@
 			"name": "wire_paths",
 			"autocad": {
 				"status": "supported",
-				"how": "ILWIRE"
+				"how": "ILROUTE, ILWIRE"
 			},
 			"bluebeam": {
 				"status": "supported",

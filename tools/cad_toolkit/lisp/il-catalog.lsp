@@ -283,7 +283,8 @@
 )
 
 ;; The colour (AutoCAD colour index) of a run of STYLE in STATE ("error", "warning", "imported", "ok"):
-;; red and yellow for problems; else a custom style's own colour, green, or ByLayer once imported.
+;; red and yellow for problems; else a custom style's own colour, green (the tape layer's, dark enough to
+;; print), or ByLayer once imported.
 (defun il-run-color (state style / color)
   (if (il-custom-p style)
     (setq color (il-j (il-j style "custom") "color")
@@ -294,7 +295,7 @@
     ((= state "warning") 2)
     (color color)
     ((= state "imported") 256)
-    (T 3)
+    (T 92)
   )
 )
 
