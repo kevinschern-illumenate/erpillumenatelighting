@@ -126,6 +126,9 @@ Golden cases and fixtures live with the System Designer's so Python, TypeScript 
   - After low-voltage wires from a PSU it offers to connect the runs to that PSU, as ILCONNECT does.
   - Placed fixtures (`FX-...`) can now be wire ends, in ILWIRE too. Servers older than this release reject a
     package with such a wire, so deploy the portal first. Coordinates are World, as for the other commands.
+- **Feed color (0.14.0).** `E-LITE-FEED` (feed points, jumpers) is orange (AutoCAD color 30), not yellow, which prints
+  too pale. Layer colors come from `planLayers` in `layers.json`. A layer a drawing or template already has keeps its
+  own color.
 - **Minimum toolkit version.** A catalog's optional `settings.min_toolkit_version` (dotted integers,
   `il-version<`) newer than `*il-version*` prints a warning on ILCATALOG and the first catalog load (and in
   ILVERSION) to download the current toolkit from the portal Resources page; ILCHECK adds the warning
