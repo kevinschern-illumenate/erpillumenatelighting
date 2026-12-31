@@ -156,10 +156,11 @@ SKIPPED_LINKED_ROWS = {
 	# still adds "Input Voltage" from the default variant. "Available Models" stays.
 	"Driver": ("Input Voltage",),
 	# The calculation has "Color Rendering (CRI)" already (owner, 2026-11-13; Tape/Neon
-	# 2026-11-19).
+	# 2026-11-19; LED Sheet 2026-12-29).
 	"Fixture Template": ("Color Rendering",),
 	"LED Tape": ("Color Rendering",),
 	"COB Tape": ("Color Rendering",),
+	"LED Sheet": ("Color Rendering",),
 	# "Minimum Bending Diameter" has both bends already (owner, 2026-11-19).
 	"LED Neon": ("Color Rendering", "Minimum Side Bend Diameter", "Minimum Top Bend Diameter"),
 }
@@ -350,8 +351,15 @@ def calculate(template):
 	calculator = TemplateCalculator.for_template(template)
 	specifications = plain_rows(calculator.specification_rows(), SPEC_FIELDS)
 	configurator = calculator.configurator_rows()
+	specifications += linked_spec_rows(calculator, specifications)
+	# An LED Sheet's Sheet Area sits right after Dimensions (owner, 2026-12-29).
+	labels = [row["spec_label"] for row in specifications]
+	if "Sheet Area" in labels and "Dimensions" in labels:
+		area = specifications.pop(labels.index("Sheet Area"))
+		labels.remove("Sheet Area")
+		specifications.insert(labels.index("Dimensions") + 1, area)
 	return (
-		specifications + linked_spec_rows(calculator, specifications),
+		specifications,
 		plain_rows(configurator, CONFIGURATOR_FIELDS),
 	)
 
@@ -1533,7 +1541,7 @@ class TemplateCalculator:
 					h_mm = h_ft * 304.8
 					dims_list.add(f'{w_in:.2f}" ({w_mm:.1f}mm) × {h_in:.2f}" ({h_mm:.1f}mm)')  # noqa: RUF001
 			if dims_list:
-				append_spec(self, "Physical", "Dimensions (ft)", ", ".join(sorted(dims_list)), "", 95)
+				append_spec(self, "Physical", "Dimensions", ", ".join(sorted(dims_list)), "", 95)
 
 			cut_list = set()
 			for s in sheet_specs:

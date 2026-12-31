@@ -1465,7 +1465,7 @@
      "attribute_options_json": null,
      "display_order": 95,
      "is_calculated": 1,
-     "spec_label": "Dimensions (ft)",
+     "spec_label": "Dimensions",
      "spec_value": "12.00\" (304.8mm) \u00d7 24.00\" (609.6mm)"
     },
     {
@@ -1514,7 +1514,7 @@
      "display_order": 0,
      "is_calculated": 1,
      "spec_label": "Existing",
-     "spec_value": "Beam Spread, Color Rendering (CRI), Cut Interval, Dimensions (ft), Finish, Input Voltage, Light Color (CCT), Max Footage per 100W Supply, Mounting, Operating Temperature, Output Options, Warranty, Watts per Square Foot"
+     "spec_value": "Beam Spread, Color Rendering (CRI), Cut Interval, Dimensions, Finish, Input Voltage, Light Color (CCT), Max Footage per 100W Supply, Mounting, Operating Temperature, Output Options, Warranty, Watts per Square Foot"
     },
     {
      "attribute_doctype": null,
@@ -3913,7 +3913,7 @@
       "idx": 11,
       "is_calculated": 1,
       "spec_group": "Physical",
-      "spec_label": "Dimensions (ft)",
+      "spec_label": "Dimensions",
       "spec_unit": "",
       "spec_value": "12.00\" (304.8mm) \u00d7 24.00\" (609.6mm)"
      },
@@ -4081,7 +4081,7 @@
       "idx": 11,
       "is_calculated": 1,
       "spec_group": "Physical",
-      "spec_label": "Dimensions (ft)",
+      "spec_label": "Dimensions",
       "spec_unit": "",
       "spec_value": "12.00\" (304.8mm) \u00d7 24.00\" (609.6mm)"
      },

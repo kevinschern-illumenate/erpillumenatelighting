@@ -1824,7 +1824,7 @@ def _enrich_led_sheet_template_specs(product: dict, existing_labels: set) -> lis
 
     add("Sheet Wattage", "Electrical", ", ".join(wattages), "W", 30)
     add("Sheet Lumens", "Optical", ", ".join(lumens), "lm", 40)
-    add("Sheet Area", "Physical", ", ".join(areas), "sq ft", 35)
+    add("Sheet Area", "Physical", ", ".join(areas), "sq ft", 97)  # right after Dimensions (95)
     add("Input Voltage", "Electrical", ", ".join(voltages), "", 25, "ilL-Attribute-Output Voltage")
     add("Color Rendering", "Optical", ", ".join(cri_values), "CRI", 55)
     add("IP Rating", "Certifications & Ratings", ", ".join(ip_ratings), "", 60, "ilL-Attribute-IP Rating")
