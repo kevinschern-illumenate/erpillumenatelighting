@@ -35,6 +35,7 @@ PURE = (
 	"il-util.lsp",
 	"il-json.lsp",
 	"il-math.lsp",
+	"il-route.lsp",
 	"il-sha256.lsp",
 	"il-catalog.lsp",
 	"il-model.lsp",

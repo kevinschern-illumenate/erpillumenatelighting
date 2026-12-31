@@ -663,7 +663,7 @@ export const IlqPackageSchema = z
       if (!counted.has(type.code))
         ctx.addIssue({ code: 'custom', path: ['fixture_types', index, 'code'], message: `Fixture type ${type.code} has no fixtures` });
     });
-    const ends = new Set([...runs, ...psus, ...cabinets, ...controls, ...groups]);
+    const ends = new Set([...runs, ...psus, ...cabinets, ...controls, ...groups, ...fixtureIds]);
     pkg.wire_paths.forEach((wire, index) => {
       for (const end of ['from', 'to'] as const)
         if (!ends.has(wire[end]))

@@ -718,10 +718,10 @@ def _run_issues(run, catalog, package):
 
 
 def _wire_issues(package):
-	"""``WIRE_UNKNOWN_END``: a wire end that is no run (with an id), PSU, control or cabinet. Group tags are
+	"""``WIRE_UNKNOWN_END``: a wire end that is no run (with an id), PSU, control, cabinet or fixture. Group tags are
 	not ends here, as in the LISP (``il-run-fed-p`` still counts a wire into a group's tag as feeding it)."""
 	ends = [run.get("id") for run in _items(package.get("runs")) if run.get("id") not in (None, "")]
-	for section in ("psus", "controls", "cabinets"):
+	for section in ("psus", "controls", "cabinets", "fixtures"):
 		ends.extend(_j(item, "id") for item in _items(package.get(section)))
 	issues = []
 	for wire in _items(package.get("wire_paths")):

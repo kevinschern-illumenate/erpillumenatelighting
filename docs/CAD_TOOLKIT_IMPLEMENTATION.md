@@ -291,6 +291,23 @@ fixture style" now walks a linear template's options as the portal's linear conf
 Bundle `public/cad_toolkit/ilLumenate-cad-toolkit-0.7.0.zip`. Download the catalog again after deploying:
 older catalogs have no `linear` data, so the new option says there is nothing to configure.
 
+## Parallel wire routing, toolkit 0.14.0 (2026-12-31)
+
+`ILROUTE` draws the home runs of many runs, fixtures and controls at once: evenly spaced parallel polylines
+along one shared path, each a normal ILWIRE wire. How it behaves is in `tools/cad_toolkit/README.md`
+("Parallel wires").
+
+| Part | Built | Where |
+| --- | --- | --- |
+| Geometry | Shared orthogonal path through picked corners, lanes in leaving order, concentric rounded corners, crossing count, wire schedule rows. Pure, run by CI | `lisp/il-route.lsp` |
+| AutoCAD | `ILROUTE`; ILWIRE and ILROUTE share `il-record-wire`, `il-wire-layer` and `il-tag-wire`; ILCONNECT and ILROUTE share `il-feed-runs` | `lisp/il-commands.lsp` |
+| Fixed | ILWIRE could not end at a control: `il-tag-owner` was defined twice and the later one (ILTAGS's, now `il-tag-subject`) did not know controls, so the nearest run or cabinet was recorded instead, or nothing. CI now fails on a function defined twice | `lisp/il-commands.lsp`, `test_cad_route.py` |
+| Package | A wire may end at a placed fixture (`FX-...`); no new keys | `ilq.ts`, `ilq_schema.py`, `drawing_checks.py`, `il-model.lsp` |
+
+Deploy the portal before the toolkit: older servers refuse a wire that ends at a fixture. Tested in the CI
+interpreter only; try it in AutoCAD, LT and Mac before the release (README release checklist).
+Bundle `public/cad_toolkit/ilLumenate-cad-toolkit-0.14.0.zip`.
+
 ## Multi-strip linear fixtures, toolkit 0.13.0 (2026-12-15)
 
 Linear templates can hold two to four tape strips per extrusion (`tape_strip_count`,

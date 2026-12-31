@@ -1162,14 +1162,20 @@
   (if *il-tag-index* (setq *il-tag-index* (vl-remove-if '(lambda (pair) (= (car pair) owner-handle)) *il-tag-index*)))
 )
 
+;; Where RUN is fed, as drawn: its first vertex, both ends for double-end feeding, halfway for a centre feed.
+(defun il-feed-points (run / vertices)
+  (setq vertices (il-get "vertices" run))
+  (cond ((= (il-get "feed_method" run) "double-end") (list (il-xy (car vertices)) (il-xy (last vertices))))
+        ((= (il-get "feed_method" run) "center") (list (il-path-point vertices 0.5)))
+        (T (list (il-xy (car vertices)))))
+)
+
 ;; (Re)place the run's tag halfway along it with id, style, lengths and part number, and its markers.
 ;; Feed and jumper markers of RUN, owned by it so ILUPDATE redraws them: the feed at the first vertex
 ;; (both ends for double-end feeding, halfway along for a centre feed), a jumper at every break.
 (defun il-run-markers (run owner / vertices count points)
   (setq vertices (il-get "vertices" run) count (length vertices))
-  (setq points (cond ((= (il-get "feed_method" run) "double-end") (list (il-xy (car vertices)) (il-xy (last vertices))))
-                     ((= (il-get "feed_method" run) "center") (list (il-path-point vertices 0.5)))
-                     (T (list (il-xy (car vertices))))))
+  (setq points (il-feed-points run))
   (foreach point points
     (il-xset (il-insert "IL-FEED" (list (car point) (cadr point) 0.0) (il-symbol-scale) "E-LITE-FEED" nil)
              (list (cons "kind" "TAG") (cons "owner" owner)))
@@ -1406,7 +1412,7 @@
 
 (defun il-num-or-0 (value) (if (numberp value) value 0))
 
-;; --- Site: ILSCALE, ILROOM, ILCAB, ILPSU, ILCONNECT, ILWIRE --------------------------------------
+;; --- Site: ILSCALE, ILROOM, ILCAB, ILPSU, ILCONNECT, ILWIRE, ILROUTE -----------------------------
 
 (defun c:ILSCALE (/ ss first second measured actual factor)
   (il-begin)
@@ -1817,44 +1823,50 @@
   (il-end)
 )
 
-(defun c:ILCONNECT (/ picked psu x runs ss index ename cabinet action id moved others other-runs)
+;; Put the runs ENAMES on PSU, taking them off any other: a run has one supply. Returns the moves as text.
+(defun il-feed-runs (psu enames / x runs cabinet id other-runs others moved)
+  (setq x (il-xget psu) runs (il-id-list (il-get "runs" x)) cabinet (il-get "cabinet" x))
+  (foreach ename enames
+    (setq id (il-get "id" (il-xget ename)))
+    (if (not (member id runs)) (setq runs (append runs (list id))))
+    (if cabinet (il-xupdate ename (list (cons "cabinet" cabinet))))
+    (foreach other (il-entities "PSU")
+      (if (and (not (equal other psu)) (member id (setq other-runs (il-id-list (il-get "runs" (il-xget other))))))
+        (progn
+          (il-xupdate other (list (cons "runs" (il-join (vl-remove id other-runs) ","))))
+          (setq moved (cons (strcat id " from " (il-get "id" (il-xget other))) moved))
+          (if (not (member other others)) (setq others (cons other others)))
+        )
+      )
+    )
+  )
+  (il-xupdate psu (list (cons "runs" (il-join runs ","))))
+  (foreach other (cons psu others) (il-update-psu-tag other))
+  (reverse moved)
+)
+
+(defun c:ILCONNECT (/ picked psu x runs action enames id moved)
   (il-begin)
   (if (and (setq picked (entsel "\nPick the PSU: ")) (= (il-kind (setq psu (car picked))) "PSU"))
     (progn
-      (setq x (il-xget psu) runs (if (il-get "runs" x) (il-split (il-get "runs" x) ",")) cabinet (il-get "cabinet" x))
+      (setq x (il-xget psu) runs (il-id-list (il-get "runs" x)))
       (initget "Add Remove")
       (setq action (getkword (strcat "\n" (il-get "id" x) " feeds " (if runs (il-join runs ", ") "nothing yet") ". [Add runs/Remove runs] <Add>: ")))
-      (princ (if (= action "Remove") "\nSelect the runs to take off it." "\nSelect the runs it feeds."))
-      (if (setq ss (ssget '((0 . "LWPOLYLINE"))))
+      (setq enames (vl-remove-if-not '(lambda (e) (il-get "id" (il-xget e)))
+                                     (il-select-runs (if (= action "Remove") "\nSelect the runs to take off it." "\nSelect the runs it feeds."))))
+      (if enames
         (progn
-          (setq index 0)
-          (repeat (sslength ss)
-            (setq ename (ssname ss index) index (1+ index) id (il-get "id" (il-xget ename)))
-            (if (and (= (il-kind ename) "RUN") id)
-              (if (= action "Remove")
-                (setq runs (vl-remove id runs))
-                (progn
-                  (if (not (member id runs)) (setq runs (append runs (list id))))
-                  (if cabinet (il-xupdate ename (list (cons "cabinet" cabinet))))
-                  ;; A run has one supply: take it off any other PSU.
-                  (foreach other (il-entities "PSU")
-                    (if (and (not (equal other psu))
-                             (member id (setq other-runs (if (il-get "runs" (il-xget other)) (il-split (il-get "runs" (il-xget other)) ",")))))
-                      (progn
-                        (il-xupdate other (list (cons "runs" (il-join (vl-remove id other-runs) ","))))
-                        (setq moved (cons (strcat id " from " (il-get "id" (il-xget other))) moved))
-                        (if (not (member other others)) (setq others (cons other others)))
-                      )
-                    )
-                  )
-                )
-              )
+          (if (= action "Remove")
+            (progn
+              (foreach ename enames (setq id (il-get "id" (il-xget ename)) runs (vl-remove id runs)))
+              (il-xupdate psu (list (cons "runs" (il-join runs ","))))
+              (il-update-psu-tag psu)
             )
+            (setq moved (il-feed-runs psu enames))
           )
-          (il-xupdate psu (list (cons "runs" (il-join runs ","))))
+          (setq runs (il-id-list (il-get "runs" (il-xget psu))))
           (princ (strcat "\n" (il-get "id" x) " feeds " (if runs (il-join runs ", ") "nothing") "."))
-          (if moved (princ (strcat "\nMoved " (il-join (reverse moved) ", ") ".")))
-          (foreach other (cons psu others) (il-update-psu-tag other))
+          (if moved (princ (strcat "\nMoved " (il-join moved ", ") ".")))
         )
       )
     )
@@ -1866,29 +1878,87 @@
 ;; The id of ENAME when a wire can end there (a tag stands for its owner: a cabinet label is the cabinet).
 (defun il-end-id (ename / kind)
   (setq ename (il-tag-owner ename) kind (il-kind ename))
-  (if (member kind '("RUN" "PSU" "CABINET" "CONTROL")) (il-get "id" (il-xget ename)))
+  (if (member kind *il-end-kinds*) (il-get "id" (il-xget ename)))
 )
 
-;; The wire end at POINT: the PSU, cabinet, control or run (or its tag) picked there, else a run within
-;; the pickbox, else the cabinet the point is inside.
+;; The kinds of object a wire can end at.
+(setq *il-end-kinds* '("RUN" "PSU" "CABINET" "CONTROL" "FIXTURE"))
+
+;; The object a wire end ID names, or nil.
+(defun il-find-end (id / found)
+  (foreach kind *il-end-kinds* (if (null found) (setq found (il-find-id kind id))))
+  found
+)
+
+;; The outline of a toolkit symbol ENAME where it is drawn (its block's first closed line): four corners,
+;; or nil for a block without one.
+(defun il-symbol-outline (ename / data box points result)
+  (setq data (entget ename) box (il-block-data (cdr (assoc 2 data))))
+  (foreach item (cddr box) (if (and (null points) (= (car item) "PLINE")) (setq points (cadr item))))
+  (while points
+    (setq result (cons (il-attdef-point (cdr (assoc 10 data)) (cdr (assoc 41 data)) (if (numberp (cdr (assoc 50 data))) (cdr (assoc 50 data)) 0.0)
+                                        (list nil nil (car points) (cadr points)))
+                       result)
+          points (cddr points))
+  )
+  (reverse result)
+)
+
+;; True when POINT is inside OUTLINE or on it (nil OUTLINE: never).
+(defun il-in-outline-p (point outline)
+  (and outline (or (il-point-in-polygon point outline) (<= (il-distance-to-path outline T point) *il-snap-tolerance*)))
+)
+
+;; The PSU, control or fixture whose symbol covers POINT (a fixture: whose insertion point is there). A
+;; pick finds only the top object, so this finds the ones under the wires that already end at them.
+(defun il-symbol-at (point / found)
+  (foreach kind '("PSU" "CONTROL" "FIXTURE")
+    (foreach ename (if found nil (il-entities kind))
+      (if (or (il-in-outline-p point (il-symbol-outline ename))
+              (<= (distance (il-xy (il-ref-point ename)) (il-xy point)) (il-pick-tolerance)))
+        (setq found ename)
+      )
+    )
+  )
+  found
+)
+
+;; The wire end at POINT: the PSU, cabinet, control, fixture or run (or its tag) picked there, else a run
+;; within the pickbox, else the symbol the point is on, else the cabinet it is inside.
 (defun il-end-at (point / hit id)
   (cond
     ((and (setq hit (il-hit point)) (setq id (il-end-id hit))) id)
     ((setq hit (il-run-at point)) (il-get "id" (il-xget hit)))
+    ((setq hit (il-symbol-at point)) (il-get "id" (il-xget hit)))
     ((setq hit (il-cabinet-near point)) (il-get "id" (il-xget hit)))
   )
 )
 
-(defun c:ILWIRE (/ from to kind before ename id layer wire-length)
+;; The kind of wire to draw; Enter takes DEFAULT ("lv", "line" or "data").
+(defun il-ask-wire-kind (default / kind)
+  (initget "Lv Line Data")
+  (setq kind (getkword (strcat "\nWire [Lv class 2/Line voltage/Data] <" (cdr (assoc default '(("lv" . "Lv") ("line" . "Line") ("data" . "Data")))) ">: ")))
+  (if kind (strcase kind T) default)
+)
+
+(defun il-wire-layer (kind)
+  (cond ((= kind "line") "E-POWR-WIRE-LINE") ((= kind "data") "E-LITE-DATA") (T "E-LITE-WIRE-CL2"))
+)
+
+;; Make the polyline ENAME a wire of KIND from FROM to TO (ids); returns its id. Tag it with il-tag-wire.
+(defun il-record-wire (ename from to kind / id)
+  (setq id (il-next-id "WIRE" "W-"))
+  (il-xset ename (list (cons "kind" "WIRE") (cons "id" id) (cons "from" from) (cons "to" to) (cons "wire" kind) (cons "self" (il-handle ename))))
+  id
+)
+
+(defun c:ILWIRE (/ from to kind before ename id wire-length)
   (il-begin)
   (il-assets-ensure)
-  (if (setq from (il-pick-end "\nWhere the wire starts: a PSU, control or run, or in a cabinet (object snaps work): "))
+  (if (setq from (il-pick-end "\nWhere the wire starts: a PSU, control, fixture or run, or in a cabinet (object snaps work): "))
     (progn
-      (initget "Lv Line Data")
-      (setq kind (getkword "\nWire [Lv class 2/Line voltage/Data] <Lv>: "))
-      (setq kind (cond ((= kind "Line") "line") ((= kind "Data") "data") (T "lv")))
-      (setq layer (cond ((= kind "line") "E-POWR-WIRE-LINE") ((= kind "data") "E-LITE-DATA") (T "E-LITE-WIRE-CL2")))
-      (setvar "CLAYER" layer)
+      (setq kind (il-ask-wire-kind "lv"))
+      (setvar "CLAYER" (il-wire-layer kind))
       (princ "\nDraw the wire's path. Press Enter to finish.")
       (setq before (entlast))
       (command "_.PLINE")
@@ -1896,18 +1966,331 @@
       (setq ename (entlast))
       (cond
         ((or (equal before ename) (/= (cdr (assoc 0 (entget ename))) "LWPOLYLINE")) (princ "\nNo wire drawn."))
-        ((null (setq to (il-pick-end "\nWhere the wire ends: a PSU, control or run, or in a cabinet (object snaps work): ")))
+        ((null (setq to (il-pick-end "\nWhere the wire ends: a PSU, control, fixture or run, or in a cabinet (object snaps work): ")))
           (princ "\nThe path is drawn but not recorded as a wire. Erase it, or run ILWIRE again and draw over it."))
         (T
-          (setq id (il-next-id "WIRE" "W-"))
-          (il-xset ename (list (cons "kind" "WIRE") (cons "id" id) (cons "from" from) (cons "to" to) (cons "wire" kind) (cons "self" (il-handle ename))))
+          (setq id (il-record-wire ename from to kind))
           (setq wire-length (il-get "length_in" (il-path-length (il-lw-vertices ename) nil)))
           (il-tag-wire ename)
-          (princ (strcat "\n" id ": " from " to " to ", " (il-num->str (/ wire-length 12.0) 1) " ft path (slack and waste are added in the System Designer)."))
+          (princ (strcat "\n" id ": " from " to " to ", " (il-wire-feet wire-length) " ft path (slack and waste are added in the System Designer)."))
         )
       )
     )
-    (princ "\nPick a PSU, cabinet, control or run.")
+    (princ "\nPick a PSU, cabinet, control, fixture or run.")
+  )
+  (il-end)
+)
+
+;; --- ILROUTE: parallel wires on a shared path (geometry in il-route.lsp) ---
+;;
+;; Every wire is its own polyline with the XData, layer and tag ILWIRE gives it, so grips, ILUPDATE,
+;; ILCHECK, ILTAGS and ILQUOTE treat both the same. Settings are kept in the drawing (route_...).
+
+;; Center-to-center spacing in drawing inches: the drawing's own, else 1/8 inch on paper.
+(defun il-route-spacing (/ value)
+  (setq value (il-number (il-setting "route_spacing_in")))
+  (float (if (and value (> value 0)) value (* 0.125 (il-symbol-scale))))
+)
+
+;; Radius of the tightest corner; 0.0 for square corners.
+(defun il-route-radius (/ value)
+  (setq value (il-number (il-setting "route_radius_in")))
+  (if (and value (> value 0)) (float value) 0.0)
+)
+
+(defun il-route-settings-text ()
+  (strcat (il-num->str (il-route-spacing) 2) " in apart, "
+          (cond ((= (il-setting "route_direction") "h") "horizontal first") ((= (il-setting "route_direction") "v") "vertical first")
+                (T "direction chosen for the fewest crossings"))
+          ", " (if (> (il-route-radius) 0) (strcat "corners rounded to " (il-num->str (il-route-radius) 2) " in") "square corners")
+          (if (= (il-setting "route_leave") "end") ", leaving the path after its last corner" ""))
+)
+
+;; One setting of the route: MESSAGE with KEYWORDS ((keyword . stored) ...); Enter keeps the current one.
+(defun il-ask-route-word (key message keywords / answer current)
+  (foreach pair keywords (if (= (cdr pair) (il-str (il-setting key))) (setq current (car pair))))
+  (if (null current) (setq current (car (car keywords))))
+  (initget (il-join (mapcar 'car keywords) " "))
+  (setq answer (getkword (strcat "\n" message " [" (il-join (mapcar 'car keywords) "/") "] <" current ">: ")))
+  (il-set-setting key (cdr (assoc (if answer answer current) keywords)))
+)
+
+(defun il-ask-route-settings (/ value)
+  (initget 6)
+  (if (setq value (getdist (strcat "\nSpace between wires, center to center <" (il-num->str (il-route-spacing) 2) ">: ")))
+    (il-set-setting "route_spacing_in" value)
+  )
+  (il-ask-route-word "route_direction" "Direction wires run along the fixtures before turning to them" '(("Auto" . "auto") ("Horizontal" . "h") ("Vertical" . "v")))
+  (initget "Square Rounded")
+  (setq value (getkword (strcat "\nCorners [Square/Rounded] <" (if (> (il-route-radius) 0) "Rounded" "Square") ">: ")))
+  (if (null value) (setq value (if (> (il-route-radius) 0) "Rounded" "Square")))
+  (if (= value "Square")
+    (il-set-setting "route_radius_in" 0)
+    (progn
+      (initget 6)
+      (setq value (getdist (strcat "\nRadius of the tightest corner <" (il-num->str (if (> (il-route-radius) 0) (il-route-radius) (il-route-spacing)) 2) ">: ")))
+      (il-set-setting "route_radius_in" (cond (value) ((> (il-route-radius) 0) (il-route-radius)) (T (il-route-spacing))))
+    )
+  )
+  (il-ask-route-word "route_leave" "Wires leave the shared path nearest their fixture, or only after the path's end" '(("Nearest" . "nearest") ("End" . "end")))
+  (princ (strcat "\nWires: " (il-route-settings-text) "."))
+)
+
+;; Where wires connect to ENAME: a run's feed (both ends when double-end fed), the middle of a PSU or
+;; control symbol, a fixture's insertion point, a cabinet's center.
+(defun il-connect-points (ename / outline)
+  (cond
+    ((= (il-kind ename) "RUN") (il-feed-points (il-run-from-entity ename)))
+    ((and (member (il-kind ename) '("PSU" "CONTROL")) (setq outline (il-symbol-outline ename))) (list (il-xy (il-centroid outline))))
+    (T (list (il-xy (il-ref-point ename))))
+  )
+)
+
+;; The outline wires can start side by side on: a cabinet's, or a PSU's or control's symbol; else nil.
+(defun il-end-outline (ename)
+  (cond
+    ((null ename) nil)
+    ((= (cdr (assoc 0 (entget ename))) "INSERT") (il-symbol-outline ename))
+    ((= (il-kind ename) "CABINET") (il-lw-vertices ename))
+  )
+)
+
+;; Where a wire that ended at POINT on ENAME ends now: POINT while ENAME is still there, else (it was
+;; moved) the nearest of its connection points.
+(defun il-end-point (ename point / best)
+  (cond
+    ((or (null ename) (il-in-outline-p point (il-end-outline ename))
+         (and (= (il-kind ename) "RUN") (<= (il-distance-to-path (il-lw-vertices ename) (il-lw-closed ename) point) *il-snap-tolerance*)))
+      (il-xy point))
+    (T
+      (foreach place (il-connect-points ename)
+        (if (or (null best) (< (distance place (il-xy point)) (distance best (il-xy point)))) (setq best place))
+      )
+      best)
+  )
+)
+
+;; The id at the other end of a wire (XData X) that ends at HOME, or nil.
+(defun il-wire-far-id (x home)
+  (cond ((= (il-get "from" x) home) (il-get "to" x)) ((= (il-get "to" x) home) (il-get "from" x)))
+)
+
+;; What selection SS adds to a route from HOME (an id): ((id point wire-or-nil) ...) by id. A selected
+;; wire of HOME is routed again and keeps its id; an object HOME already has a KIND wire to is left out
+;; and named. PSUs are left out of low-voltage wires from a PSU, so a window can cover them.
+(defun il-route-ends (ss home kind / index ename x far vertices picked ends wired skipped)
+  (setq index 0)
+  (if ss
+    (repeat (sslength ss)
+      (setq ename (il-tag-owner (ssname ss index)) index (1+ index))
+      (if (not (member ename picked)) (setq picked (cons ename picked)))
+    )
+  )
+  (foreach ename (il-entities "WIRE")
+    (setq x (il-xget ename))
+    (if (setq far (il-wire-far-id x home))
+      (progn
+        (if (member ename picked)
+          (setq vertices (il-lw-vertices ename)
+                ends (cons (list far (il-end-point (il-find-end far) (if (= (il-get "from" x) home) (last vertices) (car vertices))) ename) ends))
+        )
+        (if (or (member ename picked) (= (il-get "wire" x) kind)) (setq wired (cons far wired)))
+      )
+    )
+  )
+  (foreach ename picked
+    (setq x (il-xget ename))
+    (cond
+      ((or (not (member (il-get "kind" x) '("RUN" "PSU" "CONTROL" "FIXTURE"))) (= (il-get "id" x) home)))
+      ((and (= (il-get "kind" x) "PSU") (= kind "lv") (il-find-id "PSU" home)))
+      ((member (il-get "id" x) wired)
+        (if (not (assoc (il-get "id" x) ends)) (setq skipped (cons (il-get "id" x) skipped))))
+      ((il-get "id" x)
+        (foreach place (il-connect-points ename) (setq ends (cons (list (il-get "id" x) place nil) ends))))
+    )
+  )
+  (if skipped
+    (princ (strcat "\nAlready wired to " home ": " (il-join (vl-sort skipped 'il-id-less) ", ") " (select the wires too to route them again)."))
+  )
+  (vl-sort (reverse ends) '(lambda (a b) (il-id-less (il-str (car a)) (il-str (car b)))))
+)
+
+;; Connection points picked one at a time (object snaps work), each exactly where it is picked.
+(defun il-pick-route-ends (home / point id done ends)
+  (while (not done)
+    (setq point (getpoint (strcat "\n" (if ends "Next connection point, or press Enter when done: "
+                                                "Exact connection point on a run, fixture, control or PSU, or in a cabinet (object snaps work): "))))
+    (cond
+      ((null point) (setq done T))
+      ((null (setq id (il-end-at point))) (princ "\nNo run, fixture, control, PSU or cabinet there; pick again."))
+      ((= id home) (princ (strcat "\nThat is " home ", where the wires start; pick another.")))
+      (T (setq ends (cons (list id (il-xy point) nil) ends)) (princ (strcat "\n  " id)))
+    )
+  )
+  (reverse ends)
+)
+
+;; The corners of the shared path, from HOME on; Enter ends it (none: straight to the connections).
+(defun il-pick-route-corners (home / point done corners)
+  (while (not done)
+    (if corners (initget "Undo"))
+    (setq point (getpoint (if corners (car corners) home)
+                          (if corners
+                            "\nNext corner, [Undo], or press Enter when the path is done: "
+                            "\nFirst corner of the shared path (to lead the wires round walls), or press Enter for none: ")))
+    (cond
+      ((null point) (setq done T))
+      ((= point "Undo") (setq corners (cdr corners)))
+      (T (setq corners (cons point corners)))
+    )
+  )
+  (reverse corners)
+)
+
+;; A new polyline through VERTICES ((x y bulge) ...) on LAYER, in the current space.
+(defun il-make-path (vertices layer)
+  (entmake (append (list '(0 . "LWPOLYLINE") '(100 . "AcDbEntity") (cons 8 layer) '(100 . "AcDbPolyline")
+                         (cons 90 (length vertices)) '(70 . 0))
+                   (apply 'append (mapcar '(lambda (v) (list (list 10 (car v) (cadr v)) (cons 42 (il-bulge v)))) vertices))))
+  (entlast)
+)
+
+;; Draw ROUTE (il-route's result) from HOME, an id at POINT, to ENDS; wires being routed again are
+;; redrawn in place. Wires start side by side when they all fit on the home symbol or in its cabinet,
+;; else each starts at POINT itself. Returns the wire entities in order.
+(defun il-draw-route (route home point ends kind radius / wires outline meet end vertices ename result)
+  (setq wires (il-get "wires" route) outline (il-end-outline (il-find-end home)))
+  (setq meet (vl-some '(lambda (w) (not (or (il-same-point (car (il-get "corners" w)) point *il-snap-tolerance*)
+                                            (il-in-outline-p (car (il-get "corners" w)) outline))))
+                      wires))
+  (setq *il-tag-index* (il-tag-index))
+  (foreach wire wires
+    (setq end (nth (il-get "index" wire) ends) ename (caddr end))
+    (setq vertices (il-route-round (if meet (il-route-meet (il-get "corners" wire) point radius) (il-get "corners" wire))))
+    (if ename
+      (progn
+        (il-lw-set-vertices ename (if (= (il-get "from" (il-xget ename)) home) vertices (il-reverse-vertices vertices)))
+        (il-delete-tags (il-handle ename))
+      )
+      (il-record-wire (setq ename (il-make-path vertices (il-wire-layer kind))) home (car end) kind)
+    )
+    (il-tag-wire-at ename (il-get "tag" wire))
+    (setq result (cons ename result))
+  )
+  (setq *il-tag-index* nil)
+  (reverse result)
+)
+
+;; Lengths of the wires just routed, one by one and together, and of every wire at HOME.
+(defun il-list-route (wires home / x inches total all)
+  (setq total 0.0 all 0.0)
+  (foreach ename wires
+    (setq x (il-xget ename) inches (il-get "length_in" (il-path-length (il-lw-vertices ename) nil)) total (+ total inches))
+    (princ (strcat "\n  " (il-get "id" x) ": " (il-get "from" x) " to " (il-get "to" x) ", " (il-wire-feet inches) " ft"))
+  )
+  (princ (strcat "\n" (itoa (length wires)) (if (cdr wires) " wires, " " wire, ") (il-wire-feet total) " ft of path"))
+  (foreach ename (il-entities "WIRE")
+    (if (and (not (member ename wires)) (il-wire-far-id (il-xget ename) home))
+      (setq all (+ all (il-get "length_in" (il-path-length (il-lw-vertices ename) nil))))
+    )
+  )
+  (if (> all 0) (princ (strcat "; " (il-wire-feet (+ all total)) " ft with the other wires at " home)))
+  (princ " (slack and waste are added in the System Designer).")
+)
+
+;; Runs just wired from a PSU that does not feed them yet: offer to connect them (as ILCONNECT does).
+(defun il-offer-connect (home ends / psu fed enames ename moves answer)
+  (if (setq psu (il-find-id "PSU" home))
+    (progn
+      (setq fed (il-id-list (il-get "runs" (il-xget psu))))
+      (foreach end ends
+        (if (and (not (member (car end) fed)) (setq ename (il-find-id "RUN" (car end))) (not (member ename enames)))
+          (setq enames (append enames (list ename)))
+        )
+      )
+      (if enames
+        (progn
+          (foreach other (il-entities "PSU")
+            (foreach ename enames
+              (if (and (not (equal other psu)) (member (il-get "id" (il-xget ename)) (il-id-list (il-get "runs" (il-xget other)))))
+                (setq moves (append moves (list (strcat (il-get "id" (il-xget ename)) " from " (il-get "id" (il-xget other))))))
+              )
+            )
+          )
+          (initget "Yes No")
+          (setq answer (getkword (strcat "\nConnect " (il-join (mapcar '(lambda (e) (il-get "id" (il-xget e))) enames) ", ") " to " home " too"
+                                         (if moves (strcat ", moving " (il-join moves ", ")) "") "? [Yes/No] <Yes>: ")))
+          (if (/= answer "No")
+            (progn (il-feed-runs psu enames) (princ (strcat "\n" home " feeds " (il-join (il-id-list (il-get "runs" (il-xget psu))) ", ") ".")))
+          )
+        )
+      )
+    )
+  )
+)
+
+;; ILROUTE Lengths: every wire in the drawing (ILWIRE's too) with totals, printed and as a table.
+(defun il-wire-schedule (/ model rows point scale stacked)
+  (setq model (il-model) rows (il-wire-rows model))
+  (if (null (il-get "wires" model))
+    (princ "\nNo wires in the drawing yet (ILROUTE, ILWIRE).")
+    (progn
+      (foreach row (cdr rows)
+        (princ (strcat "\n  " (il-join (vl-remove "" (list (car row) (cadr row) (if (/= (cadr row) "") "to" "") (caddr row) (cadddr row) (strcat (nth 4 row) " ft"))) "  ")))
+      )
+      (setq stacked (vl-remove-if-not '(lambda (run) (> (il-run-copies run) 1)) (il-get "runs" model)))
+      (if (vl-some '(lambda (run) (vl-some '(lambda (w) (member (il-get "id" run) (list (il-get "from" w) (il-get "to" w)))) (il-get "wires" model))) stacked)
+        (princ "\nA wire to a stacked run (ILSTACK) is counted once, not once per copy.")
+      )
+      (if (setq point (getpoint "\nTop-left corner for the wire schedule (Enter to skip): "))
+        (progn
+          (setq scale (if (il-paper-space-p) 1.0 (il-symbol-scale)))
+          (il-table point rows (mapcar '(lambda (w) (* w scale)) '(0.8 1.4 1.4 1.8 0.9)) (* 0.09375 scale))
+        )
+      )
+    )
+  )
+)
+
+;; Wire many runs, fixtures, controls or PSUs back to one place: evenly spaced parallel wires along a
+;; shared path of horizontal and vertical legs, each its own wire. Selecting wires already there routes
+;; them again (after a move, or with other settings).
+(defun c:ILROUTE (/ point home kind ss ends corners route wires done)
+  (il-begin)
+  (il-assets-ensure)
+  (princ (strcat "\nWires: " (il-route-settings-text) "."))
+  (while (not done)
+    (initget "Settings Lengths")
+    (setq point (getpoint "\nWhere the wires start: a PSU, control, fixture or run, or in a cabinet (object snaps work), or [Settings/Lengths]: "))
+    (cond
+      ((null point) (setq done T))
+      ((= point "Settings") (il-ask-route-settings))
+      ((= point "Lengths") (il-wire-schedule) (setq done T))
+      ((setq home (il-end-at point)) (setq done T))
+      (T (princ "\nNo PSU, cabinet, control, fixture or run there; pick again, or press Enter to stop."))
+    )
+  )
+  (if home
+    (progn
+      (setq kind (il-ask-wire-kind (if (assoc (il-setting "route_kind") *il-wire-kinds*) (il-setting "route_kind") "lv")))
+      (il-set-setting "route_kind" kind)
+      (princ (strcat "\nSelect the runs, fixtures and controls to wire to " home " (or its wires, to route them again), or press Enter to pick exact points."))
+      (setq ends (if (setq ss (ssget (list (list -3 (list *il-app*))))) (il-route-ends ss home kind) (il-pick-route-ends home)))
+      (if (null ends)
+        (princ "\nNothing to wire; nothing was drawn.")
+        (progn
+          (princ (strcat "\n" (itoa (length ends)) (if (cdr ends) " connections." " connection.")))
+          (setq corners (il-pick-route-corners point))
+          (setq route (il-route (il-xy point) corners (mapcar 'cadr ends) (il-route-spacing) (il-route-radius) (il-setting "route_direction") (il-setting "route_leave")))
+          (setq wires (il-draw-route route home (il-xy point) ends kind (il-route-radius)))
+          (il-list-route wires home)
+          (if (> (il-get "clashes" route) 0)
+            (princ (strcat "\n" (itoa (il-get "clashes" route)) " places where wires cross or run over a connection point. Undo and add a corner, or change the direction or spacing (ILROUTE Settings)."))
+          )
+          (if (= kind "lv") (il-offer-connect home ends))
+        )
+      )
+    )
   )
   (il-end)
 )
@@ -1931,13 +2314,17 @@
     (cond
       ((null point) (setq done T))
       ((setq id (il-end-at point)) (setq done T))
-      (T (princ "\nNo PSU, cabinet, control or run there; pick again, or press Enter to stop."))
+      (T (princ "\nNo PSU, cabinet, control, fixture or run there; pick again, or press Enter to stop."))
     )
   )
   id
 )
 
-(defun il-tag-wire (ename / x wire-length text tags view values legacy)
+;; Tag wire ENAME (or update its tag); a new tag goes halfway along it.
+(defun il-tag-wire (ename) (il-tag-wire-at ename nil))
+
+;; The same, with a new tag at POINT (nil: halfway along the wire).
+(defun il-tag-wire-at (ename point / x wire-length text tags view values legacy)
   (setq x (il-xget ename) wire-length (il-get "length_in" (il-path-length (il-lw-vertices ename) nil)))
   (setq text (strcat (il-num->str (/ wire-length 12.0) 1) "'") tags (il-owned-tags (il-handle ename)))
   (setq view (il-tag-resolve "WIRE" (il-get "tags" x) nil (il-settings))
@@ -1948,7 +2335,7 @@
     (tags (foreach tag tags (il-show-tag tag "WIRE" view values legacy)))
     (T
       (setq *il-layout* (cdr (assoc 410 (entget ename))))
-      (setq tags (il-insert "IL-WIRETAG" (il-path-point (il-lw-vertices ename) 0.5) (il-symbol-scale) "E-ANNO-TAGS" legacy))
+      (setq tags (il-insert "IL-WIRETAG" (if point point (il-path-point (il-lw-vertices ename) 0.5)) (il-symbol-scale) "E-ANNO-TAGS" legacy))
       (il-xset tags (list (cons "kind" "TAG") (cons "owner" (il-handle ename))))
       (il-show-tag tags "WIRE" view values nil)
       (setq *il-layout* nil)
@@ -2501,19 +2888,6 @@
   )
 )
 
-;; Natural order of run ids: "N2-9" before "N2-10" (same prefix, numeric tail), else plain text order.
-(defun il-id-less (a b / pa pb)
-  (setq pa (il-id-parts a) pb (il-id-parts b))
-  (if (and (= (car pa) (car pb)) (cdr pa) (cdr pb)) (< (cdr pa) (cdr pb)) (< a b))
-)
-
-;; ("N2-" . 10) for "N2-10"; (text . nil) without a numeric tail.
-(defun il-id-parts (text / index)
-  (setq text (il-str text) index (strlen text))
-  (while (and (> index 0) (<= 48 (ascii (substr text index 1)) 57)) (setq index (1- index)))
-  (if (< index (strlen text)) (cons (substr text 1 index) (atoi (substr text (1+ index)))) (cons text nil))
-)
-
 ;; Run entities ENAMES in natural id order.
 (defun il-runs-in-order (enames)
   (vl-sort enames '(lambda (a b) (il-id-less (il-str (il-get "id" (il-xget a))) (il-str (il-get "id" (il-xget b))))))
@@ -2765,7 +3139,7 @@
 )
 
 ;; The object a picked entity stands for: a run, group, cabinet outline, wire or PSU itself, or a tag's owner.
-(defun il-tag-owner (ename / x kind)
+(defun il-tag-subject (ename / x kind)
   (setq x (il-xget ename) kind (il-get "kind" x))
   (cond
     ((null ename) nil)
@@ -2780,7 +3154,7 @@
     (progn
       (setq index 0)
       (repeat (sslength ss)
-        (setq owner (il-tag-owner (ssname ss index)) index (1+ index))
+        (setq owner (il-tag-subject (ssname ss index)) index (1+ index))
         (if (and owner (not (member owner result))) (setq result (cons owner result)))
       )
     )
@@ -3329,7 +3703,9 @@
       "  ILCAB       cabinet outline at real size: two corners, Size (width, depth, centre) or Point (last size);"
       "              Edit changes rating, access note and size, and turns an old cabinet symbol into an outline"
       "  ILPSU       place a PSU (the current style's listed supplies first); inside a cabinet outline it goes in that cabinet"
-      "  ILCONNECT   add or remove runs on a PSU; ILWIRE draw a wire path (ends: PSU, control, run, or in a cabinet)"
+      "  ILCONNECT   add or remove runs on a PSU; ILWIRE draw a wire path (ends: PSU, control, fixture, run, or in a cabinet)"
+      "  ILROUTE     wire many runs, fixtures or controls back to one place: evenly spaced parallel wires on a shared path;"
+      "              select its wires to route them again; Settings (spacing, direction, corners), Lengths (wire schedule)"
       "  ILSTACK     one drawn run is several identical runs (shelves above each other): one group line"
       "  ILGROUP     quote runs as one multi-run group line with shared supplies; add, remove, power, split (over 12 runs), delete"
       "  ILCTRL      place a controller or decoder; ILZONE add, change or delete a zone; ILDMX patch"

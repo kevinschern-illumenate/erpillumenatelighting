@@ -4,7 +4,7 @@
 ;;; plus a few vl- string and list functions that full AutoCAD, LT 2024+ and Mac all provide
 ;;; (no vlax-/vla- ActiveX, no reactors).
 
-(setq *il-version* "0.13.0")
+(setq *il-version* "0.14.0")
 
 ;; --- Association lists ------------------------------------------------------------------------
 
@@ -240,6 +240,19 @@
   (setq end (strlen id))
   (while (and (> end 0) (< 47 (ascii (substr id end 1)) 58)) (setq end (1- end)))
   (if (= end (strlen id)) (strcat id "-") (substr id 1 end))
+)
+
+;; Natural order of ids: "N2-9" before "N2-10" (same prefix, numeric tail), else plain text order.
+(defun il-id-less (a b / pa pb)
+  (setq pa (il-id-parts a) pb (il-id-parts b))
+  (if (and (= (car pa) (car pb)) (cdr pa) (cdr pb)) (< (cdr pa) (cdr pb)) (< a b))
+)
+
+;; ("N2-" . 10) for "N2-10"; (text . nil) without a numeric tail.
+(defun il-id-parts (text / index)
+  (setq text (il-str text) index (strlen text))
+  (while (and (> index 0) (<= 48 (ascii (substr text index 1)) 57)) (setq index (1- index)))
+  (if (< index (strlen text)) (cons (substr text 1 index) (atoi (substr text (1+ index)))) (cons text nil))
 )
 
 ;; POINT scaled by FACTOR about BASE.
